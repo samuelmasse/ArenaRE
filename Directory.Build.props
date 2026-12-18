@@ -1,0 +1,43 @@
+<Project>
+
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <InvariantGlobalization>true</InvariantGlobalization>
+        <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    </PropertyGroup>
+
+    <PropertyGroup>
+        <ArenaRERepositoryRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)'))</ArenaRERepositoryRoot>
+        <AlvorKitRoot>$([System.IO.Path]::GetFullPath('$(ArenaRERepositoryRoot)..\AlvorKit\'))</AlvorKitRoot>
+        <BaseOutputPath>$(ArenaRERepositoryRoot)bin\$(MSBuildProjectName)</BaseOutputPath>
+        <BaseIntermediateOutputPath>$(ArenaRERepositoryRoot)obj\$(MSBuildProjectName)</BaseIntermediateOutputPath>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <PathMap>$(MSBuildProjectDirectory)=$(MSBuildProjectName)</PathMap>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Using Include="System.Buffers" />
+        <Using Include="System.Buffers.Binary" />
+        <Using Include="System.Diagnostics" />
+        <Using Include="System.Diagnostics.CodeAnalysis" />
+        <Using Include="System.Globalization" />
+        <Using Include="System.Numerics" />
+        <Using Include="System.Reflection" />
+        <Using Include="System.Runtime" />
+        <Using Include="System.Runtime.CompilerServices" />
+        <Using Include="System.Runtime.InteropServices" />
+        <Using Include="System.Text" />
+        <Using Include="AlvorKit" />
+        <Using Include="ArenaRE" />
+    </ItemGroup>
+
+    <Target Name="EnsureAlvorKitSibling" BeforeTargets="ResolveProjectReferences">
+        <Error Condition="!Exists('$(AlvorKitRoot)AlvorKit.Packages.props')"
+            Text="AlvorKit sibling clone not found at '$(AlvorKitRoot)'. Clone AlvorKit next to the ArenaRE repository." />
+    </Target>
+
+</Project>
