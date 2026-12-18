@@ -1,0 +1,232 @@
+namespace ArenaRE;
+
+/// <summary>Handles input for the 10-question character creation class quiz, scroll rollers, and resolved class prompt.</summary>
+[World]
+public class WorldCharCreationQuizController(
+    AppArenaContent content,
+    AppMenuHost host,
+    AppCharCreationRenderer renderer,
+    WorldCharCreationQuizSession quizSession,
+    WorldCharCreationRuntime runtime,
+    WorldCharCreationTransitions transitions,
+    WorldCharCreationQuizMovie quizMovie)
+{
+    private const double QuizRollerPixelsPerSecond = 70.0;
+
+    /// <summary>Updates the active quiz stage, intro prompt, figure movie, or final class confirmation.</summary>
+    public void UpdateQuiz(double delta, bool clicked)
+    {
+        if (runtime.Flow.Overlay == CharCreationOverlayKind.QuizIntro)
+        {
+            UpdateQuizIntro(clicked);
+            return;
+        }
+
+        if (runtime.Flow.Overlay == CharCreationOverlayKind.QuizAnswerMovie)
+        {
+            quizMovie.UpdateAnswerMovie(delta, clicked);
+            return;
+        }
+
+        if (runtime.Flow.Overlay == CharCreationOverlayKind.QuizConfirmClass)
+        {
+            UpdateQuizConfirmClass(clicked);
+            return;
+        }
+
+        if (host.Keyboard.IsKeyPressed(Keys.Escape))
+        {
+            transitions.TransitionStage(() =>
+            {
+                runtime.Flow.Stage = CharCreationStage.ChooseMode;
+                runtime.Flow.Overlay = CharCreationOverlayKind.None;
+            }, CharCreationStage.ChooseMode, false);
+            return;
+        }
+
+        if (renderer.Assets.HasQuizRollerDfas)
+            UpdateQuizRollerScroll(delta);
+
+        var chosen = ReadChosenQuizOption(clicked);
+
+        if (chosen < 0 || (uint)runtime.Quiz.QuestionIndex >= (uint)quizSession.ActiveQuestions.Count)
+            return;
+
+        if (clicked)
+            runtime.Flow.AwaitingMouseRelease = true;
+
+        var options = quizSession.ActiveQuestions[runtime.Quiz.QuestionIndex].Options;
+
+        if ((uint)chosen < (uint)options.Count)
+            quizMovie.BeginAnswerMovie(options[chosen].Archetype);
+    }
+
+    private void UpdateQuizIntro(bool clicked)
+    {
+        if (host.Keyboard.IsKeyPressed(Keys.Escape))
+        {
+            transitions.TransitionStage(() =>
+            {
+                runtime.Flow.Stage = CharCreationStage.ChooseMode;
+                runtime.Flow.Overlay = CharCreationOverlayKind.None;
+            }, CharCreationStage.ChooseMode, false);
+            return;
+        }
+
+        if (!clicked && !host.Keyboard.IsKeyPressed(Keys.Enter) && !host.Keyboard.IsKeyPressed(Keys.Space))
+            return;
+
+        if (clicked)
+            runtime.Flow.AwaitingMouseRelease = true;
+
+        if (renderer.Assets.GenericScrollDfaFrameCount > 0)
+        {
+            runtime.Flow.Overlay = CharCreationOverlayKind.None;
+            runtime.Quiz.ScrollPixelY = 0;
+            runtime.Quiz.RollerFrame = 0;
+            transitions.BeginGenericScrollIfAvailable();
+            return;
+        }
+
+        transitions.TransitionWithDissolve(() =>
+        {
+            runtime.Flow.Overlay = CharCreationOverlayKind.None;
+            runtime.Quiz.ScrollPixelY = 0;
+            runtime.Quiz.RollerFrame = 0;
+        });
+    }
+
+    private int ReadChosenQuizOption(bool clicked)
+    {
+        var chosen = host.Keyboard.IsKeyPressed(Keys.A) ? 0
+            : host.Keyboard.IsKeyPressed(Keys.B) ? 1
+            : host.Keyboard.IsKeyPressed(Keys.C) ? 2 : -1;
+
+        if (chosen >= 0 || !clicked)
+            return chosen;
+
+        var lines = quizSession.GetScrollLines(runtime.Quiz.QuestionIndex);
+
+        if (renderer.Assets.HasQuizRollerDfas && lines != null && lines.Count > 0)
+            return CharCreationLayout.HitTestQuizScrollOption(lines, runtime.Quiz.ScrollPixelY, runtime.Flow.CursorPos);
+
+        var rects = renderer.LastMenuRects;
+
+        for (var i = 0; i < rects.Length && i < 3; i++)
+        {
+            if (AppMenuHost.ContainsInclusive(rects[i], runtime.Flow.CursorPos))
+                chosen = i;
+        }
+
+        return chosen;
+    }
+
+    private void UpdateQuizRollerScroll(double delta)
+    {
+        var lines = quizSession.GetScrollLines(runtime.Quiz.QuestionIndex);
+
+        if (lines == null)
+            return;
+
+        var maxPixelY = Math.Max(0, lines.Count * CharCreationLayout.QuizLineHeight - CharCreationLayout.QuizViewportHeight);
+
+        if (maxPixelY <= 0)
+            return;
+
+        var scrollDir = GetRollerScrollDirection();
+
+        if (scrollDir != 0)
+        {
+            runtime.Quiz.RollerTimer += Math.Max(0.0, delta) * QuizRollerPixelsPerSecond;
+            var pxSteps = (int)runtime.Quiz.RollerTimer;
+
+            if (pxSteps > 0)
+            {
+                runtime.Quiz.RollerTimer -= pxSteps;
+                ScrollQuizByPixels(scrollDir * pxSteps, maxPixelY);
+            }
+        }
+        else runtime.Quiz.RollerTimer = 0.0;
+
+        if (host.Keyboard.IsKeyPressedRepeated(Keys.PageUp))
+            ScrollQuizByPixels(-24, maxPixelY);
+        else if (host.Keyboard.IsKeyPressedRepeated(Keys.PageDown))
+            ScrollQuizByPixels(24, maxPixelY);
+
+        var wheelY = host.Mouse.Wheel.Y;
+
+        if (wheelY > 0.01f)
+            ScrollQuizByPixels(-16, maxPixelY);
+        else if (wheelY < -0.01f)
+            ScrollQuizByPixels(16, maxPixelY);
+    }
+
+    private int GetRollerScrollDirection()
+    {
+        var mainDown = host.Mouse.IsMainDown();
+
+        if ((mainDown && AppMenuHost.ContainsInclusive(CharCreationLayout.QuizTopRollerRect, runtime.Flow.CursorPos))
+            || host.Keyboard.IsKeyDown(Keys.Up))
+            return -1;
+
+        if ((mainDown && AppMenuHost.ContainsInclusive(CharCreationLayout.QuizBottomRollerRect, runtime.Flow.CursorPos))
+            || host.Keyboard.IsKeyDown(Keys.Down))
+            return 1;
+
+        return 0;
+    }
+
+    private void ScrollQuizByPixels(int deltaPixels, int maxPixelY)
+    {
+        var prev = runtime.Quiz.ScrollPixelY;
+        var next = Math.Clamp(prev + deltaPixels, 0, maxPixelY);
+        var moved = next - prev;
+
+        if (moved == 0)
+            return;
+
+        runtime.Quiz.ScrollPixelY = next;
+        runtime.Quiz.RollerFrame = (runtime.Quiz.RollerFrame + moved) & 15;
+    }
+
+    private void UpdateQuizConfirmClass(bool clicked)
+    {
+        var keys = content.Catalog.Tables.Domains.UiScreens.CharCreation.Menus.Confirm.Keys;
+        var rects = renderer.LastMenuRects;
+        var yesClicked = clicked && rects.Length > 0 && AppMenuHost.ContainsInclusive(rects[0], runtime.Flow.CursorPos);
+        var noClicked = clicked && rects.Length > 1 && AppMenuHost.ContainsInclusive(rects[1], runtime.Flow.CursorPos);
+
+        if (CharCreationInputHelper.IsCharHotkeyPressed(host.Keyboard, keys[0])
+            || host.Keyboard.IsKeyPressed(Keys.Enter)
+            || yesClicked)
+        {
+            if (clicked)
+                runtime.Flow.AwaitingMouseRelease = true;
+
+            transitions.TransitionStage(() =>
+            {
+                runtime.Flow.Stage = CharCreationStage.EnterName;
+                runtime.Flow.Overlay = CharCreationOverlayKind.None;
+                runtime.Edit.NameCaret = runtime.Draft.Identity.Name.Length;
+                CharCreationInputHelper.ResetCaretBlink(ref runtime.Edit);
+            }, CharCreationStage.EnterName, false);
+            return;
+        }
+
+        if (CharCreationInputHelper.IsCharHotkeyPressed(host.Keyboard, keys[1])
+            || host.Keyboard.IsKeyPressed(Keys.Escape)
+            || host.Mouse.IsSecondaryPressed()
+            || noClicked)
+        {
+            if (clicked)
+                runtime.Flow.AwaitingMouseRelease = true;
+
+            transitions.TransitionStage(() =>
+            {
+                runtime.Flow.CameFromQuiz = false;
+                runtime.Flow.Stage = CharCreationStage.SelectClass;
+                runtime.Flow.Overlay = CharCreationOverlayKind.None;
+            }, CharCreationStage.SelectClass, false);
+        }
+    }
+}
