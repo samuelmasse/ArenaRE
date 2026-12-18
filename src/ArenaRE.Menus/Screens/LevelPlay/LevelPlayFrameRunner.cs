@@ -1,0 +1,307 @@
+namespace ArenaRE;
+
+/// <summary>Executes the fixed-step 18.2 Hz classic 3D gameplay loop tick in authentic engine order.</summary>
+[Level]
+public class LevelPlayFrameRunner(
+    WorldSession session,
+    LevelPlaySimulationHub sim,
+    LevelPlayLootHub loot,
+    LevelPlayRuntime runtime,
+    LevelPlayRenderHelper renderHelper,
+    LevelPlayTickActionCoordinator tickActions,
+    LevelPlayFramePresenter presenter,
+    LevelPlayTickPhaseHandler phaseHandler)
+{
+    private const double TickEpsilon = 1e-9;
+
+    /// <summary>Polls gameplay inputs, latches edge triggers, and advances 18.2 Hz ticks for <paramref name="delta"/>.</summary>
+    public void StepGameplayInputAndTicks(double delta)
+    {
+        var menuHost = renderHelper.MenuHost;
+        var overlayCapturing = menuHost.IsOverlayCapturingInput;
+
+        if (!overlayCapturing)
+            PollFieldRestInterruptKeys();
+
+        var isResting = sim.ClockAndRest.IsResting;
+        var (movement, action) = renderHelper.RenderHub.Input.Poll(
+            allowWorldInput: !isResting && !overlayCapturing,
+            allowViewportCursor: isResting && !overlayCapturing,
+            blockMouseClicks: !menuHost.CanAcceptRawClick);
+        LatchEdgeTriggeredInputs(in movement, action);
+
+        ref var timing = ref runtime.Core.Timing;
+        timing.FrameAccumulatorSeconds = Math.Min(
+            timing.FrameAccumulatorSeconds + Math.Max(0.0, delta),
+            LevelSimulation.SecondsPerGameFrame * 4.0);
+
+        while (timing.FrameAccumulatorSeconds + TickEpsilon >= LevelSimulation.SecondsPerGameFrame)
+        {
+            timing.FrameAccumulatorSeconds = Math.Max(0.0, timing.FrameAccumulatorSeconds - LevelSimulation.SecondsPerGameFrame);
+            StepSingleDosGameFrame(movement);
+
+            if (runtime.Core.Selection.Modal != ActivePlayModal.None
+                || renderHelper.MenuHost.Dissolve.IsActive
+                || runtime.Buffers.Fade.IsFadingOut)
+            {
+                timing.FrameAccumulatorSeconds = 0.0;
+                break;
+            }
+        }
+    }
+
+    private void PollFieldRestInterruptKeys()
+    {
+        if (!sim.ClockAndRest.IsResting)
+            return;
+
+        var keyboard = renderHelper.MenuHost.Keyboard;
+        var mouse = renderHelper.MenuHost.Mouse;
+
+        if (keyboard.IsKeyPressed(Keys.R))
+        {
+            runtime.Modal.RestState.ActiveFieldRestInterruptRequested = true;
+            runtime.Core.LatchedInput.PendingUiActionLatched = LevelUiAction.CampRest;
+        }
+        else if (keyboard.IsKeyPressed(Keys.Space)
+            || keyboard.IsKeyPressed(Keys.Escape)
+            || (renderHelper.MenuHost.CanAcceptRawClick && (mouse.IsMainPressed() || mouse.IsSecondaryPressed())))
+        {
+            runtime.Modal.RestState.ActiveFieldRestInterruptRequested = true;
+        }
+    }
+
+    private void LatchEdgeTriggeredInputs(in LevelControlInput movement, LevelUiAction action)
+    {
+        ref var latched = ref runtime.Core.LatchedInput;
+
+        if (movement.JumpPressed)
+        {
+            latched.PendingJumpLatched = true;
+            latched.PendingRunningJumpLatched |= movement.RunningJump;
+        }
+
+        if (movement.InteractPressed)
+        {
+            var input = renderHelper.RenderHub.Input;
+            latched.PendingInteractLatched = true;
+            latched.PendingInteractWasMouse = input.LastInteractWasMouseClick;
+            latched.PendingInteractCursor = input.CursorPosition;
+        }
+
+        if (action != LevelUiAction.None && action != LevelUiAction.AttackSwing)
+            latched.PendingUiActionLatched = action;
+    }
+
+    private void StepSingleDosGameFrame(LevelControlInput continuousMovement)
+    {
+        renderHelper.RenderHub.ModernRenderer?.CapturePreTickSnapshot();
+        var latched = ConsumeLatchedTickInputs();
+        renderHelper.MenuHost.Screen.Pixels.CopyTo(runtime.ModalBuffers.PreTickVramPixels);
+        var tickStartHudDirtySerial = session.Player.Hud.HudPortraitDirtySerial;
+        runtime.Core.Timing.LastTickStartHudDirtySerial = tickStartHudDirtySerial;
+
+        sim.Simulation.StepPreRender();
+        var prePhysicsTile = RenderDrawPageAndStepStaleActors();
+        DrawHudBarsBeforePhysics(ref tickStartHudDirtySerial);
+
+        var isFieldResting = sim.ClockAndRest.IsResting;
+        var suppressViewportCursor = sim.Motor.IsFalling || sim.Motor.IsJumping;
+        runtime.Core.CursorFrame.LastTickSuppressViewportCursor = suppressViewportCursor;
+        runtime.Core.CursorFrame.HasShakenViewportCursorFrame = false;
+        StepPostRenderPhysics(
+            continuousMovement,
+            isFieldResting,
+            latched.PendingInteractLatched && latched.PendingInteractWasMouse,
+            latched.PendingJumpLatched,
+            latched.PendingRunningJumpLatched);
+
+        if (TryHandleEarlyTransitionOrPendingRest(isFieldResting, latched.PendingUiActionLatched))
+            return;
+
+        if (phaseHandler.TryHandlePendingEntryBox()
+            || phaseHandler.TryHandlePhysicsInteract(
+                latched.PendingInteractLatched,
+                latched.PendingInteractWasMouse,
+                latched.PendingInteractCursor))
+        {
+            return;
+        }
+
+        if (phaseHandler.TryHandleUiActionPhase(latched.PendingUiActionLatched))
+            return;
+
+        StepWeaponAnimationFrame();
+
+        if (latched.PendingActorClickPos.HasValue)
+        {
+            if (presenter.TryPresentDeferredActorClick(latched.PendingActorClickPos.Value, prePhysicsTile))
+                return;
+        }
+        else if (presenter.TryPresentNormalFrame(prePhysicsTile, tickStartHudDirtySerial, suppressViewportCursor))
+        {
+            return;
+        }
+
+        presenter.FinishTickTail(advancePit: true, updateMusic: true, checkPostTick: true);
+    }
+
+    private PlayLatchedInputState ConsumeLatchedTickInputs()
+    {
+        ref var latched = ref runtime.Core.LatchedInput;
+        var snapshot = latched;
+        latched.PendingJumpLatched = false;
+        latched.PendingRunningJumpLatched = false;
+        latched.PendingInteractLatched = false;
+        latched.PendingInteractWasMouse = false;
+        latched.PendingUiActionLatched = LevelUiAction.None;
+        latched.PendingActorClickPos = null;
+        runtime.Core.CursorFrame.SuppressCursorUntilNextTick = false;
+        return snapshot;
+    }
+
+    private Vec2i RenderDrawPageAndStepStaleActors()
+    {
+        var prePhysicsCam = sim.Motor.CameraPosition;
+        var prePhysicsTile = new Vec2i(prePhysicsCam.X >> 7, prePhysicsCam.Y >> 7);
+        var framebuffer = renderHelper.MenuHost.Screen;
+        var drawPage = runtime.Buffers.DrawPage;
+        var r3d = renderHelper.RenderHub.Renderer3D;
+
+        drawPage.SetPaletteRgb6(framebuffer.PaletteRgb6);
+        r3d.DosFrameCounter = Math.Max(0, sim.Ai.FrameCounter - 1);
+        r3d.RenderWorld(drawPage);
+
+        if (r3d.DosFrameCounter == 0 && session.State.Carryover.StaleColumnListActors.Count > 0)
+            StepStaleColumnListActors(prePhysicsTile, r3d.DetailRings);
+
+        framebuffer.SetPaletteRgb6(drawPage.PaletteRgb6);
+        return prePhysicsTile;
+    }
+
+    private void StepStaleColumnListActors(Vec2i prePhysicsTile, int detailRings)
+    {
+        uint occupiedSlots = 0;
+        var curEnts = loot.ActorBag.Ents;
+
+        for (var i = 0; i < curEnts.Length; i++)
+        {
+            var cur = curEnts[i];
+
+            if (cur.IsAlive && cur.HasActorSlot && (uint)cur.ActorSlot < 32u)
+                occupiedSlots |= 1u << cur.ActorSlot;
+        }
+
+        var carryover = session.State.Carryover;
+
+        foreach (var (staleSlot, staleCol, staleRow) in carryover.StaleColumnListActors)
+        {
+            if ((uint)staleSlot >= (uint)carryover.ActorSlotFrames.Length)
+                continue;
+
+            if (staleSlot < 32 && (occupiedSlots & (1u << staleSlot)) != 0)
+                continue;
+
+            if (!sim.Grid.InBounds(staleCol, staleRow))
+                continue;
+
+            if (Math.Max(Math.Abs(staleCol - prePhysicsTile.X), Math.Abs(staleRow - prePhysicsTile.Y)) > detailRings)
+                continue;
+
+            carryover.ActorSlotFrames[staleSlot] = (carryover.ActorSlotFrames[staleSlot] + 1) & 0xFF;
+        }
+
+        carryover.StaleColumnListActors.Clear();
+    }
+
+    private void DrawHudBarsBeforePhysics(ref int tickStartHudDirtySerial)
+    {
+        var hud = renderHelper.RenderHub.HudRenderer;
+
+        if (!sim.ClockAndRest.IsResting && hud.FreezePortraitRecovery)
+        {
+            hud.FreezePortraitRecovery = false;
+            session.Player.Hud.HudPortraitDirty = true;
+            tickStartHudDirtySerial++;
+        }
+
+        hud.DrawHudPanelAndBars(renderHelper.MenuHost.Screen);
+    }
+
+    private void StepPostRenderPhysics(
+        LevelControlInput continuousMovement,
+        bool isFieldResting,
+        bool interactMouse,
+        bool jump,
+        bool runningJump)
+    {
+        var input = renderHelper.RenderHub.Input;
+        var tickMovement = isFieldResting
+            ? default
+            : new LevelControlInput(
+                new(
+                    continuousMovement.Forward,
+                    continuousMovement.Strafe,
+                    continuousMovement.Turn,
+                    input.ActiveCursorRegion,
+                    input.IsLeftMouseDown,
+                    interactMouse,
+                    jump,
+                    runningJump),
+                false);
+        sim.Simulation.StepPostRender(tickMovement, false, isFieldResting);
+    }
+
+    private bool TryHandleEarlyTransitionOrPendingRest(bool isFieldResting, LevelUiAction uiAction)
+    {
+        var earlyTransition = tickActions.ConsumePendingTransition();
+
+        if (earlyTransition.HasValue && !tickActions.TryPerformInPlaceFloorChange(earlyTransition.Value.Kind))
+        {
+            presenter.FinishTickTail(advancePit: true, updateMusic: true, checkPostTick: false);
+            tickActions.HandleLevelTransition(earlyTransition.Value);
+            return true;
+        }
+
+        if (runtime.Modal.RestState.PendingTavernRestStepsRemaining > 0)
+        {
+            tickActions.StepPendingTavernRestTick();
+            return true;
+        }
+
+        if (!isFieldResting)
+            return false;
+
+        if (runtime.Modal.RestState.ActiveFieldRestInterruptRequested && uiAction == LevelUiAction.CampRest)
+        {
+            tickActions.StepImmediateCampHotkeySlice();
+            return false;
+        }
+
+        tickActions.StepActiveFieldRestFrame();
+        return true;
+    }
+
+    private void StepWeaponAnimationFrame()
+    {
+        var render = renderHelper.RenderHub;
+        var (mdx, mdy) = render.Input.ConsumeRawMouseDelta();
+        ref var timing = ref runtime.Core.Timing;
+
+        if (timing.WeaponClassNeedsReloadAfterCast && render.HudRenderer.SpellCastAnimTicks == 0)
+        {
+            timing.WeaponClassNeedsReloadAfterCast = false;
+            timing.DosWeaponFrame = 0;
+        }
+
+        var drawnWepFrame = render.HudRenderer.WillDrawSpellCastHandsThisTick
+            ? -1
+            : sim.Combat.StepDosWeaponFrame(
+                ref timing.DosWeaponFrame,
+                ref timing.IsWeaponSwinging,
+                render.Input.IsRightMouseDown,
+                mdx,
+                mdy);
+        render.HudRenderer.ExplicitDosWeaponFrame = timing.WeaponClassNeedsReloadAfterCast ? -1 : drawnWepFrame;
+    }
+}

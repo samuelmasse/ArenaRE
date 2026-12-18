@@ -1,0 +1,129 @@
+namespace ArenaRE;
+
+/// <summary>Drains spatial level sound events and updates area/arrival music playback during 3D gameplay.</summary>
+[Level]
+public class LevelPlayAudioController(
+    AppAudio audio,
+    AppWorldLifecycle lifecycle,
+    WorldSession session,
+    LevelPlaySimulationHub sim,
+    LevelSoundQueue sounds)
+{
+    private readonly List<LevelSoundEvent> drainedSounds = [];
+
+    /// <summary>Synchronizes the audio detail level from the active 3D raycaster detail rings.</summary>
+    public void SyncDetailLevel(int detailRings)
+    {
+        var pct = Math.Clamp((detailRings - LevelClassic3DRenderer.MinDetailRings) * 5, 10, 100);
+        audio.SetDetailLevel(pct);
+    }
+
+    /// <summary>Drains and discards any pending queued sounds on state entry.</summary>
+    public void DrainAndDiscardSounds()
+    {
+        drainedSounds.Clear();
+        sounds.Drain(drainedSounds);
+        drainedSounds.Clear();
+    }
+
+    /// <summary>Plays all queued level sound effects using classic 3D spatial attenuation and panning.</summary>
+    public void DrainLevelSounds()
+    {
+        drainedSounds.Clear();
+        sounds.Drain(drainedSounds);
+
+        if (drainedSounds.Count == 0)
+            return;
+
+        var listenerPos = sim.Motor.Position;
+        var forward = sim.Motor.GetForwardVector();
+
+        for (var i = 0; i < drainedSounds.Count; i++)
+        {
+            var ev = drainedSounds[i];
+
+            if (!ev.IsSpatial)
+            {
+                audio.PlaySfx(ev.VocName, Math.Clamp(ev.VolumeScale, 0f, 1f), 0f, ev.DosSoundId, ev.DosTilePos);
+                continue;
+            }
+
+            var (vol, pan) = LevelSoundRules.ComputeSpatialMix(listenerPos, forward, ev.WorldPosition, ev.VolumeScale);
+
+            if (vol > 0.01f)
+                audio.PlaySfx(ev.VocName, vol, pan, ev.DosSoundId, ev.DosTilePos);
+        }
+    }
+
+    /// <summary>Starts or stops arrival music on level load according to area kind and save-restore flags.</summary>
+    public void PlayArrivalMusic(bool wasJustLoadedFromSave)
+    {
+        var areaKind = sim.Grid.Meta.AreaKind;
+
+        if (areaKind is ArenaAreaKind.City or ArenaAreaKind.Wilderness)
+            audio.ClearCombatMusicHold();
+
+        if (areaKind == ArenaAreaKind.City && !sim.Motor.IsSwimming && !wasJustLoadedFromSave)
+        {
+            audio.StopMusic();
+            audio.PlayTownArrivalJingle(
+                session.Geography.Location.LocationKind,
+                AppAudio.IsDesertClimateTerrain(session.Geography.Weather.ClimateCode),
+                fadeOutPrevious: false);
+            return;
+        }
+
+        if (areaKind is ArenaAreaKind.StartDungeon or ArenaAreaKind.Dungeon or ArenaAreaKind.Interior)
+        {
+            audio.StopMusic();
+            return;
+        }
+
+        if (wasJustLoadedFromSave || areaKind == ArenaAreaKind.Wilderness)
+            audio.StopMusic();
+        else UpdateDynamicMusic();
+    }
+
+    /// <summary>Updates the active area XMI track for the current tick.</summary>
+    public void UpdateDynamicMusic()
+    {
+        var isOutdoor = sim.Grid.Meta.AreaKind is ArenaAreaKind.City or ArenaAreaKind.Wilderness;
+        audio.ClearCombatMusicHold();
+
+        if (isOutdoor && audio.IsTownArrivalSongActive && !sim.Motor.IsSwimming)
+            return;
+
+        audio.PlayMusicWithHold(ResolveAreaMusicTrack(), fadeOut: false);
+    }
+
+    private string ResolveAreaMusicTrack()
+    {
+        var areaKind = sim.Grid.Meta.AreaKind;
+
+        if (areaKind is ArenaAreaKind.StartDungeon or ArenaAreaKind.Dungeon
+            && !string.IsNullOrEmpty(sim.Simulation.ActiveDungeonXmiTrack))
+        {
+            return sim.Simulation.ActiveDungeonXmiTrack;
+        }
+
+        var geo = session.Geography;
+        var ctx = new ArenaMusicContext(
+            new ArenaMusicLocation(
+                (int)areaKind,
+                geo.Place.BuildingKind,
+                geo.Location.LocationKind,
+                geo.Place.CurrentFloorLevel,
+                geo.Weather.ActiveWeatherCode,
+                lifecycle.ActiveInteriorMusicTrack),
+            new ArenaMusicFlags(
+                false,
+                sim.Motor.IsSwimming,
+                geo.Place.IsBrokenIn,
+                AppAudio.IsNightSkyTime(session.Clock.SkyTime),
+                AppAudio.IsDesertClimateTerrain(geo.Weather.ClimateCode),
+                false,
+                audio.IsFmDriverActive),
+            Math.Abs(geo.Location.LocationId + geo.Place.CurrentFloorLevel));
+        return audio.SelectAreaMusicTrack(ctx);
+    }
+}

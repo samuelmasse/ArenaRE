@@ -1,0 +1,91 @@
+namespace ArenaRE;
+
+/// <summary>Opens the classic level-up notice box and transitions to the Character Sheet with rolled bonus points.</summary>
+[Level]
+public class LevelPlayLevelUpController(
+    WorldSession session,
+    LevelPlaySimulationHub sim,
+    LevelPlayRuntime runtime,
+    LevelPlayRenderHelper renderHelper,
+    LevelPlayMessageBoxController messageBox,
+    LevelPlayTransitionController transitions)
+{
+    /// <summary>Presents the level-up marble box and fades into the Character Sheet upon dismissal.</summary>
+    public void OpenLevelUpNoticeModal(
+        int bonusPoints,
+        bool advancePitOnExit,
+        bool runDeferredClockOnExit,
+        int deferredLevelsGained)
+    {
+        var notice = renderHelper.Content.Catalog.Tables.Domains.UiScreens.PlayUi.Hud.LevelNoticeText;
+        var framebuffer = renderHelper.MenuHost.Screen;
+        var bufs = runtime.Buffers;
+        var mb = runtime.ModalBuffers;
+
+        if (!advancePitOnExit && runtime.Core.CursorFrame.HasRenderedWorldFrame)
+            mb.PreTickVramPixels.AsSpan().CopyTo(bufs.ModalDissolveFromPixels);
+        else framebuffer.Pixels.CopyTo(bufs.ModalDissolveFromPixels);
+
+        ref var df = ref runtime.Modal.DissolveFlags;
+        df.ModalHasPreSavedVram = true;
+        bufs.WorldHudNoCursorPixels.AsSpan().CopyTo(framebuffer.Pixels);
+
+        if (!advancePitOnExit)
+        {
+            var rowStart = (LevelClassicHudRenderer.HudTopY - 1) * ClassicFramebuffer.Width;
+            mb.DrawPageRow146Scratch.AsSpan().CopyTo(framebuffer.Pixels.Slice(rowStart, ClassicFramebuffer.Width));
+        }
+
+        renderHelper.RenderHudOverlaysPreservingWeapon(
+            framebuffer,
+            renderHelper.RenderHub.Input.CursorPosition,
+            true,
+            -1,
+            HudRenderOptions.OverlaysOnly);
+
+        df.ModalDrawHudOnDismiss = advancePitOnExit;
+        df.ModalSuppressCursorOnDismiss = true;
+        messageBox.OpenMessageBox(
+            notice,
+            new(
+                0x60,
+                ClassicFramebuffer.Height,
+                5,
+                () => FinishLevelUpDismiss(bonusPoints, advancePitOnExit, runDeferredClockOnExit, deferredLevelsGained),
+                false,
+                PlayMessageFont.Arena,
+                null,
+                false));
+    }
+
+    private void FinishLevelUpDismiss(
+        int bonusPoints,
+        bool advancePitOnExit,
+        bool runDeferredClockOnExit,
+        int deferredLevelsGained)
+    {
+        if (advancePitOnExit)
+        {
+            runtime.Modal.RestState.PendingSubstatePitTick = true;
+        }
+        else
+        {
+            ref var cs = ref runtime.Core.CursorSave;
+            cs.IsLiveLevelUpReturn = true;
+            cs.PendingLiveLevelUpInterfaceRedraw =
+                session.Player.Hud.HudPortraitDirtySerial != runtime.Core.Timing.LastTickStartHudDirtySerial;
+        }
+
+        if (runDeferredClockOnExit)
+            runtime.Modal.RestState.PendingRestClockMinuteTick = true;
+
+        var resolvedBonus = deferredLevelsGained > 0
+            ? sim.ClockAndRest.RollDeferredLevelUpBonusPoints(deferredLevelsGained)
+            : bonusPoints;
+        runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
+        transitions.FadeToCharSheet(
+            resolvedBonus,
+            ClassicPaletteFade.DefaultFadeOutSteps,
+            ClassicPaletteFade.FastFadeRetraces);
+    }
+}

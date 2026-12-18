@@ -1,0 +1,94 @@
+namespace ArenaRE;
+
+/// <summary>Drives inline dungeon riddle prompts and finishes the suspended gameplay tick upon submission.</summary>
+[Level]
+public class LevelPlayRiddleController(
+    WorldSession session,
+    LevelPlaySimulationHub sim,
+    LevelPlayRuntime runtime,
+    LevelPlayRenderHelper renderHelper,
+    LevelPlayAudioController audioController,
+    LevelPlayPostTickController postTick)
+{
+    /// <summary>Drains queued level sound effects during modal updates.</summary>
+    public void DrainLevelSounds() => audioController.DrainLevelSounds();
+
+    /// <summary>Polls inline riddle text entry and completes the suspended tick when submitted.</summary>
+    public void UpdateRiddlePromptModal()
+    {
+        ref var mc = ref runtime.Modal.ModalCursor;
+        var edit = runtime.ModalBuffers.RiddleEdit;
+        var mouse = renderHelper.MenuHost.Mouse;
+        var keyboard = renderHelper.MenuHost.Keyboard;
+
+        if (!mc.ActiveRiddle.HasValue || mouse.IsSecondaryPressed())
+        {
+            CancelRiddle(ref mc, edit);
+            return;
+        }
+
+        if (mouse.IsMainPressed() && renderHelper.MenuHost.Ui.ArenaFont != null)
+        {
+            edit.HandleMouseClick(
+                renderHelper.MenuHost.Ui.ArenaFont,
+                renderHelper.ModalRenderer.Hits.LineEditTextRect,
+                renderHelper.RenderHub.Input.CursorPosition);
+        }
+
+        var res = edit.PollKeyboard(keyboard);
+
+        if (res == ClassicLineEditResult.Cancelled)
+        {
+            CancelRiddle(ref mc, edit);
+            return;
+        }
+
+        if (res == ClassicLineEditResult.Submitted)
+            SubmitRiddleAnswer(ref mc, edit);
+    }
+
+    private void CancelRiddle(ref PlayModalCursorState mc, ClassicLineEdit edit)
+    {
+        mc.ActiveRiddle = null;
+        edit.Clear();
+        runtime.Core.Selection.Modal = ActivePlayModal.None;
+    }
+
+    private void SubmitRiddleAnswer(ref PlayModalCursorState mc, ClassicLineEdit edit)
+    {
+        var riddle = mc.ActiveRiddle!.Value;
+        var answer = edit.Text;
+        var prePhysicsTile = mc.PendingRiddlePrePhysicsTile;
+        mc.ActiveRiddle = null;
+        edit.Clear();
+        runtime.Core.Selection.Modal = ActivePlayModal.None;
+
+        var render = renderHelper.RenderHub;
+        var bufs = runtime.Buffers;
+        var framebuffer = renderHelper.MenuHost.Screen;
+        renderHelper.ModalRenderer.DrawRiddleAnswerText(bufs.DrawPage, riddle, answer);
+
+        if (mc.ModalOpenCursorRegion >= 0)
+            render.Input.RestoreCursorRegion(mc.ModalOpenCursorRegion);
+
+        render.HudRenderer.RenderHud(
+            bufs.DrawPage,
+            render.Input.CursorPosition,
+            true,
+            render.Input.ActiveCursorRegion,
+            HudRenderOptions.OverlaysAtTile(prePhysicsTile));
+        sim.Doors.SubmitRiddleAnswer(riddle, answer);
+        LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
+        sim.Motor.Messages.StepTimers(prePhysicsTile);
+
+        LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, renderHelper.ResolvePresentViewShake());
+        framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
+        runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
+        render.HudRenderer.DrawCursorOverlay(framebuffer, render.Input.CursorPosition, render.Input.ActiveCursorRegion);
+
+        session.Clock.AdvancePitTicks(LevelSimulation.PitTicksPerGameFrame);
+        audioController.DrainLevelSounds();
+        audioController.UpdateDynamicMusic();
+        postTick.CheckPostTickEvents();
+    }
+}
