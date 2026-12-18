@@ -97,22 +97,25 @@ public class LoadSaveState(
             return;
         }
 
+        var controls = host.Controls;
         var secondaryClick = host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed();
 
-        if (host.Keyboard.IsKeyPressed(Keys.Escape) || secondaryClick)
+        if (controls.MenuCancel.WasPressed || secondaryClick)
         {
             ExitScreen(buffers, in ui);
             return;
         }
 
-        if (host.Keyboard.IsKeyPressedRepeated(Keys.Up) && ui.SelectedIndex > 0)
+        var stepY = controls.MenuNavigate.DigitalStep.Y;
+
+        if (stepY < 0 && ui.SelectedIndex > 0)
             ui.SelectedIndex--;
-        else if (host.Keyboard.IsKeyPressedRepeated(Keys.Down) && ui.SelectedIndex + 1 < buffers.Slots.Length)
+        else if (stepY > 0 && ui.SelectedIndex + 1 < buffers.Slots.Length)
             ui.SelectedIndex++;
 
         if (host.CanAcceptRawClick && host.Mouse.IsMainPressed())
             HandleClick(buffers, ref ui, ref edit);
-        else if (host.Keyboard.IsKeyPressed(Keys.Enter))
+        else if (controls.MenuConfirm.WasPressed)
             ExecuteSlot(ui.SelectedIndex, buffers, ref ui, ref edit);
     }
 
@@ -144,10 +147,11 @@ public class LoadSaveState(
         if (string.IsNullOrEmpty(ui.NoticeText))
             return false;
 
+        var controls = host.Controls;
         var mouseClick = host.CanAcceptRawClick && (host.Mouse.IsMainPressed() || host.Mouse.IsSecondaryPressed());
-        var dismissed = host.Keyboard.IsKeyPressed(Keys.Escape)
-            || host.Keyboard.IsKeyPressed(Keys.Enter)
-            || host.Keyboard.IsKeyPressed(Keys.Space)
+        var dismissed = controls.MenuCancel.WasPressed
+            || controls.MenuConfirm.WasPressed
+            || controls.MenuAdvance.WasPressed
             || mouseClick;
 
         if (dismissed)

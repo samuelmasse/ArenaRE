@@ -15,6 +15,11 @@ public class LevelShopHaggleController(
     /// <summary>Gets the classic insufficient-gold refusal text from the haggle service.</summary>
     public string NoGoldMessageText => haggle.NoGoldMessageText;
 
+    /// <summary>Gets whether the active haggle flow is currently accepting typed offer digits.</summary>
+    public bool IsTextEntryActive => HaggleRules.IsStandardDosHaggleMode(haggle.Status.Mode)
+        ? runtime.Data.HaggleFlow.Phase == ShopHagglePhase.EnterOffer
+        : runtime.Data.HaggleFlow.CanCounterOffer;
+
     /// <summary>Starts a new <see cref="WorldHaggle"/> session and opens the haggle overlay.</summary>
     public void BeginHaggle(
         ShopHagglePurpose purpose,
@@ -63,11 +68,12 @@ public class LevelShopHaggleController(
     {
         var keyboard = menuHost.Keyboard;
         var mouse = menuHost.Mouse;
+        var canClick = menuHost.CanAcceptRawClick;
         var cursorPos = runtime.Data.Nav.CursorPos;
         ref var flow = ref runtime.Data.HaggleFlow;
         ref readonly var hits = ref renderer.Hits.Haggle;
 
-        if (keyboard.IsKeyPressed(Keys.Escape) || mouse.IsSecondaryPressed())
+        if (keyboard.IsKeyPressed(Keys.Escape) || (canClick && mouse.IsSecondaryPressed()))
         {
             HandleHaggleStepResult(haggle.WalkAway());
             return;
@@ -76,7 +82,7 @@ public class LevelShopHaggleController(
         if (flow.CanCounterOffer)
             ShopInputHelper.PollNumericDigits(keyboard, runtime.Data.InputBuffer, HaggleRules.OfferMaxDigits);
 
-        var clicked = mouse.IsMainPressed();
+        var clicked = canClick && mouse.IsMainPressed();
 
         if (haggle.Status.Mode == HaggleMode.Repair
             && (keyboard.IsKeyPressed(Keys.Tab) || (clicked && AppMenuHost.ContainsInclusive(hits.AltRect, cursorPos))))
@@ -99,7 +105,9 @@ public class LevelShopHaggleController(
         }
 
         if (flow.CanCounterOffer
-            && (keyboard.IsKeyPressed(Keys.Enter) || (clicked && AppMenuHost.ContainsInclusive(hits.SubmitRect, cursorPos))))
+            && (keyboard.IsKeyPressed(Keys.Enter)
+                || keyboard.IsKeyPressed(Keys.KeypadEnter)
+                || (clicked && AppMenuHost.ContainsInclusive(hits.SubmitRect, cursorPos))))
         {
             SubmitPanelHaggleOffer(flow.RepairDaysMode);
         }

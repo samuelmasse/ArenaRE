@@ -65,7 +65,4 @@ public class WorldCharCreationLifecycle(
         if (runtime.Draft.BasePercent[0] == 0)
             generator.RollStats(runtime.Draft);
     }
-
-    /// <summary>Toggles between active music playback backends.</summary>
-    public void ToggleMusicBackend() => audio.ToggleMusicBackend();
 }

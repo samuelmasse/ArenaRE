@@ -22,7 +22,9 @@ public class LevelPlayPickerModalController(
             return;
         }
 
-        if (renderHelper.MenuHost.Keyboard.IsKeyPressed(Keys.Escape) || renderHelper.MenuHost.Mouse.IsSecondaryPressed())
+        var menuHost = renderHelper.MenuHost;
+
+        if (menuHost.Controls.MenuCancel.WasPressed || (menuHost.CanAcceptRawClick && menuHost.Mouse.IsSecondaryPressed()))
         {
             runtime.Core.Selection.Modal = ActivePlayModal.None;
             return;
@@ -40,8 +42,10 @@ public class LevelPlayPickerModalController(
     {
         var known = session.Player.Pack.KnownSpellIds;
 
-        if (renderHelper.MenuHost.Keyboard.IsKeyPressed(Keys.Escape)
-            || renderHelper.MenuHost.Mouse.IsSecondaryPressed()
+        var menuHost = renderHelper.MenuHost;
+
+        if (menuHost.Controls.MenuCancel.WasPressed
+            || (menuHost.CanAcceptRawClick && menuHost.Mouse.IsSecondaryPressed())
             || known.Count == 0)
         {
             runtime.Core.Selection.Modal = ActivePlayModal.None;
@@ -62,7 +66,9 @@ public class LevelPlayPickerModalController(
     /// <summary>Polls usable potion/enchanted-item selection and triggers Oghma Infinium if used.</summary>
     public void UpdateUseItemModal()
     {
-        if (renderHelper.MenuHost.Keyboard.IsKeyPressed(Keys.Escape) || renderHelper.MenuHost.Mouse.IsSecondaryPressed())
+        var menuHost = renderHelper.MenuHost;
+
+        if (menuHost.Controls.MenuCancel.WasPressed || (menuHost.CanAcceptRawClick && menuHost.Mouse.IsSecondaryPressed()))
         {
             runtime.Core.Selection.Modal = ActivePlayModal.None;
             return;
@@ -127,58 +133,63 @@ public class LevelPlayPickerModalController(
         if (count <= 0)
             return -1;
 
-        var keyboard = renderHelper.MenuHost.Keyboard;
-        var mouse = renderHelper.MenuHost.Mouse;
+        var menuHost = renderHelper.MenuHost;
+        var controls = menuHost.Controls;
+        var mouse = menuHost.Mouse;
         var layout = renderHelper.ModalRenderer.Hits.ListLayout;
         var vis = Math.Max(1, layout.VisibleRows);
         var maxScroll = Math.Max(0, count - vis);
         ref var sel = ref runtime.Core.Selection;
 
-        ApplyListKeyNavigation(keyboard, count, vis, ref sel);
-        var mouseChosen = PollListMouse(mouse, in layout, count, vis, requireDoubleClick, ref sel);
+        ApplyListKeyNavigation(controls, count, vis, ref sel);
+        var mouseChosen = menuHost.CanAcceptRawClick
+            ? PollListMouse(mouse, in layout, count, vis, requireDoubleClick, ref sel)
+            : int.MinValue;
 
         if (mouseChosen != int.MinValue)
             return mouseChosen;
 
         sel.ListScroll = Math.Clamp(sel.ListScroll, 0, maxScroll);
         sel.ListSelected = Math.Clamp(sel.ListSelected, 0, count - 1);
-        return keyboard.IsKeyPressed(Keys.Enter) || keyboard.IsKeyPressed(Keys.Space) ? sel.ListSelected : -1;
+        return controls.MenuConfirm.WasPressed || controls.MenuAdvance.WasPressed ? sel.ListSelected : -1;
     }
 
     private static void ApplyListKeyNavigation(
-        RootKeyboard keyboard,
+        AppControls controls,
         int count,
         int vis,
         ref PlayModalSelectionState sel)
     {
         var keyMoved = false;
+        var stepY = controls.MenuNavigate.DigitalStep.Y;
+        var pageStep = controls.MenuPage.DigitalStep;
 
-        if (keyboard.IsKeyPressedRepeated(Keys.Up) && sel.ListSelected > 0)
+        if (stepY < 0 && sel.ListSelected > 0)
         {
             sel.ListSelected--;
             keyMoved = true;
         }
-        else if (keyboard.IsKeyPressedRepeated(Keys.Down) && sel.ListSelected + 1 < count)
+        else if (stepY > 0 && sel.ListSelected + 1 < count)
         {
             sel.ListSelected++;
             keyMoved = true;
         }
-        else if (keyboard.IsKeyPressedRepeated(Keys.PageUp))
+        else if (pageStep < 0)
         {
             sel.ListSelected = Math.Max(0, sel.ListSelected - Math.Max(1, vis - 1));
             keyMoved = true;
         }
-        else if (keyboard.IsKeyPressedRepeated(Keys.PageDown))
+        else if (pageStep > 0)
         {
             sel.ListSelected = Math.Min(count - 1, sel.ListSelected + Math.Max(1, vis - 1));
             keyMoved = true;
         }
-        else if (keyboard.IsKeyPressed(Keys.Home))
+        else if (controls.MenuHome.WasPressed)
         {
             sel.ListSelected = 0;
             keyMoved = true;
         }
-        else if (keyboard.IsKeyPressed(Keys.End))
+        else if (controls.MenuEnd.WasPressed)
         {
             sel.ListSelected = count - 1;
             keyMoved = true;

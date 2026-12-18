@@ -77,14 +77,14 @@ public class LevelShopSpellmakerController(
 
     private void UpdateMessageBox()
     {
-        var keyboard = menuHost.Keyboard;
+        var controls = menuHost.Controls;
         var mouse = menuHost.Mouse;
+        var mouseDismiss = menuHost.CanAcceptRawClick && (mouse.IsMainPressed() || mouse.IsSecondaryPressed());
 
-        if (!mouse.IsMainPressed()
-            && !mouse.IsSecondaryPressed()
-            && !keyboard.IsKeyPressed(Keys.Space)
-            && !keyboard.IsKeyPressed(Keys.Enter)
-            && !keyboard.IsKeyPressed(Keys.Escape))
+        if (!mouseDismiss
+            && !controls.MenuAdvance.WasPressed
+            && !controls.MenuConfirm.WasPressed
+            && !controls.MenuCancel.WasPressed)
         {
             return;
         }
@@ -118,16 +118,18 @@ public class LevelShopSpellmakerController(
         if (runtime.Submodals.SpellmakerEditor.EditingName && !UpdateSpellNameEdit())
             return;
 
+        var controls = menuHost.Controls;
         var keyboard = menuHost.Keyboard;
         var mouse = menuHost.Mouse;
+        var canClick = menuHost.CanAcceptRawClick;
 
-        if (keyboard.IsKeyPressed(Keys.Escape) || mouse.IsSecondaryPressed())
+        if (controls.MenuCancel.WasPressed || (canClick && mouse.IsSecondaryPressed()))
         {
             ExitSpellmaker();
             return;
         }
 
-        HandleCanvasButtons(keyboard, mouse.IsMainPressed(), runtime.Data.Nav.CursorPos);
+        HandleCanvasButtons(keyboard, canClick && mouse.IsMainPressed(), runtime.Data.Nav.CursorPos);
     }
 
     private bool UpdateSpellNameEdit()
@@ -137,7 +139,9 @@ public class LevelShopSpellmakerController(
         ref var sm = ref runtime.Submodals.SpellmakerEditor;
         ShopInputHelper.PollSpellNameTextEntry(keyboard, inputBuffer, spellmaker);
 
-        if (keyboard.IsKeyPressed(Keys.Enter) || keyboard.IsKeyPressed(Keys.Escape))
+        if (keyboard.IsKeyPressed(Keys.Enter)
+            || keyboard.IsKeyPressed(Keys.KeypadEnter)
+            || keyboard.IsKeyPressed(Keys.Escape))
         {
             sm.EditingName = false;
             sm.NameDrawnAtEditY = true;
@@ -145,7 +149,9 @@ public class LevelShopSpellmakerController(
             return false;
         }
 
-        if (menuHost.Mouse.IsMainPressed() && !AppMenuHost.ContainsInclusive(ShopServiceLayout.SmNameRect, runtime.Data.Nav.CursorPos))
+        if (menuHost.CanAcceptRawClick
+            && menuHost.Mouse.IsMainPressed()
+            && !AppMenuHost.ContainsInclusive(ShopServiceLayout.SmNameRect, runtime.Data.Nav.CursorPos))
         {
             sm.EditingName = false;
             sm.NameDrawnAtEditY = true;
@@ -230,48 +236,48 @@ public class LevelShopSpellmakerController(
             return;
         }
 
-        var keyboard = menuHost.Keyboard;
+        var controls = menuHost.Controls;
         var mouse = menuHost.Mouse;
+        var canClick = menuHost.CanAcceptRawClick;
 
-        if (keyboard.IsKeyPressed(Keys.Escape) || keyboard.IsKeyPressed(Keys.Enter) || mouse.IsSecondaryPressed())
+        if (controls.MenuCancel.WasPressed || controls.MenuConfirm.WasPressed || (canClick && mouse.IsSecondaryPressed()))
         {
             CloseEffectForm();
             return;
         }
 
         var form = spellmaker.GetSlotFormDescriptor(sm.FormSlotIndex);
-        HandleEffectFormKeyboard(keyboard, form, ref sm);
+        HandleEffectFormKeyboard(controls, form, ref sm);
 
-        if (mouse.IsMainPressed())
+        if (canClick && mouse.IsMainPressed())
             HandleEffectFormMouseClick(form, ref sm);
     }
 
-    private void HandleEffectFormKeyboard(RootKeyboard keyboard, SpellmakerFormDescriptor form, ref ShopSpellmakerEditorState sm)
+    private void HandleEffectFormKeyboard(AppControls controls, SpellmakerFormDescriptor form, ref ShopSpellmakerEditorState sm)
     {
         var ctrlCount = form.Controls.Count;
 
         if (ctrlCount <= 0)
             return;
 
-        if (keyboard.IsKeyPressedRepeated(Keys.Up))
+        var navStep = controls.MenuNavigate.DigitalStep;
+        var adjustStep = controls.MenuAdjust.DigitalStep;
+
+        if (navStep.Y < 0)
             sm.FormSelectedControl = (sm.FormSelectedControl + ctrlCount - 1) % ctrlCount;
-        else if (keyboard.IsKeyPressedRepeated(Keys.Down))
+        else if (navStep.Y > 0)
             sm.FormSelectedControl = (sm.FormSelectedControl + 1) % ctrlCount;
-        else if (keyboard.IsKeyPressedRepeated(Keys.Right)
-            || keyboard.IsKeyPressedRepeated(Keys.KeypadAdd)
-            || keyboard.IsKeyPressedRepeated(Keys.Equal))
+        else if (navStep.X > 0 || adjustStep > 0)
         {
             if (spellmaker.StepFormControl(sm.FormSlotIndex, sm.FormSelectedControl, +1))
                 audio.PlaySfx("CLICKS.VOC", 0.55f, 0f);
         }
-        else if (keyboard.IsKeyPressedRepeated(Keys.Left)
-            || keyboard.IsKeyPressedRepeated(Keys.KeypadSubtract)
-            || keyboard.IsKeyPressedRepeated(Keys.Minus))
+        else if (navStep.X < 0 || adjustStep < 0)
         {
             if (spellmaker.StepFormControl(sm.FormSlotIndex, sm.FormSelectedControl, -1))
                 audio.PlaySfx("CLICKS.VOC", 0.55f, 0f);
         }
-        else if (keyboard.IsKeyPressed(Keys.Space) && form.Controls[sm.FormSelectedControl].IsCheckbox)
+        else if (controls.MenuAdvance.WasPressed && form.Controls[sm.FormSelectedControl].IsCheckbox)
         {
             if (spellmaker.StepFormControl(sm.FormSlotIndex, sm.FormSelectedControl, +1))
                 audio.PlaySfx("CLICKS.VOC", 0.55f, 0f);

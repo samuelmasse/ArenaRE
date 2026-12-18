@@ -65,11 +65,9 @@ public class LevelShopSpellmakerPickerController(
     /// <summary>Polls the Effects action submenu (Add, Modify, Delete, Cancel).</summary>
     public void UpdateActionMenu()
     {
-        var keyboard = menuHost.Keyboard;
-        var mouse = menuHost.Mouse;
         ref var sm = ref runtime.Submodals.SpellmakerEditor;
 
-        if (keyboard.IsKeyPressed(Keys.Escape) || mouse.IsSecondaryPressed())
+        if (menuHost.Controls.MenuCancel.WasPressed || (menuHost.CanAcceptRawClick && menuHost.Mouse.IsSecondaryPressed()))
         {
             sm.SubOverlay = SpellmakerSubOverlayKind.None;
             return;
@@ -77,8 +75,7 @@ public class LevelShopSpellmakerPickerController(
 
         var options = LevelShopMenuListBuilder.BuildSpellmakerEffectsMenuOptions(spellmaker);
         var chosen = ShopInputHelper.PollStackedMenuSelection(
-            keyboard,
-            mouse,
+            menuHost,
             renderer.Hits.MenuRects,
             runtime.Data.Nav.CursorPos,
             options.Count);
@@ -109,11 +106,9 @@ public class LevelShopSpellmakerPickerController(
     /// <summary>Polls the active Spellmaker scrollable picker list and applies the chosen entry.</summary>
     public void UpdatePickerList()
     {
-        var keyboard = menuHost.Keyboard;
-        var mouse = menuHost.Mouse;
         ref var sm = ref runtime.Submodals.SpellmakerEditor;
 
-        if (keyboard.IsKeyPressed(Keys.Escape) || mouse.IsSecondaryPressed())
+        if (menuHost.Controls.MenuCancel.WasPressed || (menuHost.CanAcceptRawClick && menuHost.Mouse.IsSecondaryPressed()))
         {
             sm.SubOverlay = SpellmakerSubOverlayKind.None;
             return;
@@ -123,8 +118,7 @@ public class LevelShopSpellmakerPickerController(
         var scroll = lists.ListScroll;
         var selected = lists.ListSelected;
         var chosen = ShopInputHelper.PollListWindowSelection(
-            keyboard,
-            mouse,
+            menuHost,
             in renderer.Hits.ListLayout,
             runtime.Data.Nav.CursorPos,
             lists.PickerLabels.Count,

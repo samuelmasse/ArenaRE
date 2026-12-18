@@ -12,8 +12,9 @@ public class LevelShopStandardHaggleFlow(
     /// <summary>Polls input for the active phase of standard classic haggling.</summary>
     public void Update()
     {
-        var clicked = menuHost.Mouse.IsMainPressed();
-        var rightClick = menuHost.Mouse.IsSecondaryPressed();
+        var canClick = menuHost.CanAcceptRawClick;
+        var clicked = canClick && menuHost.Mouse.IsMainPressed();
+        var rightClick = canClick && menuHost.Mouse.IsSecondaryPressed();
 
         switch (runtime.Data.HaggleFlow.Phase)
         {
@@ -37,22 +38,23 @@ public class LevelShopStandardHaggleFlow(
 
     private void UpdateMenu(bool clicked, bool rightClick)
     {
+        var controls = menuHost.Controls;
         var keyboard = menuHost.Keyboard;
         var cursorPos = runtime.Data.Nav.CursorPos;
         ref var flow = ref runtime.Data.HaggleFlow;
         ref readonly var hits = ref renderer.Hits.Haggle;
         var useYesNo = !flow.CanCounterOffer;
 
-        if (keyboard.IsKeyPressed(Keys.Escape) || rightClick)
+        if (controls.MenuCancel.WasPressed || rightClick)
         {
             Close(haggle.WalkAway());
             return;
         }
 
         var hitAccept = (clicked && AppMenuHost.ContainsInclusive(hits.AcceptRect, cursorPos))
-            || keyboard.IsKeyPressed(useYesNo ? Keys.Y : Keys.A);
+            || (useYesNo ? controls.MenuYes.WasPressed : keyboard.IsKeyPressed(Keys.A));
         var hitMiddle = (clicked && AppMenuHost.ContainsInclusive(hits.SubmitRect, cursorPos))
-            || keyboard.IsKeyPressed(useYesNo ? Keys.N : Keys.C);
+            || (useYesNo ? controls.MenuNo.WasPressed : keyboard.IsKeyPressed(Keys.C));
         var hitRight = (clicked && AppMenuHost.ContainsInclusive(hits.WalkAwayRect, cursorPos))
             || keyboard.IsKeyPressed(useYesNo ? Keys.C : Keys.R);
 
@@ -142,19 +144,20 @@ public class LevelShopStandardHaggleFlow(
 
     private void UpdateConfirm(bool clicked, bool rightClick)
     {
+        var controls = menuHost.Controls;
         var keyboard = menuHost.Keyboard;
         var cursorPos = runtime.Data.Nav.CursorPos;
         ref readonly var hits = ref renderer.Hits.Haggle;
         ref readonly var flow = ref runtime.Data.HaggleFlow;
 
         var hitYes = (clicked && AppMenuHost.ContainsInclusive(hits.AcceptRect, cursorPos))
-            || keyboard.IsKeyPressed(Keys.Y)
-            || keyboard.IsKeyPressed(Keys.Enter);
+            || controls.MenuYes.WasPressed
+            || controls.MenuConfirm.WasPressed;
         var hitNo = (clicked && AppMenuHost.ContainsInclusive(hits.SubmitRect, cursorPos))
-            || keyboard.IsKeyPressed(Keys.N);
+            || controls.MenuNo.WasPressed;
         var hitCancel = (clicked && AppMenuHost.ContainsInclusive(hits.WalkAwayRect, cursorPos))
             || keyboard.IsKeyPressed(Keys.C)
-            || keyboard.IsKeyPressed(Keys.Escape)
+            || controls.MenuCancel.WasPressed
             || rightClick;
 
         if (hitYes)
@@ -177,12 +180,12 @@ public class LevelShopStandardHaggleFlow(
 
     private void UpdatePressKey(bool clicked, bool rightClick)
     {
-        var keyboard = menuHost.Keyboard;
+        var controls = menuHost.Controls;
 
         if (!clicked && !rightClick
-            && !keyboard.IsKeyPressed(Keys.Space)
-            && !keyboard.IsKeyPressed(Keys.Enter)
-            && !keyboard.IsKeyPressed(Keys.Escape))
+            && !controls.MenuAdvance.WasPressed
+            && !controls.MenuConfirm.WasPressed
+            && !controls.MenuCancel.WasPressed)
         {
             return;
         }

@@ -14,7 +14,7 @@ public class WorldCharCreationIdentityController(
     /// <summary>Handles the Generate-by-Quiz vs Select-from-List choice menu.</summary>
     public void UpdateChooseMode(bool clicked)
     {
-        if (host.Keyboard.IsKeyPressed(Keys.Escape))
+        if (host.Controls.MenuCancel.WasPressed)
         {
             wizardLifecycle.CancelToTitle();
             return;
@@ -51,7 +51,7 @@ public class WorldCharCreationIdentityController(
         var vis = Math.Max(1, layout.VisibleRows);
         var maxScroll = Math.Max(0, order.Count - vis);
 
-        if (host.Keyboard.IsKeyPressed(Keys.Escape))
+        if (host.Controls.MenuCancel.WasPressed)
         {
             transitions.TransitionStage(() =>
             {
@@ -68,7 +68,7 @@ public class WorldCharCreationIdentityController(
 
         ClampClassScrollToSelection(vis);
 
-        if (host.Keyboard.IsKeyPressed(Keys.Enter) && order.Count > 0)
+        if (host.Controls.MenuConfirm.WasPressed && order.Count > 0)
             ConfirmSelectedClass(order[runtime.Flow.SelectedClassRow]);
     }
 
@@ -95,14 +95,14 @@ public class WorldCharCreationIdentityController(
             CharCreationInputHelper.ResetCaretBlink(ref runtime.Edit);
         }
 
-        if (host.Keyboard.IsKeyPressed(Keys.Enter))
+        if (host.Keyboard.IsKeyPressed(Keys.Enter) || host.Keyboard.IsKeyPressed(Keys.KeypadEnter))
             TryCommitCharacterName();
     }
 
     /// <summary>Handles the Male / Female stacked selection menu.</summary>
     public void UpdateSelectGender(bool clicked)
     {
-        if (host.Keyboard.IsKeyPressed(Keys.Escape))
+        if (host.Controls.MenuCancel.WasPressed)
         {
             transitions.TransitionStage(() =>
             {
@@ -177,17 +177,21 @@ public class WorldCharCreationIdentityController(
 
     private void ApplyClassListKeyboard(int count, int vis)
     {
-        if (host.Keyboard.IsKeyPressedRepeated(Keys.Up) && runtime.Flow.SelectedClassRow > 0)
+        var controls = host.Controls;
+        var navStep = controls.MenuNavigate.DigitalStep.Y;
+        var pageStep = controls.MenuPage.DigitalStep;
+
+        if (navStep < 0 && runtime.Flow.SelectedClassRow > 0)
             runtime.Flow.SelectedClassRow--;
-        else if (host.Keyboard.IsKeyPressedRepeated(Keys.Down) && runtime.Flow.SelectedClassRow + 1 < count)
+        else if (navStep > 0 && runtime.Flow.SelectedClassRow + 1 < count)
             runtime.Flow.SelectedClassRow++;
-        else if (host.Keyboard.IsKeyPressedRepeated(Keys.PageUp))
+        else if (pageStep < 0)
             runtime.Flow.SelectedClassRow = Math.Max(0, runtime.Flow.SelectedClassRow - vis);
-        else if (host.Keyboard.IsKeyPressedRepeated(Keys.PageDown))
+        else if (pageStep > 0)
             runtime.Flow.SelectedClassRow = Math.Min(count - 1, runtime.Flow.SelectedClassRow + vis);
-        else if (host.Keyboard.IsKeyPressed(Keys.Home))
+        else if (controls.MenuHome.WasPressed)
             runtime.Flow.SelectedClassRow = 0;
-        else if (host.Keyboard.IsKeyPressed(Keys.End))
+        else if (controls.MenuEnd.WasPressed)
             runtime.Flow.SelectedClassRow = Math.Max(0, count - 1);
     }
 

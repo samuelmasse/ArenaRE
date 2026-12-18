@@ -4,8 +4,8 @@ namespace ArenaRE;
 [Level]
 public class LevelInputController(
     RootCanvas canvas,
-    RootKeyboard keyboard,
     RootMouse mouse,
+    AppControls controls,
     LevelPlayerMotor motor)
 {
     private const int SwingDragThresholdPx = 10;
@@ -199,45 +199,40 @@ public class LevelInputController(
         ref bool runningJump,
         ref bool interact)
     {
-        var ctrlHeld = keyboard.IsKeyDown(Keys.LeftControl) || keyboard.IsKeyDown(Keys.RightControl);
-        actions.ShiftHeld = keyboard.IsKeyDown(Keys.LeftShift) || keyboard.IsKeyDown(Keys.RightShift);
+        var ctrlHeld = controls.StrafeOn.IsDown;
+        actions.ShiftHeld = controls.RunModifier.IsDown;
         var keyMoveActive = false;
+        var moveForward = controls.MoveForward.Value;
 
-        if (keyboard.IsKeyDown(Keys.Up) || keyboard.IsKeyDown(Keys.Keypad8))
+        if (moveForward > 0f)
         {
-            forward += 1f;
+            forward += moveForward;
             keyMoveActive = true;
         }
-        else if (keyboard.IsKeyDown(Keys.Down) || keyboard.IsKeyDown(Keys.Keypad2))
+        else if (moveForward < 0f)
         {
-            forward -= 1f;
+            forward += moveForward;
             keyMoveActive = true;
         }
 
-        if (keyboard.IsKeyDown(Keys.Left) || keyboard.IsKeyDown(Keys.Keypad4))
-        {
-            if (ctrlHeld)
-                strafe -= 1f;
-            else turn -= 1f;
+        var turnVal = controls.Turn.Value;
 
-            keyMoveActive = true;
-        }
-        else if (keyboard.IsKeyDown(Keys.Right) || keyboard.IsKeyDown(Keys.Keypad6))
+        if (turnVal != 0f)
         {
             if (ctrlHeld)
-                strafe += 1f;
-            else turn += 1f;
+                strafe += turnVal;
+            else turn += turnVal;
 
             keyMoveActive = true;
         }
 
-        if (pointer.ActiveCursorRegion >= 0 && keyboard.IsKeyDown(Keys.J))
+        if (pointer.ActiveCursorRegion >= 0 && controls.Jump.IsDown)
         {
             jump = true;
             runningJump = actions.ShiftHeld;
         }
 
-        if (keyboard.IsKeyPressed(Keys.Space))
+        if (controls.Interact.WasPressed)
             interact = true;
 
         return keyMoveActive;
@@ -288,7 +283,7 @@ public class LevelInputController(
 
     private LevelUiAction PollHotkeysAndMouse(bool leftReleased, bool rightReleased, bool swingTriggered)
     {
-        var hotkey = LevelInputHotkeys.PollHotkeys(keyboard, actions.ShiftHeld);
+        var hotkey = LevelInputHotkeys.PollHotkeys(controls);
 
         if (hotkey != LevelUiAction.None)
             return hotkey;

@@ -6,6 +6,7 @@ public class AppDisplaySettingsActions(
     RootScreen screen,
     RootKeyboard keyboard,
     RootText text,
+    AppControls controls,
     AppRenderSettings renderSettings,
     AppAudio audio,
     AppScopeMount mount)
@@ -131,7 +132,7 @@ public class AppDisplaySettingsActions(
     public void StepFpsCap(bool foreground, int direction)
     {
         CancelEdit();
-        var shift = keyboard.IsKeyDown(Keys.LeftShift) || keyboard.IsKeyDown(Keys.RightShift);
+        var shift = controls.FineStep.IsDown;
         var delta = direction * (shift ? 10 : 1);
 
         if (foreground)
@@ -166,7 +167,7 @@ public class AppDisplaySettingsActions(
             return true;
         }
 
-        if (keyboard.IsKeyPressed(Keys.Enter))
+        if (keyboard.IsKeyPressed(Keys.Enter) || keyboard.IsKeyPressed(Keys.KeypadEnter))
         {
             CommitEdit();
             return false;

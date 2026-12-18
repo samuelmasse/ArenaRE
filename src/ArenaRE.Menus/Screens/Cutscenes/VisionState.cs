@@ -62,18 +62,17 @@ public class VisionState(
     {
         audio.StepAudio(delta);
 
-        if (!host.IsOverlayCapturingInput && host.Keyboard.IsKeyPressed(Keys.F6))
-            audio.ToggleMusicBackend();
-
         var fade = runtime.Buffers.Fade;
         fade.Update(delta);
 
         if (fade.IsFading || fade.IsFadingOut)
             return;
 
+        var controls = host.Controls;
+
         if (runtime.Flags.WaitingCancelKeyRelease)
         {
-            if (!host.Keyboard.IsKeyDown(Keys.Space) && !host.Keyboard.IsKeyDown(Keys.Enter))
+            if (!controls.MenuAdvance.IsDown && !controls.MenuConfirm.IsDown)
             {
                 runtime.Flags.WaitingCancelKeyRelease = false;
                 AdvanceSegment();
@@ -82,7 +81,7 @@ public class VisionState(
             return;
         }
 
-        if (!host.IsOverlayCapturingInput && host.Keyboard.IsKeyPressed(Keys.Escape))
+        if (!host.IsOverlayCapturingInput && controls.MenuCancel.WasPressed)
         {
             AdvanceSegment();
             return;
@@ -105,9 +104,11 @@ public class VisionState(
 
     private void HandlePlaybackInput()
     {
-        if (!host.IsOverlayCapturingInput && (host.Keyboard.IsKeyPressed(Keys.Space) || host.Keyboard.IsKeyPressed(Keys.Enter)))
+        var controls = host.Controls;
+
+        if (!host.IsOverlayCapturingInput && (controls.MenuAdvance.WasPressed || controls.MenuConfirm.WasPressed))
         {
-            if (host.Keyboard.IsKeyDown(Keys.Space) || host.Keyboard.IsKeyDown(Keys.Enter))
+            if (controls.MenuAdvance.IsDown || controls.MenuConfirm.IsDown)
                 runtime.Flags.WaitingCancelKeyRelease = true;
             else AdvanceSegment();
 

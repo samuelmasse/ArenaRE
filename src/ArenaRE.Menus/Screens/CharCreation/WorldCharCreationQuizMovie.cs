@@ -49,7 +49,7 @@ public class WorldCharCreationQuizMovie(
     /// <summary>Advances or skips the active archetype figure movie and post-answer glow hold.</summary>
     public void UpdateAnswerMovie(double delta, bool clicked)
     {
-        if (clicked || host.Keyboard.IsKeyPressed(Keys.Space) || host.Keyboard.IsKeyPressed(Keys.Enter))
+        if (clicked || host.Controls.MenuAdvance.WasPressed || host.Controls.MenuConfirm.WasPressed)
         {
             SkipQuizAnswerMovie(clicked);
             return;

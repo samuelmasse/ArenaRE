@@ -78,19 +78,20 @@ public class LevelPlayPalaceController(
     public void UpdateMainQuestPromptModal()
     {
         var rects = renderHelper.ModalRenderer.Hits.MainQuestYesNoRects;
+        var controls = menuHost.Controls;
         var keyboard = menuHost.Keyboard;
         var mouse = menuHost.Mouse;
-        var awaitingRelease = runtime.Core.CursorSave.AwaitingModalMouseRelease;
-        var clicked = !awaitingRelease && mouse.IsMainPressed();
+        var canClick = !runtime.Core.CursorSave.AwaitingModalMouseRelease && menuHost.CanAcceptRawClick;
+        var clicked = canClick && mouse.IsMainPressed();
         var cursor = render.Input.CursorPosition;
 
-        var chooseYes = keyboard.IsKeyPressed(Keys.Y)
+        var chooseYes = controls.MenuYes.WasPressed
             || keyboard.IsKeyPressed(Keys.D1)
             || (clicked && rects.Length >= 1 && AppMenuHost.ContainsInclusive(rects[0], cursor));
-        var chooseNo = keyboard.IsKeyPressed(Keys.N)
+        var chooseNo = controls.MenuNo.WasPressed
             || keyboard.IsKeyPressed(Keys.D2)
-            || keyboard.IsKeyPressed(Keys.Escape)
-            || (!awaitingRelease && mouse.IsSecondaryPressed())
+            || controls.MenuCancel.WasPressed
+            || (canClick && mouse.IsSecondaryPressed())
             || (clicked && rects.Length >= 2 && AppMenuHost.ContainsInclusive(rects[1], cursor));
 
         if (!chooseYes && !chooseNo)

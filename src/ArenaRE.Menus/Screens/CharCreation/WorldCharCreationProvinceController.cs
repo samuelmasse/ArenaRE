@@ -35,7 +35,7 @@ public class WorldCharCreationProvinceController(
             return;
         }
 
-        if (host.Keyboard.IsKeyPressed(Keys.Escape))
+        if (host.Controls.MenuCancel.WasPressed)
         {
             transitions.TransitionStage(() =>
             {
@@ -62,16 +62,18 @@ public class WorldCharCreationProvinceController(
     /// <summary>Updates the 4-step province acceptance bio, lore, class trait, and blessing sequence.</summary>
     public void UpdateRaceBio(bool clicked)
     {
-        if (host.Keyboard.IsKeyPressed(Keys.Escape) || host.Mouse.IsSecondaryPressed())
+        var controls = host.Controls;
+
+        if (controls.MenuCancel.WasPressed || (host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed()))
         {
             StepRaceBioBackward();
             return;
         }
 
         if (!clicked
-            && !host.Keyboard.IsKeyPressed(Keys.Enter)
-            && !host.Keyboard.IsKeyPressed(Keys.Space)
-            && !host.Keyboard.IsKeyPressed(Keys.Y))
+            && !controls.MenuConfirm.WasPressed
+            && !controls.MenuAdvance.WasPressed
+            && !controls.MenuYes.WasPressed)
             return;
 
         if (clicked)
@@ -97,10 +99,12 @@ public class WorldCharCreationProvinceController(
 
     private void UpdateProvinceUnroll(double delta, bool clicked)
     {
+        var controls = host.Controls;
+
         if (clicked
-            || host.Keyboard.IsKeyPressed(Keys.Enter)
-            || host.Keyboard.IsKeyPressed(Keys.Space)
-            || host.Keyboard.IsKeyPressed(Keys.Escape))
+            || controls.MenuConfirm.WasPressed
+            || controls.MenuAdvance.WasPressed
+            || controls.MenuCancel.WasPressed)
         {
             if (clicked)
                 runtime.Flow.AwaitingMouseRelease = true;
@@ -130,7 +134,9 @@ public class WorldCharCreationProvinceController(
 
     private void UpdateProvinceIntro(bool clicked)
     {
-        if (!clicked && !host.Keyboard.IsKeyPressed(Keys.Enter) && !host.Keyboard.IsKeyPressed(Keys.Space))
+        var controls = host.Controls;
+
+        if (!clicked && !controls.MenuConfirm.WasPressed && !controls.MenuAdvance.WasPressed)
             return;
 
         if (clicked)
@@ -160,14 +166,15 @@ public class WorldCharCreationProvinceController(
 
     private void UpdateProvinceConfirm(bool clicked)
     {
+        var controls = host.Controls;
         var keys = content.Catalog.Tables.Domains.UiScreens.CharCreation.Menus.Confirm.Keys;
         var rects = renderer.LastMenuRects;
         var yesClicked = clicked && rects.Length > 0 && AppMenuHost.ContainsInclusive(rects[0], runtime.Flow.CursorPos);
         var noClicked = clicked && rects.Length > 1 && AppMenuHost.ContainsInclusive(rects[1], runtime.Flow.CursorPos);
 
         if (CharCreationInputHelper.IsCharHotkeyPressed(host.Keyboard, keys[1])
-            || host.Keyboard.IsKeyPressed(Keys.Escape)
-            || host.Mouse.IsSecondaryPressed()
+            || controls.MenuCancel.WasPressed
+            || (host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed())
             || noClicked)
         {
             if (clicked)
@@ -178,8 +185,8 @@ public class WorldCharCreationProvinceController(
         }
 
         if (CharCreationInputHelper.IsCharHotkeyPressed(host.Keyboard, keys[0])
-            || host.Keyboard.IsKeyPressed(Keys.Enter)
-            || host.Keyboard.IsKeyPressed(Keys.Space)
+            || controls.MenuConfirm.WasPressed
+            || controls.MenuAdvance.WasPressed
             || yesClicked)
         {
             if (clicked)

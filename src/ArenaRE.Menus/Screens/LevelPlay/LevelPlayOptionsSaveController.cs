@@ -17,13 +17,16 @@ public class LevelPlayOptionsSaveController(
     /// <summary>Polls button clicks, sliders, and hotkeys on the <c>OP.IMG</c> Options modal.</summary>
     public void UpdateOptionsModal()
     {
-        var keyboard = renderHelper.MenuHost.Keyboard;
-        var mouse = renderHelper.MenuHost.Mouse;
+        var menuHost = renderHelper.MenuHost;
+        var keyboard = menuHost.Keyboard;
+        var controls = menuHost.Controls;
+        var mouse = menuHost.Mouse;
         var cursor = renderHelper.RenderHub.Input.CursorPosition;
-        var clicked = mouse.IsMainPressed();
+        var clicked = menuHost.CanAcceptRawClick && mouse.IsMainPressed();
+        var rightClicked = menuHost.CanAcceptRawClick && mouse.IsSecondaryPressed();
 
-        if (keyboard.IsKeyPressed(Keys.Escape)
-            || mouse.IsSecondaryPressed()
+        if (controls.MenuCancel.WasPressed
+            || rightClicked
             || (clicked && AppMenuHost.ContainsInclusive(LevelPlayModalLayout.OptResumeRect, cursor)))
         {
             runtime.Core.Selection.Modal = ActivePlayModal.None;
@@ -60,36 +63,38 @@ public class LevelPlayOptionsSaveController(
             return;
         }
 
-        UpdateOptionsSlidersAndAudio(keyboard, clicked, mouse.IsMainDown(), cursor);
+        UpdateOptionsSlidersAndAudio(clicked, menuHost.CanAcceptRawClick && mouse.IsMainDown(), cursor);
     }
 
     /// <summary>Polls Yes/No confirmation on the Exit to DOS modal.</summary>
     public void UpdateQuitConfirmModal()
     {
-        var keyboard = renderHelper.MenuHost.Keyboard;
-        var mouse = renderHelper.MenuHost.Mouse;
+        var menuHost = renderHelper.MenuHost;
+        var controls = menuHost.Controls;
+        var mouse = menuHost.Mouse;
         var cursor = renderHelper.RenderHub.Input.CursorPosition;
-        var clicked = mouse.IsMainPressed();
+        var clicked = menuHost.CanAcceptRawClick && mouse.IsMainPressed();
+        var rightClicked = menuHost.CanAcceptRawClick && mouse.IsSecondaryPressed();
         var rects = renderHelper.ModalRenderer.Hits.QuitConfirmRects;
 
-        if (keyboard.IsKeyPressed(Keys.Y)
-            || keyboard.IsKeyPressed(Keys.Enter)
+        if (controls.MenuYes.WasPressed
+            || controls.MenuConfirm.WasPressed
             || (clicked && rects.Length >= 1 && AppMenuHost.ContainsInclusive(rects[0], cursor)))
         {
             renderHelper.FadeTo(screen.Close, ClassicPaletteFade.DefaultFadeInSteps, 0);
             return;
         }
 
-        if (keyboard.IsKeyPressed(Keys.N)
-            || keyboard.IsKeyPressed(Keys.Escape)
-            || mouse.IsSecondaryPressed()
+        if (controls.MenuNo.WasPressed
+            || controls.MenuCancel.WasPressed
+            || rightClicked
             || (clicked && rects.Length >= 2 && AppMenuHost.ContainsInclusive(rects[1], cursor)))
         {
             renderHelper.OpenModal(ActivePlayModal.Options);
         }
     }
 
-    private void UpdateOptionsSlidersAndAudio(RootKeyboard keyboard, bool clicked, bool held, Vec2i cursor)
+    private void UpdateOptionsSlidersAndAudio(bool clicked, bool held, Vec2i cursor)
     {
         if (clicked && AppMenuHost.ContainsInclusive(LevelPlayModalLayout.OptSoundUpRect, cursor))
         {
@@ -117,10 +122,6 @@ public class LevelPlayOptionsSaveController(
                 LevelClassic3DRenderer.MaxDetailRings);
             renderHelper.RenderHub.Renderer3D.DetailRings = rings;
             renderHelper.SyncAudioDetailFromRings(audio);
-        }
-        else if (keyboard.IsKeyPressed(Keys.F6))
-        {
-            audio.ToggleMusicBackend();
         }
     }
 

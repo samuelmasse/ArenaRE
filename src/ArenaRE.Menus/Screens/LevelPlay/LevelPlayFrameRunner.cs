@@ -55,16 +55,16 @@ public class LevelPlayFrameRunner(
         if (!sim.ClockAndRest.IsResting)
             return;
 
-        var keyboard = renderHelper.MenuHost.Keyboard;
+        var controls = renderHelper.MenuHost.Controls;
         var mouse = renderHelper.MenuHost.Mouse;
 
-        if (keyboard.IsKeyPressed(Keys.R))
+        if (controls.MenuRescan.WasPressed)
         {
             runtime.Modal.RestState.ActiveFieldRestInterruptRequested = true;
             runtime.Core.LatchedInput.PendingUiActionLatched = LevelUiAction.CampRest;
         }
-        else if (keyboard.IsKeyPressed(Keys.Space)
-            || keyboard.IsKeyPressed(Keys.Escape)
+        else if (controls.MenuAdvance.WasPressed
+            || controls.MenuCancel.WasPressed
             || (renderHelper.MenuHost.CanAcceptRawClick && (mouse.IsMainPressed() || mouse.IsSecondaryPressed())))
         {
             runtime.Modal.RestState.ActiveFieldRestInterruptRequested = true;

@@ -45,7 +45,7 @@ public class LogbookState(
 
         var secondaryClick = host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed();
 
-        if (host.Keyboard.IsKeyPressed(Keys.Escape) || host.Keyboard.IsKeyPressed(Keys.L) || secondaryClick)
+        if (host.Controls.MenuCancel.WasPressed || host.Controls.MenuCloseLogbook.WasPressed || secondaryClick)
         {
             fade.StartFadeOut(lifecycle.ResumeCurrentLevel, 1, ClassicPaletteFade.FastFadeRetraces);
             return;
@@ -91,21 +91,19 @@ public class LogbookState(
 
     private void UpdateKeyboardPaging(int maxPage)
     {
-        var pageForward = host.Keyboard.IsKeyPressedRepeated(Keys.PageDown)
-            || host.Keyboard.IsKeyPressedRepeated(Keys.Down)
-            || host.Keyboard.IsKeyPressedRepeated(Keys.Right)
-            || host.Keyboard.IsKeyPressed(Keys.Space);
-        var pageBackward = host.Keyboard.IsKeyPressedRepeated(Keys.PageUp)
-            || host.Keyboard.IsKeyPressedRepeated(Keys.Up)
-            || host.Keyboard.IsKeyPressedRepeated(Keys.Left);
+        var controls = host.Controls;
+        var nav = controls.MenuNavigate.DigitalStep;
+        var pageStep = controls.MenuPage.DigitalStep;
+        var pageForward = pageStep > 0 || nav.Y > 0 || nav.X > 0 || controls.MenuAdvance.WasPressed;
+        var pageBackward = pageStep < 0 || nav.Y < 0 || nav.X < 0;
 
         if (pageForward && pageIndex < maxPage)
             pageIndex++;
         else if (pageBackward && pageIndex > 0)
             pageIndex--;
-        else if (host.Keyboard.IsKeyPressed(Keys.Home))
+        else if (controls.MenuHome.WasPressed)
             pageIndex = 0;
-        else if (host.Keyboard.IsKeyPressed(Keys.End))
+        else if (controls.MenuEnd.WasPressed)
             pageIndex = maxPage;
     }
 }

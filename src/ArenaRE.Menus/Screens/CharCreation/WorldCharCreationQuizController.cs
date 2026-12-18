@@ -34,7 +34,7 @@ public class WorldCharCreationQuizController(
             return;
         }
 
-        if (host.Keyboard.IsKeyPressed(Keys.Escape))
+        if (host.Controls.MenuCancel.WasPressed)
         {
             transitions.TransitionStage(() =>
             {
@@ -63,7 +63,9 @@ public class WorldCharCreationQuizController(
 
     private void UpdateQuizIntro(bool clicked)
     {
-        if (host.Keyboard.IsKeyPressed(Keys.Escape))
+        var controls = host.Controls;
+
+        if (controls.MenuCancel.WasPressed)
         {
             transitions.TransitionStage(() =>
             {
@@ -73,7 +75,7 @@ public class WorldCharCreationQuizController(
             return;
         }
 
-        if (!clicked && !host.Keyboard.IsKeyPressed(Keys.Enter) && !host.Keyboard.IsKeyPressed(Keys.Space))
+        if (!clicked && !controls.MenuConfirm.WasPressed && !controls.MenuAdvance.WasPressed)
             return;
 
         if (clicked)
@@ -148,9 +150,11 @@ public class WorldCharCreationQuizController(
         }
         else runtime.Quiz.RollerTimer = 0.0;
 
-        if (host.Keyboard.IsKeyPressedRepeated(Keys.PageUp))
+        var pageStep = host.Controls.MenuPage.DigitalStep;
+
+        if (pageStep < 0)
             ScrollQuizByPixels(-24, maxPixelY);
-        else if (host.Keyboard.IsKeyPressedRepeated(Keys.PageDown))
+        else if (pageStep > 0)
             ScrollQuizByPixels(24, maxPixelY);
 
         var wheelY = host.Mouse.Wheel.Y;
@@ -163,14 +167,15 @@ public class WorldCharCreationQuizController(
 
     private int GetRollerScrollDirection()
     {
-        var mainDown = host.Mouse.IsMainDown();
+        var mainDown = host.CanAcceptRawClick && host.Mouse.IsMainDown();
+        var navY = host.Controls.MenuNavigate.Value.Y;
 
         if ((mainDown && AppMenuHost.ContainsInclusive(CharCreationLayout.QuizTopRollerRect, runtime.Flow.CursorPos))
-            || host.Keyboard.IsKeyDown(Keys.Up))
+            || navY < -0.5f)
             return -1;
 
         if ((mainDown && AppMenuHost.ContainsInclusive(CharCreationLayout.QuizBottomRollerRect, runtime.Flow.CursorPos))
-            || host.Keyboard.IsKeyDown(Keys.Down))
+            || navY > 0.5f)
             return 1;
 
         return 0;
@@ -191,13 +196,14 @@ public class WorldCharCreationQuizController(
 
     private void UpdateQuizConfirmClass(bool clicked)
     {
+        var controls = host.Controls;
         var keys = content.Catalog.Tables.Domains.UiScreens.CharCreation.Menus.Confirm.Keys;
         var rects = renderer.LastMenuRects;
         var yesClicked = clicked && rects.Length > 0 && AppMenuHost.ContainsInclusive(rects[0], runtime.Flow.CursorPos);
         var noClicked = clicked && rects.Length > 1 && AppMenuHost.ContainsInclusive(rects[1], runtime.Flow.CursorPos);
 
         if (CharCreationInputHelper.IsCharHotkeyPressed(host.Keyboard, keys[0])
-            || host.Keyboard.IsKeyPressed(Keys.Enter)
+            || controls.MenuConfirm.WasPressed
             || yesClicked)
         {
             if (clicked)
@@ -214,8 +220,8 @@ public class WorldCharCreationQuizController(
         }
 
         if (CharCreationInputHelper.IsCharHotkeyPressed(host.Keyboard, keys[1])
-            || host.Keyboard.IsKeyPressed(Keys.Escape)
-            || host.Mouse.IsSecondaryPressed()
+            || controls.MenuCancel.WasPressed
+            || (host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed())
             || noClicked)
         {
             if (clicked)

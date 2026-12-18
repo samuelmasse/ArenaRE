@@ -6,7 +6,6 @@ namespace ArenaRE;
 /// </summary>
 [Level]
 public class ShopServiceState(
-    AppAudio audio,
     AppMenuHost menuHost,
     LevelShopRuntime runtime,
     LevelShopContextLoader contextLoader,
@@ -17,7 +16,7 @@ public class ShopServiceState(
 {
     /// <inheritdoc />
     public bool IsTextEntryActive =>
-        runtime.Data.Nav.ActiveOverlay == ShopOverlayKind.Haggle
+        (runtime.Data.Nav.ActiveOverlay == ShopOverlayKind.Haggle && haggleController.IsTextEntryActive)
         || runtime.Data.Nav.ActiveOverlay == ShopOverlayKind.NumericInput
         || (runtime.Data.Nav.ActiveOverlay == ShopOverlayKind.Spellmaker && runtime.Submodals.SpellmakerEditor.EditingName);
 
@@ -43,9 +42,6 @@ public class ShopServiceState(
     {
         if (menuHost.IsOverlayCapturingInput)
             return;
-
-        if (menuHost.Keyboard.IsKeyPressed(Keys.F6))
-            audio.ToggleMusicBackend();
 
         runtime.Data.Nav.CursorPos = menuHost.CursorPosition;
 

@@ -28,13 +28,15 @@ public class LevelShopSpellPreviewController(
     /// <summary>Polls Back, Exit, and Buy inputs on the active <c>BUYSPELL.IMG</c> preview screen.</summary>
     public void UpdateSpellPreviewOverlay()
     {
+        var controls = menuHost.Controls;
         var keyboard = menuHost.Keyboard;
         var mouse = menuHost.Mouse;
+        var canClick = menuHost.CanAcceptRawClick;
         var cursorPos = runtime.Data.Nav.CursorPos;
-        var clicked = mouse.IsMainPressed();
+        var clicked = canClick && mouse.IsMainPressed();
 
-        if (keyboard.IsKeyPressed(Keys.Escape)
-            || mouse.IsSecondaryPressed()
+        if (controls.MenuCancel.WasPressed
+            || (canClick && mouse.IsSecondaryPressed())
             || (clicked && AppMenuHost.ContainsInclusive(ShopServiceLayout.PreviewBackRect, cursorPos)))
         {
             spellmakerTransitions.StartSpellPreviewExit(() =>
@@ -56,7 +58,7 @@ public class LevelShopSpellPreviewController(
         }
 
         if (keyboard.IsKeyPressed(Keys.B)
-            || keyboard.IsKeyPressed(Keys.Enter)
+            || controls.MenuConfirm.WasPressed
             || (clicked && AppMenuHost.ContainsInclusive(ShopServiceLayout.PreviewBuyRect, cursorPos)))
         {
             BeginPurchasePreviewedSpell();

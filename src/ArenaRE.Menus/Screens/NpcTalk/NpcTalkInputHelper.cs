@@ -15,12 +15,14 @@ internal static class NpcTalkInputHelper
             return -1;
 
         var chosen = -1;
+        var controls = host.Controls;
+        var stepY = controls.MenuNavigate.DigitalStep.Y;
 
-        if (host.Keyboard.IsKeyPressed(Keys.Up))
+        if (stepY < 0)
             menu.SelectedMenuIndex = (menu.SelectedMenuIndex + optionCount - 1) % optionCount;
-        else if (host.Keyboard.IsKeyPressed(Keys.Down))
+        else if (stepY > 0)
             menu.SelectedMenuIndex = (menu.SelectedMenuIndex + 1) % optionCount;
-        else if (host.Keyboard.IsKeyPressed(Keys.Enter) || host.Keyboard.IsKeyPressed(Keys.Space))
+        else if (controls.MenuConfirm.WasPressed || controls.MenuAdvance.WasPressed)
             chosen = menu.SelectedMenuIndex;
         else
         {
@@ -60,15 +62,17 @@ internal static class NpcTalkInputHelper
         int itemCount)
     {
         var vis = Math.Max(1, layout.VisibleRows);
+        var controls = host.Controls;
+        var stepY = controls.MenuNavigate.DigitalStep.Y;
 
-        if (host.Keyboard.IsKeyPressedRepeated(Keys.Up) && menu.ListSelected > 0)
+        if (stepY < 0 && menu.ListSelected > 0)
         {
             menu.ListSelected--;
 
             if (menu.ListSelected < menu.ListScroll)
                 menu.ListScroll = menu.ListSelected;
         }
-        else if (host.Keyboard.IsKeyPressedRepeated(Keys.Down) && menu.ListSelected + 1 < itemCount)
+        else if (stepY > 0 && menu.ListSelected + 1 < itemCount)
         {
             menu.ListSelected++;
 
@@ -76,10 +80,10 @@ internal static class NpcTalkInputHelper
                 menu.ListScroll = menu.ListSelected - vis + 1;
         }
 
-        if (host.Keyboard.IsKeyPressed(Keys.Enter) || host.Keyboard.IsKeyPressed(Keys.Space))
+        if (controls.MenuConfirm.WasPressed || controls.MenuAdvance.WasPressed)
             return Math.Clamp(menu.ListSelected, 0, itemCount - 1);
 
-        if (host.Mouse.IsMainPressed())
+        if (host.CanAcceptRawClick && host.Mouse.IsMainPressed())
             return HandleScrollableListClick(ref menu, layout, itemCount, vis);
 
         return -1;

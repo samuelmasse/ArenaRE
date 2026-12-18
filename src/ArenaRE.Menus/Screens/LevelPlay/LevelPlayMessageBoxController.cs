@@ -102,7 +102,7 @@ public class LevelPlayMessageBoxController(
     public void UpdateModalDissolve(double delta)
     {
         var mouse = menuHost.Mouse;
-        var keyboard = menuHost.Keyboard;
+        var controls = menuHost.Controls;
         ref var cs = ref runtime.Core.CursorSave;
 
         if (cs.AwaitingModalMouseRelease && !mouse.IsMainDown() && !mouse.IsSecondaryDown())
@@ -113,7 +113,7 @@ public class LevelPlayMessageBoxController(
             && !cs.AwaitingModalMouseRelease
             && (mouse.IsMainPressed() || mouse.IsSecondaryPressed());
         var skipPressed = mouseSkip
-            || (canKey && (keyboard.IsKeyPressed(Keys.Space) || keyboard.IsKeyPressed(Keys.Enter) || keyboard.IsKeyPressed(Keys.Escape)));
+            || (canKey && (controls.MenuAdvance.WasPressed || controls.MenuConfirm.WasPressed || controls.MenuCancel.WasPressed));
 
         bool done;
 
@@ -140,7 +140,7 @@ public class LevelPlayMessageBoxController(
     /// <summary>Polls dismissal input while <see cref="ActivePlayModal.MessageBox"/> is open.</summary>
     public void UpdateMessageBoxInput()
     {
-        var keyboard = menuHost.Keyboard;
+        var controls = menuHost.Controls;
         var mouse = menuHost.Mouse;
         ref var cs = ref runtime.Core.CursorSave;
 
@@ -148,9 +148,9 @@ public class LevelPlayMessageBoxController(
             && !cs.AwaitingModalMouseRelease
             && (mouse.IsMainPressed() || mouse.IsSecondaryPressed());
 
-        if (!keyboard.IsKeyPressed(Keys.Escape)
-            && !keyboard.IsKeyPressed(Keys.Space)
-            && !keyboard.IsKeyPressed(Keys.Enter)
+        if (!controls.MenuCancel.WasPressed
+            && !controls.MenuAdvance.WasPressed
+            && !controls.MenuConfirm.WasPressed
             && !mouseDismiss)
         {
             return;

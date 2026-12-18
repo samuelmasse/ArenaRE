@@ -17,11 +17,11 @@ public class LevelShopModalController(
     /// <summary>Polls the stacked building service menu overlay.</summary>
     public void UpdateMenuOverlay()
     {
-        var keyboard = menuHost.Keyboard;
-        var mouse = menuHost.Mouse;
+        var controls = menuHost.Controls;
+        var canClick = menuHost.CanAcceptRawClick;
         ref readonly var nav = ref runtime.Data.Nav;
 
-        if (keyboard.IsKeyPressed(Keys.Escape) || mouse.IsSecondaryPressed())
+        if (controls.MenuCancel.WasPressed || (canClick && menuHost.Mouse.IsSecondaryPressed()))
         {
             if (nav.ActiveMenuPage != ShopMenuPage.Root)
             {
@@ -35,8 +35,7 @@ public class LevelShopModalController(
 
         var (_, options) = menuListBuilder.BuildCurrentMenu();
         var chosen = ShopInputHelper.PollStackedMenuSelection(
-            keyboard,
-            mouse,
+            menuHost,
             renderer.Hits.MenuRects,
             nav.CursorPos,
             options.Count);
@@ -51,11 +50,10 @@ public class LevelShopModalController(
     /// <summary>Polls the active scrollable stock, inventory, room, drink, or cure list overlay.</summary>
     public void UpdateListOverlay()
     {
-        var keyboard = menuHost.Keyboard;
-        var mouse = menuHost.Mouse;
+        var controls = menuHost.Controls;
         ref var nav = ref runtime.Data.Nav;
 
-        if (keyboard.IsKeyPressed(Keys.Escape) || mouse.IsSecondaryPressed())
+        if (controls.MenuCancel.WasPressed || (menuHost.CanAcceptRawClick && menuHost.Mouse.IsSecondaryPressed()))
         {
             if (nav.ActiveListPurpose is ShopListPurpose.GuildBuySpells
                 or ShopListPurpose.GuildBuyPotions
@@ -70,8 +68,7 @@ public class LevelShopModalController(
 
         var (_, _, items) = menuListBuilder.BuildActiveListData();
         var chosen = ShopInputHelper.PollListWindowSelection(
-            keyboard,
-            mouse,
+            menuHost,
             in renderer.Hits.ListLayout,
             nav.CursorPos,
             items.Count,
@@ -90,13 +87,14 @@ public class LevelShopModalController(
     {
         var keyboard = menuHost.Keyboard;
         var mouse = menuHost.Mouse;
-        var clicked = mouse.IsMainPressed();
+        var canClick = menuHost.CanAcceptRawClick;
+        var clicked = canClick && mouse.IsMainPressed();
         ref readonly var num = ref runtime.Submodals.Numeric;
         ref readonly var modalHits = ref renderer.Hits.Modals;
         var cursorPos = runtime.Data.Nav.CursorPos;
 
         if (keyboard.IsKeyPressed(Keys.Escape)
-            || mouse.IsSecondaryPressed()
+            || (canClick && mouse.IsSecondaryPressed())
             || (!num.IsDosMenuScrnPrompt && clicked && AppMenuHost.ContainsInclusive(modalHits.InputCancelRect, cursorPos)))
         {
             runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.None;
@@ -116,34 +114,36 @@ public class LevelShopModalController(
     /// <summary>Polls the active Yes/No (or 3-choice) confirmation modal.</summary>
     public void UpdateYesNoOverlay()
     {
-        var keyboard = menuHost.Keyboard;
+        var controls = menuHost.Controls;
         var mouse = menuHost.Mouse;
-        var clicked = mouse.IsMainPressed();
+        var canClick = menuHost.CanAcceptRawClick;
+        var clicked = canClick && mouse.IsMainPressed();
+        var secondary = canClick && mouse.IsSecondaryPressed();
         ref readonly var yn = ref runtime.Submodals.YesNo;
         ref readonly var modalHits = ref renderer.Hits.Modals;
         var cursorPos = runtime.Data.Nav.CursorPos;
         var choice = -1;
 
-        if (keyboard.IsKeyPressed(Keys.Y)
-            || keyboard.IsKeyPressed(Keys.Enter)
+        if (controls.MenuYes.WasPressed
+            || controls.MenuConfirm.WasPressed
             || (clicked && AppMenuHost.ContainsInclusive(modalHits.YesRect, cursorPos)))
         {
             choice = 0;
         }
-        else if (keyboard.IsKeyPressed(Keys.N)
+        else if (controls.MenuNo.WasPressed
             || (clicked && AppMenuHost.ContainsInclusive(modalHits.NoRect, cursorPos)))
         {
             choice = 1;
         }
         else if (!string.IsNullOrWhiteSpace(yn.ThirdLabel)
-            && (keyboard.IsKeyPressed(Keys.L)
-                || keyboard.IsKeyPressed(Keys.Escape)
-                || mouse.IsSecondaryPressed()
+            && (controls.MenuCloseLogbook.WasPressed
+                || controls.MenuCancel.WasPressed
+                || secondary
                 || (clicked && AppMenuHost.ContainsInclusive(modalHits.ThirdRect, cursorPos))))
         {
             choice = 2;
         }
-        else if (keyboard.IsKeyPressed(Keys.Escape) || mouse.IsSecondaryPressed())
+        else if (controls.MenuCancel.WasPressed || secondary)
         {
             choice = 1;
         }
@@ -160,15 +160,14 @@ public class LevelShopModalController(
     /// <summary>Polls dismiss input for a centered shop marble message box.</summary>
     public void UpdateMessageBoxOverlay()
     {
-        var keyboard = menuHost.Keyboard;
+        var controls = menuHost.Controls;
         var mouse = menuHost.Mouse;
+        var mouseDismiss = menuHost.CanAcceptRawClick && (mouse.IsMainPressed() || mouse.IsSecondaryPressed());
 
-        if (!keyboard.IsKeyPressed(Keys.Space)
-            && !keyboard.IsKeyPressed(Keys.Enter)
-            && !keyboard.IsKeyPressed(Keys.KeypadEnter)
-            && !keyboard.IsKeyPressed(Keys.Escape)
-            && !mouse.IsMainPressed()
-            && !mouse.IsSecondaryPressed())
+        if (!controls.MenuAdvance.WasPressed
+            && !controls.MenuConfirm.WasPressed
+            && !controls.MenuCancel.WasPressed
+            && !mouseDismiss)
         {
             return;
         }

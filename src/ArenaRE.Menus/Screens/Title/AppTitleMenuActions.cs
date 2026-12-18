@@ -19,9 +19,6 @@ public class AppTitleMenuActions(
             : "Entered ArenaRE Title Menu.");
     }
 
-    /// <summary>Toggles the active music synthesizer backend.</summary>
-    public void ToggleMusicBackend() => audio.ToggleMusicBackend();
-
     /// <summary>Logs the selected title menu action before exit fade begins.</summary>
     public void LogSelection(MainMenuAction action) => log.Info($"Title Menu action selected: {action}");
 

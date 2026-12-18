@@ -21,6 +21,9 @@ public class AppMenuHost(
     /// <summary>Gets the mouse input reader.</summary>
     public RootMouse Mouse => input.Mouse;
 
+    /// <summary>Gets the centralized ArenaRE action bindings and prompt formatter.</summary>
+    public AppControls Controls => input.Controls;
+
     /// <summary>Gets the cached asset loader.</summary>
     public AppAssetCache Assets => assets;
 

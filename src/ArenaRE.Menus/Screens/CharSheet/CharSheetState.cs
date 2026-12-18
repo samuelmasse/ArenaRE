@@ -91,11 +91,12 @@ public class CharSheetState(
 
         if (!string.IsNullOrEmpty(runtime.Modal.ModalMessage))
         {
+            var controls = host.Controls;
             var dismissed = clicked
                 || rightClicked
-                || host.Keyboard.IsKeyPressed(Keys.Escape)
-                || host.Keyboard.IsKeyPressed(Keys.Enter)
-                || host.Keyboard.IsKeyPressed(Keys.Space);
+                || controls.MenuCancel.WasPressed
+                || controls.MenuConfirm.WasPressed
+                || controls.MenuAdvance.WasPressed;
 
             if (dismissed)
                 runtime.Modal.ModalMessage = null;
@@ -172,8 +173,9 @@ public class CharSheetState(
             return;
         }
 
-        var closePressed = host.Keyboard.IsKeyPressed(Keys.Escape)
-            || host.Keyboard.IsKeyPressed(Keys.Tab)
+        var controls = host.Controls;
+        var closePressed = controls.MenuCancel.WasPressed
+            || controls.MenuTab.WasPressed
             || rightClicked
             || (clicked && AppMenuHost.ContainsInclusive(CharSheetLayout.P1DoneRect, runtime.CursorPos));
 
@@ -207,14 +209,17 @@ public class CharSheetState(
     private void UpdateLevelUpControls(bool clicked)
     {
         ref var page = ref runtime.Page;
+        var controls = host.Controls;
+        var nav = controls.MenuNavigate.DigitalStep;
+        var adj = controls.MenuAdjust.DigitalStep;
 
-        if (host.Keyboard.IsKeyPressedRepeated(Keys.Up) && page.SelectedAttr > 0)
+        if (nav.Y < 0 && page.SelectedAttr > 0)
             page.SelectedAttr--;
-        else if (host.Keyboard.IsKeyPressedRepeated(Keys.Down) && page.SelectedAttr < WorldPlayer.AttributeCount - 1)
+        else if (nav.Y > 0 && page.SelectedAttr < WorldPlayer.AttributeCount - 1)
             page.SelectedAttr++;
-        else if (host.Keyboard.IsKeyPressedRepeated(Keys.Right) || host.Keyboard.IsKeyPressedRepeated(Keys.Equal))
+        else if (nav.X > 0 || adj > 0)
             levelUp.TrySpendPoint(page.SelectedAttr);
-        else if (host.Keyboard.IsKeyPressedRepeated(Keys.Left) || host.Keyboard.IsKeyPressedRepeated(Keys.Minus))
+        else if (nav.X < 0 || adj < 0)
             levelUp.TryUndoPoint(page.SelectedAttr);
 
         if (!clicked)

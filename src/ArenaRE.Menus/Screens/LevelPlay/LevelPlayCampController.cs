@@ -29,10 +29,13 @@ public class LevelPlayCampController(
     /// <summary>Polls the Camp Options menu (Rest for a while / Rest until healed).</summary>
     public void UpdateCampModal()
     {
-        var keyboard = renderHelper.MenuHost.Keyboard;
-        var mouse = renderHelper.MenuHost.Mouse;
+        var host = renderHelper.MenuHost;
+        var controls = host.Controls;
+        var keyboard = host.Keyboard;
+        var mouse = host.Mouse;
+        var canClick = host.CanAcceptRawClick;
 
-        if (keyboard.IsKeyPressed(Keys.Escape) || mouse.IsSecondaryPressed())
+        if (controls.MenuCancel.WasPressed || (canClick && mouse.IsSecondaryPressed()))
         {
             messageBox.DissolveCampMenuOut(null);
             return;
@@ -40,7 +43,7 @@ public class LevelPlayCampController(
 
         var rects = renderHelper.ModalRenderer.Hits.CampRects;
         var cursor = renderHelper.RenderHub.Input.CursorPosition;
-        var clicked = mouse.IsMainPressed();
+        var clicked = canClick && mouse.IsMainPressed();
 
         if (keyboard.IsKeyPressed(Keys.D1)
             || keyboard.IsKeyPressed(Keys.C)
@@ -56,7 +59,7 @@ public class LevelPlayCampController(
 
         if (keyboard.IsKeyPressed(Keys.D2)
             || keyboard.IsKeyPressed(Keys.U)
-            || keyboard.IsKeyPressed(Keys.Enter)
+            || controls.MenuConfirm.WasPressed
             || (clicked && rects.Length >= 2 && AppMenuHost.ContainsInclusive(rects[1], cursor)))
         {
             messageBox.DissolveCampMenuOut(BeginRestUntilHealed);
@@ -66,7 +69,7 @@ public class LevelPlayCampController(
     /// <summary>Polls the inline numeric camp hours prompt.</summary>
     public void UpdateCampHoursPromptModal()
     {
-        if (renderHelper.MenuHost.Mouse.IsSecondaryPressed())
+        if (renderHelper.MenuHost.CanAcceptRawClick && renderHelper.MenuHost.Mouse.IsSecondaryPressed())
         {
             runtime.Core.Selection.Modal = ActivePlayModal.None;
             return;

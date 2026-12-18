@@ -30,11 +30,13 @@ public class WorldTravelMapController(
     /// <summary>Handles dismissing a guard refusal or already-here modal notice.</summary>
     public void UpdateNoticeModal(bool clicked)
     {
+        var controls = host.Controls;
+
         if (!clicked
-            && !host.Mouse.IsSecondaryPressed()
-            && !host.Keyboard.IsKeyPressed(Keys.Escape)
-            && !host.Keyboard.IsKeyPressed(Keys.Enter)
-            && !host.Keyboard.IsKeyPressed(Keys.Space))
+            && !(host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed())
+            && !controls.MenuCancel.WasPressed
+            && !controls.MenuConfirm.WasPressed
+            && !controls.MenuAdvance.WasPressed)
             return;
 
         if (runtime.Modal.NoticeReturnsToLevel)
@@ -48,9 +50,11 @@ public class WorldTravelMapController(
         var hitRegion = travelAssets.HitTestWorldRegion(runtime.View.CursorPos);
         runtime.View.HoveredProvince = hitRegion is >= 0 and <= 8 ? hitRegion : -1;
 
-        if (host.Keyboard.IsKeyPressed(Keys.Escape)
-            || host.Keyboard.IsKeyPressed(Keys.T)
-            || host.Mouse.IsSecondaryPressed()
+        var controls = host.Controls;
+
+        if (controls.MenuCancel.WasPressed
+            || controls.MenuTravel.WasPressed
+            || (host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed())
             || (clicked && hitRegion == 9))
         {
             transitions.ReturnToCurrentLevel();
@@ -73,9 +77,12 @@ public class WorldTravelMapController(
     /// <summary>Handles province map clicks, hotkeys, and returns true if the user requested the Find prompt.</summary>
     public bool UpdateProvinceMap(bool clicked)
     {
+        var controls = host.Controls;
         var btnHit = travelAssets.HitTestProvinceButton(runtime.View.CursorPos);
 
-        if (host.Keyboard.IsKeyPressed(Keys.Escape) || host.Mouse.IsSecondaryPressed() || (clicked && btnHit == 2))
+        if (controls.MenuCancel.WasPressed
+            || (host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed())
+            || (clicked && btnHit == 2))
         {
             transitions.CloseProvinceMap();
             return false;
@@ -86,10 +93,10 @@ public class WorldTravelMapController(
         if (prov == null)
             return false;
 
-        if (host.Keyboard.IsKeyPressed(Keys.F) || (clicked && btnHit == 3))
+        if (controls.MenuFind.WasPressed || (clicked && btnHit == 3))
             return true;
 
-        if (host.Keyboard.IsKeyPressed(Keys.T) || (clicked && btnHit == 1))
+        if (controls.MenuTravel.WasPressed || (clicked && btnHit == 1))
         {
             destinations.TryExecuteSelectedTravel();
             return false;
@@ -104,14 +111,16 @@ public class WorldTravelMapController(
             runtime.View.HoveredLocationIdx = nearest.LocationIndex;
         }
 
-        if (host.Keyboard.IsKeyPressedRepeated(Keys.Right) || host.Keyboard.IsKeyPressedRepeated(Keys.Down))
+        var nav = controls.MenuNavigate.DigitalStep;
+
+        if (nav.X > 0 || nav.Y > 0)
             StepVisibleLocation(prov.Value, 1);
-        else if (host.Keyboard.IsKeyPressedRepeated(Keys.Left) || host.Keyboard.IsKeyPressedRepeated(Keys.Up))
+        else if (nav.X < 0 || nav.Y < 0)
             StepVisibleLocation(prov.Value, -1);
 
         if (clicked && btnHit < 0)
             destinations.SelectProvinceDestination(prov.Value, runtime.View.HoveredLocationIdx, prevHoveredLocationIdx);
-        else if (host.Keyboard.IsKeyPressed(Keys.Enter))
+        else if (controls.MenuConfirm.WasPressed)
             destinations.SelectProvinceDestination(prov.Value, runtime.View.HoveredLocationIdx, runtime.View.HoveredLocationIdx);
 
         return false;
@@ -120,13 +129,14 @@ public class WorldTravelMapController(
     /// <summary>Handles dismissing the Journey Summary parchment box.</summary>
     public void UpdateJourneySummary(bool clicked)
     {
-        var secondaryClick = !runtime.Transition.AwaitingModalMouseRelease && host.Mouse.IsSecondaryPressed();
+        var controls = host.Controls;
+        var secondaryClick = host.CanAcceptRawClick && !runtime.Transition.AwaitingModalMouseRelease && host.Mouse.IsSecondaryPressed();
 
         if (!clicked
             && !secondaryClick
-            && !host.Keyboard.IsKeyPressed(Keys.Space)
-            && !host.Keyboard.IsKeyPressed(Keys.Enter)
-            && !host.Keyboard.IsKeyPressed(Keys.Escape))
+            && !controls.MenuAdvance.WasPressed
+            && !controls.MenuConfirm.WasPressed
+            && !controls.MenuCancel.WasPressed)
             return;
 
         transitions.StartJourneySummaryDismiss();
@@ -135,13 +145,17 @@ public class WorldTravelMapController(
     /// <summary>Handles the Yes/No confirmation prompt when departing while diseased, poisoned, or cursed.</summary>
     public void UpdateUnwellConfirm(bool clicked)
     {
-        if (host.Keyboard.IsKeyPressed(Keys.Escape) || host.Keyboard.IsKeyPressed(Keys.N) || host.Mouse.IsSecondaryPressed())
+        var controls = host.Controls;
+
+        if (controls.MenuCancel.WasPressed
+            || controls.MenuNo.WasPressed
+            || (host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed()))
         {
             runtime.View.Phase = TravelPhase.ProvinceMap;
             return;
         }
 
-        if (host.Keyboard.IsKeyPressed(Keys.Y) || host.Keyboard.IsKeyPressed(Keys.Enter))
+        if (controls.MenuYes.WasPressed || controls.MenuConfirm.WasPressed)
         {
             destinations.StartTravelSequence();
             return;
@@ -161,11 +175,13 @@ public class WorldTravelMapController(
     /// <summary>Handles dismissing the arrival notice and entering the destination level.</summary>
     public void UpdateArrivalNotice(bool clicked)
     {
+        var controls = host.Controls;
+
         if (!clicked
-            && !host.Mouse.IsSecondaryPressed()
-            && !host.Keyboard.IsKeyPressed(Keys.Enter)
-            && !host.Keyboard.IsKeyPressed(Keys.Space)
-            && !host.Keyboard.IsKeyPressed(Keys.Escape))
+            && !(host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed())
+            && !controls.MenuConfirm.WasPressed
+            && !controls.MenuAdvance.WasPressed
+            && !controls.MenuCancel.WasPressed)
             return;
 
         transitions.EnterDestinationLevel();
@@ -174,7 +190,7 @@ public class WorldTravelMapController(
     /// <summary>Handles dismissing a main-quest dungeon splash screen via Escape, right-click, or the EXIT button.</summary>
     public void UpdateDungeonSplash(bool clicked)
     {
-        var cancelled = host.Mouse.IsSecondaryPressed() || host.Keyboard.IsKeyPressed(Keys.Escape);
+        var cancelled = (host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed()) || host.Controls.MenuCancel.WasPressed;
         var hitExit = clicked
             && runtime.View.CursorPos.X >= 0x0110
             && runtime.View.CursorPos.X <= 0x013A

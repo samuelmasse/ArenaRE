@@ -7,6 +7,7 @@ public class MissingGameFilesState(
     RootScreen screen,
     RootUi ui,
     RootBlendUi blend,
+    AppControls controls,
     AppOverlayInput overlayInput,
     AppMissingGameFilesController controller,
     AppMissingGameFilesMenu menu) : State
@@ -40,13 +41,13 @@ public class MissingGameFilesState(
     {
         if (!overlayInput.IsCapturingInput)
         {
-            if (ui.Keyboard.IsKeyPressed(Keys.Escape))
+            if (controls.MenuCancel.WasPressed)
             {
                 screen.Close();
                 return;
             }
 
-            if (ui.Keyboard.IsKeyPressed(Keys.R))
+            if (controls.MenuRescan.WasPressed)
             {
                 controller.TryScanAndLaunch(true);
                 return;

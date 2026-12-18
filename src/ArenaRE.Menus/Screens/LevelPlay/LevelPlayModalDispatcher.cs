@@ -83,12 +83,12 @@ public class LevelPlayModalDispatcher(
 
     private void UpdateDeathScreenModal()
     {
-        var keyboard = renderHelper.MenuHost.Keyboard;
+        var controls = renderHelper.MenuHost.Controls;
         var mouse = renderHelper.MenuHost.Mouse;
 
-        if (keyboard.IsKeyPressed(Keys.Enter)
-            || keyboard.IsKeyPressed(Keys.Space)
-            || keyboard.IsKeyPressed(Keys.Escape)
+        if (controls.MenuConfirm.WasPressed
+            || controls.MenuAdvance.WasPressed
+            || controls.MenuCancel.WasPressed
             || (renderHelper.MenuHost.CanAcceptRawClick && mouse.IsMainPressed()))
         {
             optionsSave.FadeToDefeatEnding();
@@ -127,12 +127,12 @@ public class LevelPlayModalDispatcher(
     private bool IsAnyDismissPressed()
     {
         var menuHost = renderHelper.MenuHost;
-        var keyboard = menuHost.Keyboard;
+        var controls = menuHost.Controls;
         var mouse = menuHost.Mouse;
         var mouseClicked = menuHost.CanAcceptRawClick && (mouse.IsMainPressed() || mouse.IsSecondaryPressed());
-        return keyboard.IsKeyPressed(Keys.Escape)
-            || keyboard.IsKeyPressed(Keys.Space)
-            || keyboard.IsKeyPressed(Keys.Enter)
+        return controls.MenuCancel.WasPressed
+            || controls.MenuAdvance.WasPressed
+            || controls.MenuConfirm.WasPressed
             || mouseClicked;
     }
 }

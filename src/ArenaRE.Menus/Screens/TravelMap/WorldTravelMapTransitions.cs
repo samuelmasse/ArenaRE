@@ -310,11 +310,13 @@ public class WorldTravelMapTransitions(
 
     private void StepModalDissolve(double delta)
     {
+        var controls = host.Controls;
         var skipPressed = (!runtime.Transition.AwaitingModalMouseRelease
+                && host.CanAcceptRawClick
                 && (host.Mouse.IsMainPressed() || host.Mouse.IsSecondaryPressed()))
-            || host.Keyboard.IsKeyPressed(Keys.Space)
-            || host.Keyboard.IsKeyPressed(Keys.Enter)
-            || host.Keyboard.IsKeyPressed(Keys.Escape);
+            || controls.MenuAdvance.WasPressed
+            || controls.MenuConfirm.WasPressed
+            || controls.MenuCancel.WasPressed;
         var done = skipPressed ? FinishDissolveImmediate() : host.Dissolve.Update(delta);
 
         if (!done)

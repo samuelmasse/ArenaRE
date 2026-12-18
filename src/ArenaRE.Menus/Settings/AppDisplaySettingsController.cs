@@ -4,7 +4,7 @@ namespace ArenaRE;
 [App]
 public class AppDisplaySettingsController(
     RootUi ui,
-    RootKeyboard keyboard,
+    AppControls controls,
     AppDisplaySettingsActions actions,
     AppDisplaySettingsMenu menu)
 {
@@ -58,7 +58,7 @@ public class AppDisplaySettingsController(
         if (actions.UpdateEdit())
             return;
 
-        if (keyboard.IsKeyPressed(Keys.Escape))
+        if (controls.CloseModal.WasPressed)
             Close();
     }
 }

@@ -61,9 +61,6 @@ public class TitleMenuState(
         if (host.IsOverlayCapturingInput)
             return;
 
-        if (host.Keyboard.IsKeyPressed(Keys.F6))
-            actions.ToggleMusicBackend();
-
         ref var ui = ref runtime.Ui;
         var prevCursor = ui.CursorPosition;
         ui.CursorPosition = host.CursorPosition;
@@ -86,11 +83,13 @@ public class TitleMenuState(
 
     private bool UpdateDissolveOrWarning(double delta, ref TitleMenuUiState ui)
     {
+        var controls = host.Controls;
+
         if (host.Dissolve.IsActive)
         {
             var skipDissolve = (host.CanAcceptRawClick && !ui.AwaitingMouseRelease && host.Mouse.IsMainPressed())
-                || host.Keyboard.IsKeyPressed(Keys.Space)
-                || host.Keyboard.IsKeyPressed(Keys.Enter);
+                || controls.MenuAdvance.WasPressed
+                || controls.MenuConfirm.WasPressed;
 
             if (skipDissolve)
                 host.Dissolve.Finish(host.Screen);
@@ -103,9 +102,9 @@ public class TitleMenuState(
             return false;
 
         var dismissed = (host.CanAcceptRawClick && !ui.AwaitingMouseRelease && host.Mouse.IsMainPressed())
-            || host.Keyboard.IsKeyPressed(Keys.Enter)
-            || host.Keyboard.IsKeyPressed(Keys.Space)
-            || host.Keyboard.IsKeyPressed(Keys.Escape);
+            || controls.MenuConfirm.WasPressed
+            || controls.MenuAdvance.WasPressed
+            || controls.MenuCancel.WasPressed;
 
         if (dismissed)
         {
@@ -136,9 +135,11 @@ public class TitleMenuState(
         if (regions.Count == 0)
             return;
 
-        if (host.Keyboard.IsKeyPressedRepeated(Keys.Up))
+        var stepY = host.Controls.MenuNavigate.DigitalStep.Y;
+
+        if (stepY < 0)
             ui.KeyboardIndex = ui.KeyboardIndex <= 0 ? regions.Count - 1 : ui.KeyboardIndex - 1;
-        else if (host.Keyboard.IsKeyPressedRepeated(Keys.Down))
+        else if (stepY > 0)
             ui.KeyboardIndex = ui.KeyboardIndex < 0 ? 0 : (ui.KeyboardIndex + 1) % regions.Count;
     }
 
@@ -158,10 +159,10 @@ public class TitleMenuState(
                 return region.Action;
         }
 
-        if (host.Keyboard.IsKeyPressed(Keys.Enter) && (uint)ui.KeyboardIndex < (uint)regions.Count)
+        if (host.Controls.MenuConfirm.WasPressed && (uint)ui.KeyboardIndex < (uint)regions.Count)
             return regions[ui.KeyboardIndex].Action;
 
-        if (host.Keyboard.IsKeyPressed(Keys.Escape))
+        if (host.Controls.MenuCancel.WasPressed)
             return MainMenuAction.ExitGame;
 
         return null;

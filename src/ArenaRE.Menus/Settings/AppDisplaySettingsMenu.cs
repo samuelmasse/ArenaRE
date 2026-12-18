@@ -5,6 +5,7 @@ namespace ArenaRE;
 public class AppDisplaySettingsMenu(
     RootBlendUi bl,
     AppStyle s,
+    AppControls controls,
     AppDisplaySettingsActions actions,
     AppDisplayAudioSettingsMenu audioMenu)
 {
@@ -41,7 +42,7 @@ public class AppDisplaySettingsMenu(
                         .Mutate(bl.S.MutedLabel)
                         .SizeWeightTypeV(SizeWeightType.Self)
                         .AlignmentV(Alignment.Vertical)
-                        .TextV("F10");
+                        .TextF(() => controls.FormatPrompt(controls.ToggleDisplaySettings.Id, "F10"));
                 }
 
                 Node(card, out var body)
@@ -263,7 +264,7 @@ public class AppDisplaySettingsMenu(
                             .Mutate(bl.S.MutedText)
                             .SizeWeightV(1f)
                             .SizeRelativeV((1f, 1f))
-                            .TextV("F5 Renderer  ·  F9 Perf  ·  F10 Settings  ·  F11 Fullscreen  ·  F12 VSync");
+                            .TextF(() => controls.FormatOverlayFooter());
 
                         Node(footerRow)
                             .Mutate(bl.S.ActiveButton)

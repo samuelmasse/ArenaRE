@@ -81,9 +81,6 @@ public class EndingSequenceState(
     {
         audio.StepAudio(delta);
 
-        if (!host.IsOverlayCapturingInput && host.Keyboard.IsKeyPressed(Keys.F6))
-            audio.ToggleMusicBackend();
-
         var fade = runtime.Buffers.Fade;
         fade.Update(delta);
 
@@ -93,7 +90,7 @@ public class EndingSequenceState(
         if (UpdateDeferredExits(delta))
             return;
 
-        if (!host.IsOverlayCapturingInput && host.Keyboard.IsKeyPressed(Keys.Escape))
+        if (!host.IsOverlayCapturingInput && host.Controls.MenuCancel.WasPressed)
         {
             if (runtime.Subtitles.IsFullScreenOverlay)
                 FinishEnding();
@@ -135,7 +132,7 @@ public class EndingSequenceState(
 
         if (runtime.Flags.WaitingCancelKeyRelease)
         {
-            if (!host.Keyboard.IsKeyDown(Keys.Space) && !host.Keyboard.IsKeyDown(Keys.Enter))
+            if (!host.Controls.MenuAdvance.IsDown && !host.Controls.MenuConfirm.IsDown)
             {
                 runtime.Flags.WaitingCancelKeyRelease = false;
                 AdvanceSlide();
@@ -149,7 +146,9 @@ public class EndingSequenceState(
 
     private void HandlePlaybackInput()
     {
-        if (!host.IsOverlayCapturingInput && (host.Keyboard.IsKeyPressed(Keys.Space) || host.Keyboard.IsKeyPressed(Keys.Enter)))
+        var controls = host.Controls;
+
+        if (!host.IsOverlayCapturingInput && (controls.MenuAdvance.WasPressed || controls.MenuConfirm.WasPressed))
         {
             if (runtime.Subtitles.IsFullScreenOverlay)
             {
@@ -157,7 +156,7 @@ public class EndingSequenceState(
                 return;
             }
 
-            if (host.Keyboard.IsKeyDown(Keys.Space) || host.Keyboard.IsKeyDown(Keys.Enter))
+            if (controls.MenuAdvance.IsDown || controls.MenuConfirm.IsDown)
                 runtime.Flags.WaitingCancelKeyRelease = true;
             else AdvanceSlide();
 

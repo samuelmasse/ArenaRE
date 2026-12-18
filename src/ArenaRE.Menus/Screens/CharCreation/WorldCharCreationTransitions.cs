@@ -275,7 +275,7 @@ public class WorldCharCreationTransitions(
 
     private void StepDissolve(double delta, bool clicked)
     {
-        if (clicked || host.Keyboard.IsKeyPressed(Keys.Space) || host.Keyboard.IsKeyPressed(Keys.Enter))
+        if (clicked || host.Controls.MenuAdvance.WasPressed || host.Controls.MenuConfirm.WasPressed)
         {
             if (clicked)
                 runtime.Flow.AwaitingMouseRelease = true;
@@ -294,13 +294,14 @@ public class WorldCharCreationTransitions(
 
     private void UpdateGenericScrollPreamble(double delta, bool clicked)
     {
+        var controls = host.Controls;
         var totalFrames = renderer.Assets.GenericScrollDfaFrameCount;
 
         if (totalFrames <= 0
             || clicked
-            || host.Keyboard.IsKeyPressed(Keys.Space)
-            || host.Keyboard.IsKeyPressed(Keys.Enter)
-            || host.Keyboard.IsKeyPressed(Keys.Escape))
+            || controls.MenuAdvance.WasPressed
+            || controls.MenuConfirm.WasPressed
+            || controls.MenuCancel.WasPressed)
         {
             if (clicked)
                 runtime.Flow.AwaitingMouseRelease = true;

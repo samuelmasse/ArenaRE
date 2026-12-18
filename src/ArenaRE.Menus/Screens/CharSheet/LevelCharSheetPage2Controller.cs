@@ -29,8 +29,9 @@ public class LevelCharSheetPage2Controller(
     /// <summary>Processes Page 2 clicks, hotkeys, scrolling, item usage, and drop prompts.</summary>
     public void UpdatePage2(CharSheetRuntime runtime, bool clicked, bool rightClicked, Action<int> onOghmaBonus)
     {
-        var donePressed = host.Keyboard.IsKeyPressed(Keys.Escape)
-            || host.Keyboard.IsKeyPressed(Keys.Tab)
+        var controls = host.Controls;
+        var donePressed = controls.MenuCancel.WasPressed
+            || controls.MenuTab.WasPressed
             || (clicked && AppMenuHost.ContainsInclusive(CharSheetLayout.P2DoneRect, runtime.CursorPos));
 
         if (donePressed)
@@ -76,7 +77,9 @@ public class LevelCharSheetPage2Controller(
         var yesClicked = clicked && rects.Length > 0 && AppMenuHost.ContainsInclusive(rects[0], runtime.CursorPos);
         var noClicked = clicked && rects.Length > 1 && AppMenuHost.ContainsInclusive(rects[1], runtime.CursorPos);
 
-        if (host.Keyboard.IsKeyPressed(Keys.Y) || host.Keyboard.IsKeyPressed(Keys.Enter) || yesClicked)
+        var controls = host.Controls;
+
+        if (controls.MenuYes.WasPressed || controls.MenuConfirm.WasPressed || yesClicked)
         {
             actions.CommitPendingDrop(runtime.Modal.PendingDropSlot, runtime.Modal.PendingDropWillBeLost);
             ClampSelectionAndScroll(runtime, GetTotalRowCount(runtime));
@@ -86,7 +89,7 @@ public class LevelCharSheetPage2Controller(
             return;
         }
 
-        if (host.Keyboard.IsKeyPressed(Keys.N) || host.Keyboard.IsKeyPressed(Keys.Escape) || rightClicked || noClicked)
+        if (controls.MenuNo.WasPressed || controls.MenuCancel.WasPressed || rightClicked || noClicked)
         {
             runtime.Modal.ConfirmPrompt = null;
             runtime.Modal.PendingDropSlot = -1;
@@ -116,14 +119,16 @@ public class LevelCharSheetPage2Controller(
     private void UpdateListAndActions(CharSheetRuntime runtime, bool clicked, Action<int> onOghmaBonus)
     {
         var count = GetTotalRowCount(runtime);
+        var controls = host.Controls;
         ClampSelectionAndScroll(runtime, count);
+        var stepY = controls.MenuNavigate.DigitalStep.Y;
 
-        if (host.Keyboard.IsKeyPressedRepeated(Keys.Up) && runtime.Page.SelectedRow > 0)
+        if (stepY < 0 && runtime.Page.SelectedRow > 0)
         {
             runtime.Page.SelectedRow--;
             runtime.PanelLines.Clear();
         }
-        else if (host.Keyboard.IsKeyPressedRepeated(Keys.Down) && runtime.Page.SelectedRow + 1 < count)
+        else if (stepY > 0 && runtime.Page.SelectedRow + 1 < count)
         {
             runtime.Page.SelectedRow++;
             runtime.PanelLines.Clear();
@@ -134,7 +139,7 @@ public class LevelCharSheetPage2Controller(
 
         ClampSelectionAndScroll(runtime, GetTotalRowCount(runtime));
 
-        if (host.Keyboard.IsKeyPressed(Keys.Enter))
+        if (controls.MenuConfirm.WasPressed)
             ApplyFeedback(runtime, actions.ActivateRow(runtime.Page.ShowSpells, runtime.Page.SelectedRow));
         else if (host.Keyboard.IsKeyPressed(Keys.U) && !runtime.Page.ShowSpells)
             HandleUseSelectedItem(runtime, onOghmaBonus);

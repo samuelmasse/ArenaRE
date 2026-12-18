@@ -90,11 +90,13 @@ public class LevelNpcTalkController(
     /// <summary>Handles dismissing a modal text reply back to the top-level menu or out of dialogue.</summary>
     public void UpdateTextReply()
     {
-        if (!host.Keyboard.IsKeyPressed(Keys.Space)
-            && !host.Keyboard.IsKeyPressed(Keys.Enter)
-            && !host.Keyboard.IsKeyPressed(Keys.Escape)
-            && !host.Mouse.IsMainPressed()
-            && !host.Mouse.IsSecondaryPressed())
+        var controls = host.Controls;
+        var mouseDismiss = host.CanAcceptRawClick && (host.Mouse.IsMainPressed() || host.Mouse.IsSecondaryPressed());
+
+        if (!controls.MenuAdvance.WasPressed
+            && !controls.MenuConfirm.WasPressed
+            && !controls.MenuCancel.WasPressed
+            && !mouseDismiss)
             return;
 
         renderer.StartDissolveOutToBackdrop(() =>

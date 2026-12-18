@@ -44,9 +44,6 @@ public class AppSequenceRunner(
     /// <summary>Handles skip/cancel input and advances the active sequence by <paramref name="delta"/> seconds.</summary>
     public void Update(double delta)
     {
-        if (!host.IsOverlayCapturingInput && host.Keyboard.IsKeyPressed(Keys.F6))
-            audio.ToggleMusicBackend();
-
         exitFade.Update(delta);
 
         if (exitFade.IsFadingOut)
@@ -55,7 +52,7 @@ public class AppSequenceRunner(
         if (state.AwaitingMouseRelease && !host.Mouse.IsMainDown() && !host.Mouse.IsSecondaryDown())
             state.AwaitingMouseRelease = false;
 
-        if (!host.IsOverlayCapturingInput && host.Keyboard.IsKeyPressed(Keys.Escape))
+        if (!host.IsOverlayCapturingInput && host.Controls.MenuCancel.WasPressed)
         {
             if (state.StopMusicOnExit)
                 audio.StopMusic();
@@ -66,7 +63,7 @@ public class AppSequenceRunner(
 
         var mouseClicked = host.CanAcceptRawClick && !state.AwaitingMouseRelease && host.Mouse.IsMainPressed();
         var keySkip = !host.IsOverlayCapturingInput
-            && (host.Keyboard.IsKeyPressed(Keys.Space) || host.Keyboard.IsKeyPressed(Keys.Enter));
+            && (host.Controls.MenuAdvance.WasPressed || host.Controls.MenuConfirm.WasPressed);
 
         if (keySkip || mouseClicked)
         {

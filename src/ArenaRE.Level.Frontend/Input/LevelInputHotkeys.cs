@@ -74,42 +74,47 @@ public static class LevelInputHotkeys
     }
 
     /// <summary>Polls classic Arena single-press level hotkeys in canonical priority order.</summary>
-    public static LevelUiAction PollHotkeys(RootKeyboard keyboard, bool shiftHeld)
+    public static LevelUiAction PollHotkeys(AppControls controls)
     {
-        if (keyboard.IsKeyPressed(Keys.Minus) || keyboard.IsKeyPressed(Keys.KeypadSubtract))
+        var detailStep = controls.DetailLevel.DigitalStep;
+
+        if (detailStep < 0)
             return LevelUiAction.DetailDecrease;
 
-        if (keyboard.IsKeyPressed(Keys.Equal) || keyboard.IsKeyPressed(Keys.KeypadAdd))
+        if (detailStep > 0)
             return LevelUiAction.DetailIncrease;
 
-        if (keyboard.IsKeyPressed(Keys.F2))
+        if (controls.DetailCycle.WasPressed)
             return LevelUiAction.DetailCycle;
 
-        if (keyboard.IsKeyPressed(Keys.F3))
+        if (controls.CycleHurtMode.WasPressed)
             return LevelUiAction.CycleHurtMode;
 
-        if (keyboard.IsKeyPressed(Keys.F4))
+        if (controls.ToggleF4Mode.WasPressed)
             return LevelUiAction.ToggleF4Mode;
 
-        if (keyboard.IsKeyPressed(Keys.Escape))
+        if (controls.OptionsMenu.WasPressed)
             return LevelUiAction.OptionsMenu;
 
-        if (keyboard.IsKeyPressed(Keys.A))
+        if (controls.ToggleWeapon.WasPressed)
             return LevelUiAction.ToggleWeapon;
 
-        if (keyboard.IsKeyPressed(Keys.C))
-            return shiftHeld ? LevelUiAction.RecastLastSpell : LevelUiAction.CastSpell;
+        if (controls.RecastLastSpell.WasPressed)
+            return LevelUiAction.RecastLastSpell;
 
-        if (keyboard.IsKeyPressed(Keys.P))
+        if (controls.CastSpell.WasPressed)
+            return LevelUiAction.CastSpell;
+
+        if (controls.Pilfer.WasPressed)
             return LevelUiAction.Pilfer;
 
-        if (keyboard.IsKeyPressed(Keys.S))
+        if (controls.StatusBox.WasPressed)
             return LevelUiAction.StatusBox;
 
-        if (keyboard.IsKeyPressed(Keys.U))
+        if (controls.UseItem.WasPressed)
             return LevelUiAction.UseItem;
 
-        return PollSecondaryHotkeys(keyboard, shiftHeld);
+        return PollSecondaryHotkeys(controls);
     }
 
     /// <summary>Dispatches a left-release click over the bottom HUD button bar.</summary>
@@ -161,30 +166,30 @@ public static class LevelInputHotkeys
     public static bool Contains(Box2i bounds, Vec2i point) =>
         point.X >= bounds.Min.X && point.Y >= bounds.Min.Y && point.X <= bounds.Max.X && point.Y <= bounds.Max.Y;
 
-    private static LevelUiAction PollSecondaryHotkeys(RootKeyboard keyboard, bool shiftHeld)
+    private static LevelUiAction PollSecondaryHotkeys(AppControls controls)
     {
-        if (keyboard.IsKeyPressed(Keys.M))
-            return shiftHeld ? LevelUiAction.WorldMap : LevelUiAction.Automap;
-
-        if (keyboard.IsKeyPressed(Keys.W))
+        if (controls.WorldMap.WasPressed)
             return LevelUiAction.WorldMap;
 
-        if (keyboard.IsKeyPressed(Keys.F1))
+        if (controls.Automap.WasPressed)
+            return LevelUiAction.Automap;
+
+        if (controls.CharacterSheet.WasPressed)
             return LevelUiAction.CharacterSheet;
 
-        if (keyboard.IsKeyPressed(Keys.F8))
+        if (controls.ToggleCompass.WasPressed)
             return LevelUiAction.ToggleCompass;
 
-        if (keyboard.IsKeyPressed(Keys.L))
+        if (controls.Logbook.WasPressed)
             return LevelUiAction.Logbook;
 
-        if (keyboard.IsKeyPressed(Keys.R))
+        if (controls.CampRest.WasPressed)
             return LevelUiAction.CampRest;
 
-        if (keyboard.IsKeyPressed(Keys.T))
+        if (controls.Talk.WasPressed)
             return LevelUiAction.Talk;
 
-        if (keyboard.IsKeyPressed(Keys.F6))
+        if (controls.ToggleMusicBackend.WasPressed)
             return LevelUiAction.ToggleMusicBackend;
 
         return LevelUiAction.None;

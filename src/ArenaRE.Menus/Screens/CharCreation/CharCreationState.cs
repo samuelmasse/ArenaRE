@@ -66,9 +66,6 @@ public class CharCreationState(
         if (host.IsOverlayCapturingInput)
             return;
 
-        if (host.Keyboard.IsKeyPressed(Keys.F6))
-            wizardLifecycle.ToggleMusicBackend();
-
         runtime.Flow.CursorPos = host.CursorPosition;
 
         if (transitions.StepTimersAndFade(delta))

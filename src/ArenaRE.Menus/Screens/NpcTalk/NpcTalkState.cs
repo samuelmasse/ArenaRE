@@ -3,7 +3,6 @@ namespace ArenaRE;
 /// <summary>Interactive NPC conversation state for greetings, <c>Where is...</c> directions, and rumors.</summary>
 [Level]
 public class NpcTalkState(
-    AppAudio audio,
     AppMenuHost host,
     LevelDoorSystem doors,
     LevelNpcTalkRuntime runtime,
@@ -38,9 +37,6 @@ public class NpcTalkState(
         if (host.IsOverlayCapturingInput)
             return;
 
-        if (host.Keyboard.IsKeyPressed(Keys.F6))
-            audio.ToggleMusicBackend();
-
         runtime.Menu.CursorPos = host.CursorPosition;
 
         if (renderer.StepDissolve(delta))
@@ -54,7 +50,7 @@ public class NpcTalkState(
 
         var secondaryClick = host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed();
 
-        if (host.Keyboard.IsKeyPressed(Keys.Escape) || secondaryClick)
+        if (host.Controls.MenuCancel.WasPressed || secondaryClick)
         {
             controller.HandleBackOrExit();
             return;

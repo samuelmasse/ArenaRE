@@ -5,12 +5,12 @@ public static class ShopInputHelper
 {
     /// <summary>Polls digit hotkeys and mouse hits against a stacked menu and returns the chosen index or -1.</summary>
     public static int PollStackedMenuSelection(
-        RootKeyboard keyboard,
-        RootMouse mouse,
+        AppMenuHost menuHost,
         Box2i[] menuRects,
         Vec2i cursorPos,
         int optionCount)
     {
+        var keyboard = menuHost.Keyboard;
         var chosen = -1;
 
         for (var i = 0; i < Math.Min(9, optionCount); i++)
@@ -19,7 +19,7 @@ public static class ShopInputHelper
                 chosen = i;
         }
 
-        if (mouse.IsMainPressed())
+        if (menuHost.CanAcceptRawClick && menuHost.Mouse.IsMainPressed())
         {
             for (var i = 0; i < Math.Min(menuRects.Length, optionCount); i++)
             {
@@ -33,8 +33,7 @@ public static class ShopInputHelper
 
     /// <summary>Polls classic popup list scrolling and two-click / Enter selection, returning the confirmed row or -1.</summary>
     public static int PollListWindowSelection(
-        RootKeyboard keyboard,
-        RootMouse mouse,
+        AppMenuHost menuHost,
         in ArenaListWindowLayout layout,
         Vec2i cursorPos,
         int count,
@@ -44,13 +43,14 @@ public static class ShopInputHelper
         if (count <= 0)
             return -1;
 
+        var controls = menuHost.Controls;
         var visible = Math.Max(1, layout.VisibleRows);
-        ApplyListKeyboardNavigation(keyboard, count, visible, ref scroll, ref selected);
+        ApplyListKeyboardNavigation(controls, count, visible, ref scroll, ref selected);
 
-        if (keyboard.IsKeyPressed(Keys.Enter))
+        if (controls.MenuConfirm.WasPressed)
             return selected;
 
-        if (!mouse.IsMainPressed())
+        if (!menuHost.CanAcceptRawClick || !menuHost.Mouse.IsMainPressed())
             return -1;
 
         return HandleListMouseClick(in layout, cursorPos, count, visible, ref scroll, ref selected);
@@ -113,19 +113,22 @@ public static class ShopInputHelper
     }
 
     private static void ApplyListKeyboardNavigation(
-        RootKeyboard keyboard,
+        AppControls controls,
         int count,
         int visible,
         ref int scroll,
         ref int selected)
     {
-        if (keyboard.IsKeyPressedRepeated(Keys.Up) && selected > 0)
+        var navStep = controls.MenuNavigate.DigitalStep.Y;
+        var pageStep = controls.MenuPage.DigitalStep;
+
+        if (navStep < 0 && selected > 0)
             selected--;
-        else if (keyboard.IsKeyPressedRepeated(Keys.Down) && selected < count - 1)
+        else if (navStep > 0 && selected < count - 1)
             selected++;
-        else if (keyboard.IsKeyPressed(Keys.PageUp))
+        else if (pageStep < 0)
             selected = Math.Max(0, selected - visible);
-        else if (keyboard.IsKeyPressed(Keys.PageDown))
+        else if (pageStep > 0)
             selected = Math.Min(count - 1, selected + visible);
 
         if (selected < scroll)

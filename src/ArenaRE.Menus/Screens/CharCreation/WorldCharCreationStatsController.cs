@@ -29,18 +29,22 @@ public class WorldCharCreationStatsController(
         if (clicked && HandleAllocateStatsClick())
             return;
 
-        if (host.Keyboard.IsKeyPressed(Keys.R)
-            || host.Keyboard.IsKeyPressed(Keys.Enter)
-            || host.Keyboard.IsKeyPressed(Keys.Escape))
+        var controls = host.Controls;
+
+        if (controls.MenuRescan.WasPressed
+            || controls.MenuConfirm.WasPressed
+            || controls.MenuCancel.WasPressed)
             runtime.Flow.Overlay = CharCreationOverlayKind.StatsConfirmReroll;
     }
 
     /// <summary>Handles the 10-face portrait carousel and final confirmation before starting the game.</summary>
     public void UpdateSelectPortrait(bool clicked)
     {
+        var controls = host.Controls;
+
         if (runtime.Flow.Overlay == CharCreationOverlayKind.PortraitIntro)
         {
-            if (clicked || host.Keyboard.IsKeyPressed(Keys.Enter) || host.Keyboard.IsKeyPressed(Keys.Space))
+            if (clicked || controls.MenuConfirm.WasPressed || controls.MenuAdvance.WasPressed)
             {
                 if (clicked)
                     runtime.Flow.AwaitingMouseRelease = true;
@@ -58,21 +62,22 @@ public class WorldCharCreationStatsController(
         }
 
         var headHit = AppMenuHost.ContainsInclusive(CharCreationLayout.PortraitHeadRect, runtime.Flow.CursorPos);
+        var navX = controls.MenuNavigate.DigitalStep.X;
 
-        if (host.Keyboard.IsKeyPressed(Keys.Left) || (host.Mouse.IsSecondaryPressed() && headHit))
+        if (navX < 0 || (host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed() && headHit))
         {
             runtime.Draft.Identity.FaceIndex--;
             return;
         }
 
-        if (host.Keyboard.IsKeyPressed(Keys.Right) || host.Keyboard.IsKeyPressed(Keys.F) || (clicked && headHit))
+        if (navX > 0 || controls.MenuFind.WasPressed || (clicked && headHit))
         {
             runtime.Draft.Identity.FaceIndex++;
             return;
         }
 
-        if (host.Keyboard.IsKeyPressed(Keys.Enter)
-            || host.Keyboard.IsKeyPressed(Keys.Escape)
+        if (controls.MenuConfirm.WasPressed
+            || controls.MenuCancel.WasPressed
             || (clicked && CharCreationLayout.IsDoneButtonHit(runtime.Flow.CursorPos)))
         {
             if (clicked)
@@ -114,10 +119,11 @@ public class WorldCharCreationStatsController(
 
     private bool IsNoticeDismissed(bool clicked)
     {
+        var controls = host.Controls;
         var dismissed = clicked
-            || host.Keyboard.IsKeyPressed(Keys.Enter)
-            || host.Keyboard.IsKeyPressed(Keys.Space)
-            || host.Keyboard.IsKeyPressed(Keys.Escape);
+            || controls.MenuConfirm.WasPressed
+            || controls.MenuAdvance.WasPressed
+            || controls.MenuCancel.WasPressed;
 
         if (dismissed && clicked)
             runtime.Flow.AwaitingMouseRelease = true;
@@ -127,19 +133,19 @@ public class WorldCharCreationStatsController(
 
     private void ApplyAttributeKeyboard()
     {
-        if (host.Keyboard.IsKeyPressedRepeated(Keys.Up) && runtime.Sheet.SelectedAttr > 0)
+        var controls = host.Controls;
+        var navStep = controls.MenuNavigate.DigitalStep;
+        var adjustStep = controls.MenuAdjust.DigitalStep;
+
+        if (navStep.Y < 0 && runtime.Sheet.SelectedAttr > 0)
             runtime.Sheet.SelectedAttr--;
-        else if (host.Keyboard.IsKeyPressedRepeated(Keys.Down) && runtime.Sheet.SelectedAttr < WorldPlayer.AttributeCount - 1)
+        else if (navStep.Y > 0 && runtime.Sheet.SelectedAttr < WorldPlayer.AttributeCount - 1)
             runtime.Sheet.SelectedAttr++;
         else ApplyAttributeHotkey();
 
-        if (host.Keyboard.IsKeyPressedRepeated(Keys.Right)
-            || host.Keyboard.IsKeyPressedRepeated(Keys.Equal)
-            || host.Keyboard.IsKeyPressedRepeated(Keys.KeypadAdd))
+        if (navStep.X > 0 || adjustStep > 0)
             runtime.Draft.TryIncrementAttribute(runtime.Sheet.SelectedAttr);
-        else if (host.Keyboard.IsKeyPressedRepeated(Keys.Left)
-            || host.Keyboard.IsKeyPressedRepeated(Keys.Minus)
-            || host.Keyboard.IsKeyPressedRepeated(Keys.KeypadSubtract))
+        else if (navStep.X < 0 || adjustStep < 0)
             runtime.Draft.TryDecrementAttribute(runtime.Sheet.SelectedAttr);
     }
 
@@ -224,6 +230,7 @@ public class WorldCharCreationStatsController(
         }
 
         var commit = host.Keyboard.IsKeyPressed(Keys.Enter)
+            || host.Keyboard.IsKeyPressed(Keys.KeypadEnter)
             || (clicked && !AppMenuHost.ContainsInclusive(CharCreationLayout.SheetNameEditRect, runtime.Flow.CursorPos));
 
         if (!commit)
@@ -238,12 +245,13 @@ public class WorldCharCreationStatsController(
 
     private void UpdateConfirmReroll(bool clicked)
     {
+        var controls = host.Controls;
         var keys = content.Catalog.Tables.Domains.UiScreens.CharCreation.Menus.Reroll.Keys;
         var rects = renderer.LastMenuRects;
         var saveClicked = clicked && rects.Length > 0 && AppMenuHost.ContainsInclusive(rects[0], runtime.Flow.CursorPos);
         var rerollClicked = clicked && rects.Length > 1 && AppMenuHost.ContainsInclusive(rects[1], runtime.Flow.CursorPos);
 
-        if (host.Keyboard.IsKeyPressed(Keys.Escape) || host.Mouse.IsSecondaryPressed())
+        if (controls.MenuCancel.WasPressed || (host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed()))
         {
             transitions.TransitionWithDissolve(() => runtime.Flow.Overlay = CharCreationOverlayKind.None);
             return;
@@ -264,7 +272,7 @@ public class WorldCharCreationStatsController(
         }
 
         if (CharCreationInputHelper.IsCharHotkeyPressed(host.Keyboard, keys[0])
-            || host.Keyboard.IsKeyPressed(Keys.Enter)
+            || controls.MenuConfirm.WasPressed
             || saveClicked)
             CommitOrWarnUnspentBonus(clicked);
     }
@@ -291,14 +299,15 @@ public class WorldCharCreationStatsController(
 
     private void UpdateConfirmFinal(bool clicked)
     {
+        var controls = host.Controls;
         var keys = content.Catalog.Tables.Domains.UiScreens.CharCreation.Menus.Confirm.Keys;
         var rects = renderer.LastMenuRects;
         var yesClicked = clicked && rects.Length > 0 && AppMenuHost.ContainsInclusive(rects[0], runtime.Flow.CursorPos);
         var noClicked = clicked && rects.Length > 1 && AppMenuHost.ContainsInclusive(rects[1], runtime.Flow.CursorPos);
 
         if (CharCreationInputHelper.IsCharHotkeyPressed(host.Keyboard, keys[1])
-            || host.Keyboard.IsKeyPressed(Keys.Escape)
-            || host.Mouse.IsSecondaryPressed()
+            || controls.MenuCancel.WasPressed
+            || (host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed())
             || noClicked)
         {
             if (clicked)
@@ -309,7 +318,7 @@ public class WorldCharCreationStatsController(
         }
 
         if (CharCreationInputHelper.IsCharHotkeyPressed(host.Keyboard, keys[0])
-            || host.Keyboard.IsKeyPressed(Keys.Enter)
+            || controls.MenuConfirm.WasPressed
             || yesClicked)
         {
             if (clicked)

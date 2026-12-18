@@ -96,7 +96,7 @@ public class AutomapState(
 
         var secondaryClick = host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed();
 
-        if (host.Keyboard.IsKeyPressed(Keys.Escape) || host.Keyboard.IsKeyPressed(Keys.M) || secondaryClick)
+        if (host.Controls.AutomapClose.WasPressed || secondaryClick)
         {
             BeginCloseAutomap();
             return;
@@ -112,7 +112,7 @@ public class AutomapState(
         UpdateEdgeAndHoldPan(delta);
         noteController.UpdateHoveredNote(runtime);
 
-        if (host.Keyboard.IsKeyPressed(Keys.N))
+        if (host.Controls.AutomapAddNote.WasPressed)
             noteController.TryBeginNoteFromHotkey(runtime);
     }
 
@@ -158,34 +158,33 @@ public class AutomapState(
 
     private void UpdateKeyboardPan()
     {
-        var kb = host.Keyboard;
+        var controls = host.Controls;
+        var panStep = controls.AutomapPan.DigitalStep;
         var moved = false;
 
-        if (kb.IsKeyPressedRepeated(Keys.Up) || kb.IsKeyPressedRepeated(Keys.W))
+        if (panStep.Y < 0)
         {
             persistence.ApplyCompassAction(AutomapRules.ButtonHandlerPanUp, ref runtime.Viewport.CenterX, ref runtime.Viewport.CenterY);
             moved = true;
         }
-
-        if (kb.IsKeyPressedRepeated(Keys.Down) || kb.IsKeyPressedRepeated(Keys.S))
+        else if (panStep.Y > 0)
         {
             persistence.ApplyCompassAction(AutomapRules.ButtonHandlerPanDown, ref runtime.Viewport.CenterX, ref runtime.Viewport.CenterY);
             moved = true;
         }
 
-        if (kb.IsKeyPressedRepeated(Keys.Right) || kb.IsKeyPressedRepeated(Keys.D))
+        if (panStep.X > 0)
         {
             persistence.ApplyCompassAction(AutomapRules.ButtonHandlerPanDecX, ref runtime.Viewport.CenterX, ref runtime.Viewport.CenterY);
             moved = true;
         }
-
-        if (kb.IsKeyPressedRepeated(Keys.Left) || kb.IsKeyPressedRepeated(Keys.A))
+        else if (panStep.X < 0)
         {
             persistence.ApplyCompassAction(AutomapRules.ButtonHandlerPanIncX, ref runtime.Viewport.CenterX, ref runtime.Viewport.CenterY);
             moved = true;
         }
 
-        if (kb.IsKeyPressed(Keys.C))
+        if (controls.AutomapCenter.WasPressed)
         {
             persistence.ApplyCompassAction(AutomapRules.ButtonHandlerCenter, ref runtime.Viewport.CenterX, ref runtime.Viewport.CenterY);
             moved = true;
