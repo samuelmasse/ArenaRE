@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <AssemblyTitle>ArenaRE Asset Inspector</AssemblyTitle>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\..\lib\ArenaRE.Data\ArenaRE.Data.csproj" />
+    </ItemGroup>
+
+</Project>
