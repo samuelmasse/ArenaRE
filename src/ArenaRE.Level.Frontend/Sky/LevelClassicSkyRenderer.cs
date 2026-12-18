@@ -1,0 +1,166 @@
+namespace ArenaRE;
+
+/// <summary>Facade coordinating classic sky palettes, celestials, horizon panoramas, precipitation, lightning, and hurt effects.</summary>
+[Level]
+public class LevelClassicSkyRenderer(
+    WorldSession session,
+    LevelSkyState state,
+    LevelSkyEffectState effects,
+    LevelSkyPaletteController palette,
+    LevelSkyCelestialRenderer celestials,
+    LevelSkyHorizonRenderer horizon,
+    LevelSkyWeatherRenderer weather,
+    LevelSkyHurtRenderer hurt)
+{
+    /// <summary>Gets the active slanted-roll screen shake offset applied on presentation.</summary>
+    public short ActiveShakeOffset => effects.Hurt.ViewBobOffset;
+
+    /// <summary>Gets whether an active combat hurt-shake table is overriding view shake on the current frame.</summary>
+    public bool IsHurtShakeActive => hurt.IsHurtShakeActive;
+
+    /// <summary>Gets or sets the F3 hurt-display mode (0 normal roll, 1 severe roll, 2 cross hatch, 3 off).</summary>
+    public int HurtDisplayMode
+    {
+        get => effects.Hurt.HurtDisplayMode;
+        set => effects.Hurt.HurtDisplayMode = Math.Clamp(value, LevelSkyConstants.HurtModeNormalRoll, LevelSkyConstants.HurtModeOff);
+    }
+
+    /// <summary>Cycles the hurt-display mode through Normal roll, Severe roll, and Cross hatch, returning the HUD status label.</summary>
+    public string CycleHurtDisplayMode()
+    {
+        palette.EnsureExeTablesLoaded();
+        return hurt.CycleHurtDisplayMode();
+    }
+
+    /// <summary>Loads the active sky color table into the wraparound buffer and updates palette slots 1..8.</summary>
+    public void UpdateSkyColors(ClassicFramebuffer? fb) => palette.UpdateSkyColors(fb);
+
+    /// <summary>Updates outdoor sky palette slots, sky shade level, daylight flag, and street-lamp glow.</summary>
+    public void UpdateOutdoorLight(ClassicFramebuffer? fb) => palette.UpdateOutdoorLight(fb);
+
+    /// <summary>Rebuilds distant volcano, climate horizon mountains, and clear-weather clouds.</summary>
+    public void RebuildSkyObjects() => horizon.RebuildSkyObjects();
+
+    /// <summary>Rebuilds outdoor volcano, mountains, and clouds when outdoors, or applies the default palette indoors.</summary>
+    public bool PrepareAreaSkyOrPalette(ClassicFramebuffer? fb)
+    {
+        palette.EnsureExeTablesLoaded();
+        state.Horizon.MountainCount = 0;
+        state.Horizon.CloudCount = 0;
+        var isWilderness = session.Geography.Location.AreaKind == ArenaAreaKind.Wilderness;
+
+        if (isWilderness || palette.IsOutdoorArea)
+        {
+            horizon.SyncLocationGeoMetrics();
+            celestials.LoadSkyGraphics();
+            horizon.RebuildSkyObjects();
+            return true;
+        }
+
+        palette.ApplyDefaultIndoorPalette(fb);
+        return false;
+    }
+
+    /// <summary>Advances precipitation particles, thunderstorm lightning, volcano animation, and hurt-shake ticks.</summary>
+    public void StepWeather(double deltaSeconds)
+    {
+        palette.EnsureExeTablesLoaded();
+        EnsureAreaInitialized(null);
+        hurt.SyncMotorHurtFlash();
+
+        if (deltaSeconds <= 0.0)
+            return;
+
+        effects.Weather.WeatherTickAccumulator += Math.Min(deltaSeconds, 0.25);
+
+        while (effects.Weather.WeatherTickAccumulator >= WorldClock.SecondsPerPitTick)
+        {
+            effects.Weather.WeatherTickAccumulator -= WorldClock.SecondsPerPitTick;
+            state.Volcano.VolcanoFrameCounter++;
+            hurt.StepHurtFlashTick();
+            effects.Hurt.HurtSteppedThisWeatherTick = true;
+
+            if (palette.IsOutdoorArea)
+                weather.StepOutdoorWeatherTick();
+        }
+    }
+
+    /// <summary>Renders the outdoor sky gradient, celestials, volcano, clouds, mountains, and lightning.</summary>
+    public void RenderSkyAndHorizon(ClassicFramebuffer fb, int horizonY)
+    {
+        palette.EnsureExeTablesLoaded();
+        EnsureAreaInitialized(fb);
+        var clampedHorizon = Math.Clamp(horizonY, 0, ClassicFramebuffer.Height);
+
+        if (!palette.IsOutdoorArea)
+            return;
+
+        palette.UpdateSkyColors(fb);
+        palette.UpdateOutdoorLight(fb);
+
+        if (palette.EvaluateFogActive())
+        {
+            LevelSkyMath.FillSkyRect(fb, 0, 0, LevelSkyConstants.ScreenWidth, clampedHorizon, LevelSkyConstants.FogFillColor);
+            return;
+        }
+
+        palette.DrawSkyGradient(fb, clampedHorizon);
+        celestials.DrawCelestialBodies(fb, clampedHorizon);
+        horizon.DrawVolcano(fb, clampedHorizon);
+        horizon.DrawSkyObjects(fb, true, clampedHorizon);
+        horizon.DrawSkyObjects(fb, false, clampedHorizon);
+        weather.DrawLightningOverlay(fb, clampedHorizon);
+    }
+
+    /// <summary>Renders active outdoor rain streaks or drifting snowflakes onto the 320x147 viewport.</summary>
+    public void RenderWeatherOverlay(ClassicFramebuffer fb)
+    {
+        palette.EnsureExeTablesLoaded();
+        EnsureAreaInitialized(fb);
+
+        if (palette.IsOutdoorArea)
+            weather.DrawPrecipitationOverlay(fb);
+    }
+
+    /// <summary>Applies active hurt-flash overlay and optional in-place slanted viewport shake.</summary>
+    public void ApplyHurtAndShake(ClassicFramebuffer fb, bool applyShake)
+    {
+        palette.EnsureExeTablesLoaded();
+        hurt.ApplyHurtAndShake(fb, applyShake);
+    }
+
+    private void EnsureAreaInitialized(ClassicFramebuffer? fb)
+    {
+        var geo = session.Geography;
+        var currentDay = session.Clock.SkyDay;
+        var areaChanged = geo.Location.AreaKind != state.AreaSync.LastAreaKind
+            || geo.Location.ProvinceIndex != state.AreaSync.LastProvinceIndex
+            || geo.Location.LocationId != state.AreaSync.LastLocationId
+            || geo.Location.LocationSeed != state.AreaSync.LastLocationSeed
+            || geo.Weather.ClimateCode != state.AreaSync.LastClimateCode;
+        var skyObjectsChanged = areaChanged
+            || geo.Weather.ActiveWeatherCode != state.AreaSync.LastSkyWeatherCode
+            || (geo.Weather.ActiveWeatherCode == WorldGeography.WeatherClear && currentDay != state.AreaSync.LastSkyDay);
+
+        if (!skyObjectsChanged)
+            return;
+
+        state.AreaSync.LastAreaKind = geo.Location.AreaKind;
+        state.AreaSync.LastProvinceIndex = geo.Location.ProvinceIndex;
+        state.AreaSync.LastLocationId = geo.Location.LocationId;
+        state.AreaSync.LastLocationSeed = geo.Location.LocationSeed;
+        state.AreaSync.LastClimateCode = geo.Weather.ClimateCode;
+        state.AreaSync.LastSkyWeatherCode = geo.Weather.ActiveWeatherCode;
+        state.AreaSync.LastSkyDay = currentDay;
+
+        if (areaChanged)
+        {
+            effects.Lightning.BoltFrameIndex = -1;
+            effects.Lightning.PendingThunderSound = false;
+            palette.ResetSkyState(fb);
+        }
+
+        PrepareAreaSkyOrPalette(fb);
+        weather.InitWeatherDrops();
+    }
+}
