@@ -1,0 +1,180 @@
+namespace ArenaRE;
+
+/// <summary>Starts <see cref="WorldHaggle"/> sessions and drives panel-based repair/identify negotiations.</summary>
+[Level]
+public class LevelShopHaggleController(
+    AppAudio audio,
+    AppMenuHost menuHost,
+    WorldHaggle haggle,
+    LevelShopServiceRenderer renderer,
+    LevelShopRuntime runtime,
+    LevelShopTransitions transitions,
+    LevelShopHaggleCommitter committer,
+    LevelShopStandardHaggleFlow standardFlow)
+{
+    /// <summary>Gets the classic insufficient-gold refusal text from the haggle service.</summary>
+    public string NoGoldMessageText => haggle.NoGoldMessageText;
+
+    /// <summary>Starts a new <see cref="WorldHaggle"/> session and opens the haggle overlay.</summary>
+    public void BeginHaggle(
+        ShopHagglePurpose purpose,
+        int targetIndex,
+        int quantity,
+        HaggleStartRequest request,
+        string title)
+    {
+        ref var modal = ref runtime.Data.HaggleModal;
+        ref var flow = ref runtime.Data.HaggleFlow;
+        modal.Purpose = purpose;
+        modal.TargetIndex = targetIndex;
+        modal.Quantity = quantity;
+        modal.Title = title;
+        runtime.Data.InputBuffer.Clear();
+
+        var step = haggle.BeginSession(request);
+        modal.Dialogue = step.MerchantLine;
+        flow.CanCounterOffer = step.Pricing.CanCounterOffer;
+        flow.Phase = ShopHagglePhase.Menu;
+        flow.PressKeyExits = false;
+        flow.PendingConfirmStep = default;
+
+        if (step.DealClosed)
+        {
+            HandleHaggleStepResult(step);
+            return;
+        }
+
+        runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.Haggle;
+    }
+
+    /// <summary>Polls input for the active haggle overlay (classic strip or repair/identify panel).</summary>
+    public void UpdateHaggleOverlay()
+    {
+        if (HaggleRules.IsStandardDosHaggleMode(haggle.Status.Mode))
+        {
+            standardFlow.Update();
+            return;
+        }
+
+        UpdatePanelHaggleOverlay();
+    }
+
+    private void UpdatePanelHaggleOverlay()
+    {
+        var keyboard = menuHost.Keyboard;
+        var mouse = menuHost.Mouse;
+        var cursorPos = runtime.Data.Nav.CursorPos;
+        ref var flow = ref runtime.Data.HaggleFlow;
+        ref readonly var hits = ref renderer.Hits.Haggle;
+
+        if (keyboard.IsKeyPressed(Keys.Escape) || mouse.IsSecondaryPressed())
+        {
+            HandleHaggleStepResult(haggle.WalkAway());
+            return;
+        }
+
+        if (flow.CanCounterOffer)
+            ShopInputHelper.PollNumericDigits(keyboard, runtime.Data.InputBuffer, HaggleRules.OfferMaxDigits);
+
+        var clicked = mouse.IsMainPressed();
+
+        if (haggle.Status.Mode == HaggleMode.Repair
+            && (keyboard.IsKeyPressed(Keys.Tab) || (clicked && AppMenuHost.ContainsInclusive(hits.AltRect, cursorPos))))
+        {
+            flow.RepairDaysMode = !flow.RepairDaysMode;
+            runtime.Data.InputBuffer.Clear();
+            return;
+        }
+
+        if (clicked && AppMenuHost.ContainsInclusive(hits.WalkAwayRect, cursorPos))
+        {
+            HandleHaggleStepResult(haggle.WalkAway());
+            return;
+        }
+
+        if (keyboard.IsKeyPressed(Keys.A) || (clicked && AppMenuHost.ContainsInclusive(hits.AcceptRect, cursorPos)))
+        {
+            HandleHaggleStepResult(haggle.AcceptCurrentPrice());
+            return;
+        }
+
+        if (flow.CanCounterOffer
+            && (keyboard.IsKeyPressed(Keys.Enter) || (clicked && AppMenuHost.ContainsInclusive(hits.SubmitRect, cursorPos))))
+        {
+            SubmitPanelHaggleOffer(flow.RepairDaysMode);
+        }
+    }
+
+    private void SubmitPanelHaggleOffer(bool repairDaysMode)
+    {
+        var inputBuffer = runtime.Data.InputBuffer;
+        var raw = inputBuffer.ToString();
+
+        if (string.IsNullOrEmpty(raw))
+        {
+            HandleHaggleStepResult(haggle.AcceptCurrentPrice());
+            return;
+        }
+
+        HaggleStepResult step;
+
+        if (haggle.Status.Mode == HaggleMode.Repair && repairDaysMode)
+        {
+            var desiredDays = (ushort)Math.Clamp(HaggleRules.ParseDosDecimal(raw), 1u, ushort.MaxValue);
+            step = haggle.SubmitRepairDaysOffer(desiredDays);
+        }
+        else step = haggle.SubmitOfferText(raw);
+
+        inputBuffer.Clear();
+        HandleHaggleStepResult(step);
+    }
+
+    private void HandleHaggleStepResult(HaggleStepResult step)
+    {
+        ref var modal = ref runtime.Data.HaggleModal;
+        ref var flow = ref runtime.Data.HaggleFlow;
+        ref var nav = ref runtime.Data.Nav;
+        ref readonly var profile = ref runtime.Data.BuildingProfile;
+        modal.Dialogue = step.MerchantLine;
+        flow.CanCounterOffer = step.Pricing.CanCounterOffer;
+
+        switch (step.Outcome)
+        {
+            case HaggleOutcome.Accepted:
+                committer.CommitHaggleAccepted(step);
+                return;
+            case HaggleOutcome.CounterOffer:
+                audio.PlaySfx("CLICKS.VOC", 0.55f, 0f);
+                return;
+            case HaggleOutcome.InsufficientGold:
+                audio.PlaySfx("SWISH.VOC", 0.7f, 0f);
+                modal.Dialogue = string.IsNullOrWhiteSpace(step.MerchantLine) ? haggle.NoGoldMessageText : step.MerchantLine;
+                return;
+            case HaggleOutcome.InvalidOffer:
+                modal.Dialogue = "Enter a valid numeric amount.";
+                return;
+            case HaggleOutcome.Refused:
+                audio.PlaySfx("SWISH.VOC", 0.7f, 0f);
+                CloseFailedHaggle(step, $"{profile.MerchantName} refuses your terms.", false);
+                return;
+            case HaggleOutcome.WalkedAway:
+                CloseFailedHaggle(step, "You break off the negotiation.", false);
+                return;
+            case HaggleOutcome.KickedOut:
+                audio.PlaySfx("SWISH.VOC", 0.9f, 0f);
+                CloseFailedHaggle(step, $"{profile.MerchantName} loses patience and throws you out of {profile.BuildingTitle}!", true);
+                return;
+        }
+    }
+
+    private void CloseFailedHaggle(in HaggleStepResult step, string fallbackLine, bool kickOut)
+    {
+        ref var nav = ref runtime.Data.Nav;
+        nav.StatusMessage = string.IsNullOrWhiteSpace(step.MerchantLine) ? fallbackLine : step.MerchantLine;
+        committer.FinalizeCancelledInformantIfNeeded(step.Pricing.FinalPrice);
+        nav.ActiveOverlay = ShopOverlayKind.None;
+
+        if (kickOut)
+            transitions.ExitShopToLevel();
+    }
+}

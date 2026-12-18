@@ -1,0 +1,112 @@
+namespace ArenaRE;
+
+/// <summary>Owns all mutable runtime state for the active building service screen across its controllers.</summary>
+[Level]
+public class LevelShopRuntime(LevelShopSessionData data, LevelShopSubmodalData submodals)
+{
+    private readonly ShopTransitionBuffers transitions = new();
+    private ShopTransitionFlags flags;
+
+    /// <summary>Gets the core building, stock, navigation, and haggle state.</summary>
+    public LevelShopSessionData Data => data;
+
+    /// <summary>Gets the numeric prompt, Yes/No prompt, message box, and Spellmaker state.</summary>
+    public LevelShopSubmodalData Submodals => submodals;
+
+    /// <summary>Gets the pixel dissolve, palette upload, and backdrop snapshot buffers.</summary>
+    public ShopTransitionBuffers Transitions => transitions;
+
+    /// <summary>Gets a mutable reference to the transition hold and overlay flags.</summary>
+    public ref ShopTransitionFlags Flags => ref flags;
+
+    /// <summary>Resets all per-visit overlays, prompts, and buffers on shop entry.</summary>
+    public void ResetForLoad(Vec2i cursorPos)
+    {
+        ref var nav = ref data.Nav;
+        nav.ActiveMenuPage = ShopMenuPage.Root;
+        nav.ActiveListPurpose = ShopListPurpose.None;
+        nav.ActiveOverlay = ShopOverlayKind.None;
+        nav.ListScroll = 0;
+        nav.ListSelected = 0;
+        nav.CursorPos = cursorPos;
+
+        ref var haggleFlow = ref data.HaggleFlow;
+        haggleFlow.Phase = ShopHagglePhase.Menu;
+        haggleFlow.PressKeyExits = false;
+        data.InputBuffer.Clear();
+
+        ref var num = ref submodals.Numeric;
+        num.IsDosMenuScrnPrompt = false;
+        num.MaxDigits = 6;
+
+        ref var box = ref submodals.MessageBox;
+        box.Text = string.Empty;
+        box.Color = 0x60;
+
+        ref var sm = ref submodals.SpellmakerEditor;
+        sm.SubOverlay = SpellmakerSubOverlayKind.None;
+        sm.EditingName = false;
+        sm.NameDrawnAtEditY = false;
+        submodals.SpellmakerLists.Reset();
+
+        transitions.PendingDissolveAction = null;
+        flags.LingeringHaggleButtonsImg = null;
+        flags.UseTransitionPixels = false;
+        flags.VisitedSpellmaker = false;
+    }
+
+    /// <summary>Switches the active overlay to a scrollable list reset to row zero.</summary>
+    public void OpenList(ShopListPurpose purpose)
+    {
+        ref var nav = ref data.Nav;
+        nav.ActiveListPurpose = purpose;
+        nav.ActiveOverlay = ShopOverlayKind.List;
+        nav.ListScroll = 0;
+        nav.ListSelected = 0;
+    }
+
+    /// <summary>Opens the numeric input prompt overlay with the supplied heading, prompt, digits, and mode.</summary>
+    public void BeginNumericInput(
+        ShopNumericPromptPurpose purpose,
+        int targetIndex,
+        string title,
+        string prompt,
+        string? hint,
+        string initialDigits,
+        int maxDigits,
+        bool isDosMenuScrnPrompt)
+    {
+        ref var num = ref submodals.Numeric;
+        num.Purpose = purpose;
+        num.TargetIndex = targetIndex;
+        num.Title = title;
+        num.Prompt = prompt;
+        num.Hint = hint;
+        num.MaxDigits = maxDigits;
+        num.IsDosMenuScrnPrompt = isDosMenuScrnPrompt;
+        data.InputBuffer.Clear();
+        data.InputBuffer.Append(initialDigits);
+        data.Nav.ActiveOverlay = ShopOverlayKind.NumericInput;
+    }
+
+    /// <summary>Opens the Yes/No (or optional 3-choice) confirmation overlay.</summary>
+    public void BeginYesNo(
+        ShopYesNoPurpose purpose,
+        int payloadIndex,
+        string title,
+        string body,
+        string yesLabel,
+        string noLabel,
+        string? thirdLabel)
+    {
+        ref var yn = ref submodals.YesNo;
+        yn.Purpose = purpose;
+        yn.PayloadIndex = payloadIndex;
+        yn.Title = title;
+        yn.Body = body;
+        yn.YesLabel = yesLabel;
+        yn.NoLabel = noLabel;
+        yn.ThirdLabel = thirdLabel;
+        data.Nav.ActiveOverlay = ShopOverlayKind.YesNo;
+    }
+}

@@ -1,0 +1,236 @@
+namespace ArenaRE;
+
+/// <summary>Polls stacked menu, list window, numeric prompt, Yes/No, message-box, and spell-preview overlays.</summary>
+[Level]
+public class LevelShopModalController(
+    AppMenuHost menuHost,
+    LevelShopServiceRenderer renderer,
+    LevelShopMenuListBuilder menuListBuilder,
+    LevelShopRuntime runtime,
+    LevelShopTransitions transitions,
+    LevelShopTradeDispatcher trade,
+    LevelShopCivicDispatcher civic)
+{
+    /// <summary>Polls the active Mages Guild standard spell preview screen.</summary>
+    public void UpdateSpellPreviewOverlay() => trade.UpdateSpellPreviewOverlay();
+
+    /// <summary>Polls the stacked building service menu overlay.</summary>
+    public void UpdateMenuOverlay()
+    {
+        var keyboard = menuHost.Keyboard;
+        var mouse = menuHost.Mouse;
+        ref readonly var nav = ref runtime.Data.Nav;
+
+        if (keyboard.IsKeyPressed(Keys.Escape) || mouse.IsSecondaryPressed())
+        {
+            if (nav.ActiveMenuPage != ShopMenuPage.Root)
+            {
+                transitions.DissolveCurrentOverlayOut(() => runtime.Data.Nav.ActiveMenuPage = ShopMenuPage.Root);
+                return;
+            }
+
+            transitions.DissolveCurrentOverlayOut(transitions.ExitShopToLevel);
+            return;
+        }
+
+        var (_, options) = menuListBuilder.BuildCurrentMenu();
+        var chosen = ShopInputHelper.PollStackedMenuSelection(
+            keyboard,
+            mouse,
+            renderer.Hits.MenuRects,
+            nav.CursorPos,
+            options.Count);
+
+        if (chosen < 0 || chosen >= options.Count)
+            return;
+
+        var chosenLabel = ShopContextSeedRules.StripColorCodes(options[chosen]);
+        transitions.DissolveCurrentOverlayOut(() => ExecuteMenuAction(chosenLabel));
+    }
+
+    /// <summary>Polls the active scrollable stock, inventory, room, drink, or cure list overlay.</summary>
+    public void UpdateListOverlay()
+    {
+        var keyboard = menuHost.Keyboard;
+        var mouse = menuHost.Mouse;
+        ref var nav = ref runtime.Data.Nav;
+
+        if (keyboard.IsKeyPressed(Keys.Escape) || mouse.IsSecondaryPressed())
+        {
+            if (nav.ActiveListPurpose is ShopListPurpose.GuildBuySpells
+                or ShopListPurpose.GuildBuyPotions
+                or ShopListPurpose.GuildBuyMagicItems)
+            {
+                nav.ActiveMenuPage = ShopMenuPage.Root;
+            }
+
+            nav.ActiveOverlay = ShopOverlayKind.None;
+            return;
+        }
+
+        var (_, _, items) = menuListBuilder.BuildActiveListData();
+        var chosen = ShopInputHelper.PollListWindowSelection(
+            keyboard,
+            mouse,
+            in renderer.Hits.ListLayout,
+            nav.CursorPos,
+            items.Count,
+            ref nav.ListScroll,
+            ref nav.ListSelected);
+
+        if (chosen < 0 || chosen >= items.Count)
+            return;
+
+        if (!trade.TryExecuteListSelection(nav.ActiveListPurpose, chosen))
+            civic.ExecuteListSelection(nav.ActiveListPurpose, chosen);
+    }
+
+    /// <summary>Polls the active numeric entry prompt overlay.</summary>
+    public void UpdateNumericInputOverlay()
+    {
+        var keyboard = menuHost.Keyboard;
+        var mouse = menuHost.Mouse;
+        var clicked = mouse.IsMainPressed();
+        ref readonly var num = ref runtime.Submodals.Numeric;
+        ref readonly var modalHits = ref renderer.Hits.Modals;
+        var cursorPos = runtime.Data.Nav.CursorPos;
+
+        if (keyboard.IsKeyPressed(Keys.Escape)
+            || mouse.IsSecondaryPressed()
+            || (!num.IsDosMenuScrnPrompt && clicked && AppMenuHost.ContainsInclusive(modalHits.InputCancelRect, cursorPos)))
+        {
+            runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.None;
+            return;
+        }
+
+        ShopInputHelper.PollNumericDigits(keyboard, runtime.Data.InputBuffer, num.MaxDigits);
+
+        if (keyboard.IsKeyPressed(Keys.Enter)
+            || keyboard.IsKeyPressed(Keys.KeypadEnter)
+            || (!num.IsDosMenuScrnPrompt && clicked && AppMenuHost.ContainsInclusive(modalHits.InputConfirmRect, cursorPos)))
+        {
+            CommitNumericInput();
+        }
+    }
+
+    /// <summary>Polls the active Yes/No (or 3-choice) confirmation modal.</summary>
+    public void UpdateYesNoOverlay()
+    {
+        var keyboard = menuHost.Keyboard;
+        var mouse = menuHost.Mouse;
+        var clicked = mouse.IsMainPressed();
+        ref readonly var yn = ref runtime.Submodals.YesNo;
+        ref readonly var modalHits = ref renderer.Hits.Modals;
+        var cursorPos = runtime.Data.Nav.CursorPos;
+        var choice = -1;
+
+        if (keyboard.IsKeyPressed(Keys.Y)
+            || keyboard.IsKeyPressed(Keys.Enter)
+            || (clicked && AppMenuHost.ContainsInclusive(modalHits.YesRect, cursorPos)))
+        {
+            choice = 0;
+        }
+        else if (keyboard.IsKeyPressed(Keys.N)
+            || (clicked && AppMenuHost.ContainsInclusive(modalHits.NoRect, cursorPos)))
+        {
+            choice = 1;
+        }
+        else if (!string.IsNullOrWhiteSpace(yn.ThirdLabel)
+            && (keyboard.IsKeyPressed(Keys.L)
+                || keyboard.IsKeyPressed(Keys.Escape)
+                || mouse.IsSecondaryPressed()
+                || (clicked && AppMenuHost.ContainsInclusive(modalHits.ThirdRect, cursorPos))))
+        {
+            choice = 2;
+        }
+        else if (keyboard.IsKeyPressed(Keys.Escape) || mouse.IsSecondaryPressed())
+        {
+            choice = 1;
+        }
+
+        if (choice < 0)
+            return;
+
+        runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.None;
+
+        if (!trade.TryCommitYesNoChoice(yn.Purpose, yn.PayloadIndex, choice))
+            civic.CommitYesNoChoice(yn.Purpose, yn.PayloadIndex, choice);
+    }
+
+    /// <summary>Polls dismiss input for a centered shop marble message box.</summary>
+    public void UpdateMessageBoxOverlay()
+    {
+        var keyboard = menuHost.Keyboard;
+        var mouse = menuHost.Mouse;
+
+        if (!keyboard.IsKeyPressed(Keys.Space)
+            && !keyboard.IsKeyPressed(Keys.Enter)
+            && !keyboard.IsKeyPressed(Keys.KeypadEnter)
+            && !keyboard.IsKeyPressed(Keys.Escape)
+            && !mouse.IsMainPressed()
+            && !mouse.IsSecondaryPressed())
+        {
+            return;
+        }
+
+        transitions.DissolveCurrentOverlayOut(() =>
+        {
+            runtime.Submodals.MessageBox.Text = string.Empty;
+            runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.None;
+        });
+    }
+
+    private void ExecuteMenuAction(string label)
+    {
+        if (label == "Exit")
+        {
+            transitions.ExitShopToLevel();
+            return;
+        }
+
+        if (label == "Back")
+        {
+            runtime.Data.Nav.ActiveMenuPage = ShopMenuPage.Root;
+            return;
+        }
+
+        if (label == "Main Quest Contact")
+        {
+            civic.RunMainQuestContact();
+            return;
+        }
+
+        switch (runtime.Data.BuildingIdentity.ShopKind)
+        {
+            case ArenaShopKind.EquipmentStore:
+                trade.ExecuteStoreMenuAction(label);
+                break;
+
+            case ArenaShopKind.MagesGuild:
+                trade.ExecuteGuildMenuAction(label);
+                break;
+
+            case ArenaShopKind.Tavern:
+                civic.ExecuteTavernMenuAction(label);
+                break;
+
+            case ArenaShopKind.Temple:
+                civic.ExecuteTempleMenuAction(label);
+                break;
+
+            case ArenaShopKind.Palace:
+                civic.ExecutePalaceMenuAction(label);
+                break;
+        }
+    }
+
+    private void CommitNumericInput()
+    {
+        var parsed = HaggleRules.ParseDosDecimal(runtime.Data.InputBuffer.ToString());
+        runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.None;
+        ref readonly var num = ref runtime.Submodals.Numeric;
+
+        if (!trade.TryCommitNumericInput(num.Purpose, num.TargetIndex, parsed))
+            civic.CommitNumericInput(num.Purpose, num.TargetIndex, parsed);
+    }
+}

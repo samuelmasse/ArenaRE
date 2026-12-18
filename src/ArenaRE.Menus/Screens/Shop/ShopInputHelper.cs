@@ -1,0 +1,209 @@
+namespace ArenaRE;
+
+/// <summary>Shared keyboard and mouse polling helpers for shop menus, list windows, digits, and Spellmaker text.</summary>
+public static class ShopInputHelper
+{
+    /// <summary>Polls digit hotkeys and mouse hits against a stacked menu and returns the chosen index or -1.</summary>
+    public static int PollStackedMenuSelection(
+        RootKeyboard keyboard,
+        RootMouse mouse,
+        Box2i[] menuRects,
+        Vec2i cursorPos,
+        int optionCount)
+    {
+        var chosen = -1;
+
+        for (var i = 0; i < Math.Min(9, optionCount); i++)
+        {
+            if (keyboard.IsKeyPressed(Keys.D1 + i))
+                chosen = i;
+        }
+
+        if (mouse.IsMainPressed())
+        {
+            for (var i = 0; i < Math.Min(menuRects.Length, optionCount); i++)
+            {
+                if (AppMenuHost.ContainsInclusive(menuRects[i], cursorPos))
+                    chosen = i;
+            }
+        }
+
+        return chosen;
+    }
+
+    /// <summary>Polls classic popup list scrolling and two-click / Enter selection, returning the confirmed row or -1.</summary>
+    public static int PollListWindowSelection(
+        RootKeyboard keyboard,
+        RootMouse mouse,
+        in ArenaListWindowLayout layout,
+        Vec2i cursorPos,
+        int count,
+        ref int scroll,
+        ref int selected)
+    {
+        if (count <= 0)
+            return -1;
+
+        var visible = Math.Max(1, layout.VisibleRows);
+        ApplyListKeyboardNavigation(keyboard, count, visible, ref scroll, ref selected);
+
+        if (keyboard.IsKeyPressed(Keys.Enter))
+            return selected;
+
+        if (!mouse.IsMainPressed())
+            return -1;
+
+        return HandleListMouseClick(in layout, cursorPos, count, visible, ref scroll, ref selected);
+    }
+
+    /// <summary>Polls numeric ASCII digits and Backspace into <paramref name="inputBuffer"/>.</summary>
+    public static void PollNumericDigits(RootKeyboard keyboard, StringBuilder inputBuffer, int maxDigits)
+    {
+        if (keyboard.IsKeyPressedRepeated(Keys.Backspace) && inputBuffer.Length > 0)
+            inputBuffer.Length--;
+
+        if (keyboard.Text.Count > 0)
+        {
+            for (var i = 0; i < keyboard.Text.Count; i++)
+            {
+                var rune = keyboard.Text[i];
+
+                if (rune.Value is >= '0' and <= '9' && inputBuffer.Length < maxDigits)
+                    inputBuffer.Append((char)rune.Value);
+            }
+
+            return;
+        }
+
+        for (var d = 0; d < 10; d++)
+        {
+            if ((keyboard.IsKeyPressed(Keys.D0 + d) || keyboard.IsKeyPressed(Keys.Keypad0 + d))
+                && inputBuffer.Length < maxDigits)
+            {
+                inputBuffer.Append((char)('0' + d));
+            }
+        }
+    }
+
+    /// <summary>Polls printable ASCII spell name characters into <paramref name="inputBuffer"/> and updates the draft.</summary>
+    public static void PollSpellNameTextEntry(RootKeyboard keyboard, StringBuilder inputBuffer, WorldSpellmaker spellmaker)
+    {
+        if (keyboard.IsKeyPressedRepeated(Keys.Backspace) && inputBuffer.Length > 0)
+        {
+            inputBuffer.Length--;
+            spellmaker.SetSpellName(inputBuffer.ToString());
+        }
+
+        if (keyboard.Text.Count > 0)
+        {
+            for (var i = 0; i < keyboard.Text.Count; i++)
+            {
+                var rune = keyboard.Text[i];
+
+                if (rune.Value is >= 32 and <= 126 && inputBuffer.Length < SpellmakerDraft.MaxSpellNameLength)
+                    inputBuffer.Append((char)rune.Value);
+            }
+
+            spellmaker.SetSpellName(inputBuffer.ToString());
+            return;
+        }
+
+        AppendFallbackAsciiKeyPresses(keyboard, inputBuffer);
+        spellmaker.SetSpellName(inputBuffer.ToString());
+    }
+
+    private static void ApplyListKeyboardNavigation(
+        RootKeyboard keyboard,
+        int count,
+        int visible,
+        ref int scroll,
+        ref int selected)
+    {
+        if (keyboard.IsKeyPressedRepeated(Keys.Up) && selected > 0)
+            selected--;
+        else if (keyboard.IsKeyPressedRepeated(Keys.Down) && selected < count - 1)
+            selected++;
+        else if (keyboard.IsKeyPressed(Keys.PageUp))
+            selected = Math.Max(0, selected - visible);
+        else if (keyboard.IsKeyPressed(Keys.PageDown))
+            selected = Math.Min(count - 1, selected + visible);
+
+        if (selected < scroll)
+            scroll = selected;
+        else if (selected >= scroll + visible)
+            scroll = selected - visible + 1;
+    }
+
+    private static int HandleListMouseClick(
+        in ArenaListWindowLayout layout,
+        Vec2i cursorPos,
+        int count,
+        int visible,
+        ref int scroll,
+        ref int selected)
+    {
+        if (AppMenuHost.ContainsInclusive(layout.UpRect, cursorPos))
+        {
+            if (selected > 0)
+            {
+                selected--;
+
+                if (selected < scroll)
+                    scroll = selected;
+            }
+
+            return -1;
+        }
+
+        if (AppMenuHost.ContainsInclusive(layout.DownRect, cursorPos))
+        {
+            if (selected < count - 1)
+            {
+                selected++;
+
+                if (selected >= scroll + visible && scroll + visible < count)
+                    scroll++;
+            }
+
+            return -1;
+        }
+
+        var hitRow = layout.HitTestRow(cursorPos);
+
+        if (hitRow >= 0 && scroll + hitRow < count)
+        {
+            var clickedIdx = scroll + hitRow;
+
+            if (clickedIdx == selected)
+                return clickedIdx;
+
+            selected = clickedIdx;
+        }
+
+        return -1;
+    }
+
+    private static void AppendFallbackAsciiKeyPresses(RootKeyboard keyboard, StringBuilder inputBuffer)
+    {
+        for (var c = 0; c < 26; c++)
+        {
+            if (keyboard.IsKeyPressed(Keys.A + c) && inputBuffer.Length < SpellmakerDraft.MaxSpellNameLength)
+            {
+                var shift = keyboard.IsKeyDown(Keys.LeftShift) || keyboard.IsKeyDown(Keys.RightShift);
+                inputBuffer.Append((char)((shift ? 'A' : 'a') + c));
+            }
+        }
+
+        for (var d = 0; d < 10; d++)
+        {
+            if ((keyboard.IsKeyPressed(Keys.D0 + d) || keyboard.IsKeyPressed(Keys.Keypad0 + d))
+                && inputBuffer.Length < SpellmakerDraft.MaxSpellNameLength)
+            {
+                inputBuffer.Append((char)('0' + d));
+            }
+        }
+
+        if (keyboard.IsKeyPressed(Keys.Space) && inputBuffer.Length < SpellmakerDraft.MaxSpellNameLength)
+            inputBuffer.Append(' ');
+    }
+}

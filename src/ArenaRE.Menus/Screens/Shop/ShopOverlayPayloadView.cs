@@ -1,0 +1,18 @@
+namespace ArenaRE;
+
+/// <summary>Foreground modal and overlay payloads consumed by <see cref="LevelShopServiceRenderer"/>.</summary>
+/// <param name="List">Scrollable list payload for <see cref="ShopOverlayKind.List"/>.</param>
+/// <param name="Haggle">Haggle modal payload for <see cref="ShopOverlayKind.Haggle"/>.</param>
+/// <param name="NumericInput">Numeric prompt payload for <see cref="ShopOverlayKind.NumericInput"/>.</param>
+/// <param name="YesNo">Confirmation payload for <see cref="ShopOverlayKind.YesNo"/>.</param>
+/// <param name="SpellPreview">Standard spell preview payload for <see cref="ShopOverlayKind.SpellPreview"/>.</param>
+/// <param name="Spellmaker">Interactive Spellmaker payload for <see cref="ShopOverlayKind.Spellmaker"/>.</param>
+/// <param name="MessageBoxText">Body text for <see cref="ShopOverlayKind.MessageBox"/>.</param>
+public readonly record struct ShopOverlayPayloadView(
+    ShopListView List,
+    ShopHaggleView? Haggle,
+    ShopNumericInputView? NumericInput,
+    ShopYesNoView? YesNo,
+    ShopSpellPreviewView? SpellPreview,
+    ShopSpellmakerView? Spellmaker,
+    string? MessageBoxText);

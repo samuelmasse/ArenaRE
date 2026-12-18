@@ -1,0 +1,187 @@
+namespace ArenaRE;
+
+/// <summary>Manages classic shop entry holds, dissolves, backdrop rendering, vision fade-outs, and level exit.</summary>
+[Level]
+public class LevelShopTransitions(
+    AppMenuHost menuHost,
+    AppScreenHandoffState handoff,
+    AppWorldLifecycle lifecycle,
+    LevelClassic3DRenderer renderer3D,
+    LevelShopServiceRenderer renderer,
+    LevelShopRenderModelBuilder modelBuilder,
+    LevelShopRuntime runtime)
+{
+    /// <summary>Captures the frozen 3D interior backdrop and begins the initial 3-retrace palette hold.</summary>
+    public void CaptureBackdropAndStartEntryHold()
+    {
+        RestoreWorldPalette();
+        var tr = runtime.Transitions;
+        ref var flags = ref runtime.Flags;
+        menuHost.Screen.Pixels.CopyTo(tr.BackdropPixels);
+        flags.HasBackdrop = true;
+
+        if (handoff.PendingShopEntryHoldPixels is { } holdPx && holdPx.Length == tr.EntryHoldPixels.Length)
+        {
+            holdPx.AsSpan().CopyTo(tr.EntryHoldPixels);
+            flags.HasEntryHoldPixels = true;
+            handoff.PendingShopEntryHoldPixels = null;
+        }
+        else flags.HasEntryHoldPixels = false;
+
+        menuHost.Dissolve.Cancel();
+        flags.ShowRawBackdropDuringHold = true;
+        tr.Fade.StartFullHold(ClassicPaletteFade.FastFadeRetraces, () => runtime.Flags.ShowRawBackdropDuringHold = false);
+    }
+
+    /// <summary>Advances active dissolve or palette fade transitions; returns true while input should wait.</summary>
+    public bool StepTransitions(double delta)
+    {
+        var dissolve = menuHost.Dissolve;
+        var tr = runtime.Transitions;
+
+        if (dissolve.IsActive)
+        {
+            if (dissolve.Update(delta))
+            {
+                var next = tr.PendingDissolveAction;
+                tr.PendingDissolveAction = null;
+                next?.Invoke();
+            }
+
+            return true;
+        }
+
+        tr.Fade.Update(delta);
+        return tr.Fade.IsFading;
+    }
+
+    /// <summary>Renders the active shop frame, dissolve frame, or palette transition snapshot.</summary>
+    public void RenderFrame()
+    {
+        var framebuffer = menuHost.Screen;
+        var dissolve = menuHost.Dissolve;
+        var tr = runtime.Transitions;
+        ref readonly var flags = ref runtime.Flags;
+
+        if (dissolve.IsActive)
+        {
+            dissolve.ApplyTo(framebuffer);
+            menuHost.Presenter.Present(framebuffer, tr.Fade);
+            return;
+        }
+
+        if (flags.UseTransitionPixels)
+        {
+            framebuffer.SetPaletteRgb6(tr.TransitionPalRgb6);
+            tr.TransitionPixels.CopyTo(framebuffer.Pixels);
+            menuHost.Presenter.Present(framebuffer, tr.Fade);
+            return;
+        }
+
+        if (flags.ShowRawBackdropDuringHold && flags.HasBackdrop)
+        {
+            RestoreWorldPalette();
+            (flags.HasEntryHoldPixels ? tr.EntryHoldPixels : tr.BackdropPixels).CopyTo(framebuffer.Pixels);
+            menuHost.Presenter.Present(framebuffer, tr.Fade);
+            return;
+        }
+
+        var overlay = runtime.Data.Nav.ActiveOverlay;
+
+        if (overlay is not (ShopOverlayKind.Spellmaker or ShopOverlayKind.SpellPreview))
+        {
+            RestoreWorldPalette();
+            CopyBackdropToFramebuffer();
+        }
+
+        var model = modelBuilder.BuildRenderModel();
+        renderer.Render(in model);
+        menuHost.Presenter.Present(framebuffer, tr.Fade);
+    }
+
+    /// <summary>Dissolves a centered shop marble message box in over the current backdrop or screen.</summary>
+    public void DissolveMessageBoxIn(string text, byte color, bool preserveCurrentVramAsSource)
+    {
+        RestoreWorldPalette();
+        var framebuffer = menuHost.Screen;
+        var tr = runtime.Transitions;
+
+        if (preserveCurrentVramAsSource)
+        {
+            CopyBackdropToFramebuffer();
+            var curModel = modelBuilder.BuildRenderModel();
+            renderer.Render(in curModel);
+            framebuffer.Pixels.CopyTo(tr.DissolveFromPixels);
+        }
+
+        ref var box = ref runtime.Submodals.MessageBox;
+        box.Text = text;
+        box.Color = color;
+        runtime.Data.Nav.StatusMessage = string.Empty;
+        runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.MessageBox;
+
+        CopyBackdropToFramebuffer();
+        var boxModel = modelBuilder.BuildRenderModel();
+        renderer.Render(in boxModel);
+        framebuffer.Pixels.CopyTo(tr.DissolveToPixels);
+
+        if (!preserveCurrentVramAsSource)
+        {
+            CopyBackdropToFramebuffer();
+            renderer.RenderCleanBackdrop(in boxModel, runtime.Flags.LingeringHaggleButtonsImg);
+            framebuffer.Pixels.CopyTo(tr.DissolveFromPixels);
+        }
+
+        tr.PendingDissolveAction = null;
+        menuHost.Dissolve.Start(tr.DissolveFromPixels, tr.DissolveToPixels);
+    }
+
+    /// <summary>Dissolves an active shop message box or stacked menu out to the clean <c>MENUSCRN.IMG</c> backdrop.</summary>
+    public void DissolveCurrentOverlayOut(Action onComplete)
+    {
+        RestoreWorldPalette();
+        var framebuffer = menuHost.Screen;
+        var tr = runtime.Transitions;
+
+        CopyBackdropToFramebuffer();
+        var model = modelBuilder.BuildRenderModel();
+        renderer.Render(in model);
+        framebuffer.Pixels.CopyTo(tr.DissolveFromPixels);
+
+        CopyBackdropToFramebuffer();
+        renderer.RenderCleanBackdrop(in model, runtime.Flags.LingeringHaggleButtonsImg);
+        framebuffer.Pixels.CopyTo(tr.DissolveToPixels);
+
+        tr.PendingDissolveAction = onComplete;
+        menuHost.Dissolve.Start(tr.DissolveFromPixels, tr.DissolveToPixels);
+    }
+
+    /// <summary>Copies the captured 3D interior backdrop (or renders the 3D fallback) into the framebuffer.</summary>
+    public void CopyBackdropToFramebuffer()
+    {
+        if (runtime.Flags.HasBackdrop)
+            runtime.Transitions.BackdropPixels.CopyTo(menuHost.Screen.Pixels);
+        else renderer3D.RenderWorld(menuHost.Screen);
+    }
+
+    /// <summary>Restores the world gameplay VGA palette onto the classic framebuffer.</summary>
+    public void RestoreWorldPalette()
+    {
+        if (menuHost.Assets.WorldPalette != null)
+            menuHost.Screen.SetPalette(menuHost.Assets.WorldPalette);
+    }
+
+    /// <summary>Fades out to black and launches a dream or Imperial Palace audience vision sequence.</summary>
+    public void FadeOutToVision(VisionRequest request) =>
+        runtime.Transitions.Fade.StartFadeOut(() => lifecycle.OpenVision(request));
+
+    /// <summary>Returns from the building service screen to active 3D level gameplay.</summary>
+    public void ExitShopToLevel()
+    {
+        if (runtime.Flags.VisitedSpellmaker)
+            handoff.PendingResumeTopOverlayPixels = runtime.Transitions.DissolveToPixels;
+
+        RestoreWorldPalette();
+        lifecycle.ResumeCurrentLevel();
+    }
+}
