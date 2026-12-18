@@ -1,0 +1,306 @@
+namespace ArenaRE;
+
+/// <summary>Plays Ria Silmane dreams, Staff Piece visions, Jagar Tharn warnings, and the Imperial Palace audience reveal.</summary>
+[World]
+public class VisionState(
+    AppAudio audio,
+    AppMenuHost host,
+    AppCutsceneMediaPlayer media,
+    AppCutsceneSlideLoader slideLoader,
+    AppWorldLifecycle lifecycle,
+    WorldSession session,
+    WorldAreaTransitions transitions) : State
+{
+    private readonly VisionRuntime runtime = new();
+
+    /// <summary>Gets whether the vision sequence (including exit fade) has completed.</summary>
+    public bool IsCompleted => runtime.Flags.IsCompleted;
+
+    /// <summary>Gets whether a vision pre-present hold or exit fade is currently running.</summary>
+    public bool IsFading => runtime.Buffers.Fade.IsFading || runtime.Buffers.Fade.IsFadingOut;
+
+    /// <summary>Configures this state with an explicit <see cref="VisionRequest"/> before entering it.</summary>
+    public void Configure(VisionRequest request) => runtime.ConfiguredRequest = request;
+
+    /// <inheritdoc />
+    public override void Load()
+    {
+        runtime.Lines.Clear();
+        runtime.Buffers.CancelledBackdrop = null;
+        var req = runtime.ConfiguredRequest;
+        CutsceneScriptBuilder.BuildVisionSegments(req, runtime.Segments);
+        runtime.Flags = new()
+        {
+            SegmentIndex = -1,
+            ReturnToActiveLevel = req.Flags.ReturnToActiveLevel,
+        };
+
+        if (!req.Flags.KeepCurrentSong && !string.IsNullOrWhiteSpace(req.Assets.SongName))
+        {
+            audio.PlayMusic(req.Assets.SongName);
+            runtime.Flags.StartedOwnMusic = true;
+        }
+
+        var preMovieCancelled = slideLoader.TryCancelHeldPreMovie(runtime);
+        StartNextSegmentImmediate(preMovieCancelled);
+
+        if (runtime.Flags.SegmentIndex < runtime.Segments.Count)
+            StartEntryPrePresentHold(req, preMovieCancelled);
+    }
+
+    /// <inheritdoc />
+    public override void Unload()
+    {
+        audio.StopSpeech();
+
+        if (runtime.Flags.StartedOwnMusic)
+            audio.StopMusic();
+    }
+
+    /// <inheritdoc />
+    public override void Update(double delta)
+    {
+        audio.StepAudio(delta);
+
+        if (!host.IsOverlayCapturingInput && host.Keyboard.IsKeyPressed(Keys.F6))
+            audio.ToggleMusicBackend();
+
+        var fade = runtime.Buffers.Fade;
+        fade.Update(delta);
+
+        if (fade.IsFading || fade.IsFadingOut)
+            return;
+
+        if (runtime.Flags.WaitingCancelKeyRelease)
+        {
+            if (!host.Keyboard.IsKeyDown(Keys.Space) && !host.Keyboard.IsKeyDown(Keys.Enter))
+            {
+                runtime.Flags.WaitingCancelKeyRelease = false;
+                AdvanceSegment();
+            }
+
+            return;
+        }
+
+        if (!host.IsOverlayCapturingInput && host.Keyboard.IsKeyPressed(Keys.Escape))
+        {
+            AdvanceSegment();
+            return;
+        }
+
+        var finishedMovie = media.AdvanceMovieFrame(
+            delta, ref runtime.Flic, runtime.Buffers.VramPixels, ClassicFramebuffer.Height, true, runtime.Flags.LoopMovie);
+
+        if (finishedMovie)
+        {
+            AdvanceSegment();
+            return;
+        }
+
+        HandlePlaybackInput();
+    }
+
+    /// <inheritdoc />
+    public override void Render() => slideLoader.RenderVisionFrame(runtime);
+
+    private void HandlePlaybackInput()
+    {
+        if (!host.IsOverlayCapturingInput && (host.Keyboard.IsKeyPressed(Keys.Space) || host.Keyboard.IsKeyPressed(Keys.Enter)))
+        {
+            if (host.Keyboard.IsKeyDown(Keys.Space) || host.Keyboard.IsKeyDown(Keys.Enter))
+                runtime.Flags.WaitingCancelKeyRelease = true;
+            else AdvanceSegment();
+
+            return;
+        }
+
+        if (host.CanAcceptRawClick && host.Mouse.IsMainPressed())
+        {
+            if (!media.TryAdvancePageManually(ref runtime.Subtitles, runtime.Lines.Count))
+                AdvanceSegment();
+
+            return;
+        }
+
+        if (runtime.Subtitles.HasSpeech && !audio.IsSpeechPlaying)
+        {
+            if (media.AdvanceSpeechHalf(ref runtime.Subtitles, runtime.Lines.Count, runtime.Flags.LoopMovie))
+                AdvanceSegment();
+        }
+    }
+
+    private void StartEntryPrePresentHold(VisionRequest req, bool preMovieCancelled)
+    {
+        var preBlackRetraces = preMovieCancelled
+            ? 33
+            : req.TextId == VisionCatalog.IntroVisionTemplateId && !req.Flags.ReturnToActiveLevel
+                ? 57
+                : req.Flags.ReturnToActiveLevel
+                    ? 0
+                    : 3;
+
+        if (preBlackRetraces > 0)
+        {
+            runtime.Flags.PrePresentStage = 2;
+            runtime.Buffers.Fade.StartBlackHold(preBlackRetraces, () =>
+            {
+                if (preMovieCancelled)
+                    media.StartSegmentSpeech(ref runtime.Subtitles);
+
+                StartFrame1BlackHold();
+            });
+        }
+        else StartFrame1BlackHold();
+    }
+
+    private void StartFrame1BlackHold()
+    {
+        runtime.Flags.PrePresentStage = 1;
+        runtime.Buffers.Fade.StartBlackHold(1, PresentFrame1);
+    }
+
+    private void PresentFrame1()
+    {
+        runtime.Flags.PrePresentStage = 0;
+        runtime.Buffers.Fade.Reset();
+        media.DecodeAndPresentNextFrame(ref runtime.Flic, runtime.Buffers.VramPixels, ClassicFramebuffer.Height, true);
+    }
+
+    private void StartNextSegmentImmediate(bool deferSpeechStart)
+    {
+        audio.StopSpeech();
+
+        while (true)
+        {
+            runtime.Flags.SegmentIndex++;
+
+            if (runtime.Flags.SegmentIndex >= runtime.Segments.Count)
+            {
+                CompleteVisionImmediate();
+                return;
+            }
+
+            var segment = runtime.Segments[runtime.Flags.SegmentIndex];
+            var movie = host.Assets.TryLoadMovie(segment.MovieName);
+
+            if (movie == null && segment.TextId <= 0)
+                continue;
+
+            slideLoader.InitializeVisionSegment(session, runtime, segment, movie, deferSpeechStart);
+            return;
+        }
+    }
+
+    private void AdvanceSegment()
+    {
+        audio.StopSpeech();
+
+        if (runtime.Flags.SegmentIndex + 1 >= runtime.Segments.Count)
+        {
+            FinishVision();
+            return;
+        }
+
+        var fadeBetween = (uint)runtime.Flags.SegmentIndex < (uint)runtime.Segments.Count
+            && runtime.Segments[runtime.Flags.SegmentIndex].FadeOutAfter;
+
+        if (fadeBetween)
+        {
+            runtime.Buffers.Fade.StartFadeOut(() =>
+            {
+                StartNextSegmentImmediate(false);
+
+                if (runtime.Flags.SegmentIndex < runtime.Segments.Count)
+                {
+                    runtime.Flags.PrePresentStage = 2;
+                    runtime.Buffers.Fade.StartBlackHold(31, PresentFrame1);
+                }
+            });
+        }
+        else StartNextSegmentImmediate(false);
+    }
+
+    private void FinishVision()
+    {
+        RecordPendingLogbookEntries();
+        audio.StopSpeech();
+        var fade = runtime.Buffers.Fade;
+
+        if (runtime.Flags.ReturnToActiveLevel)
+        {
+            Span<byte> blackPal = stackalloc byte[ArenaPalette.RawByteCount];
+            fade.StartDirectUpload(host.Screen.PaletteRgb6, blackPal, CompleteVisionImmediate);
+            return;
+        }
+
+        if (runtime.ConfiguredRequest.TextId == VisionCatalog.EmperorAudienceTemplateId)
+        {
+            StartEmperorAudienceExitFade(fade);
+            return;
+        }
+
+        fade.StartFadeOut(CompleteVisionImmediate);
+    }
+
+    private void StartEmperorAudienceExitFade(ClassicPaletteFade fade) => fade.StartFadeOut(() =>
+    {
+        if (runtime.Flags.StartedOwnMusic)
+        {
+            audio.StopMusic();
+            runtime.Flags.StartedOwnMusic = false;
+        }
+
+        runtime.Flags.PrePresentStage = 2;
+        fade.StartBlackHold(3, () =>
+        {
+            runtime.Flags.PrePresentStage = runtime.Buffers.CancelledBackdrop != null ? 3 : 2;
+            fade.StartBlackHold(39, () =>
+            {
+                runtime.Flags.PrePresentStage = 2;
+                fade.StartBlackHold(39, CompleteVisionImmediate);
+            });
+        });
+    });
+
+    private void CompleteVisionImmediate()
+    {
+        RecordPendingLogbookEntries();
+        audio.StopSpeech();
+
+        if (runtime.Flags.StartedOwnMusic)
+        {
+            audio.StopMusic();
+            runtime.Flags.StartedOwnMusic = false;
+        }
+
+        if (runtime.Flags.ReturnToActiveLevel)
+        {
+            session.Clock.ResetPitTicksOnly();
+            lifecycle.ResumeCurrentLevel();
+        }
+        else if (runtime.ConfiguredRequest.TextId == VisionCatalog.EmperorAudienceTemplateId)
+        {
+            transitions.ApplyEmperorAudienceCompletion();
+            runtime.Flags.IsCompleted = true;
+            lifecycle.EnterActiveLevel();
+        }
+        else
+        {
+            transitions.ApplyIntroVisionCompletion();
+            runtime.Flags.IsCompleted = true;
+            lifecycle.EnterActiveLevel();
+        }
+    }
+
+    private void RecordPendingLogbookEntries()
+    {
+        for (var i = 0; i < runtime.Segments.Count; i++)
+        {
+            if (runtime.Segments[i].RecordLogbookEntry
+                && WorldLogbookJournal.TryBuildMainQuestDreamSummary(session, runtime.Segments[i].TextId, out var summary))
+            {
+                WorldLogbookJournal.AppendEntryIfMissing(session, summary);
+            }
+        }
+    }
+}
