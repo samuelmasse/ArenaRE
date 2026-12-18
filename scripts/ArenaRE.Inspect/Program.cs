@@ -64,14 +64,18 @@ public static class Program
         var chars = catalog.Characters;
         Console.WriteLine($"  Classes ({chars.Classes.Count}): {string.Join(", ", chars.Classes.Select(c => $"{c.Name}(HD{c.HitDie},XP{c.BaseXp})"))}");
         Console.WriteLine($"  Races ({chars.Races.Count}): {string.Join(", ", chars.Races.Select(r => $"{r.Name}/{r.ProvinceName}"))}");
-        Console.WriteLine($"  Calendar: {catalog.Calendar.MonthNames.Count} months, {catalog.Calendar.WeekdayNames.Count} weekdays, {catalog.Calendar.HolidayDaysOfYear.Length} holidays");
+        Console.WriteLine(
+            $"  Calendar: {catalog.Calendar.MonthNames.Count} months, {catalog.Calendar.WeekdayNames.Count} weekdays, "
+            + $"{catalog.Calendar.HolidayDaysOfYear.Length} holidays");
 
         var classesDat = ClassesDat.Parse(archive.ReadAllBytes("CLASSES.DAT"));
         var questions = QuestionTxt.Parse(archive.ReadAllBytes("QUESTION.TXT"));
         var templates = TemplateDat.Parse(archive.ReadAllBytes("TEMPLATE.DAT"));
         var spells = SpellListDat.Parse(archive.ReadAllBytes("SPELLS.LST"));
         var sampleQuizClass = classesDat.ResolveClassId(10, 0, 0) & 0x1F;
-        Console.WriteLine($"  CLASSES.DAT: warrior10->class {sampleQuizClass} | QUESTION.TXT: {questions.Questions.Count} questions | TEMPLATE.DAT: {templates.EntryCount} entries | SPELLS.LST: {spells.Count} spells");
+        Console.WriteLine(
+            $"  CLASSES.DAT: warrior10->class {sampleQuizClass} | QUESTION.TXT: {questions.Questions.Count} questions | "
+            + $"TEMPLATE.DAT: {templates.EntryCount} entries | SPELLS.LST: {spells.Count} spells");
         Console.WriteLine($"  Vision #1400 len={templates.GetFirst(0x0578).Length} chars | Race0 bio #1409 len={templates.GetFirst(0x0581).Length} chars");
 
         var testBuf = new byte[DosSaveCodec.EncryptedGameStateBytes];
@@ -94,7 +98,9 @@ public static class Program
         var ok = back.Blocks.DecryptedGameState[0x04] == 3 && back.Blocks.DecryptedGameState[0x09] == (byte)'A';
         Console.WriteLine($"  DosSaveCodec round-trip: {(ok ? "PASS" : "FAIL")} (SAVEGAME={sg.Length} B, SAVEENGN={se.Length} B)");
         var startInf = InfDescriptor.Parse(archive.ReadAllBytes("START.INF"));
-        Console.WriteLine($"  START.INF: floors={startInf.FloorTextures.Count} walls={startInf.WallTextures.Count} slots={startInf.TextureSlots.Count} ceilTex={startInf.Metadata.CeilingTextureId}");
+        Console.WriteLine(
+            $"  START.INF: floors={startInf.FloorTextures.Count} walls={startInf.WallTextures.Count} "
+            + $"slots={startInf.TextureSlots.Count} ceilTex={startInf.Metadata.CeilingTextureId}");
     }
 
     private static void PrintMenuDiagnostics(AcdImage image, ArenaArchive archive)
@@ -146,15 +152,25 @@ public static class Program
     private static void PrintCatalogSummary(AcdImage image, ExeDataCatalog catalog)
     {
         Console.WriteLine($"ACD.EXE verified: {image.Bytes.Length} B unpacked, {image.Relocations.Count} relocations, entry={image.InitCs:X4}:{image.InitIp:X4}");
-        Console.WriteLine($"BSA archive: {catalog.BsaArchiveName}, encrypted exts=[{string.Join(", ", catalog.BsaEncryption.EncryptedExtensions)}], xorKey={Convert.ToHexString(catalog.BsaEncryption.XorKey)}");
+        Console.WriteLine(
+            $"BSA archive: {catalog.BsaArchiveName}, encrypted exts=[{string.Join(", ", catalog.BsaEncryption.EncryptedExtensions)}], "
+            + $"xorKey={Convert.ToHexString(catalog.BsaEncryption.XorKey)}");
         var title = catalog.TitleSequence;
         Console.WriteLine($"Intro movie={title.IntroMovieName}, song={title.IntroSongName}, title={title.TitleImageName}, quote={title.QuoteImageName}");
-        Console.WriteLine($"Scroll movie={title.ScrollMovieName}, menu={title.MainMenuImageName}, storySong={title.OpeningStorySongName}, worldPal={title.WorldPaletteName}");
-        Console.WriteLine($"Intro slides ({title.IntroScrollSlides.Count}): {string.Join(", ", title.IntroScrollSlides.Select(s => $"{s.ImageName}({s.HoldRetraces})"))}");
-        Console.WriteLine($"Story slides ({title.OpeningStorySlides.Count}): {string.Join(", ", title.OpeningStorySlides.Select(s => $"{s.ImageName}({s.HoldRetraces})"))}");
+        Console.WriteLine(
+            $"Scroll movie={title.ScrollMovieName}, menu={title.MainMenuImageName}, "
+            + $"storySong={title.OpeningStorySongName}, worldPal={title.WorldPaletteName}");
+        Console.WriteLine(
+            $"Intro slides ({title.IntroScrollSlides.Count}): "
+            + $"{string.Join(", ", title.IntroScrollSlides.Select(s => $"{s.ImageName}({s.HoldRetraces})"))}");
+        Console.WriteLine(
+            $"Story slides ({title.OpeningStorySlides.Count}): "
+            + $"{string.Join(", ", title.OpeningStorySlides.Select(s => $"{s.ImageName}({s.HoldRetraces})"))}");
 
         foreach (var region in title.MainMenuRegions)
-            Console.WriteLine($"MainMenu region: {region.Action} bounds=({region.Bounds.Min.X},{region.Bounds.Min.Y})-({region.Bounds.Max.X},{region.Bounds.Max.Y}) hotkey='{region.Hotkey}'");
+            Console.WriteLine(
+                $"MainMenu region: {region.Action} bounds=({region.Bounds.Min.X},{region.Bounds.Min.Y})-"
+                + $"({region.Bounds.Max.X},{region.Bounds.Max.Y}) hotkey='{region.Hotkey}'");
 
         Console.WriteLine($"Discovered font DAT names ({catalog.FontNames.Count}): {string.Join(", ", catalog.FontNames)}");
     }
@@ -296,7 +312,9 @@ public static class Program
         }
 
         var mif = MifMap.Parse(bytes);
-        Console.WriteLine($"=== {mifName}: {mif.GridSize.X}x{mif.GridSize.Y}, levels={mif.Levels.Count}, startLvl={mif.StartingLevelIndex}, starts={string.Join(",", mif.StartPoints)} ===");
+        Console.WriteLine(
+            $"=== {mifName}: {mif.GridSize.X}x{mif.GridSize.Y}, levels={mif.Levels.Count}, "
+            + $"startLvl={mif.StartingLevelIndex}, starts={string.Join(",", mif.StartPoints)} ===");
 
         for (var l = 0; l < mif.Levels.Count; l++)
         {
@@ -305,7 +323,9 @@ public static class Program
             if (!string.IsNullOrEmpty(lv.InfoFileName) && archive.TryReadAllBytes(lv.InfoFileName, out var infBytes))
                 inf = InfDescriptor.Parse(infBytes);
 
-            Console.WriteLine($"--- Level {l}: name='{lv.Name}' inf='{lv.InfoFileName}' locks={lv.Locks.Count} trigs={lv.Triggers.Count} textKeys={inf?.TextEntries.Count ?? 0} ---");
+            Console.WriteLine(
+                $"--- Level {l}: name='{lv.Name}' inf='{lv.InfoFileName}' locks={lv.Locks.Count} "
+                + $"trigs={lv.Triggers.Count} textKeys={inf?.TextEntries.Count ?? 0} ---");
             if (lv.Locks.Count > 0)
                 Console.WriteLine("  Locks: " + string.Join(", ", lv.Locks.Select(k => $"({k.X},{k.Y},lv={k.LockLevel})")));
             if (inf != null)
@@ -316,7 +336,9 @@ public static class Program
                     if (flat.Contains('^') || kv.Key < 10)
                         Console.WriteLine($"  INF text[{kv.Key}]: {(flat.Contains('^') ? flat : flat[..Math.Min(110, flat.Length)])}");
                 }
-                Console.WriteLine($"  INF levelUpTex={inf.Metadata.LevelUpTextureId} levelDownTex={inf.Metadata.LevelDownTextureId} items={string.Join(",", inf.ItemFlats.Select(kv => $"item{kv.Key}->0x{kv.Value:X2}"))}");
+                Console.WriteLine(
+                    $"  INF levelUpTex={inf.Metadata.LevelUpTextureId} levelDownTex={inf.Metadata.LevelDownTextureId} "
+                    + $"items={string.Join(",", inf.ItemFlats.Select(kv => $"item{kv.Key}->0x{kv.Value:X2}"))}");
             }
 
             var itemFlatSet = inf != null ? inf.ItemFlats.Values.ToHashSet() : [];
@@ -368,7 +390,10 @@ public static class Program
                 }
             }
 
-            Console.WriteLine($"  Water={waterCount} Lava={lavaCount} Doors={doors.Count} StairsUp({stairsUp.Count}): {string.Join(" ", stairsUp.Take(10))} StairsDn({stairsDn.Count}): {string.Join(" ", stairsDn.Take(10))}");
+            Console.WriteLine(
+                $"  Water={waterCount} Lava={lavaCount} Doors={doors.Count} "
+                + $"StairsUp({stairsUp.Count}): {string.Join(" ", stairsUp.Take(10))} "
+                + $"StairsDn({stairsDn.Count}): {string.Join(" ", stairsDn.Take(10))}");
             Console.WriteLine($"  QuestItems(item13): {string.Join(" ", questItems)} | Trans({trans.Count}): {string.Join(" ", trans.Take(16))}");
             Console.WriteLine($"  SpecialFlats({specialFlats.Count}): {string.Join(" ", specialFlats.Take(24))}");
             var trigList = lv.Triggers.Where(t => t.TextIndex != 0).Take(16).Select(t => $"({t.X},{t.Y},txt={t.TextIndex},snd={t.SoundIndex})");

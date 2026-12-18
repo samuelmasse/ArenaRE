@@ -90,14 +90,18 @@ public static class Program
 
         var (musicRms, musicPeak, musicDc) = VerifyOfflineMusic(bank, sampleXfm);
         var (mixRms, mixPeak, mixDc) = VerifyOfflineMix(bank, sampleXfm, sampleVoc.Value);
-        Console.WriteLine($"Offline YM3812 OPL2 ('{sampleXfmName}' @ 49.7kHz->44.1kHz): RMS={musicRms:F4}, Peak={musicPeak:F4}, Crest={musicPeak / Math.Max(0.0001f, musicRms):F2}, DC={musicDc:F5}");
+        Console.WriteLine(
+            $"Offline YM3812 OPL2 ('{sampleXfmName}' @ 49.7kHz->44.1kHz): RMS={musicRms:F4}, Peak={musicPeak:F4}, "
+            + $"Crest={musicPeak / Math.Max(0.0001f, musicRms):F2}, DC={musicDc:F5}");
 
         foreach (var track in new[] { "PERCNTRO.XFM", "DUNGEON1.XFM", "SQUARE.XFM", "VISION.XFM" })
         {
             if (archive.TryReadAllBytes(track, out var raw) && XmiParser.TryParse(raw, out var extraSeq))
             {
                 var (tRms, tPeak, tDc) = VerifyOfflineMusic(bank, extraSeq);
-                Console.WriteLine($"Offline YM3812 OPL2 ('{track}' @ 49.7kHz->44.1kHz): RMS={tRms:F4}, Peak={tPeak:F4}, Crest={tPeak / Math.Max(0.0001f, tRms):F2}, DC={tDc:F5}");
+                Console.WriteLine(
+                    $"Offline YM3812 OPL2 ('{track}' @ 49.7kHz->44.1kHz): RMS={tRms:F4}, Peak={tPeak:F4}, "
+                    + $"Crest={tPeak / Math.Max(0.0001f, tRms):F2}, DC={tDc:F5}");
             }
         }
 
