@@ -1,0 +1,346 @@
+namespace ArenaRE;
+
+/// <summary>Key identifying a townsfolk palette-remapped sprite uploaded to the level GPU texel pool.</summary>
+public readonly record struct RemappedSpriteKey(byte[] SourcePixels, ushort ColorMask, int ProvinceIndex);
+
+/// <summary>Owns level-scoped GPU texel/sprite pools, palette, LightTable, and point-light SSBOs on <see cref="LevelVk"/>.</summary>
+[Level]
+public unsafe class LevelVulkanAssets(
+    LevelVk vk,
+    AppModernPipelines pipelines,
+    LevelTextureBank textures,
+    LevelClassicLightEngine lightEngine)
+{
+    /// <summary>Starting GPU texture ID for the 5 animated water chasm frames.</summary>
+    public const uint WaterFrameBaseId = 128u;
+
+    /// <summary>Starting GPU texture ID for the 5 animated lava chasm frames.</summary>
+    public const uint LavaFrameBaseId = 133u;
+
+    /// <summary>Fallback placeholder texture ID used when a texture slot is missing.</summary>
+    public const uint FallbackTexId = 138u;
+
+    /// <summary>Maximum number of point lights uploaded per frame.</summary>
+    public const int MaxPointLights = 128;
+
+    private const uint DynamicSlotStart = 139u;
+    private const uint MaxTexInfos = 4096u;
+    private const ulong TexelPoolBytes = 8ul * 1024ul * 1024ul;
+    private const ulong LightTableBytes = 16ul * 256ul;
+    private const ulong PaletteBytes = 256ul * 4ul;
+    private const int Texture64Bytes = 64 * 64;
+    private const int ChasmFrameWidth = 320;
+    private const int ChasmFrameHeight = 100;
+    private const int ChasmFrameBytes = ChasmFrameWidth * ChasmFrameHeight;
+
+    private readonly VulkanBuffer[] lightTableBuffers = new VulkanBuffer[VulkanGraphicsSession.FramesInFlight];
+    private readonly VulkanBuffer[] paletteBuffers = new VulkanBuffer[VulkanGraphicsSession.FramesInFlight];
+    private readonly VulkanBuffer[] pointLightBuffers = new VulkanBuffer[VulkanGraphicsSession.FramesInFlight];
+    private readonly VkDescriptorSet[] sceneSets = new VkDescriptorSet[VulkanGraphicsSession.FramesInFlight];
+    private readonly Dictionary<object, uint> rawSpriteIds = [];
+    private readonly Dictionary<RemappedSpriteKey, uint> remappedSpriteIds = [];
+    private AssetsState state;
+
+    /// <summary>Gets whether the GPU descriptor sets and pools have been initialized.</summary>
+    public bool IsInitialized => state.Initialized;
+
+    /// <summary>Gets the active Set 0 scene descriptor set for frame-in-flight <paramref name="slot"/>.</summary>
+    public VkDescriptorSet GetSceneDescriptorSet(int slot) => sceneSets[slot];
+
+    /// <summary>Ensures GPU buffers exist and static level textures match <see cref="LevelTextureBank.LoadVersion"/>.</summary>
+    public void EnsureReady()
+    {
+        if (!state.Initialized)
+            InitializeBuffers();
+
+        if (state.LoadedVersion != textures.LoadVersion)
+            UploadStaticLevelTextures();
+    }
+
+    /// <summary>Resolves a 1-based level 64x64 wall/floor/cap texture ID into a valid GPU texture ID.</summary>
+    public uint ResolveWorldTexId(int textureId)
+    {
+        if ((uint)textureId < 128u && state.LoadedWorldMask[textureId])
+            return (uint)textureId;
+
+        if (state.LoadedWorldMask[1])
+            return 1u;
+
+        return FallbackTexId;
+    }
+
+    /// <summary>Resolves an animated water or lava chasm frame (0..4) into its GPU texture ID.</summary>
+    public uint ResolveChasmAnimTexId(bool isLava, int frameIndex)
+    {
+        var idx = ((frameIndex % LevelTextureBank.ChasmAnimFrameCount) + LevelTextureBank.ChasmAnimFrameCount)
+            % LevelTextureBank.ChasmAnimFrameCount;
+        var id = (isLava ? LavaFrameBaseId : WaterFrameBaseId) + (uint)idx;
+        return state.LoadedChasmMask[(isLava ? 5 : 0) + idx] ? id : ResolveWorldTexId(1);
+    }
+
+    /// <summary>Gets or uploads an 8-bit indexed sprite or sky graphic into the level GPU texel pool.</summary>
+    public uint GetOrUploadRawSprite(byte[] pixels, int width, int height) =>
+        GetOrUploadKeyedSprite(pixels, pixels, width, height);
+
+    /// <summary>Gets or uploads an 8-bit indexed graphic keyed by stable owner object <paramref name="key"/>.</summary>
+    public uint GetOrUploadKeyedSprite(object key, ReadOnlySpan<byte> pixels, int width, int height)
+    {
+        if (width <= 0 || height <= 0 || pixels.Length < width * height)
+            return FallbackTexId;
+
+        if (rawSpriteIds.TryGetValue(key, out var existing))
+            return existing;
+
+        var id = AppendTexture(pixels[..(width * height)], (uint)width, (uint)height, 0u);
+
+        if (id != FallbackTexId)
+            rawSpriteIds[key] = id;
+
+        return id;
+    }
+
+    /// <summary>Gets or uploads a palette-remapped townsfolk sprite into the level GPU texel pool.</summary>
+    public uint GetOrUploadRemappedSprite(
+        byte[] sourcePixels,
+        ushort colorMask,
+        int provinceIndex,
+        ReadOnlySpan<byte> remappedPixels,
+        int width,
+        int height)
+    {
+        if (width <= 0 || height <= 0 || remappedPixels.Length < width * height)
+            return FallbackTexId;
+
+        var key = new RemappedSpriteKey(sourcePixels, colorMask, provinceIndex);
+
+        if (remappedSpriteIds.TryGetValue(key, out var existing))
+            return existing;
+
+        var id = AppendTexture(remappedPixels[..(width * height)], (uint)width, (uint)height, 0u);
+
+        if (id != FallbackTexId)
+            remappedSpriteIds[key] = id;
+
+        return id;
+    }
+
+    /// <summary>Uploads the active RGBA8 palette, LightTable, and point lights for frame slot <paramref name="slot"/>.</summary>
+    public uint UploadPerFrameLighting(int slot, ReadOnlySpan<byte> paletteRgba8, float camX, float camZ)
+    {
+        var palDst = new Span<byte>((void*)paletteBuffers[slot].MappedPointer, (int)PaletteBytes);
+        paletteRgba8[..(int)PaletteBytes].CopyTo(palDst);
+
+        var lgtDst = new Span<byte>((void*)lightTableBuffers[slot].MappedPointer, (int)LightTableBytes);
+        var activeTable = lightEngine.ActiveLightTable;
+
+        if (activeTable != null)
+        {
+            var src = activeTable.EmsEntries;
+            var copyLen = Math.Min(src.Length, lgtDst.Length);
+            src[..copyLen].CopyTo(lgtDst);
+        }
+        else
+        {
+            for (var r = 0; r < 15; r++)
+            {
+                for (var c = 0; c < 256; c++)
+                    lgtDst[r * 256 + c] = (byte)c;
+            }
+        }
+
+        return UploadPointLights(slot, camX, camZ);
+    }
+
+    private uint UploadPointLights(int slot, float camX, float camZ)
+    {
+        var dst = new Span<GpuPointLight>((void*)pointLightBuffers[slot].MappedPointer, MaxPointLights);
+        var count = 0;
+        var playerRadius = lightEngine.PlayerLightRadius;
+
+        if (playerRadius > 0)
+            dst[count++] = new() { X = camX, Z = camZ, Radius = playerRadius };
+
+        var near = lightEngine.NearLights;
+        for (var i = 1; i < near.Length && count < MaxPointLights; i++)
+        {
+            var l = near[i];
+            if (l.Radius > 0) dst[count++] = new() { X = l.X, Z = l.Y, Radius = l.Radius };
+        }
+
+        var moving = lightEngine.DynamicLights;
+
+        for (var i = 0; i < moving.Length && count < MaxPointLights; i++)
+        {
+            var l = moving[i];
+            if (l.Radius > 0) dst[count++] = new() { X = l.X, Z = l.Y, Radius = l.Radius };
+        }
+
+        if (count == 0) dst[0] = default;
+        return (uint)count;
+    }
+
+    private void InitializeBuffers()
+    {
+        pipelines.EnsureLoaded();
+        state.LoadedWorldMask = new bool[128];
+        state.LoadedChasmMask = new bool[10];
+        state.LoadedVersion = -1;
+        state.TexelBuffer = vk.CreateBuffer(TexelPoolBytes, VkBufferUsageFlags.StorageBuffer, VulkanMemoryUsage.CpuToGpu);
+        state.TexInfoBuffer = vk.CreateBuffer(
+            MaxTexInfos * (ulong)sizeof(GpuTexInfo), VkBufferUsageFlags.StorageBuffer, VulkanMemoryUsage.CpuToGpu);
+
+        var count = (uint)sceneSets.Length;
+        var poolSize = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = count * 5u };
+        var poolInfo = new VkDescriptorPoolCreateInfo { MaxSets = count, PoolSizeCount = 1, PPoolSizes = &poolSize };
+        state.DescriptorPool = vk.CreateDescriptorPool(in poolInfo);
+        var setLayout = pipelines.Handles.SceneSetLayout;
+        var lightBytes = (ulong)MaxPointLights * (ulong)sizeof(GpuPointLight);
+
+        for (var i = 0; i < sceneSets.Length; i++)
+        {
+            lightTableBuffers[i] = vk.CreateBuffer(LightTableBytes, VkBufferUsageFlags.StorageBuffer, VulkanMemoryUsage.CpuToGpu);
+            paletteBuffers[i] = vk.CreateBuffer(PaletteBytes, VkBufferUsageFlags.StorageBuffer, VulkanMemoryUsage.CpuToGpu);
+            pointLightBuffers[i] = vk.CreateBuffer(lightBytes, VkBufferUsageFlags.StorageBuffer, VulkanMemoryUsage.CpuToGpu);
+            sceneSets[i] = AllocateAndWriteSet(i, setLayout);
+        }
+
+        state.Initialized = true;
+    }
+
+    private VkDescriptorSet AllocateAndWriteSet(int slot, VkDescriptorSetLayout setLayout)
+    {
+        var alloc = new VkDescriptorSetAllocateInfo
+        {
+            DescriptorPool = state.DescriptorPool,
+            DescriptorSetCount = 1,
+            PSetLayouts = &setLayout,
+        };
+        VkDescriptorSet set = default;
+        vk.Vk.AllocateDescriptorSets(vk.Device, &alloc, &set).EnsureSuccess("vkAllocateDescriptorSets");
+
+        var infos = stackalloc VkDescriptorBufferInfo[5];
+        infos[0] = new() { Buffer = state.TexelBuffer.Buffer, Offset = 0, Range = state.TexelBuffer.Size };
+        infos[1] = new() { Buffer = state.TexInfoBuffer.Buffer, Offset = 0, Range = state.TexInfoBuffer.Size };
+        infos[2] = new() { Buffer = lightTableBuffers[slot].Buffer, Offset = 0, Range = lightTableBuffers[slot].Size };
+        infos[3] = new() { Buffer = paletteBuffers[slot].Buffer, Offset = 0, Range = paletteBuffers[slot].Size };
+        infos[4] = new() { Buffer = pointLightBuffers[slot].Buffer, Offset = 0, Range = pointLightBuffers[slot].Size };
+
+        var writes = stackalloc VkWriteDescriptorSet[5];
+
+        for (uint b = 0; b < 5; b++)
+        {
+            writes[b] = new()
+            {
+                DstSet = set,
+                DstBinding = b,
+                DescriptorCount = 1,
+                DescriptorType = VkDescriptorType.StorageBuffer,
+                PBufferInfo = &infos[b],
+            };
+        }
+
+        vk.Vk.UpdateDescriptorSets(vk.Device, 5, writes, 0, null);
+        return set;
+    }
+
+    private void UploadStaticLevelTextures()
+    {
+        if (state.LoadedVersion >= 0)
+            vk.Vk.DeviceWaitIdle(vk.Device);
+
+        rawSpriteIds.Clear();
+        remappedSpriteIds.Clear();
+        state.LoadedWorldMask.AsSpan().Clear();
+        state.LoadedChasmMask.AsSpan().Clear();
+        state.NextTexelByte = 0u;
+        state.NextTexId = DynamicSlotStart;
+
+        var infos = new Span<GpuTexInfo>((void*)state.TexInfoBuffer.MappedPointer, (int)MaxTexInfos);
+        infos.Clear();
+
+        var fallbackOffset = ReserveTexels(4u);
+        var texelDst = new Span<byte>((void*)state.TexelBuffer.MappedPointer, (int)TexelPoolBytes);
+        texelDst[(int)fallbackOffset] = 0;
+        infos[(int)FallbackTexId] = new() { Offset = fallbackOffset, Width = 1u, Height = 1u, Flags = 0u };
+
+        for (var id = 1; id < 128; id++)
+        {
+            var tex = textures.GetTexture64(id);
+
+            if (tex == null || tex.Length < Texture64Bytes)
+                continue;
+
+            var offset = ReserveTexels(Texture64Bytes);
+            tex.AsSpan(0, Texture64Bytes).CopyTo(texelDst.Slice((int)offset, Texture64Bytes));
+            infos[id] = new() { Offset = offset, Width = 64u, Height = 64u, Flags = 0u };
+            state.LoadedWorldMask[id] = true;
+        }
+
+        UploadChasmFrames(texelDst, infos, isLava: false);
+        UploadChasmFrames(texelDst, infos, isLava: true);
+        state.LoadedVersion = textures.LoadVersion;
+    }
+
+    private void UploadChasmFrames(Span<byte> texelDst, Span<GpuTexInfo> infos, bool isLava)
+    {
+        var baseId = isLava ? LavaFrameBaseId : WaterFrameBaseId;
+        var maskOff = isLava ? 5 : 0;
+
+        for (var f = 0; f < LevelTextureBank.ChasmAnimFrameCount; f++)
+        {
+            var src = isLava ? textures.GetLavaBackdropFrame(f) : textures.GetWaterBackdropFrame(f);
+
+            if (src == null || src.Length < ChasmFrameBytes)
+                continue;
+
+            var offset = ReserveTexels(ChasmFrameBytes);
+            src.AsSpan(0, ChasmFrameBytes).CopyTo(texelDst.Slice((int)offset, ChasmFrameBytes));
+            infos[(int)(baseId + (uint)f)] = new()
+            {
+                Offset = offset,
+                Width = ChasmFrameWidth,
+                Height = ChasmFrameHeight,
+                Flags = 0u,
+            };
+            state.LoadedChasmMask[maskOff + f] = true;
+        }
+    }
+
+    private uint AppendTexture(ReadOnlySpan<byte> pixels, uint width, uint height, uint flags)
+    {
+        var byteLen = (uint)pixels.Length;
+
+        if (state.NextTexId >= MaxTexInfos || state.NextTexelByte + byteLen + 4u > TexelPoolBytes)
+            return FallbackTexId;
+
+        var offset = ReserveTexels(byteLen);
+        var texelDst = new Span<byte>((void*)state.TexelBuffer.MappedPointer, (int)TexelPoolBytes);
+        pixels.CopyTo(texelDst.Slice((int)offset, (int)byteLen));
+
+        var id = state.NextTexId++;
+        var infos = new Span<GpuTexInfo>((void*)state.TexInfoBuffer.MappedPointer, (int)MaxTexInfos);
+        infos[(int)id] = new() { Offset = offset, Width = width, Height = height, Flags = flags };
+        return id;
+    }
+
+    private uint ReserveTexels(uint byteLen)
+    {
+        var aligned = (byteLen + 3u) & ~3u;
+        var offset = state.NextTexelByte;
+        state.NextTexelByte += aligned;
+        return offset;
+    }
+
+    private struct AssetsState
+    {
+        public VulkanBuffer TexelBuffer;
+        public VulkanBuffer TexInfoBuffer;
+        public VkDescriptorPool DescriptorPool;
+        public bool[] LoadedWorldMask;
+        public bool[] LoadedChasmMask;
+        public uint NextTexelByte;
+        public uint NextTexId;
+        public int LoadedVersion;
+        public bool Initialized;
+    }
+}

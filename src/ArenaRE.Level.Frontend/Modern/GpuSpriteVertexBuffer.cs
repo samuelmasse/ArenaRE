@@ -1,0 +1,87 @@
+namespace ArenaRE;
+
+/// <summary>Growable preallocated vertex accumulator for 3D billboards, sky bodies, and weather particles.</summary>
+public class GpuSpriteVertexBuffer
+{
+    private GpuSpriteVertex[] vertices = new GpuSpriteVertex[4096];
+    private int count;
+
+    /// <summary>Gets the number of emitted vertices in the current frame.</summary>
+    public int Count => count;
+
+    /// <summary>Gets the populated vertex span for upload.</summary>
+    public ReadOnlySpan<GpuSpriteVertex> Span => vertices.AsSpan(0, count);
+
+    /// <summary>Resets the write cursor to zero without freeing backing storage.</summary>
+    public void Clear() => count = 0;
+
+    /// <summary>Emits one camera-facing vertical billboard quad centered at <paramref name="centerXZ"/>.</summary>
+    public void AddBillboard(
+        Vec2 centerXZ,
+        float botUp,
+        float topUp,
+        float halfWidth,
+        float lateralShift,
+        float depthPull,
+        Vec2 camRightXZ,
+        Vec2 camFwdXZ,
+        float texW,
+        float texH,
+        bool flipX,
+        uint texId,
+        uint flags)
+    {
+        EnsureCapacity(6);
+        var cx = centerXZ.X - camFwdXZ.X * depthPull;
+        var cz = centerXZ.Y - camFwdXZ.Y * depthPull;
+        var leftOff = lateralShift - halfWidth;
+        var rightOff = lateralShift + halfWidth;
+        var lx = cx + camRightXZ.X * leftOff;
+        var lz = cz + camRightXZ.Y * leftOff;
+        var rx = cx + camRightXZ.X * rightOff;
+        var rz = cz + camRightXZ.Y * rightOff;
+        var u0 = flipX ? texW : 0f;
+        var u1 = flipX ? 0f : texW;
+
+        var tl = new GpuSpriteVertex
+        {
+            WorldPos = (lx, topUp, lz), TexCoord = (u0, 0f), WorldCenterXZ = centerXZ, TexId = texId, Flags = flags,
+        };
+        var tr = new GpuSpriteVertex
+        {
+            WorldPos = (rx, topUp, rz), TexCoord = (u1, 0f), WorldCenterXZ = centerXZ, TexId = texId, Flags = flags,
+        };
+        var br = new GpuSpriteVertex
+        {
+            WorldPos = (rx, botUp, rz), TexCoord = (u1, texH), WorldCenterXZ = centerXZ, TexId = texId, Flags = flags,
+        };
+        var bl = new GpuSpriteVertex
+        {
+            WorldPos = (lx, botUp, lz), TexCoord = (u0, texH), WorldCenterXZ = centerXZ, TexId = texId, Flags = flags,
+        };
+        WriteQuad(in tl, in tr, in br, in bl);
+    }
+
+    private void WriteQuad(in GpuSpriteVertex v0, in GpuSpriteVertex v1, in GpuSpriteVertex v2, in GpuSpriteVertex v3)
+    {
+        var i = count;
+        vertices[i] = v0;
+        vertices[i + 1] = v1;
+        vertices[i + 2] = v2;
+        vertices[i + 3] = v0;
+        vertices[i + 4] = v2;
+        vertices[i + 5] = v3;
+        count = i + 6;
+    }
+
+    private void EnsureCapacity(int extra)
+    {
+        var required = count + extra;
+
+        if (required <= vertices.Length)
+            return;
+
+        var next = Math.Max(vertices.Length * 2, required);
+        Array.Resize(ref vertices, next);
+    }
+}
