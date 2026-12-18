@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <AlvorShaderTargets>SpirV</AlvorShaderTargets>
+        <AlvorShaderDelivery>Embedded</AlvorShaderDelivery>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\..\lib\ArenaRE.Audio\ArenaRE.Audio.csproj" />
+        <ProjectReference Include="..\ArenaRE.App\ArenaRE.App.csproj" />
+        <ProjectReference Include="$(AlvorKitRoot)src\AlvorKit.Audio\AlvorKit.Audio.csproj" />
+        <ProjectReference Include="$(AlvorKitRoot)src\AlvorKit.Engine.Vulkan\AlvorKit.Engine.Vulkan.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <AlvorShader Include="Shaders\ArenaPresent.slang" />
+        <AlvorShader Include="Shaders\ArenaSky.slang" />
+        <AlvorShader Include="Shaders\ArenaWorld.slang" />
+        <AlvorShader Include="Shaders\ArenaSprite.slang" />
+        <AlvorShader Include="Shaders\ArenaOverlay.slang" />
+    </ItemGroup>
+
+    <Import Project="$(AlvorKitRoot)build\AlvorKit.Shaders.targets" />
+
+</Project>
