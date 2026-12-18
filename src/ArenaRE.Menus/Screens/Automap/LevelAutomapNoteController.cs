@@ -1,0 +1,237 @@
+namespace ArenaRE;
+
+/// <summary>Handles automap note placement, hit-testing, inline keyboard editing, and commit/cancel persistence.</summary>
+[Level]
+public class LevelAutomapNoteController(
+    AppMenuHost host,
+    LevelPlayerMotor motor,
+    LevelAutomapPersistence persistence)
+{
+    /// <summary>Opens an inline note editor via the 'N' hotkey at the cursor or player's current tile.</summary>
+    public void TryBeginNoteFromHotkey(AutomapRuntime runtime)
+    {
+        if (!persistence.NotesAllowedInCurrentArea(runtime.Viewport.IsWilderness))
+            return;
+
+        if (AutomapRules.IsClickInAutomap(runtime.Cursor.CursorPos.X, runtime.Cursor.CursorPos.Y))
+        {
+            BeginNoteEditAtScreenPos(runtime, runtime.Cursor.CursorPos.X, runtime.Cursor.CursorPos.Y);
+            return;
+        }
+
+        var playerScreen = AutomapRules.NoteMapToScreen(motor.TileX, motor.TileY, runtime.Viewport.MapLeft, runtime.Viewport.MapTop);
+        var sx = Math.Clamp(playerScreen.X, AutomapRules.NoteHitMinX, AutomapRules.NoteHitEndX - 1);
+        var sy = Math.Clamp(playerScreen.Y, AutomapRules.NoteHitMinY, AutomapRules.NoteHitEndY - 1);
+        BeginNoteEditAtScreenPos(runtime, sx, sy);
+    }
+
+    /// <summary>Starts editing an existing note under <c>(clickX, clickY)</c> or begins authoring a new note there.</summary>
+    public void BeginNoteEditAtScreenPos(AutomapRuntime runtime, int clickX, int clickY)
+    {
+        var hitIndex = FindNoteAtScreenPos(runtime, clickX, clickY);
+
+        if (hitIndex >= 0)
+        {
+            BeginExistingNoteEdit(runtime, hitIndex);
+            return;
+        }
+
+        if (runtime.Notes.Count >= AutomapRules.MaxNotes)
+            return;
+
+        ushort rawX;
+        ushort y;
+
+        if (clickX > AutomapRules.NoteOriginScreenX)
+        {
+            rawX = (ushort)(AutomapRules.NoteScreenCoordBit | (ushort)clickX);
+            y = (ushort)clickY;
+        }
+        else
+        {
+            var tile = AutomapRules.ScreenToMapTile(clickX, clickY, runtime.Viewport.MapLeft, runtime.Viewport.MapTop);
+            rawX = (ushort)Math.Clamp(tile.X, 1, AutomapRules.NoteCoordMask);
+            y = (ushort)Math.Clamp(tile.Y, 0, ushort.MaxValue);
+        }
+
+        runtime.NoteEdit = new()
+        {
+            EditingNote = true,
+            EditingIndex = -1,
+            HoveredNoteIndex = runtime.NoteEdit.HoveredNoteIndex,
+            DraftRawX = rawX,
+            DraftY = y,
+            EditScreenPos = new(clickX, clickY),
+            DraftNote = string.Empty,
+            EditCaret = 0,
+        };
+        runtime.Cursor.EditMaxChars = Math.Max(12, AutomapRules.ComputeNoteEditMaxChars(clickX, ClassicFramebuffer.Width));
+        runtime.Cursor.CaretTimer = 0.0;
+    }
+
+    private void BeginExistingNoteEdit(AutomapRuntime runtime, int hitIndex)
+    {
+        var existing = runtime.Notes[hitIndex];
+        var screenPt = ResolveNoteScreenPos(existing, runtime.Viewport.MapLeft, runtime.Viewport.MapTop);
+        runtime.NoteEdit = new()
+        {
+            EditingNote = true,
+            EditingIndex = hitIndex,
+            HoveredNoteIndex = runtime.NoteEdit.HoveredNoteIndex,
+            DraftRawX = existing.RawX,
+            DraftY = existing.Y,
+            EditScreenPos = screenPt,
+            DraftNote = existing.Text,
+            EditCaret = existing.Text.Length,
+        };
+        runtime.Cursor.EditMaxChars = Math.Max(16, AutomapRules.ComputeNoteEditMaxChars(screenPt.X, ClassicFramebuffer.Width));
+        runtime.Cursor.CaretTimer = 0.0;
+    }
+
+    /// <summary>Processes inline keyboard note editing, commit on Enter, and cancel on Escape/right-click.</summary>
+    public void UpdateNoteEdit(AutomapRuntime runtime)
+    {
+        if (host.Keyboard.IsKeyPressed(Keys.Escape) || host.Mouse.IsSecondaryPressed())
+        {
+            CancelNoteEdit(runtime);
+            return;
+        }
+
+        ApplyKeyEdits(runtime);
+
+        if (host.Keyboard.IsKeyPressed(Keys.Enter))
+            CommitNoteEdit(runtime);
+    }
+
+    /// <summary>Updates which existing map note is hovered beneath the live cursor.</summary>
+    public void UpdateHoveredNote(AutomapRuntime runtime)
+    {
+        if (!persistence.NotesAllowedInCurrentArea(runtime.Viewport.IsWilderness)
+            || !AutomapRules.IsClickInAutomap(runtime.Cursor.CursorPos.X, runtime.Cursor.CursorPos.Y))
+        {
+            runtime.NoteEdit.HoveredNoteIndex = -1;
+            return;
+        }
+
+        runtime.NoteEdit.HoveredNoteIndex = FindNoteAtScreenPos(runtime, runtime.Cursor.CursorPos.X, runtime.Cursor.CursorPos.Y);
+    }
+
+    private void ApplyKeyEdits(AutomapRuntime runtime)
+    {
+        ref var edit = ref runtime.NoteEdit;
+        var kb = host.Keyboard;
+
+        if (kb.IsKeyPressedRepeated(Keys.Left) && edit.EditCaret > 0)
+        {
+            edit.EditCaret--;
+            runtime.Cursor.CaretTimer = 0.0;
+        }
+        else if (kb.IsKeyPressedRepeated(Keys.Right) && edit.EditCaret < edit.DraftNote.Length)
+        {
+            edit.EditCaret++;
+            runtime.Cursor.CaretTimer = 0.0;
+        }
+        else if (kb.IsKeyPressed(Keys.Home))
+        {
+            edit.EditCaret = 0;
+            runtime.Cursor.CaretTimer = 0.0;
+        }
+        else if (kb.IsKeyPressed(Keys.End))
+        {
+            edit.EditCaret = edit.DraftNote.Length;
+            runtime.Cursor.CaretTimer = 0.0;
+        }
+
+        if (kb.IsKeyPressedRepeated(Keys.Backspace) && edit.EditCaret > 0)
+        {
+            edit.DraftNote = edit.DraftNote.Remove(edit.EditCaret - 1, 1);
+            edit.EditCaret--;
+            runtime.Cursor.CaretTimer = 0.0;
+        }
+
+        if (kb.IsKeyPressedRepeated(Keys.Delete) && edit.EditCaret < edit.DraftNote.Length)
+        {
+            edit.DraftNote = edit.DraftNote.Remove(edit.EditCaret, 1);
+            runtime.Cursor.CaretTimer = 0.0;
+        }
+
+        for (var i = 0; i < kb.Text.Count; i++)
+        {
+            var rune = kb.Text[i];
+
+            if (rune.Value is >= 32 and <= 126 && edit.DraftNote.Length < runtime.Cursor.EditMaxChars)
+            {
+                edit.DraftNote = edit.DraftNote.Insert(edit.EditCaret, ((char)rune.Value).ToString());
+                edit.EditCaret++;
+                runtime.Cursor.CaretTimer = 0.0;
+            }
+        }
+    }
+
+    private void CommitNoteEdit(AutomapRuntime runtime)
+    {
+        ref var edit = ref runtime.NoteEdit;
+        var trimmed = edit.DraftNote.TrimEnd();
+
+        if (edit.EditingIndex >= 0 && edit.EditingIndex < runtime.Notes.Count)
+        {
+            if (string.IsNullOrWhiteSpace(trimmed))
+                runtime.Notes.RemoveAt(edit.EditingIndex);
+            else runtime.Notes[edit.EditingIndex] = new(edit.DraftRawX, edit.DraftY, trimmed);
+        }
+        else if (!string.IsNullOrWhiteSpace(trimmed)
+            && runtime.Notes.Count < AutomapRules.MaxNotes
+            && !AutomapRules.IsDuplicateNote(runtime.Notes, edit.DraftRawX, edit.DraftY, trimmed))
+        {
+            runtime.Notes.Add(new(edit.DraftRawX, edit.DraftY, trimmed));
+        }
+
+        CancelNoteEdit(runtime);
+        persistence.Persist(runtime.Notes, runtime.Viewport.StorageKind, runtime.Viewport.AutomapKey);
+    }
+
+    private static void CancelNoteEdit(AutomapRuntime runtime)
+    {
+        runtime.NoteEdit.EditingNote = false;
+        runtime.NoteEdit.EditingIndex = -1;
+        runtime.NoteEdit.DraftNote = string.Empty;
+        runtime.NoteEdit.EditCaret = 0;
+    }
+
+    private int FindNoteAtScreenPos(AutomapRuntime runtime, int screenX, int screenY)
+    {
+        var font = host.Ui.FontS;
+        var clickTile = AutomapRules.ScreenToMapTile(screenX, screenY, runtime.Viewport.MapLeft, runtime.Viewport.MapTop);
+
+        for (var i = 0; i < runtime.Notes.Count; i++)
+        {
+            var note = runtime.Notes[i];
+
+            if (!note.IsOccupied)
+                continue;
+
+            var widthPx = font != null ? font.MeasureText(note.Text) : note.Text.Length * 4;
+
+            if (note.IsScreenCoord)
+            {
+                var sx = note.MaskedX;
+                var sy = note.Y;
+
+                if (screenX >= sx && screenX <= sx + Math.Max(6, widthPx) && screenY >= sy && screenY <= sy + 6)
+                    return i;
+
+                continue;
+            }
+
+            if (AutomapRules.HitTestNote(note.RawX, note.Y, widthPx, clickTile.X, clickTile.Y, false) == true)
+                return i;
+        }
+
+        return -1;
+    }
+
+    private static Vec2i ResolveNoteScreenPos(AutomapNoteEntry note, short mapLeft, short mapTop) =>
+        note.IsScreenCoord
+            ? new(note.MaskedX, note.Y)
+            : AutomapRules.NoteMapToScreen(note.RawX, note.Y, mapLeft, mapTop);
+}

@@ -1,0 +1,215 @@
+namespace ArenaRE;
+
+/// <summary>Handles world map, province map, notice modal, unwell confirmation, and dungeon splash input.</summary>
+[World]
+public class WorldTravelMapController(
+    AppMenuHost host,
+    AppTravelMapAssets travelAssets,
+    WorldSession session,
+    WorldTravelTextFormatter formatter,
+    WorldTravelMapRuntime runtime,
+    WorldTravelMapTransitions transitions,
+    WorldTravelDestinationController destinations)
+{
+    /// <summary>Loads menu masks/terrain, evaluates pre-flight guards, resets runtime state, and starts the opening fade.</summary>
+    public void InitializeOnLoad()
+    {
+        transitions.CancelDissolve();
+        travelAssets.LoadMenuMasksAndTerrain();
+        var guard = transitions.EvaluateActiveTravelGuard(session);
+        var notice = guard != TravelGuardFailure.None ? formatter.ResolveGuardMessage(guard) : string.Empty;
+        var awaitingRelease = host.Mouse.IsMainDown() || host.Mouse.IsSecondaryDown();
+        runtime.ResetForLoad(guard, notice, host.CursorPosition, awaitingRelease);
+        transitions.StartOpeningFade(guard == TravelGuardFailure.None);
+    }
+
+    /// <summary>Selects a province location by index and opens its Journey Summary dialog.</summary>
+    public void SelectProvinceDestinationByIndex(int locationIndex) =>
+        destinations.SelectProvinceDestinationByIndex(locationIndex);
+
+    /// <summary>Handles dismissing a guard refusal or already-here modal notice.</summary>
+    public void UpdateNoticeModal(bool clicked)
+    {
+        if (!clicked
+            && !host.Mouse.IsSecondaryPressed()
+            && !host.Keyboard.IsKeyPressed(Keys.Escape)
+            && !host.Keyboard.IsKeyPressed(Keys.Enter)
+            && !host.Keyboard.IsKeyPressed(Keys.Space))
+            return;
+
+        if (runtime.Modal.NoticeReturnsToLevel)
+            transitions.ReturnToCurrentLevel();
+        else runtime.View.Phase = runtime.View.SelectedProvince < 0 ? TravelPhase.WorldMap : TravelPhase.ProvinceMap;
+    }
+
+    /// <summary>Handles Tamriel world map hover, province selection, and Exit back to the level.</summary>
+    public void UpdateWorldMap(bool clicked)
+    {
+        var hitRegion = travelAssets.HitTestWorldRegion(runtime.View.CursorPos);
+        runtime.View.HoveredProvince = hitRegion is >= 0 and <= 8 ? hitRegion : -1;
+
+        if (host.Keyboard.IsKeyPressed(Keys.Escape)
+            || host.Keyboard.IsKeyPressed(Keys.T)
+            || host.Mouse.IsSecondaryPressed()
+            || (clicked && hitRegion == 9))
+        {
+            transitions.ReturnToCurrentLevel();
+            return;
+        }
+
+        for (var i = 0; i < CityDataTable.ProvinceCount; i++)
+        {
+            if (host.Keyboard.IsKeyPressed(Keys.D1 + i))
+            {
+                transitions.OpenProvinceMap(i, GetProvinceData);
+                return;
+            }
+        }
+
+        if (clicked && hitRegion is >= 0 and <= 8)
+            transitions.OpenProvinceMap(hitRegion, GetProvinceData);
+    }
+
+    /// <summary>Handles province map clicks, hotkeys, and returns true if the user requested the Find prompt.</summary>
+    public bool UpdateProvinceMap(bool clicked)
+    {
+        var btnHit = travelAssets.HitTestProvinceButton(runtime.View.CursorPos);
+
+        if (host.Keyboard.IsKeyPressed(Keys.Escape) || host.Mouse.IsSecondaryPressed() || (clicked && btnHit == 2))
+        {
+            transitions.CloseProvinceMap();
+            return false;
+        }
+
+        var prov = GetProvinceData(runtime.View.SelectedProvince);
+
+        if (prov == null)
+            return false;
+
+        if (host.Keyboard.IsKeyPressed(Keys.F) || (clicked && btnHit == 3))
+            return true;
+
+        if (host.Keyboard.IsKeyPressed(Keys.T) || (clicked && btnHit == 1))
+        {
+            destinations.TryExecuteSelectedTravel();
+            return false;
+        }
+
+        var prevHoveredLocationIdx = runtime.View.HoveredLocationIdx;
+
+        if (btnHit < 0)
+        {
+            var nearest = WorldTravelLocationRules.FindNearestVisibleLocation(
+                prov.Value, runtime.View.SelectedProvince, runtime.View.CursorPos.X, runtime.View.CursorPos.Y);
+            runtime.View.HoveredLocationIdx = nearest.LocationIndex;
+        }
+
+        if (host.Keyboard.IsKeyPressedRepeated(Keys.Right) || host.Keyboard.IsKeyPressedRepeated(Keys.Down))
+            StepVisibleLocation(prov.Value, 1);
+        else if (host.Keyboard.IsKeyPressedRepeated(Keys.Left) || host.Keyboard.IsKeyPressedRepeated(Keys.Up))
+            StepVisibleLocation(prov.Value, -1);
+
+        if (clicked && btnHit < 0)
+            destinations.SelectProvinceDestination(prov.Value, runtime.View.HoveredLocationIdx, prevHoveredLocationIdx);
+        else if (host.Keyboard.IsKeyPressed(Keys.Enter))
+            destinations.SelectProvinceDestination(prov.Value, runtime.View.HoveredLocationIdx, runtime.View.HoveredLocationIdx);
+
+        return false;
+    }
+
+    /// <summary>Handles dismissing the Journey Summary parchment box.</summary>
+    public void UpdateJourneySummary(bool clicked)
+    {
+        var secondaryClick = !runtime.Transition.AwaitingModalMouseRelease && host.Mouse.IsSecondaryPressed();
+
+        if (!clicked
+            && !secondaryClick
+            && !host.Keyboard.IsKeyPressed(Keys.Space)
+            && !host.Keyboard.IsKeyPressed(Keys.Enter)
+            && !host.Keyboard.IsKeyPressed(Keys.Escape))
+            return;
+
+        transitions.StartJourneySummaryDismiss();
+    }
+
+    /// <summary>Handles the Yes/No confirmation prompt when departing while diseased, poisoned, or cursed.</summary>
+    public void UpdateUnwellConfirm(bool clicked)
+    {
+        if (host.Keyboard.IsKeyPressed(Keys.Escape) || host.Keyboard.IsKeyPressed(Keys.N) || host.Mouse.IsSecondaryPressed())
+        {
+            runtime.View.Phase = TravelPhase.ProvinceMap;
+            return;
+        }
+
+        if (host.Keyboard.IsKeyPressed(Keys.Y) || host.Keyboard.IsKeyPressed(Keys.Enter))
+        {
+            destinations.StartTravelSequence();
+            return;
+        }
+
+        if (!clicked)
+            return;
+
+        var rects = runtime.Hits.StackedMenuRects;
+
+        if (rects.Length >= 1 && AppMenuHost.ContainsInclusive(rects[0], runtime.View.CursorPos))
+            destinations.StartTravelSequence();
+        else if (rects.Length >= 2 && AppMenuHost.ContainsInclusive(rects[1], runtime.View.CursorPos))
+            runtime.View.Phase = TravelPhase.ProvinceMap;
+    }
+
+    /// <summary>Handles dismissing the arrival notice and entering the destination level.</summary>
+    public void UpdateArrivalNotice(bool clicked)
+    {
+        if (!clicked
+            && !host.Mouse.IsSecondaryPressed()
+            && !host.Keyboard.IsKeyPressed(Keys.Enter)
+            && !host.Keyboard.IsKeyPressed(Keys.Space)
+            && !host.Keyboard.IsKeyPressed(Keys.Escape))
+            return;
+
+        transitions.EnterDestinationLevel();
+    }
+
+    /// <summary>Handles dismissing a main-quest dungeon splash screen via Escape, right-click, or the EXIT button.</summary>
+    public void UpdateDungeonSplash(bool clicked)
+    {
+        var cancelled = host.Mouse.IsSecondaryPressed() || host.Keyboard.IsKeyPressed(Keys.Escape);
+        var hitExit = clicked
+            && runtime.View.CursorPos.X >= 0x0110
+            && runtime.View.CursorPos.X <= 0x013A
+            && runtime.View.CursorPos.Y >= 0x00B7
+            && runtime.View.CursorPos.Y <= 0x00C3;
+
+        if (cancelled || hitExit)
+            transitions.ExitDungeonSplashToLevel();
+    }
+
+    private void StepVisibleLocation(ProvinceRecord prov, int delta)
+    {
+        var count = prov.Locations.Count;
+
+        if (count == 0)
+            return;
+
+        var cur = Math.Clamp(runtime.View.HoveredLocationIdx, 0, count - 1);
+
+        for (var step = 1; step <= count; step++)
+        {
+            var next = (cur + delta * step + count * 2) % count;
+            var loc = prov.Locations[next];
+
+            if (WorldTravelLocationRules.IsLocationVisibleOnMap(runtime.View.SelectedProvince, next, loc.Flags, loc.Name))
+            {
+                runtime.View.HoveredLocationIdx = next;
+                return;
+            }
+        }
+    }
+
+    private ProvinceRecord? GetProvinceData(int provinceIndex)
+    {
+        var table = session.ActiveCityData;
+        return table != null && (uint)provinceIndex < (uint)table.Provinces.Count ? table.Provinces[provinceIndex] : null;
+    }
+}
