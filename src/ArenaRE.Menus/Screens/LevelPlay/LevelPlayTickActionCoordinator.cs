@@ -1,0 +1,53 @@
+namespace ArenaRE;
+
+/// <summary>Coordinates floor changes, transitions, viewport clicks, UI actions, field rest, and post-tick events.</summary>
+[Level]
+public class LevelPlayTickActionCoordinator(
+    AppScreenHandoffState handoff,
+    LevelPlaySimulationHub sim,
+    LevelPlayFloorChanger floorChanger,
+    LevelPlayTransitionController transitions,
+    LevelPlayViewportClickController viewportClick,
+    LevelPlayUiActionController uiActions,
+    LevelPlayFieldRestRunner fieldRest,
+    LevelPlayPostTickController postTick)
+{
+    /// <summary>Gets the shared cross-screen handoff container.</summary>
+    public AppScreenHandoffState Handoff => handoff;
+
+    /// <summary>Attempts an in-place dungeon floor change; returns true if handled without fading.</summary>
+    public bool TryPerformInPlaceFloorChange(LevelTransitionKind kind) => floorChanger.TryPerformInPlaceFloorChange(kind);
+
+    /// <summary>Dispatches a level transition request.</summary>
+    public void HandleLevelTransition(LevelTransitionRequest req) => transitions.HandleLevelTransition(req);
+
+    /// <summary>Processes a physics-phase viewport click or Spacebar interact.</summary>
+    public bool HandlePhysicsPhaseViewportClick(Vec2i clickPos, bool fromKeyboardSpace) =>
+        viewportClick.HandlePhysicsPhaseViewportClick(clickPos, fromKeyboardSpace);
+
+    /// <summary>Processes a deferred actor, corpse, key, or flat click.</summary>
+    public bool HandleDeferredActorOrObjectClick(Vec2i clickPos) =>
+        viewportClick.HandleDeferredActorOrObjectClick(clickPos);
+
+    /// <summary>Dispatches a HUD button or gameplay hotkey action.</summary>
+    public void HandleUiAction(LevelUiAction action) => uiActions.HandleUiAction(action);
+
+    /// <summary>Steps one immediate 20-minute camp slice before opening Camp Options via the R hotkey.</summary>
+    public void StepImmediateCampHotkeySlice() => fieldRest.StepImmediateCampHotkeySlice();
+
+    /// <summary>Steps one pending tavern bedroom rest tick.</summary>
+    public void StepPendingTavernRestTick() => fieldRest.StepPendingTavernRestTick();
+
+    /// <summary>Steps one active real-time field rest tick and runs post-tick checks if the player died.</summary>
+    public void StepActiveFieldRestFrame()
+    {
+        if (fieldRest.StepActiveFieldRestFrame())
+            postTick.CheckPostTickEvents();
+    }
+
+    /// <summary>Evaluates post-tick endings, death, guard alerts, Jagar warnings, riddles, level-ups, and transitions.</summary>
+    public void CheckPostTickEvents() => postTick.CheckPostTickEvents();
+
+    /// <summary>Consumes any pending transition queued by <see cref="LevelDoorSystem"/>.</summary>
+    public LevelTransitionRequest? ConsumePendingTransition() => sim.Doors.ConsumePendingTransition();
+}
