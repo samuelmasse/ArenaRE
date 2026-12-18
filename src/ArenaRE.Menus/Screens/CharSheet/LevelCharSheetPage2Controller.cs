@@ -1,0 +1,277 @@
+namespace ArenaRE;
+
+/// <summary>Handles Character Sheet Page 2 equipment/spell list input, popups, and drop confirmation dialogs.</summary>
+[Level]
+public class LevelCharSheetPage2Controller(
+    AppMenuHost host,
+    WorldSession session,
+    LevelCharSheetItemActions actions,
+    LevelCharSheetRenderer renderer)
+{
+    /// <summary>Rebuilds the quest and Staff of Chaos lines for <paramref name="runtime"/>.</summary>
+    public void RebuildQuestLines(CharSheetRuntime runtime) => actions.RebuildQuestLines(runtime.QuestLines);
+
+    /// <summary>Transitions from Page 1 into Page 2 after the classic 3-retrace hold.</summary>
+    public void EnterPage2(CharSheetRuntime runtime)
+    {
+        runtime.Page.HideCursorDuringHold = false;
+        runtime.Fade.StartFullHold(ClassicPaletteFade.FastFadeRetraces, () =>
+        {
+            session.Player.Pack.SortInventory();
+            actions.RebuildQuestLines(runtime.QuestLines);
+            runtime.Page.Page = 1;
+            runtime.Page.SelectedRow = 0;
+            runtime.Page.Scroll = 0;
+            runtime.PanelLines.Clear();
+        });
+    }
+
+    /// <summary>Processes Page 2 clicks, hotkeys, scrolling, item usage, and drop prompts.</summary>
+    public void UpdatePage2(CharSheetRuntime runtime, bool clicked, bool rightClicked, Action<int> onOghmaBonus)
+    {
+        var donePressed = host.Keyboard.IsKeyPressed(Keys.Escape)
+            || host.Keyboard.IsKeyPressed(Keys.Tab)
+            || (clicked && AppMenuHost.ContainsInclusive(CharSheetLayout.P2DoneRect, runtime.CursorPos));
+
+        if (donePressed)
+        {
+            runtime.Page.Page = 0;
+            runtime.PanelLines.Clear();
+            runtime.Page.HideCursorDuringHold = true;
+            runtime.Fade.StartFullHold(ClassicPaletteFade.FastFadeRetraces, () => runtime.Page.HideCursorDuringHold = false);
+            return;
+        }
+
+        if (rightClicked)
+        {
+            HandleRightClick(runtime);
+            return;
+        }
+
+        var toggleSpells = host.Keyboard.IsKeyPressed(Keys.S)
+            || (clicked && AppMenuHost.ContainsInclusive(CharSheetLayout.P2SpellbookRect, runtime.CursorPos));
+
+        if (toggleSpells)
+        {
+            ToggleEquipSpellsMode(runtime);
+            return;
+        }
+
+        var openQuests = host.Keyboard.IsKeyPressed(Keys.Q)
+            || (clicked && AppMenuHost.ContainsInclusive(CharSheetLayout.P2QuestsRect, runtime.CursorPos));
+
+        if (openQuests)
+        {
+            runtime.Modal.ModalMessage = actions.BuildQuestStaffProgressText();
+            return;
+        }
+
+        UpdateListAndActions(runtime, clicked, onOghmaBonus);
+    }
+
+    /// <summary>Processes Yes/No keyboard and mouse confirmation for a pending floor drop.</summary>
+    public void UpdateConfirmDialog(CharSheetRuntime runtime, bool clicked, bool rightClicked)
+    {
+        var rects = renderer.LastConfirmRects;
+        var yesClicked = clicked && rects.Length > 0 && AppMenuHost.ContainsInclusive(rects[0], runtime.CursorPos);
+        var noClicked = clicked && rects.Length > 1 && AppMenuHost.ContainsInclusive(rects[1], runtime.CursorPos);
+
+        if (host.Keyboard.IsKeyPressed(Keys.Y) || host.Keyboard.IsKeyPressed(Keys.Enter) || yesClicked)
+        {
+            actions.CommitPendingDrop(runtime.Modal.PendingDropSlot, runtime.Modal.PendingDropWillBeLost);
+            ClampSelectionAndScroll(runtime, GetTotalRowCount(runtime));
+            runtime.PanelLines.Clear();
+            runtime.Modal.ConfirmPrompt = null;
+            runtime.Modal.PendingDropSlot = -1;
+            return;
+        }
+
+        if (host.Keyboard.IsKeyPressed(Keys.N) || host.Keyboard.IsKeyPressed(Keys.Escape) || rightClicked || noClicked)
+        {
+            runtime.Modal.ConfirmPrompt = null;
+            runtime.Modal.PendingDropSlot = -1;
+        }
+    }
+
+    private void HandleRightClick(CharSheetRuntime runtime)
+    {
+        if (AppMenuHost.ContainsInclusive(CharSheetLayout.P2ListRect, runtime.CursorPos))
+        {
+            var row = (runtime.CursorPos.Y - 50) / 11;
+            var totalCount = GetTotalRowCount(runtime);
+
+            if (row is >= 0 and < CharSheetLayout.VisibleListRows && runtime.Page.Scroll + row < totalCount)
+            {
+                runtime.Page.SelectedRow = runtime.Page.Scroll + row;
+                runtime.Modal.ModalMessage = actions.InspectRow(runtime.Page.ShowSpells, runtime.Page.SelectedRow, runtime.QuestLines);
+            }
+
+            return;
+        }
+
+        runtime.Page.Page = 0;
+        runtime.PanelLines.Clear();
+    }
+
+    private void UpdateListAndActions(CharSheetRuntime runtime, bool clicked, Action<int> onOghmaBonus)
+    {
+        var count = GetTotalRowCount(runtime);
+        ClampSelectionAndScroll(runtime, count);
+
+        if (host.Keyboard.IsKeyPressedRepeated(Keys.Up) && runtime.Page.SelectedRow > 0)
+        {
+            runtime.Page.SelectedRow--;
+            runtime.PanelLines.Clear();
+        }
+        else if (host.Keyboard.IsKeyPressedRepeated(Keys.Down) && runtime.Page.SelectedRow + 1 < count)
+        {
+            runtime.Page.SelectedRow++;
+            runtime.PanelLines.Clear();
+        }
+
+        if (clicked && HandleClick(runtime, count, onOghmaBonus))
+            return;
+
+        ClampSelectionAndScroll(runtime, GetTotalRowCount(runtime));
+
+        if (host.Keyboard.IsKeyPressed(Keys.Enter))
+            ApplyFeedback(runtime, actions.ActivateRow(runtime.Page.ShowSpells, runtime.Page.SelectedRow));
+        else if (host.Keyboard.IsKeyPressed(Keys.U) && !runtime.Page.ShowSpells)
+            HandleUseSelectedItem(runtime, onOghmaBonus);
+        else if (host.Keyboard.IsKeyPressed(Keys.D) && !runtime.Page.ShowSpells)
+            HandleRequestDropSelectedItem(runtime);
+        else if (host.Keyboard.IsKeyPressed(Keys.I))
+            runtime.Modal.ModalMessage = actions.InspectRow(runtime.Page.ShowSpells, runtime.Page.SelectedRow, runtime.QuestLines);
+    }
+
+    private bool HandleClick(CharSheetRuntime runtime, int count, Action<int> onOghmaBonus)
+    {
+        if (AppMenuHost.ContainsInclusive(CharSheetLayout.P2UpRect, runtime.CursorPos) && runtime.Page.Scroll > 0)
+            runtime.Page.Scroll--;
+        else if (AppMenuHost.ContainsInclusive(CharSheetLayout.P2DownRect, runtime.CursorPos)
+            && runtime.Page.Scroll + CharSheetLayout.VisibleListRows < count)
+        {
+            runtime.Page.Scroll++;
+        }
+        else if (AppMenuHost.ContainsInclusive(CharSheetLayout.P2UseRect, runtime.CursorPos) && !runtime.Page.ShowSpells)
+        {
+            HandleUseSelectedItem(runtime, onOghmaBonus);
+            return true;
+        }
+        else if (AppMenuHost.ContainsInclusive(CharSheetLayout.P2DropRect, runtime.CursorPos) && !runtime.Page.ShowSpells)
+        {
+            HandleRequestDropSelectedItem(runtime);
+            return true;
+        }
+        else if (AppMenuHost.ContainsInclusive(CharSheetLayout.P2ListRect, runtime.CursorPos))
+        {
+            var row = (runtime.CursorPos.Y - 50) / 11;
+
+            if (row is >= 0 and < CharSheetLayout.VisibleListRows && runtime.Page.Scroll + row < count)
+            {
+                runtime.Page.SelectedRow = runtime.Page.Scroll + row;
+                ApplyFeedback(runtime, actions.ActivateRow(runtime.Page.ShowSpells, runtime.Page.SelectedRow));
+            }
+        }
+
+        return false;
+    }
+
+    private void ToggleEquipSpellsMode(CharSheetRuntime runtime)
+    {
+        if (!actions.CanToggleSpellbook(out var notice))
+        {
+            runtime.Modal.ModalMessage = notice;
+            return;
+        }
+
+        runtime.Page.ShowSpells = !runtime.Page.ShowSpells;
+        runtime.Page.SelectedRow = 0;
+        runtime.Page.Scroll = 0;
+        runtime.PanelLines.Clear();
+    }
+
+    private void HandleUseSelectedItem(CharSheetRuntime runtime, Action<int> onOghmaBonus)
+    {
+        var feedback = actions.UseSelectedItem(runtime.Page.SelectedRow, out var triggeredOghma);
+
+        if (triggeredOghma)
+        {
+            onOghmaBonus(CharSheetLayout.OghmaInfiniumBonusPoints);
+            return;
+        }
+
+        ClampSelectionAndScroll(runtime, GetTotalRowCount(runtime));
+        ApplyFeedback(runtime, feedback);
+    }
+
+    private void HandleRequestDropSelectedItem(CharSheetRuntime runtime)
+    {
+        var feedback = actions.RequestDropSelectedItem(
+            runtime.Page.SelectedRow,
+            out var dropSlot,
+            out var dropWillBeLost,
+            out var confirmPrompt);
+
+        if (dropSlot >= 0)
+        {
+            runtime.Modal.PendingDropSlot = dropSlot;
+            runtime.Modal.PendingDropWillBeLost = dropWillBeLost;
+            runtime.Modal.ConfirmPrompt = confirmPrompt;
+        }
+
+        ApplyFeedback(runtime, feedback);
+    }
+
+    private static void ApplyFeedback(CharSheetRuntime runtime, in CharSheetActionFeedback feedback)
+    {
+        runtime.PanelLines.Clear();
+
+        if (!feedback.HasMessage)
+            return;
+
+        AppendFeedbackLine(runtime.PanelLines, feedback.Line1);
+        AppendFeedbackLine(runtime.PanelLines, feedback.Line2);
+        runtime.Modal.PanelFirstLineColor = feedback.FirstColor;
+        runtime.Modal.PanelBodyColor = feedback.BodyColor;
+    }
+
+    private static void AppendFeedbackLine(List<string> panelLines, string? line)
+    {
+        if (string.IsNullOrEmpty(line))
+            return;
+
+        var parts = line.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
+
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (parts[i].Length > 0)
+                panelLines.Add(parts[i]);
+        }
+    }
+
+    private int GetTotalRowCount(CharSheetRuntime runtime) =>
+        runtime.Page.ShowSpells
+            ? session.Player.Pack.KnownSpellIds.Count
+            : ItemQueryRules.CountOccupiedSlots(session.Player.Pack.Inventory) + runtime.QuestLines.Count;
+
+    private static void ClampSelectionAndScroll(CharSheetRuntime runtime, int count)
+    {
+        if (count <= 0)
+        {
+            runtime.Page.SelectedRow = 0;
+            runtime.Page.Scroll = 0;
+            return;
+        }
+
+        runtime.Page.SelectedRow = Math.Clamp(runtime.Page.SelectedRow, 0, count - 1);
+
+        if (runtime.Page.SelectedRow < runtime.Page.Scroll)
+            runtime.Page.Scroll = runtime.Page.SelectedRow;
+        else if (runtime.Page.SelectedRow >= runtime.Page.Scroll + CharSheetLayout.VisibleListRows)
+            runtime.Page.Scroll = runtime.Page.SelectedRow - CharSheetLayout.VisibleListRows + 1;
+
+        var maxScroll = Math.Max(0, count - CharSheetLayout.VisibleListRows);
+        runtime.Page.Scroll = Math.Clamp(runtime.Page.Scroll, 0, maxScroll);
+    }
+}
