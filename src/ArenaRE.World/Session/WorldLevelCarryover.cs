@@ -1,0 +1,26 @@
+namespace ArenaRE;
+
+/// <summary>Persistent cross-level actor frame, bob step, weapon-ready, stale column-list, and render carryover state.</summary>
+public class WorldLevelCarryover
+{
+    private readonly int[] actorSlotFrames = new int[23];
+    private readonly List<(int Slot, int Col, int Row)> staleColumnListActors = [];
+    private readonly WorldRenderCarryover render = new();
+    private int waterBobStep;
+    private bool isWeaponDrawn;
+    private int previousAreaCeilingHeight;
+
+    /// <summary>Gets persistent actor animation frame bytes per active actor slot (0..22).</summary>
+    public int[] ActorSlotFrames => actorSlotFrames;
+    /// <summary>Gets stale actor column-list entries carried over across transitions.</summary>
+    public List<(int Slot, int Col, int Row)> StaleColumnListActors => staleColumnListActors;
+    /// <summary>Gets classic renderer water-cache and light-table carryover state.</summary>
+    public WorldRenderCarryover Render => render;
+
+    /// <summary>Gets a reference to the persistent 0..15 water-bob cycle index.</summary>
+    public ref int WaterBobStep => ref waterBobStep;
+    /// <summary>Gets a reference to whether the player's weapon is currently drawn.</summary>
+    public ref bool IsWeaponDrawn => ref isWeaponDrawn;
+    /// <summary>Gets a reference to the previous level's ceiling height used during initial entry framing.</summary>
+    public ref int PreviousAreaCeilingHeight => ref previousAreaCeilingHeight;
+}
