@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <OutputType>WinExe</OutputType>
+        <AssemblyTitle>ArenaRE</AssemblyTitle>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\ArenaRE.Menus\ArenaRE.Menus.csproj" />
+        <ProjectReference Include="$(AlvorKitRoot)src\AlvorKit.Engine.Loop\AlvorKit.Engine.Loop.csproj" />
+    </ItemGroup>
+
+</Project>
