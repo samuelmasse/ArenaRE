@@ -1,0 +1,261 @@
+namespace ArenaRE;
+
+/// <summary>Application-scoped audio mixer, voice pool, General MIDI, and OPL2 playback backend.</summary>
+[App]
+public class AppAudioDevice(Log log, Ma ma, AppArenaContent content, AppAudioState state)
+{
+    private const int SampleRate = 44100;
+    private const int SfxVoiceCount = 12;
+
+    private readonly Dictionary<string, DecodedVocSound> vocCache = [];
+    private readonly AudioVoice?[] sfxVoices = new AudioVoice?[SfxVoiceCount];
+    private AudioDeviceHandles handles;
+
+    /// <summary>Gets whether the audio mixer is open.</summary>
+    public bool IsOpen => handles.Mixer != null;
+
+    /// <summary>Gets whether native General MIDI output is available on this platform.</summary>
+    public bool HasGeneralMidi => handles.MidiPlayer != null;
+
+    /// <summary>Gets whether audio playback is running without live mixer output.</summary>
+    public bool IsHeadlessOutput => handles.Mixer == null || handles.MusicBus == null || handles.MusicVoice == null;
+
+    /// <summary>Gets whether the hardware speech voice is currently playing.</summary>
+    public bool IsSpeechVoicePlaying => handles.SpeechVoice != null && handles.SpeechVoice.IsPlaying;
+
+    /// <summary>Opens the miniaudio mixer, buses, voices, General MIDI output (on Windows), and SAMPLE.OPL timbres.</summary>
+    public void Open()
+    {
+        if (handles.Mixer != null)
+            return;
+
+        LoadTimbres();
+        handles.Mixer = new(ma, SampleRate, 2);
+
+        if (!handles.Mixer.TryOpen(out var error))
+        {
+            log.Warn($"Audio disabled: {error}");
+            handles.Mixer.Dispose();
+            handles.Mixer = null;
+            return;
+        }
+
+        handles.SfxBus = handles.Mixer.CreateBus();
+        handles.MusicBus = handles.Mixer.CreateBus();
+        handles.MusicVoice = handles.Mixer.CreateVoice();
+        handles.SpeechVoice = handles.Mixer.CreateVoice();
+
+        for (var i = 0; i < SfxVoiceCount; i++)
+            sfxVoices[i] = handles.Mixer.CreateVoice();
+
+        state.EnsureLevelsInitialized();
+
+        if (!handles.Mixer.Silent && WinMmMidiPlayer.TryCreate(out var midiPlayer))
+        {
+            handles.MidiPlayer = midiPlayer;
+            state.Song.Backend = ArenaMusicBackend.GeneralMidi;
+            log.Info("Audio music backend: General MIDI (Microsoft GS Wavetable Synth) with YM3812 OPL2 fallback (F6 to toggle).");
+        }
+        else
+        {
+            state.Song.Backend = ArenaMusicBackend.Opl2;
+            log.Info("Audio music backend: YM3812 OPL2 FM (49,716 Hz).");
+        }
+
+        ApplyVolumes();
+    }
+
+    /// <summary>Stops all voices and disposes the mixer cleanly.</summary>
+    public void Close()
+    {
+        handles.MidiPlayer?.Dispose();
+        handles.SpeechVoice?.Stop();
+        handles.SpeechVoice?.Dispose();
+        handles.MusicVoice?.Stop();
+        handles.MusicVoice?.Dispose();
+
+        for (var i = 0; i < SfxVoiceCount; i++)
+        {
+            sfxVoices[i]?.Stop();
+            sfxVoices[i]?.Dispose();
+            sfxVoices[i] = null;
+        }
+
+        handles.SfxBus?.Dispose();
+        handles.MusicBus?.Dispose();
+        handles.Mixer?.Dispose();
+        handles = default;
+        vocCache.Clear();
+        state.Reset();
+    }
+
+    /// <summary>Applies current SFX, Music, and fade gains to all active output buses and MIDI channels.</summary>
+    public void ApplyVolumes()
+    {
+        var initialized = state.Volumes.Initialized;
+        var sfxLevel = initialized ? state.Volumes.SfxLevel : AppAudio.MaxVolumePercent;
+        var musicLevel = initialized ? state.Volumes.MusicLevel : AppAudio.MaxVolumePercent;
+        var fadeScale = initialized ? Math.Clamp(state.Fade.MusicFadeGain, 0f, 1f) : 1f;
+        handles.SfxBus?.SetVolume(sfxLevel / 100f * 0.90f);
+        handles.MusicBus?.SetVolume(musicLevel / 100f * 0.72f * fadeScale);
+        handles.MidiPlayer?.SetVolume(musicLevel / 100f * 0.80f * fadeScale);
+    }
+
+    /// <summary>Plays a Creative .VOC sound effect from the mounted Arena archive.</summary>
+    public void PlaySfx(string vocName, float volume, float pan, int dosSoundId, int dosTilePos)
+    {
+        if (string.IsNullOrEmpty(vocName))
+            return;
+
+        state.Emit(new("sfx", vocName.ToUpperInvariant(), dosSoundId, dosTilePos));
+
+        if (handles.Mixer == null || handles.SfxBus == null || !content.IsLoaded)
+            return;
+
+        if (!TryGetVoc(vocName, out var decoded))
+            return;
+
+        var voice = sfxVoices[state.Volumes.NextSfxSlot];
+        state.Volumes.NextSfxSlot = (state.Volumes.NextSfxSlot + 1) % SfxVoiceCount;
+
+        if (voice == null)
+            return;
+
+        var wavBytes = decoded.WavBytes;
+        var opts = new AudioPlayOptions(volume, pan, 1f, false, 0, decoded.FrameCount, false, handles.SfxBus);
+
+        bool OpenSfx([NotNullWhen(true)] out IPcmStream? stream, out string error)
+        {
+            stream = new ArenaMemoryWavStream(wavBytes);
+            error = string.Empty;
+            return true;
+        }
+
+        voice.TryPlay(OpenSfx, opts, out _);
+    }
+
+    /// <summary>Plays a narration or vision .VOC clip on the dedicated speech voice.</summary>
+    public bool TryPlaySpeech(string vocName, float volume)
+    {
+        if (!content.IsLoaded || string.IsNullOrEmpty(vocName))
+            return false;
+
+        if (handles.Mixer == null || handles.SfxBus == null || handles.SpeechVoice == null)
+            return TryPlayHeadlessSpeech(vocName);
+
+        if (!TryGetVoc(vocName, out var decoded))
+            return false;
+
+        state.Emit(new("speech", vocName.ToUpperInvariant()));
+        var wavBytes = decoded.WavBytes;
+        var opts = new AudioPlayOptions(volume, 0f, 1f, false, 0, decoded.FrameCount, false, handles.SfxBus);
+
+        bool OpenSpeech([NotNullWhen(true)] out IPcmStream? stream, out string error)
+        {
+            stream = new ArenaMemoryWavStream(wavBytes);
+            error = string.Empty;
+            return true;
+        }
+
+        return handles.SpeechVoice.TryPlay(OpenSpeech, opts, out _);
+    }
+
+    /// <summary>Stops any active speech playback immediately.</summary>
+    public void StopSpeech()
+    {
+        state.Fade.HeadlessSpeechRemainingSeconds = 0.0;
+        handles.SpeechVoice?.Stop();
+    }
+
+    /// <summary>Stops both General MIDI and OPL2 music outputs immediately.</summary>
+    public void StopMusicOutputs()
+    {
+        handles.MidiPlayer?.Stop();
+        handles.MusicVoice?.Stop();
+    }
+
+    /// <summary>Starts <paramref name="sequence"/> on the active Windows General MIDI player.</summary>
+    public bool TryStartMidi(XmiSequence sequence)
+    {
+        if (handles.MidiPlayer == null)
+            return false;
+
+        handles.MusicVoice?.Stop();
+        state.Fade.MusicFadeGain = 1f;
+        ApplyVolumes();
+        handles.MidiPlayer.Play(sequence);
+        return true;
+    }
+
+    /// <summary>Starts <paramref name="sequence"/> through YM3812 OPL2 synthesis on the music voice.</summary>
+    public bool TryStartOpl2(XmiSequence sequence, bool loop)
+    {
+        if (handles.MusicBus == null || handles.MusicVoice == null)
+            return false;
+
+        handles.MidiPlayer?.Stop();
+        state.Fade.MusicFadeGain = 1f;
+        ApplyVolumes();
+        var synth = new Opl2Synth(handles.TimbreBank ?? new([], []), sequence);
+        var opts = new AudioPlayOptions(0.85f, 0f, 1f, loop, 0, 0, false, handles.MusicBus);
+
+        bool OpenMusic([NotNullWhen(true)] out IPcmStream? stream, out string error)
+        {
+            stream = new ArenaOpl2WavStream(synth);
+            error = string.Empty;
+            return true;
+        }
+
+        return handles.MusicVoice.TryPlay(OpenMusic, opts, out _);
+    }
+
+    /// <summary>Loads and parses an .XMI or .XFM song sequence from the mounted archive.</summary>
+    public bool TryLoadSongSequence(string xmiKey, bool preferXfm, [NotNullWhen(true)] out XmiSequence? sequence)
+    {
+        sequence = null;
+
+        if (preferXfm && xmiKey.EndsWith(".XMI", StringComparison.Ordinal))
+        {
+            var xfmKey = AppAudioSelector.ResolveSongFileName(xmiKey, ArenaMusicBackend.Opl2);
+
+            if (content.Archive.TryReadAllBytes(xfmKey, out var xfmRaw) && XmiParser.TryParse(xfmRaw, out sequence))
+                return true;
+        }
+
+        return content.Archive.TryReadAllBytes(xmiKey, out var raw) && XmiParser.TryParse(raw, out sequence);
+    }
+
+    private bool TryPlayHeadlessSpeech(string vocName)
+    {
+        if (!TryGetVoc(vocName, out var headlessVoc))
+            return false;
+
+        var duration = headlessVoc.FrameCount / (double)Math.Max(1, headlessVoc.SampleRate);
+        state.Fade.HeadlessSpeechRemainingSeconds = Math.Max(0.25, duration);
+        state.Emit(new("speech", vocName.ToUpperInvariant()));
+        return true;
+    }
+
+    private void LoadTimbres()
+    {
+        if (!content.IsLoaded)
+            return;
+
+        if (content.Archive.TryReadAllBytes("SAMPLE.OPL", out var raw))
+            handles.TimbreBank = OplTimbreBank.Parse(raw);
+    }
+
+    private bool TryGetVoc(string name, out DecodedVocSound sound)
+    {
+        var key = name.Replace('\\', '/').TrimStart('/').ToUpperInvariant();
+
+        if (vocCache.TryGetValue(key, out sound))
+            return true;
+
+        if (!content.Archive.TryReadAllBytes(key, out var raw) || !VocDecoder.TryDecode(raw, out sound))
+            return false;
+
+        vocCache[key] = sound;
+        return true;
+    }
+}
