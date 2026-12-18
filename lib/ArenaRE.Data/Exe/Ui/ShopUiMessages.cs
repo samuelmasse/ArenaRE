@@ -1,0 +1,12 @@
+namespace ArenaRE;
+
+/// <summary>Tavern menu without room and shop service prompts unpacked from the executable.</summary>
+public readonly record struct ShopUiMessages(
+    ShopMenuOptions TavernMainNoRoom,
+    string NonCasterRefusal,
+    string EmperorBusy,
+    string EquippedSellConfirm,
+    string MagesGuildName,
+    string RoomsAvailableTitle,
+    string TavernStayDaysPrompt,
+    string TavernDrinkFinishFormat);
