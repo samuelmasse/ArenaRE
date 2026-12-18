@@ -1,0 +1,196 @@
+namespace ArenaRE;
+
+/// <summary>Loads, rolls, and resolves the 10-question character creation class quiz.</summary>
+[World]
+public class WorldCharCreationQuizSession(AppArenaContent content, ArenaRng rng)
+{
+    /// <summary>Number of questions asked in a single class-quiz run.</summary>
+    public const int QuestionsPerRun = 10;
+
+    private const int QuestionPoolSize = 40;
+    private const int FallbackClassIndex = 12;
+
+    private readonly List<QuizQuestion> activeQuestions = [];
+    private readonly List<List<QuizScrollLine>> activeScrollLines = [];
+    private readonly Dictionary<int, List<QuizScrollLine>> rawQuizByNumber = [];
+    private IReadOnlyList<QuizQuestion> allQuestions = [];
+    private ClassesDat? classesDat;
+
+    /// <summary>Gets the rolled 10-question sequence for the current quiz run.</summary>
+    public IReadOnlyList<QuizQuestion> ActiveQuestions => activeQuestions;
+
+    /// <summary>Gets whether the full 10-question pool and class resolution table are loaded.</summary>
+    public bool HasFullQuiz => allQuestions.Count >= QuestionsPerRun && classesDat != null;
+
+    /// <summary>Gets the pre-parsed scroll lines for question <paramref name="questionIndex"/>, or null when out of range.</summary>
+    public IReadOnlyList<QuizScrollLine>? GetScrollLines(int questionIndex) =>
+        (uint)questionIndex < (uint)activeScrollLines.Count ? activeScrollLines[questionIndex] : null;
+
+    /// <summary>Loads <c>CLASSES.DAT</c> and <c>QUESTION.TXT</c> from the mounted archive.</summary>
+    public void LoadAssets()
+    {
+        activeQuestions.Clear();
+        activeScrollLines.Clear();
+        rawQuizByNumber.Clear();
+        allQuestions = [];
+        classesDat = null;
+
+        if (!content.IsLoaded)
+            return;
+
+        if (content.Archive.TryReadAllBytes("CLASSES.DAT", out var classesBytes))
+            classesDat = ClassesDat.Parse(classesBytes);
+
+        if (!content.Archive.TryReadAllBytes("QUESTION.TXT", out var qBytes))
+            return;
+
+        allQuestions = QuestionTxt.Parse(qBytes).Questions;
+        ParseRawQuizLines(qBytes);
+    }
+
+    /// <summary>Rolls 10 unique questions from the 1..40 pool using the world RNG.</summary>
+    public void RollNewSession()
+    {
+        activeQuestions.Clear();
+        activeScrollLines.Clear();
+
+        if (allQuestions.Count == 0)
+            return;
+
+        var usedNumbers = new HashSet<int>();
+        var targetCount = Math.Min(QuestionsPerRun, allQuestions.Count);
+        var byNumber = new Dictionary<int, QuizQuestion>(allQuestions.Count);
+
+        for (var i = 0; i < allQuestions.Count; i++)
+            byNumber[allQuestions[i].Number] = allQuestions[i];
+
+        RollFromRngPool(targetCount, usedNumbers, byNumber);
+        FillRemainingQuestions(targetCount, usedNumbers);
+    }
+
+    /// <summary>Resolves the final class index (0..17) from accumulated Warrior/Thief/Mage answer counts.</summary>
+    public int ResolveClassId(int warriorCount, int thiefCount, int mageCount) =>
+        classesDat != null
+            ? classesDat.ResolveClassId(warriorCount, thiefCount, mageCount) & 0x1F
+            : FallbackClassIndex;
+
+    private void RollFromRngPool(
+        int targetCount,
+        HashSet<int> usedNumbers,
+        Dictionary<int, QuizQuestion> byNumber)
+    {
+        var guard = 0;
+
+        while (activeQuestions.Count < targetCount && guard < 4096)
+        {
+            guard++;
+            var pickedNumber = (int)(rng.Next() % QuestionPoolSize) + 1;
+
+            if (!usedNumbers.Add(pickedNumber) || !byNumber.TryGetValue(pickedNumber, out var q))
+                continue;
+
+            AddQuestion(q);
+        }
+    }
+
+    private void FillRemainingQuestions(int targetCount, HashSet<int> usedNumbers)
+    {
+        for (var i = 0; i < allQuestions.Count && activeQuestions.Count < targetCount; i++)
+        {
+            var q = allQuestions[i];
+
+            if (!usedNumbers.Add(q.Number))
+                continue;
+
+            AddQuestion(q);
+        }
+    }
+
+    private void AddQuestion(QuizQuestion question)
+    {
+        activeQuestions.Add(question);
+
+        if (rawQuizByNumber.TryGetValue(question.Number, out var rawLines))
+            activeScrollLines.Add(rawLines);
+        else activeScrollLines.Add([]);
+    }
+
+    private void ParseRawQuizLines(byte[] qBytes)
+    {
+        var text = Encoding.Latin1.GetString(qBytes).Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        var rawLines = text.Split('\n');
+        var currentNum = 0;
+        var currentOption = -1;
+        var currentLines = new List<QuizScrollLine>();
+
+        for (var i = 0; i < rawLines.Length; i++)
+        {
+            var rawLine = rawLines[i];
+            var trimmed = rawLine.Trim();
+
+            if (trimmed.Length == 0)
+                continue;
+
+            if (TryParseRawQuestionHeader(trimmed, out var qNum, out var afterNum))
+            {
+                FlushParsedQuestion(currentNum, currentLines);
+                currentNum = qNum;
+                currentOption = -1;
+                currentLines.Add(new(BlankArchetypeTags(afterNum), -1));
+                continue;
+            }
+
+            if (currentNum <= 0)
+                continue;
+
+            if (trimmed.Length >= 2 && trimmed[1] == ')' && trimmed[0] is 'a' or 'b' or 'c')
+                currentOption = trimmed[0] - 'a';
+
+            currentLines.Add(new(BlankArchetypeTags(rawLine.TrimEnd()), currentOption));
+        }
+
+        FlushParsedQuestion(currentNum, currentLines);
+    }
+
+    private void FlushParsedQuestion(int questionNumber, List<QuizScrollLine> lines)
+    {
+        if (questionNumber <= 0 || lines.Count == 0)
+            return;
+
+        var finalized = new List<QuizScrollLine>(lines.Count + 3) { new(string.Empty, -1) };
+        finalized.AddRange(lines);
+        finalized.Add(new(string.Empty, -1));
+        finalized.Add(new(string.Empty, -1));
+        rawQuizByNumber[questionNumber] = finalized;
+        lines.Clear();
+    }
+
+    private static bool TryParseRawQuestionHeader(string trimmed, out int number, out string remainder)
+    {
+        number = 0;
+        remainder = string.Empty;
+        var dot = trimmed.IndexOf('.');
+
+        if (dot <= 0 || dot > 3)
+            return false;
+
+        if (!int.TryParse(trimmed.AsSpan(0, dot), NumberStyles.Integer, CultureInfo.InvariantCulture, out number))
+            return false;
+
+        remainder = trimmed[(dot + 1)..];
+        return true;
+    }
+
+    private static string BlankArchetypeTags(string line)
+    {
+        var open = line.IndexOf('(');
+
+        while (open >= 0 && open + 3 < line.Length && line[open + 3] == ')')
+        {
+            line = string.Concat(line.AsSpan(0, open), "    ", line.AsSpan(open + 4));
+            open = line.IndexOf('(', open + 4);
+        }
+
+        return line.TrimEnd();
+    }
+}
