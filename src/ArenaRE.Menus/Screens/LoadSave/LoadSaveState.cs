@@ -1,0 +1,310 @@
+namespace ArenaRE;
+
+/// <summary>Interactive 10-slot Load/Save screen with 47-character labels and building save restriction enforcement.</summary>
+[App]
+public class LoadSaveState(
+    Log log,
+    AppArenaContent content,
+    AppSaveCatalog saveCatalog,
+    AppMenuHost host,
+    AppScreenHandoffState handoff,
+    AppWorldLifecycle lifecycle,
+    AppLoadSaveRenderer renderer) : State, ITextEntryScreen
+{
+    private const int SlotCount = DosSaveCodec.SlotCount;
+
+    private readonly LoadSaveSession session = new();
+
+    /// <inheritdoc />
+    public bool IsTextEntryActive => session.Edit.EditingLabel;
+
+    /// <summary>Gets whether the load/save screen is executing a pixel dissolve or palette hold/fade.</summary>
+    public bool IsTransitioning => host.Dissolve.IsActive || session.Buffers.Fade.IsFading;
+
+    /// <summary>Configures load vs save mode and return behavior before entering this state.</summary>
+    public void Configure(LoadSaveMode mode, bool returnToTitle)
+    {
+        session.Ui.Mode = mode;
+        session.Ui.ReturnToTitle = returnToTitle;
+    }
+
+    /// <summary>Configures the save and return callbacks provided by an active level.</summary>
+    public void ConfigureSaveAction(Func<int, string, bool> saveAction, Action returnAction)
+    {
+        session.Ui.SaveAction = saveAction;
+        session.Ui.ReturnAction = returnAction;
+    }
+
+    /// <inheritdoc />
+    public override void Load()
+    {
+        var buffers = session.Buffers;
+        ref var ui = ref session.Ui;
+        ref var edit = ref session.Edit;
+
+        buffers.Slots = saveCatalog.ListSlots();
+        buffers.HasBackdrop = !ui.ReturnToTitle;
+
+        if (buffers.HasBackdrop)
+            host.Screen.Pixels.CopyTo(buffers.BackdropPixels);
+
+        ui.SelectedIndex = 0;
+        ui.CursorPos = host.CursorPosition;
+        ui.NoticeText = null;
+        ui.SaveRefused = false;
+        edit = new() { DraftLabel = string.Empty, CursorBlinkOn = true };
+        host.Dissolve.Cancel();
+        buffers.PendingBannerCompleteAction = null;
+
+        if (ui.ReturnToTitle)
+            buffers.Fade.StartFadeIn();
+        else buffers.Fade.Reset();
+
+        if (ui.Mode == LoadSaveMode.Save && !CanSaveInActiveBuilding())
+        {
+            ui.SaveRefused = true;
+            ui.NoticeText = content.Catalog.Tables.Domains.UiScreens.PlayUi.SaveAndLog.SaveRefused;
+            log.Info("Refused Save Game inside restricted building interior.");
+            return;
+        }
+
+        log.Info($"Opened {ui.Mode} Game screen.");
+    }
+
+    /// <inheritdoc />
+    public override void Update(double delta)
+    {
+        var buffers = session.Buffers;
+        ref var ui = ref session.Ui;
+        ref var edit = ref session.Edit;
+        ui.CursorPos = host.CursorPosition;
+
+        if (UpdateDissolveAndTimers(delta, buffers, ref edit))
+            return;
+
+        if (buffers.Fade.IsFadingOut || buffers.Fade.IsFullHold)
+            return;
+
+        if (host.IsOverlayCapturingInput)
+            return;
+
+        if (HandleNoticeDismiss(ref ui))
+            return;
+
+        if (edit.EditingLabel)
+        {
+            UpdateLabelEntry(buffers, ref ui, ref edit);
+            return;
+        }
+
+        var secondaryClick = host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed();
+
+        if (host.Keyboard.IsKeyPressed(Keys.Escape) || secondaryClick)
+        {
+            ExitScreen(buffers, in ui);
+            return;
+        }
+
+        if (host.Keyboard.IsKeyPressedRepeated(Keys.Up) && ui.SelectedIndex > 0)
+            ui.SelectedIndex--;
+        else if (host.Keyboard.IsKeyPressedRepeated(Keys.Down) && ui.SelectedIndex + 1 < buffers.Slots.Length)
+            ui.SelectedIndex++;
+
+        if (host.CanAcceptRawClick && host.Mouse.IsMainPressed())
+            HandleClick(buffers, ref ui, ref edit);
+        else if (host.Keyboard.IsKeyPressed(Keys.Enter))
+            ExecuteSlot(ui.SelectedIndex, buffers, ref ui, ref edit);
+    }
+
+    /// <inheritdoc />
+    public override void Render() => renderer.RenderFrame(session.Buffers, session.Ui, session.Edit);
+
+    private bool UpdateDissolveAndTimers(double delta, LoadSaveBuffers buffers, ref LoadSaveEditState edit)
+    {
+        if (host.Dissolve.IsActive)
+        {
+            if (host.Dissolve.Update(delta))
+            {
+                buffers.DissolveToPixels.AsSpan().CopyTo(host.Screen.Pixels);
+                var onDone = buffers.PendingBannerCompleteAction;
+                buffers.PendingBannerCompleteAction = null;
+                onDone?.Invoke();
+            }
+
+            return true;
+        }
+
+        LoadSaveLabelEditor.UpdateBlink(delta, ref edit);
+        buffers.Fade.Update(delta);
+        return false;
+    }
+
+    private bool HandleNoticeDismiss(ref LoadSaveUiState ui)
+    {
+        if (string.IsNullOrEmpty(ui.NoticeText))
+            return false;
+
+        var mouseClick = host.CanAcceptRawClick && (host.Mouse.IsMainPressed() || host.Mouse.IsSecondaryPressed());
+        var dismissed = host.Keyboard.IsKeyPressed(Keys.Escape)
+            || host.Keyboard.IsKeyPressed(Keys.Enter)
+            || host.Keyboard.IsKeyPressed(Keys.Space)
+            || mouseClick;
+
+        if (dismissed)
+        {
+            ui.NoticeText = null;
+
+            if (ui.SaveRefused)
+                ExitScreen(session.Buffers, in ui);
+        }
+
+        return true;
+    }
+
+    private bool CanSaveInActiveBuilding()
+    {
+        var worldSession = lifecycle.ActiveWorld?.Get<WorldSession>();
+
+        if (worldSession == null)
+            return true;
+
+        return AppSaveCatalog.CanSaveInBuilding(worldSession.Geography.Location.AreaKind, worldSession.Geography.Place.BuildingKind);
+    }
+
+    private void HandleClick(LoadSaveBuffers buffers, ref LoadSaveUiState ui, ref LoadSaveEditState edit)
+    {
+        for (var i = 0; i < Math.Min(SlotCount, buffers.Slots.Length); i++)
+        {
+            if (AppMenuHost.ContainsInclusive(AppLoadSaveRenderer.GetSlotRowRect(i), ui.CursorPos))
+            {
+                ui.SelectedIndex = i;
+                ExecuteSlot(i, buffers, ref ui, ref edit);
+                return;
+            }
+        }
+    }
+
+    private void ExecuteSlot(int index, LoadSaveBuffers buffers, ref LoadSaveUiState ui, ref LoadSaveEditState edit)
+    {
+        if ((uint)index >= (uint)buffers.Slots.Length)
+            return;
+
+        var slot = buffers.Slots[index];
+
+        if (ui.Mode == LoadSaveMode.Load)
+        {
+            ExecuteLoadSlot(slot, buffers, ref ui, in edit);
+            return;
+        }
+
+        if (!CanSaveInActiveBuilding())
+        {
+            ui.SaveRefused = true;
+            ui.NoticeText = content.Catalog.Tables.Domains.UiScreens.PlayUi.SaveAndLog.SaveRefused;
+            return;
+        }
+
+        edit = LoadSaveLabelEditor.Begin(slot.Label);
+    }
+
+    private void ExecuteLoadSlot(SaveSlotSummary slot, LoadSaveBuffers buffers, ref LoadSaveUiState ui, in LoadSaveEditState edit)
+    {
+        if (!slot.HasSaveData)
+        {
+            ui.NoticeText = content.Catalog.Tables.Domains.UiScreens.PlayUi.SaveAndLog.MissingSave;
+            return;
+        }
+
+        if (ui.ReturnToTitle)
+        {
+            buffers.Fade.StartFadeOut(() =>
+            {
+                if (!lifecycle.TryLoadSaveSlot(slot))
+                {
+                    buffers.Fade.StartFadeIn();
+                    session.Ui.NoticeText = "Error loading saved game.";
+                }
+            });
+            return;
+        }
+
+        renderer.StartDiskAccessBannerDissolve(buffers, ui, edit, false, true, () =>
+        {
+            handoff.PendingSaveLoadResumePixels = [.. buffers.DissolveToPixels];
+
+            if (!lifecycle.TryLoadSaveSlot(slot))
+            {
+                handoff.PendingSaveLoadResumePixels = null;
+                session.Ui.NoticeText = "Error loading saved game.";
+            }
+        });
+    }
+
+    private void UpdateLabelEntry(LoadSaveBuffers buffers, ref LoadSaveUiState ui, ref LoadSaveEditState edit)
+    {
+        if (host.Keyboard.IsKeyPressed(Keys.Escape) || host.Mouse.IsSecondaryPressed())
+        {
+            edit.EditingLabel = false;
+            return;
+        }
+
+        LoadSaveLabelEditor.ApplyKeyEdits(host.Keyboard, ref edit);
+
+        if (!host.Keyboard.IsKeyPressed(Keys.Enter))
+            return;
+
+        var label = LoadSaveLabelEditor.FinalizeLabel(in edit);
+        edit.EditingLabel = false;
+
+        if (!CanSaveInActiveBuilding())
+        {
+            ui.SaveRefused = true;
+            ui.NoticeText = content.Catalog.Tables.Domains.UiScreens.PlayUi.SaveAndLog.SaveRefused;
+            return;
+        }
+
+        renderer.StartDiskAccessBannerDissolve(buffers, ui, edit, true, false, () =>
+            buffers.Fade.StartFullHold(ClassicPaletteFade.FastFadeRetraces, () => CompleteSaveCommit(buffers, label)));
+    }
+
+    private void CompleteSaveCommit(LoadSaveBuffers buffers, string label)
+    {
+        handoff.PendingSaveLoadResumePixels = [.. buffers.DissolveToPixels];
+        var saveAction = session.Ui.SaveAction;
+
+        if (saveAction != null && saveAction(session.Ui.SelectedIndex, label))
+        {
+            buffers.Slots = saveCatalog.ListSlots();
+
+            if (session.Ui.ReturnAction != null)
+                session.Ui.ReturnAction();
+            else lifecycle.EnterActiveLevel();
+        }
+        else
+        {
+            handoff.PendingSaveLoadResumePixels = null;
+            session.Ui.NoticeText = "Unable to save game.";
+        }
+    }
+
+    private void ExitScreen(LoadSaveBuffers buffers, in LoadSaveUiState ui)
+    {
+        if (!ui.ReturnToTitle)
+        {
+            if (ui.ReturnAction != null)
+                ui.ReturnAction();
+            else lifecycle.ResumeCurrentLevel();
+
+            return;
+        }
+
+        buffers.Fade.StartFadeOut(() =>
+        {
+            if (session.Ui.ReturnAction != null)
+                session.Ui.ReturnAction();
+            else if (session.Ui.ReturnToTitle)
+                lifecycle.ReturnToTitleMenu();
+            else lifecycle.EnterActiveLevel();
+        });
+    }
+}
