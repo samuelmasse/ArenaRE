@@ -8,13 +8,17 @@ namespace ArenaRE;
 public class ModernGameplayInputDriver(
     RootScreen screen,
     RootInput rootInput,
+    RootUi rootUi,
     RootUiCursor uiCursor,
     AppModernControls modernControls,
     AppOverlayInput overlayInput,
     ModernHudWheelView wheelView)
 {
-    private const float MouseYawScale = 0.24f;
+    private const float MouseYawScale = 0.28f;
+    private const float MousePitchScale = 0.0022f;
+    private const float MaxPitchShear = 0.55f;
     private const float StickYawUnitsPerSec = 175f;
+    private const float StickPitchPerSec = 1.15f;
     private const float SwingStickDeadzone = 0.25f;
 
     private DriverState state;
@@ -25,6 +29,13 @@ public class ModernGameplayInputDriver(
     /// <summary>Updates Modern 3D gameplay input and writes the per-frame override onto <paramref name="play"/>.</summary>
     public void Update(LevelPlayState play, double delta)
     {
+        if (!ReferenceEquals(state.ActivePlay, play))
+        {
+            state.ActivePlay = play;
+            state.PendingYawUnits = 0f;
+            state.PitchShear = 0f;
+        }
+
         var isResting = play.IsFieldResting;
         var canControl = !isResting && !overlayInput.IsCapturingInput && !play.IsFading && !play.IsFadingOut;
         var isGamepad = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
@@ -44,6 +55,7 @@ public class ModernGameplayInputDriver(
 
         if (!canControl || wheelView.IsOpen)
         {
+            play.RenderHelper.RenderHub.ModernRenderer?.SetLiveCameraLook(null, state.PitchShear);
             modern.Movement = default;
             modern.Action = wheelAction;
             return;
@@ -51,6 +63,7 @@ public class ModernGameplayInputDriver(
 
         if (wheelAction != LevelUiAction.None)
         {
+            play.RenderHelper.RenderHub.ModernRenderer?.SetLiveCameraLook(null, state.PitchShear);
             modern.Movement = default;
             modern.Action = wheelAction;
             return;
@@ -62,7 +75,7 @@ public class ModernGameplayInputDriver(
         var mouseDelta = state.CursorCaptured ? modernControls.MouseLook.Value : Vec2.Zero;
         var stickLook = modernControls.LookStick.Value;
 
-        ApplySmoothYaw(play, mouseDelta.X, stickLook.X, (float)Math.Clamp(delta, 0.0, 0.1));
+        ApplySmoothLook(play, mouseDelta, stickLook, (float)Math.Clamp(delta, 0.0, 0.1));
 
         var jumpHeld = modernControls.Jump.IsDown;
         var runningJump = jumpHeld && forward > 0.2f;
@@ -81,7 +94,10 @@ public class ModernGameplayInputDriver(
         state.PendingYawUnits = 0f;
 
         if (play != null)
+        {
+            play.RenderHelper.RenderHub.ModernRenderer?.SetLiveCameraLook(null, 0f);
             play.Runtime.Core.ModernInput = default;
+        }
     }
 
     private LevelUiAction CloseWheel()
@@ -94,14 +110,32 @@ public class ModernGameplayInputDriver(
     {
         var desired = shouldCapture && screen.IsFocused;
 
-        if (desired == state.CursorCaptured)
+        if (desired)
+        {
+            if (rootInput.CursorMode != CursorMode.Disabled)
+                rootInput.CursorMode = CursorMode.Disabled;
+
+            if (!rootInput.Track)
+                rootInput.Track = true;
+
+            rootUi.Mouse.IsSuppressed = true;
+            state.CursorCaptured = true;
+            return;
+        }
+
+        if (!state.CursorCaptured && !rootInput.Track && rootInput.CursorMode != CursorMode.Disabled)
             return;
 
-        state.CursorCaptured = desired;
-        rootInput.CursorMode = desired ? CursorMode.Disabled : CursorMode.Normal;
+        state.CursorCaptured = false;
+        rootInput.Track = false;
+
+        if (rootInput.CursorMode == CursorMode.Disabled)
+            rootInput.CursorMode = CursorMode.Normal;
+
+        rootUi.Mouse.IsSuppressed = uiCursor.IsHidden;
     }
 
-    private void ApplySmoothYaw(LevelPlayState play, float mouseDx, float stickX, float dt)
+    private void ApplySmoothLook(LevelPlayState play, Vec2 mouseDelta, Vec2 stickLook, float dt)
     {
         var status = play.Session.Player.Status.StatusFlags;
         var held = (status & PlayerMotorRules.PlayerStateHeld) != 0 || play.Session.Player.IsDead;
@@ -109,20 +143,28 @@ public class ModernGameplayInputDriver(
         if (held)
         {
             state.PendingYawUnits = 0f;
+            play.RenderHelper.RenderHub.ModernRenderer?.SetLiveCameraLook(null, state.PitchShear);
             return;
         }
 
-        var mouseSens = modernControls.Actions.Settings.Mouse.Sensitivity.X;
-        var padSens = modernControls.Actions.Settings.Gamepad.Sensitivity.X;
-        var deltaUnits = mouseDx * MouseYawScale * mouseSens + stickX * StickYawUnitsPerSec * padSens * dt;
+        var pad = modernControls.Actions.Settings.Gamepad;
+        var padX = stickLook.X * pad.Sensitivity.X * (pad.InvertX ? -1f : 1f);
+        var padY = stickLook.Y * pad.Sensitivity.Y * (pad.InvertY ? -1f : 1f);
+        var deltaUnits = mouseDelta.X * MouseYawScale + padX * StickYawUnitsPerSec * dt;
         state.PendingYawUnits += deltaUnits;
         var whole = (int)MathF.Truncate(state.PendingYawUnits);
 
-        if (whole == 0)
-            return;
+        if (whole != 0)
+        {
+            state.PendingYawUnits -= whole;
+            play.Sim.Motor.Heading = (play.Sim.Motor.Heading + whole) & PlayerMotorRules.HeadingMask;
+        }
 
-        state.PendingYawUnits -= whole;
-        play.Sim.Motor.Heading = (play.Sim.Motor.Heading + whole) & PlayerMotorRules.HeadingMask;
+        var deltaPitch = -mouseDelta.Y * MousePitchScale - padY * StickPitchPerSec * dt;
+        state.PitchShear = Math.Clamp(state.PitchShear + deltaPitch, -MaxPitchShear, MaxPitchShear);
+        play.RenderHelper.RenderHub.ModernRenderer?.SetLiveCameraLook(
+            play.Sim.Motor.Heading + state.PendingYawUnits,
+            state.PitchShear);
     }
 
     private LevelUiAction PollModernActions(
@@ -175,10 +217,12 @@ public class ModernGameplayInputDriver(
             return LevelUiAction.InspectViewport;
         }
 
-        if (!freeCursor && !overlayInput.IsUiMouseHovered && modernControls.CastSpell.WasPressed)
+        var allowCombatButtons = !freeCursor && (state.CursorCaptured || !overlayInput.IsUiMouseHovered);
+
+        if (allowCombatButtons && modernControls.CastSpell.WasPressed)
             return ResolveQuickCastAction(play);
 
-        if (!freeCursor && !overlayInput.IsUiMouseHovered)
+        if (allowCombatButtons)
             return PollAttackAction(play, forward, strafe, mouseDelta, ref modern);
 
         return LevelUiAction.None;
@@ -257,8 +301,10 @@ public class ModernGameplayInputDriver(
 
     private struct DriverState
     {
+        public LevelPlayState? ActivePlay;
         public bool CursorCaptured;
         public float PendingYawUnits;
+        public float PitchShear;
         public int SwingToggle;
     }
 }

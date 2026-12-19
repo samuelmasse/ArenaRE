@@ -17,6 +17,8 @@ public class LevelRenderSnapshot(
     private readonly Dictionary<int, byte> prevDoorProgress = [];
     private CameraPoseState prevCamera;
     private bool hasSnapshot;
+    private float? liveHeadingSteps;
+    private float livePitchShear;
 
     /// <summary>Gets whether the player's weapon is currently drawn.</summary>
     public bool IsWeaponDrawn => motor.IsWeaponDrawn;
@@ -27,6 +29,13 @@ public class LevelRenderSnapshot(
     /// <summary>Gets the pre-tick projectile snapshots captured before the active tick's render and physics passes.</summary>
     public IReadOnlyList<ProjectileFrameSnapshot> PreTickProjectiles => prevProjectiles;
 
+    /// <summary>Sets or clears zero-latency Modern UI camera yaw and vertical shear pitch.</summary>
+    public void SetLiveCameraLook(float? headingSteps, float pitchShear)
+    {
+        liveHeadingSteps = headingSteps.HasValue ? WrapHeading(headingSteps.Value) : null;
+        livePitchShear = pitchShear;
+    }
+
     /// <summary>Resets all captured interpolation history (call on level load, floor change, or teleport).</summary>
     public void Reset()
     {
@@ -34,6 +43,8 @@ public class LevelRenderSnapshot(
         prevProjectiles.Clear();
         prevDoorProgress.Clear();
         hasSnapshot = false;
+        liveHeadingSteps = null;
+        livePitchShear = 0f;
     }
 
     /// <summary>Snapshots current camera pose, doors, actors, and projectiles before an 18.2 Hz tick runs.</summary>
@@ -53,17 +64,22 @@ public class LevelRenderSnapshot(
         var t = Math.Clamp(alpha, 0f, 1f);
 
         if (!hasSnapshot || (t > 0f && ShouldSnapCamera(in prevCamera, in cur)))
-            return new(cur.CamX, cur.CamZ, cur.EyeHeight, cur.Heading * HeadingToRadians, cur.Heading);
+        {
+            var snapHeading = liveHeadingSteps ?? cur.Heading;
+            return new(cur.CamX, cur.CamZ, cur.EyeHeight, snapHeading * HeadingToRadians, snapHeading, livePitchShear);
+        }
 
         if (t == 0f)
-            return new(prevCamera.CamX, prevCamera.CamZ, prevCamera.EyeHeight, prevCamera.Heading * HeadingToRadians, prevCamera.Heading);
+        {
+            var zeroHeading = liveHeadingSteps ?? prevCamera.Heading;
+            return new(prevCamera.CamX, prevCamera.CamZ, prevCamera.EyeHeight, zeroHeading * HeadingToRadians, zeroHeading, livePitchShear);
+        }
 
         var camX = prevCamera.CamX + (cur.CamX - prevCamera.CamX) * t;
         var camZ = prevCamera.CamZ + (cur.CamZ - prevCamera.CamZ) * t;
         var eyeUp = prevCamera.EyeHeight + (cur.EyeHeight - prevCamera.EyeHeight) * t;
-        var dHeading = ShortestHeadingDelta(prevCamera.Heading, cur.Heading);
-        var heading = WrapHeading(prevCamera.Heading + dHeading * t);
-        return new(camX, camZ, eyeUp, heading * HeadingToRadians, heading);
+        var heading = liveHeadingSteps ?? WrapHeading(prevCamera.Heading + ShortestHeadingDelta(prevCamera.Heading, cur.Heading) * t);
+        return new(camX, camZ, eyeUp, heading * HeadingToRadians, heading, livePitchShear);
     }
 
     /// <summary>Interpolates an actor Ent position smoothly across <paramref name="alpha"/>.</summary>
@@ -256,4 +272,5 @@ public readonly record struct InterpolatedCameraPose(
     float CamZ,
     float EyeUp,
     float HeadingRad,
-    float HeadingSteps);
+    float HeadingSteps,
+    float PitchShear = 0f);

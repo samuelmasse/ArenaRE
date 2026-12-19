@@ -28,6 +28,9 @@ public unsafe class LevelModernRenderer(
     /// <summary>Gets whether the active Vulkan frame context supports Modern 3D rendering.</summary>
     public bool CanRender => frameContext != null && frameContext.IsFrameActive && vk != null;
 
+    /// <summary>Sets or clears zero-latency Modern UI camera yaw and vertical shear pitch.</summary>
+    public void SetLiveCameraLook(float? headingSteps, float pitchShear) => snapshot.SetLiveCameraLook(headingSteps, pitchShear);
+
     /// <summary>Resets sub-tick interpolation history after a level load, floor change, or teleport.</summary>
     public void ResetInterpolation() => snapshot.Reset();
 
@@ -342,8 +345,9 @@ public unsafe class LevelModernRenderer(
         var dotR = cam.CamX * c - cam.CamZ * s;
         var dotF = cam.CamX * s + cam.CamZ * c;
 
+        var pitch = cam.PitchShear;
         var row0 = new Vec4(focalX * c, 0f, -focalX * s, -focalX * dotR);
-        var row1 = new Vec4(0f, focalY, 0f, -focalY * cam.EyeUp);
+        var row1 = new Vec4(-pitch * s, focalY, -pitch * c, -focalY * cam.EyeUp + pitch * dotF);
         var row2 = new Vec4(a * s, 0f, a * c, -a * dotF + b);
         var row3 = new Vec4(s, 0f, c, -dotF);
         return Mat4.CreateRows(row0, row1, row2, row3);

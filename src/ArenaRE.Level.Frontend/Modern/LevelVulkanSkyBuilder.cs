@@ -59,9 +59,10 @@ public class LevelVulkanSkyBuilder(
         var panTexels = (camera.HeadingSteps / 128f) * ClassicFramebuffer.Width;
         var (fadeStart, fadeEnd) = ResolveChasmHorizonFade(camera.EyeUp, isOutdoor);
         var fogColor = isFog ? LevelSkyConstants.FogFillColor : lightEngine.FogFillColor;
+        var horizonFrac = Math.Clamp(HorizonFrac + camera.PitchShear * 0.5f, 0.05f, 0.95f);
         return new()
         {
-            SkyParams = (HorizonFrac, isOutdoor ? 1f : 0f, isFog ? 1f : 0f, isLightning ? 1f : 0f),
+            SkyParams = (horizonFrac, isOutdoor ? 1f : 0f, isFog ? 1f : 0f, isLightning ? 1f : 0f),
             PaletteParams = (fogColor, ditherTexId, skyStartAndCount, packedMeta),
             HurtTint = hurtTint,
             ChasmViewParams = (focalX, panTexels, fadeStart, fadeEnd),
