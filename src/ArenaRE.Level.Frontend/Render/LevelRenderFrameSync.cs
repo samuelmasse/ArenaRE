@@ -37,7 +37,7 @@ public class LevelRenderFrameSync(
         picker.ClearTempWallAnims();
 
         if (isInitialLoad)
-            state.TexCache.FloorAnimState = 1;
+            state.TexCache.FloorAnimState = grid.Meta.IsLoadedFromSave ? (byte)0xFF : (byte)1;
     }
 
     /// <summary>Advances implicit effect ticks from clock PIT progression when external <see cref="StepEffects"/> is not driving.</summary>

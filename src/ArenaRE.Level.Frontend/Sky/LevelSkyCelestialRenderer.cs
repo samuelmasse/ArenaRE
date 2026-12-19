@@ -85,7 +85,7 @@ public class LevelSkyCelestialRenderer(
             {
                 var boltName = LevelSkyMath.SubstituteSingleDigit(boltTemplate, 6, (char)('1' + i));
                 state.Celestials.BoltSprites[i] = content.Archive.TryReadAllBytes(boltName, out var rawBolt)
-                    ? CfaGraphic.Parse(rawBolt)
+                    ? CfaGraphic.Parse(rawBolt, compressed: false)
                     : null;
             }
         }

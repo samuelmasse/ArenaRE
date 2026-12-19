@@ -45,8 +45,9 @@ public class LevelFogOverlayRenderer(
 
         const long skyScaled = SkyPlaneNeg * (1L << 31);
         var skyRatio = -(int)(skyScaled / GroundPlaneNeg);
-        var baseX = (int)(short)((ushort)motor.Position.X + (ushort)scrollX);
-        var baseY = (int)(short)((ushort)motor.Position.Y + (ushort)scrollY);
+        var camPos = motor.CameraPosition;
+        var baseX = (int)(short)((ushort)camPos.X + (ushort)scrollX);
+        var baseY = (int)(short)((ushort)camPos.Y + (ushort)scrollY);
 
         for (var rowIdx = 0; rowIdx < LevelLightConstants.FogGridRows; rowIdx++)
             FillFogGridRow(rowIdx, rowDenom, skyRatio, baseX, baseY);
@@ -200,8 +201,8 @@ public class LevelFogOverlayRenderer(
             {
                 var sum = (ushort)(ditherError + shadeValue);
                 ditherError = (byte)(sum & 0xFF);
-                var shadeRow = Math.Clamp(sum >> 8, 0, maxLutRow);
-                pixels[fbOff] = lut[shadeRow * LightTable.Columns + pixels[fbOff]];
+                var shadeRow = sum >> 8;
+                pixels[fbOff] = shadeRow <= maxLutRow ? lut[shadeRow * LightTable.Columns + pixels[fbOff]] : (byte)0;
                 fbOff++;
                 shadeValue = (ushort)(shadeValue + (ushort)horizStep);
             }

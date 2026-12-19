@@ -21,9 +21,9 @@ public class LevelRenderBackdrop(
         {
             var chasmBackdropKind = state.TexCache.FloorAnimState switch
             {
-                2 => LevelRenderConstants.ChasmLavaKind,
-                > 0 => LevelRenderConstants.ChasmWaterKind,
-                _ => (byte)0,
+                0 => (byte)0,
+                1 => LevelRenderConstants.ChasmWaterKind,
+                _ => state.Frame.World.IsOutdoor ? LevelRenderConstants.ChasmWaterKind : LevelRenderConstants.ChasmLavaKind,
             };
 
             if (chasmBackdropKind == 0 || !DrawAnimatedChasmBackdrop(framebuffer, chasmBackdropKind, horizonY))
@@ -35,6 +35,9 @@ public class LevelRenderBackdrop(
 
         if (state.Frame.World.IsOutdoor)
         {
+            if (config.Options.DosFrameCounter >= 0)
+                skyRenderer.SetVolcanoFrameCounter((uint)config.Options.DosFrameCounter);
+
             skyRenderer.RenderSkyAndHorizon(framebuffer, horizonY);
         }
         else if (state.Frame.Pose.EyeHeight < 0)
@@ -47,11 +50,11 @@ public class LevelRenderBackdrop(
     /// <summary>Applies post-world fog overlay, outdoor precipitation streaks/flakes, and hurt-flash effects.</summary>
     public void RenderPostAtmosphericAndHurtPasses(ClassicFramebuffer framebuffer)
     {
-        if (lightEngine.IsFogOverlayActive)
-            lightEngine.ApplyFogOverlay(framebuffer, LevelRenderConstants.ViewportHeight - 1);
-
         if (state.Frame.World.IsOutdoor)
             skyRenderer.RenderWeatherOverlay(framebuffer);
+
+        if (!config.Options.DeferFogOverlayToPostPhysics && lightEngine.IsFogOverlayActive)
+            lightEngine.ApplyFogOverlay(framebuffer, LevelRenderConstants.ViewportHeight - 1);
 
         skyRenderer.ApplyHurtAndShake(framebuffer, !config.Options.DeferViewShakeToPresent);
     }
@@ -106,7 +109,9 @@ public class LevelRenderBackdrop(
         if (!state.Frame.World.IsOutdoor)
             return cachedWaterShadeRow;
 
-        return !state.Frame.Light.IsFullDaylight ? state.Frame.Light.SkyLightLevel >> 8 : 0;
+        return !state.Frame.Light.IsFullDaylight && state.Frame.Light.SkyLightLevel != LevelLightConstants.FullDayLightLevel
+            ? state.Frame.Light.SkyLightLevel >> 8
+            : 0;
     }
 
     private void CopyChasmBackdropPixels(Span<byte> pixels, byte[] src, int dstOff, int totalPixels, int waterShadeRow)

@@ -11,6 +11,8 @@ public struct LevelRenderOptionsState
     public bool StepEffectFlatsOnDraw;
     /// <summary>Whether view shake presentation is deferred to the caller after HUD overlays.</summary>
     public bool DeferViewShakeToPresent;
+    /// <summary>Whether the outdoor scrolling fog screen pass is deferred until after post-render physics.</summary>
+    public bool DeferFogOverlayToPostPhysics;
     /// <summary>Optional external frame counter pacing animated map flats (-1 uses clock PIT ticks).</summary>
     public int DosFrameCounter;
     /// <summary>Optional callback resolving a humanoid actor's live fight class, weapon, armor, shield, and sex.</summary>

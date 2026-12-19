@@ -39,7 +39,7 @@ public class LevelOutdoorDayCycle(
             : (byte)0x00;
 
         if (fogFlags.LevelFogFlags != 0 || fogFlags.OutdoorFogFlags != 0)
-            tables.SetupFogLightTable(fb);
+            tables.SetupFogLightTable(fb, preserveZeroPrefix: grid.Meta.IsLoadedFromSave);
         else tables.ResetLightTableClear(fb);
 
         sources.RebuildFlatLights(flatLightInfOverride);

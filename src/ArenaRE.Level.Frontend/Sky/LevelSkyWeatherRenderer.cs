@@ -15,10 +15,7 @@ public class LevelSkyWeatherRenderer(
         effects.Weather.InitializedWeatherCode = weather;
         effects.Weather.HasSteppedRain = false;
         effects.Weather.HasSteppedSnow = false;
-        var rng = effects.Weather.WeatherRng;
-
-        if (rng.Seed == 0)
-            rng.Seed = session.Rng.Seed != 0 ? session.Rng.Seed : 1u;
+        var rng = session.Rng;
 
         if (weather != WorldGeography.WeatherHeavySnow)
         {
@@ -26,7 +23,8 @@ public class LevelSkyWeatherRenderer(
             return;
         }
 
-        var spanY = (ushort)((ushort)(state.Clip.ClipBottom - state.Clip.ClipTop) - LevelSkyConstants.WeatherBottomInset);
+        var fullScreenBottom = (ushort)(ClassicFramebuffer.Height - 1);
+        var spanY = (ushort)((ushort)(fullScreenBottom - state.Clip.ClipTop) - LevelSkyConstants.WeatherBottomInset);
         var spanX = (ushort)(state.Clip.ClipRight - state.Clip.ClipLeft);
 
         if (spanX == 0 || spanY == 0)
@@ -83,6 +81,7 @@ public class LevelSkyWeatherRenderer(
                 StepRainDrops();
 
             DrawRainOverlay(fb);
+            effects.Weather.HasSteppedRain = false;
         }
         else if (weather == WorldGeography.WeatherHeavySnow)
         {
@@ -90,6 +89,7 @@ public class LevelSkyWeatherRenderer(
                 StepSnowFlakes();
 
             DrawSnowOverlay(fb);
+            effects.Weather.HasSteppedSnow = false;
         }
     }
 
@@ -150,7 +150,7 @@ public class LevelSkyWeatherRenderer(
         var clipTop = (ushort)state.Clip.ClipTop;
         var clipRight = (ushort)state.Clip.ClipRight;
         var clipBottom = (ushort)state.Clip.ClipBottom;
-        var roll = effects.Weather.WeatherRng.Next();
+        var roll = session.Rng.Next();
 
         if ((roll & 0x0040u) != 0)
         {
@@ -188,13 +188,13 @@ public class LevelSkyWeatherRenderer(
             if (!drop.HasDrawPosition)
                 continue;
 
-            var baseOff = drop.DrawY * LevelSkyConstants.ScreenWidth + drop.DrawX;
+            var baseOff = (ushort)(drop.DrawY * LevelSkyConstants.ScreenWidth + drop.DrawX);
 
             for (var s = 0; s < offsets.Length; s++)
             {
-                var pxOff = baseOff + offsets[s];
+                var pxOff = (ushort)(baseOff + offsets[s]);
 
-                if ((uint)pxOff < (uint)maxPixel)
+                if (pxOff < (uint)maxPixel)
                     pixels[pxOff] = LevelSkyConstants.RainPixelColor;
             }
         }
@@ -219,7 +219,7 @@ public class LevelSkyWeatherRenderer(
         var clipLeft = (ushort)state.Clip.ClipLeft;
         var clipTop = (ushort)state.Clip.ClipTop;
         var clipRight = (ushort)state.Clip.ClipRight;
-        var rng = effects.Weather.WeatherRng;
+        var rng = session.Rng;
         var respawns = 0;
 
         while (true)
@@ -289,7 +289,7 @@ public class LevelSkyWeatherRenderer(
             if (!flake.HasDrawPosition)
                 continue;
 
-            var baseOff = flake.DrawY * LevelSkyConstants.ScreenWidth + flake.DrawX;
+            var baseOff = (ushort)(flake.DrawY * LevelSkyConstants.ScreenWidth + flake.DrawX);
 
             if (flake.IsLarge)
             {

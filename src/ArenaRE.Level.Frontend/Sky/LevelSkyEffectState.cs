@@ -41,6 +41,7 @@ public class LevelSkyEffectState
         Lightning = new()
         {
             BoltFrameIndex = -1,
+            RenderedBoltFrameIndex = -2,
         };
     }
 }

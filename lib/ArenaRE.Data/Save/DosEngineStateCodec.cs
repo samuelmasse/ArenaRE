@@ -53,6 +53,9 @@ public static class DosEngineStateCodec
 
     private const ushort ClassicMapFlagActive = 0x0002;
     private const ushort ClassicLevelFlagActive = 0x0442;
+    private const ushort LevelFlagFogActive = 0x0020;
+    private const int EngFogFillColorOffset = EngPaletteDefaults + 10;
+    private const int EngBackgroundColorOffset = EngPaletteDefaults + 11;
     private const ushort ClassicFlatBase = 0x001C;
     private const ushort ClassicViewRight = 319;
     private const ushort ClassicViewBottom = 146;
@@ -239,6 +242,12 @@ public static class DosEngineStateCodec
         BinaryPrimitives.WriteUInt16LittleEndian(eng.Slice(EngLightReach, 2), lightReach);
         BinaryPrimitives.WriteUInt16LittleEndian(eng.Slice(EngMapFlags, 2), (ushort)(pose.MapFlags | ClassicMapFlagActive));
         BinaryPrimitives.WriteUInt16LittleEndian(eng.Slice(EngLevelFlags, 2), (ushort)(pose.LevelFlags | ClassicLevelFlagActive));
+
+        if ((pose.LevelFlags & LevelFlagFogActive) != 0)
+        {
+            eng[EngFogFillColorOffset] = LightTable.FogFillColor;
+            eng[EngBackgroundColorOffset] = LightTable.FogFillColor;
+        }
 
         var px = (ushort)pose.PlayerPos.X;
         var py = (ushort)pose.PlayerPos.Y;

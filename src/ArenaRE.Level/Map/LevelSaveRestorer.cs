@@ -25,6 +25,7 @@ public class LevelSaveRestorer(
         var isOutdoors = IsSavedOutdoors();
 
         grid.Reset(mapSize, descriptor.AreaKind, inf);
+        grid.Meta.IsLoadedFromSave = true;
         CopyPlaneSlice(snap.Planes.FloorPlane, grid.FloorPlane);
         CopyPlaneSlice(snap.Planes.WallPlane, grid.WallPlane);
 

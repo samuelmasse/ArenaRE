@@ -19,6 +19,7 @@ public class WorldSaveWriter(
     private const ushort UiFlagScreenKept = 0b0000_0010_0000_0000;
     private const ushort MapFlagOutdoors = 0b0000_0000_0000_0100;
     private const ushort MapFlagFullDaylight = 0b1000_0000_0000_0000;
+    private const ushort LevelFlagFogActive = 0b0000_0000_0010_0000;
     private const ushort LevelFlagWilderness = 0b0000_0010_0000_0000;
     private const byte StaffPiecesCompletedSentinel = 9;
 
@@ -178,16 +179,24 @@ public class WorldSaveWriter(
         {
             var flags = (ushort)(rawFlags | MapFlagOutdoors);
             var isDay = clock.SkyTime is >= 0x0100 and <= 0x0300;
-            return isDay ? (ushort)(flags | MapFlagFullDaylight) : (ushort)(flags & ~MapFlagFullDaylight);
+            return isDay && !geography.Weather.IsOutdoorFog
+                ? (ushort)(flags | MapFlagFullDaylight)
+                : (ushort)(flags & ~MapFlagFullDaylight);
         }
 
         return (ushort)(rawFlags & ~(MapFlagOutdoors | MapFlagFullDaylight));
     }
 
-    private ushort ResolveSavedLevelFlags(ushort rawFlags) =>
-        geography.Location.AreaKind == ArenaAreaKind.Wilderness
+    private ushort ResolveSavedLevelFlags(ushort rawFlags)
+    {
+        var flags = geography.Location.AreaKind == ArenaAreaKind.Wilderness
             ? (ushort)(rawFlags | LevelFlagWilderness)
             : (ushort)(rawFlags & ~LevelFlagWilderness);
+        var isOutdoorFog = geography.Location.AreaKind is ArenaAreaKind.City or ArenaAreaKind.Wilderness
+            && geography.Weather.IsOutdoorFog
+            && clock.SkyTime is >= 0x0100 and <= 0x0300;
+        return isOutdoorFog ? (ushort)(flags | LevelFlagFogActive) : (ushort)(flags & ~LevelFlagFogActive);
+    }
 
     private DosSaveClockFlagsData BuildClockFlagsSaveData()
     {

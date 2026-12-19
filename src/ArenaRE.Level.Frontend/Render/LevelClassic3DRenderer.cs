@@ -45,6 +45,13 @@ public class LevelClassic3DRenderer(
         set => config.Options.DeferViewShakeToPresent = value;
     }
 
+    /// <summary>Gets or sets whether the outdoor scrolling fog pass is deferred until after post-render physics.</summary>
+    public bool DeferFogOverlayToPostPhysics
+    {
+        get => config.Options.DeferFogOverlayToPostPhysics;
+        set => config.Options.DeferFogOverlayToPostPhysics = value;
+    }
+
     /// <summary>Gets or sets the active frame counter pacing animated map flats (-1 uses clock PIT ticks).</summary>
     public int DosFrameCounter
     {

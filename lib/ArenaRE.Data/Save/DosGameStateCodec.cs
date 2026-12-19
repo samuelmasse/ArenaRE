@@ -52,6 +52,8 @@ public static class DosGameStateCodec
     private const int GsStaffPieces = 0xDD3;
     private const int GsStaffClueUnlocked = 0xDD4;
     private const int GsOutdoorFog = 0xDDD;
+    private const int GsOutdoorFogWanted = 0xDDE;
+    private const byte OutdoorFogVolumetricFlags = 0x03;
     private const int GsOutsideX = 0xE2A;
     private const int GsOutsideY = 0xE2C;
 
@@ -211,7 +213,9 @@ public static class DosGameStateCodec
         extra.WeatherByRegion.AsSpan(0, Math.Min(WeatherProvinceSlots, extra.WeatherByRegion.Length))
             .CopyTo(gs.Slice(GsWeatherByRegion, WeatherProvinceSlots));
         gs[GsBuildingKind] = extra.BuildingKind;
-        gs[GsOutdoorFog] = extra.IsOutdoorFog ? (byte)1 : (byte)0;
+        var fogFlags = extra.IsOutdoorFog ? OutdoorFogVolumetricFlags : (byte)0;
+        gs[GsOutdoorFog] = fogFlags;
+        gs[GsOutdoorFogWanted] = fogFlags;
         BinaryPrimitives.WriteUInt16LittleEndian(gs.Slice(GsOutsideX, 2), extra.OutsideCoords.OutsideX);
         BinaryPrimitives.WriteUInt16LittleEndian(gs.Slice(GsOutsideY, 2), extra.OutsideCoords.OutsideY);
     }

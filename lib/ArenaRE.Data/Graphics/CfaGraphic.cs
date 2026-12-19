@@ -19,9 +19,12 @@ public class CfaGraphic(
     public IReadOnlyList<byte[]> Frames => frames;
 
     /// <summary>Parses a .CFA file and unpacks all animation frames to 8-bit VGA palette indices.</summary>
-    public static CfaGraphic Parse(ReadOnlySpan<byte> data)
+    public static CfaGraphic Parse(ReadOnlySpan<byte> data) => Parse(data, compressed: true);
+
+    /// <summary>Parses a .CFA file with optional type-1 RLE decompression and unpacks all frames to 8-bit VGA indices.</summary>
+    public static CfaGraphic Parse(ReadOnlySpan<byte> data, bool compressed)
     {
-        if (!TryParse(data, out var graphic, out var error) || graphic == null)
+        if (!TryParse(data, compressed, out var graphic, out var error) || graphic == null)
             throw new InvalidDataException(error);
 
         return graphic;
@@ -29,9 +32,13 @@ public class CfaGraphic(
 
     /// <summary>Attempts to parse a .CFA file without throwing on malformed input.</summary>
     public static bool TryParse(ReadOnlySpan<byte> data, out CfaGraphic? graphic) =>
-        TryParse(data, out graphic, out _);
+        TryParse(data, compressed: true, out graphic, out _);
 
-    private static bool TryParse(ReadOnlySpan<byte> data, out CfaGraphic? graphic, out string error)
+    /// <summary>Attempts to parse a .CFA file with optional type-1 RLE decompression without throwing.</summary>
+    public static bool TryParse(ReadOnlySpan<byte> data, bool compressed, out CfaGraphic? graphic) =>
+        TryParse(data, compressed, out graphic, out _);
+
+    private static bool TryParse(ReadOnlySpan<byte> data, bool compressed, out CfaGraphic? graphic, out string error)
     {
         graphic = null;
 
@@ -43,7 +50,7 @@ public class CfaGraphic(
 
         var width = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(0, 2));
         var height = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(2, 2));
-        var rowStride = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(4, 2));
+        var headerStride = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(4, 2));
         int bpp = data[10];
         int frameCount = data[11];
 
@@ -53,13 +60,14 @@ public class CfaGraphic(
             return false;
         }
 
+        var rowStride = compressed ? headerStride : ((width * bpp) + 7) >> 3;
         var colorMapLen = bpp < 8 ? 1 << bpp : 0;
         var colorMap = colorMapLen > 0 && HeaderBytes + colorMapLen <= data.Length
             ? data.Slice(HeaderBytes, colorMapLen).ToArray()
             : [];
         var frameOffsets = ReadFrameOffsets(data, frameCount);
 
-        if (!TryUnpackAllFrames(data, frameOffsets, width, height, rowStride, bpp, colorMap, out var frames, out error))
+        if (!TryUnpackAllFrames(data, frameOffsets, width, height, rowStride, bpp, compressed, colorMap, out var frames, out error))
             return false;
 
         graphic = new(new(width, height), bpp, colorMap, frames);
@@ -85,6 +93,7 @@ public class CfaGraphic(
         int height,
         int rowStride,
         int bpp,
+        bool compressed,
         byte[] colorMap,
         out List<byte[]> frames,
         out string error)
@@ -106,7 +115,17 @@ public class CfaGraphic(
                 ? frameOffsets[i + 1]
                 : data.Length;
             packedBuf.AsSpan().Clear();
-            RleCodec.DecompressType1(data[start..end], packedBuf);
+
+            if (compressed)
+            {
+                RleCodec.DecompressType1(data[start..end], packedBuf);
+            }
+            else
+            {
+                var rawSlice = data[start..];
+                rawSlice[..Math.Min(rawSlice.Length, packedBuf.Length)].CopyTo(packedBuf);
+            }
+
             frames.Add(bpp == 8
                 ? UnpackEightBit(packedBuf, width, height, rowStride)
                 : DemuxPackedBits(packedBuf, width, height, rowStride, bpp, colorMap));

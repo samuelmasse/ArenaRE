@@ -8,6 +8,7 @@ public class VoxelGridMetadata
     private const byte FlagNoDescend = 0b0000_0100;
     private const byte FlagOutdoorSky = 0b0000_1000;
     private const byte FlagEffectFlatsQuarterDepth = 0b0001_0000;
+    private const byte FlagLoadedFromSave = 0b0010_0000;
 
     private InfDescriptor? inf;
     private ArenaAreaKind areaKind;
@@ -54,6 +55,13 @@ public class VoxelGridMetadata
         set => flags = value
             ? (byte)(flags | FlagEffectFlatsQuarterDepth)
             : (byte)(flags & ~FlagEffectFlatsQuarterDepth);
+    }
+
+    /// <summary>Gets or sets whether this level instance was restored directly from a saved game slot.</summary>
+    public bool IsLoadedFromSave
+    {
+        get => (flags & FlagLoadedFromSave) != 0;
+        set => flags = value ? (byte)(flags | FlagLoadedFromSave) : (byte)(flags & ~FlagLoadedFromSave);
     }
 
     /// <summary>Gets or sets the maximum raised-block step-up height in world units (default 48).</summary>

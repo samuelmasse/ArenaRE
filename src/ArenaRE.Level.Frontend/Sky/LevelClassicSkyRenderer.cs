@@ -18,6 +18,13 @@ public class LevelClassicSkyRenderer(
     /// <summary>Gets whether an active combat hurt-shake table is overriding view shake on the current frame.</summary>
     public bool IsHurtShakeActive => hurt.IsHurtShakeActive;
 
+    /// <summary>Gets or sets whether dynamic precipitation and lightning stepping is suppressed for static preview renders.</summary>
+    public bool SuppressDynamicWeatherStep
+    {
+        get => effects.Lightning.SuppressDynamicStep;
+        set => effects.Lightning.SuppressDynamicStep = value;
+    }
+
     /// <summary>Gets or sets the F3 hurt-display mode (0 normal roll, 1 severe roll, 2 cross hatch, 3 off).</summary>
     public int HurtDisplayMode
     {
@@ -41,6 +48,9 @@ public class LevelClassicSkyRenderer(
     /// <summary>Rebuilds distant volcano, climate horizon mountains, and clear-weather clouds.</summary>
     public void RebuildSkyObjects() => horizon.RebuildSkyObjects();
 
+    /// <summary>Synchronizes the animated near-volcano frame counter to the active classic frame index.</summary>
+    public void SetVolcanoFrameCounter(uint frameCounter) => state.Volcano.VolcanoFrameCounter = frameCounter;
+
     /// <summary>Rebuilds outdoor volcano, mountains, and clouds when outdoors, or applies the default palette indoors.</summary>
     public bool PrepareAreaSkyOrPalette(ClassicFramebuffer? fb)
     {
@@ -51,12 +61,15 @@ public class LevelClassicSkyRenderer(
 
         if (isWilderness || palette.IsOutdoorArea)
         {
+            RecordSyncedAreaKeys();
             horizon.SyncLocationGeoMetrics();
             celestials.LoadSkyGraphics();
             horizon.RebuildSkyObjects();
+            weather.InitWeatherDrops();
             return true;
         }
 
+        RecordSyncedAreaKeys();
         palette.ApplyDefaultIndoorPalette(fb);
         return false;
     }
@@ -109,7 +122,9 @@ public class LevelClassicSkyRenderer(
         horizon.DrawVolcano(fb, clampedHorizon);
         horizon.DrawSkyObjects(fb, true, clampedHorizon);
         horizon.DrawSkyObjects(fb, false, clampedHorizon);
-        weather.DrawLightningOverlay(fb, clampedHorizon);
+
+        if (!effects.Lightning.SuppressDynamicStep)
+            weather.DrawLightningOverlay(fb, clampedHorizon);
     }
 
     /// <summary>Renders active outdoor rain streaks or drifting snowflakes onto the 320x147 viewport.</summary>
@@ -118,7 +133,7 @@ public class LevelClassicSkyRenderer(
         palette.EnsureExeTablesLoaded();
         EnsureAreaInitialized(fb);
 
-        if (palette.IsOutdoorArea)
+        if (palette.IsOutdoorArea && !effects.Lightning.SuppressDynamicStep)
             weather.DrawPrecipitationOverlay(fb);
     }
 
@@ -145,22 +160,26 @@ public class LevelClassicSkyRenderer(
         if (!skyObjectsChanged)
             return;
 
+        if (areaChanged)
+        {
+            effects.Lightning.BoltFrameIndex = -1;
+            effects.Lightning.RenderedBoltFrameIndex = -2;
+            effects.Lightning.PendingThunderSound = false;
+            palette.ResetSkyState(fb);
+        }
+
+        PrepareAreaSkyOrPalette(fb);
+    }
+
+    private void RecordSyncedAreaKeys()
+    {
+        var geo = session.Geography;
         state.AreaSync.LastAreaKind = geo.Location.AreaKind;
         state.AreaSync.LastProvinceIndex = geo.Location.ProvinceIndex;
         state.AreaSync.LastLocationId = geo.Location.LocationId;
         state.AreaSync.LastLocationSeed = geo.Location.LocationSeed;
         state.AreaSync.LastClimateCode = geo.Weather.ClimateCode;
         state.AreaSync.LastSkyWeatherCode = geo.Weather.ActiveWeatherCode;
-        state.AreaSync.LastSkyDay = currentDay;
-
-        if (areaChanged)
-        {
-            effects.Lightning.BoltFrameIndex = -1;
-            effects.Lightning.PendingThunderSound = false;
-            palette.ResetSkyState(fb);
-        }
-
-        PrepareAreaSkyOrPalette(fb);
-        weather.InitWeatherDrops();
+        state.AreaSync.LastSkyDay = session.Clock.SkyDay;
     }
 }
