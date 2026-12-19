@@ -90,8 +90,30 @@ public class ModernHudLogTracker
             : string.Empty;
     }
 
-    private static string CleanText(string raw) =>
-        raw.Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' ').Trim();
+    private static string CleanText(string raw)
+    {
+        var sb = new StringBuilder(raw.Length);
+
+        for (var i = 0; i < raw.Length; i++)
+        {
+            var ch = raw[i];
+
+            if (ch == '\t')
+            {
+                if (i + 1 < raw.Length)
+                    i++;
+
+                continue;
+            }
+
+            if (ch == '\x0C')
+                continue;
+
+            sb.Append(ch is '\r' or '\n' ? ' ' : ch);
+        }
+
+        return sb.ToString().Trim();
+    }
 
     private struct LogState
     {

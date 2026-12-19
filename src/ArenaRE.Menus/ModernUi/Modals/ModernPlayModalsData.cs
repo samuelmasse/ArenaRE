@@ -210,13 +210,13 @@ public class ModernPlayModalsData(
         {
             case ActivePlayModal.MessageBox:
                 snap.Title = "NOTICE";
-                snap.BodyText = (play.ActiveMessageBoxText ?? string.Empty).Replace('\r', '\n');
+                snap.BodyText = CleanDialog(play.ActiveMessageBoxText);
                 snap.PrimaryBtn = snap.IsGamepadActive ? "CONTINUE (A)" : "CONTINUE [Enter]";
                 break;
             case ActivePlayModal.RiddlePrompt:
                 snap.Title = "DUNGEON RIDDLE";
                 var riddle = play.Runtime.Modal.ModalCursor.ActiveRiddle;
-                snap.BodyText = riddle.HasValue ? riddle.Value.QuestionText.Replace('\r', '\n') : string.Empty;
+                snap.BodyText = riddle.HasValue ? CleanDialog(riddle.Value.QuestionText) : string.Empty;
                 snap.RiddleAnswer = $"{play.Runtime.ModalBuffers.RiddleEdit.Text}_";
                 snap.PrimaryBtn = "ANSWER [Enter]";
                 snap.SecondaryBtn = "CANCEL [Esc]";
@@ -225,7 +225,7 @@ public class ModernPlayModalsData(
                 snap.Title = "ROYAL AUDIENCE";
                 var questPrompt = play.Runtime.Modal.StoryState.ActiveMainQuestPromptText
                     ?? "Will you accept this quest?";
-                snap.BodyText = questPrompt.Replace('\r', '\n');
+                snap.BodyText = CleanDialog(questPrompt);
                 snap.PrimaryBtn = "YES, ACCEPT";
                 snap.SecondaryBtn = "DECLINE";
                 break;
@@ -290,6 +290,34 @@ public class ModernPlayModalsData(
             ResolveDialog(true);
         else if (modernControls.MenuCancel.WasPressed)
             ResolveDialog(false);
+    }
+
+    private static string CleanDialog(string? raw)
+    {
+        if (string.IsNullOrEmpty(raw))
+            return string.Empty;
+
+        var sb = new StringBuilder(raw.Length);
+
+        for (var i = 0; i < raw.Length; i++)
+        {
+            var ch = raw[i];
+
+            if (ch == '\t')
+            {
+                if (i + 1 < raw.Length)
+                    i++;
+
+                continue;
+            }
+
+            if (ch == '\x0C')
+                continue;
+
+            sb.Append(ch == '\r' ? '\n' : ch);
+        }
+
+        return sb.ToString().Trim();
     }
 
     private struct ModalSnap

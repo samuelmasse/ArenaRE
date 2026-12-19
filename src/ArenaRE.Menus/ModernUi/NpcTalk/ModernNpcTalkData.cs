@@ -39,9 +39,10 @@ public class ModernNpcTalkData(AppModernControls modernControls, RootUiCursor ui
         snap.Talk = talk;
         snap.IsGamepadActive = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
         snap.SpeakerName = !string.IsNullOrWhiteSpace(talk.NpcDisplayName) ? talk.NpcDisplayName : "Citizen";
-        snap.MenuTitle = talk.ModernGetMenuTitle().ToUpperInvariant();
-        snap.DialogueBody = !string.IsNullOrWhiteSpace(talk.DialogueText)
-            ? talk.DialogueText
+        snap.MenuTitle = Clean(talk.ModernGetMenuTitle()).ToUpperInvariant();
+        var cleanBody = Clean(talk.DialogueText);
+        snap.DialogueBody = !string.IsNullOrWhiteSpace(cleanBody)
+            ? cleanBody
             : $"Greetings, traveler. What would you ask of {snap.SpeakerName}?";
 
         if (talk.CurrentMode != snap.LastMode)
@@ -57,7 +58,7 @@ public class ModernNpcTalkData(AppModernControls modernControls, RootUiCursor ui
         var count = Math.Min(MaxVisibleChoices, Math.Max(0, allChoices.Count - snap.ScrollOffset));
 
         for (var i = 0; i < count; i++)
-            visibleChoices[i] = allChoices[snap.ScrollOffset + i];
+            visibleChoices[i] = Clean(allChoices[snap.ScrollOffset + i]);
 
         snap.VisibleCount = count;
         snap.SelectedSlot = Math.Clamp(snap.SelectedSlot, 0, Math.Max(0, count - 1));
@@ -116,6 +117,34 @@ public class ModernNpcTalkData(AppModernControls modernControls, RootUiCursor ui
 
         if (modernControls.MenuConfirm.WasPressed && snap.VisibleCount > 0)
             ActivateSlot(snap.SelectedSlot);
+    }
+
+    private static string Clean(string? raw)
+    {
+        if (string.IsNullOrEmpty(raw))
+            return string.Empty;
+
+        var sb = new StringBuilder(raw.Length);
+
+        for (var i = 0; i < raw.Length; i++)
+        {
+            var ch = raw[i];
+
+            if (ch == '\t')
+            {
+                if (i + 1 < raw.Length)
+                    i++;
+
+                continue;
+            }
+
+            if (ch == '\x0C')
+                continue;
+
+            sb.Append(ch is '\r' or '\n' ? ' ' : ch);
+        }
+
+        return sb.ToString().Trim();
     }
 
     private struct TalkSnap
