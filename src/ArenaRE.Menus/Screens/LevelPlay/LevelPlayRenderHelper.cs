@@ -279,6 +279,7 @@ public class LevelPlayRenderHelper(
     {
         var savedChasmFrame = session.State.Carryover.Render.ChasmAnimFrame;
         var savedFloorAnimState = render.Renderer3D.FloorAnimState;
+        render.ModernRenderer?.CapturePreTickSnapshot();
         render.Renderer3D.DosFrameCounter = Math.Max(0, sim.Ai.FrameCounter - 1);
         render.Renderer3D.RenderWorld(framebuffer);
         session.State.Carryover.Render.ChasmAnimFrame = savedChasmFrame;

@@ -95,13 +95,13 @@ public class LevelPlayFrameRunner(
 
     private void StepSingleDosGameFrame(LevelControlInput continuousMovement)
     {
-        renderHelper.RenderHub.ModernRenderer?.CapturePreTickSnapshot();
         var latched = ConsumeLatchedTickInputs();
         renderHelper.MenuHost.Screen.Pixels.CopyTo(runtime.ModalBuffers.PreTickVramPixels);
         var tickStartHudDirtySerial = session.Player.Hud.HudPortraitDirtySerial;
         runtime.Core.Timing.LastTickStartHudDirtySerial = tickStartHudDirtySerial;
 
         sim.Simulation.StepPreRender();
+        renderHelper.RenderHub.ModernRenderer?.CapturePreTickSnapshot();
         var prePhysicsTile = RenderDrawPageAndStepStaleActors();
         DrawHudBarsBeforePhysics(ref tickStartHudDirtySerial);
 

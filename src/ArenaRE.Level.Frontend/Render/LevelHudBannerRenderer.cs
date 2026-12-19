@@ -39,13 +39,16 @@ public class LevelHudBannerRenderer(
     }
 
     /// <summary>Draws the top-center scrolling compass ribbon and ornate brass compass frame.</summary>
-    public void DrawCompass(ClassicFramebuffer framebuffer)
+    public void DrawCompass(ClassicFramebuffer framebuffer) => DrawCompass(framebuffer, motor.Heading);
+
+    /// <summary>Draws the top-center scrolling compass ribbon for <paramref name="headingSteps"/> and brass frame.</summary>
+    public void DrawCompass(ClassicFramebuffer framebuffer, int headingSteps)
     {
         var slider = textures.CompassSlider;
 
         if (slider != null && slider.Size.X >= 32 && slider.Size.Y >= 7)
         {
-            var srcX = ((motor.Heading + 0xE0) & 0x1FF) >> 1;
+            var srcX = ((headingSteps + 0xE0) & 0x1FF) >> 1;
             var pixels = framebuffer.Pixels;
 
             for (var row = 0; row < 7; row++)

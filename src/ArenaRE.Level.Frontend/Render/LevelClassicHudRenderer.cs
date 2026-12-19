@@ -180,6 +180,7 @@ public class LevelClassicHudRenderer(
         bool drawLiveOverlays,
         bool drawWeapon,
         Vec2i? prePhysicsCameraTile,
+        int compassHeadingSteps,
         string noticeText)
     {
         if (drawWeapon)
@@ -190,7 +191,7 @@ public class LevelClassicHudRenderer(
         if (drawLiveOverlays)
         {
             if (state.Display.CompassVisible)
-                banners.DrawCompass(target);
+                banners.DrawCompass(target, compassHeadingSteps);
 
             banners.DrawSpellCounters(target);
         }

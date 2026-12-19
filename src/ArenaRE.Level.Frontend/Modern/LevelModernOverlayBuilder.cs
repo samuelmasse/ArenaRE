@@ -12,6 +12,7 @@ public readonly record struct ModernOverlayFrameInput(
     bool IsFullViewportModal,
     bool IsDissolving,
     bool IsDissolvingOut,
+    bool BlankViewport,
     Vec2i? PrePhysicsTile);
 
 /// <summary>Assembles a crisp 320x200 RGBA8 overlay (transparent 3D viewport, opaque HUD bar, weapon, modals, and dissolves).</summary>
@@ -43,7 +44,8 @@ public class LevelModernOverlayBuilder(
         ReadOnlySpan<byte> modalSourcePixels,
         ReadOnlySpan<byte> preModalWorldPixels,
         ReadOnlySpan<byte> dissolveRevealMask,
-        ReadOnlySpan<byte> paletteRgba8)
+        ReadOnlySpan<byte> paletteRgba8,
+        int compassHeadingSteps)
     {
         PackPalette(paletteRgba8);
 
@@ -63,7 +65,7 @@ public class LevelModernOverlayBuilder(
         if (!input.IsModalOpen && !input.IsDissolving)
         {
             hudRenderer.DrawModernForegroundOverlay(
-                overlayFb, input.DrawLiveOverlays, input.DrawWeapon, input.PrePhysicsTile, notice);
+                overlayFb, input.DrawLiveOverlays, input.DrawWeapon, input.PrePhysicsTile, compassHeadingSteps, notice);
 
             if (input.DrawCursor)
                 hudRenderer.DrawCursorOverlay(overlayFb, input.CursorPos, input.CursorRegion);
@@ -78,6 +80,7 @@ public class LevelModernOverlayBuilder(
             preModalWorldPixels,
             dissolveRevealMask,
             overlayPixels,
+            compassHeadingSteps,
             notice,
             hasCompassBox);
         return SampleWingTint(input.SourceFramebuffer.Pixels);
@@ -89,10 +92,12 @@ public class LevelModernOverlayBuilder(
         ReadOnlySpan<byte> preModalWorld,
         ReadOnlySpan<byte> revealMask,
         Span<byte> overlayPixels,
+        int compassHeadingSteps,
         string notice,
         bool hasCompassBox)
     {
-        hudRenderer.DrawModernForegroundOverlay(overlayFb, input.DrawLiveOverlays, input.DrawWeapon, input.PrePhysicsTile, string.Empty);
+        hudRenderer.DrawModernForegroundOverlay(
+            overlayFb, input.DrawLiveOverlays, input.DrawWeapon, input.PrePhysicsTile, compassHeadingSteps, string.Empty);
         PackLiveOverlay(overlayPixels, hasCompassBox);
 
         ComputePerRowDiffSpans(modalSource, preModalWorld);

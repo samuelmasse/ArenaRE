@@ -37,9 +37,11 @@ public class LevelPlayModernPresenter(
 
         var fade = bufs.Fade;
         var palette = fade.ResolvePaletteRgba8(framebuffer);
-        var overlayInput = BuildOverlayInput(framebuffer, fade, modal, isModalOpen, isFullModal, isDissolving);
-        var interpAlpha = isModalOpen || isDissolving
-            ? 1f
+        var blankViewport = !isModalOpen && !isDissolving
+            && (fade.IsBlackHold || (fade.IsFadingOut && IsViewportBlanked(bufs.WorldHudNoCursorPixels)));
+        var overlayInput = BuildOverlayInput(framebuffer, fade, modal, isModalOpen, isFullModal, isDissolving, blankViewport);
+        var interpAlpha = isModalOpen || isDissolving || fade.IsFading || fade.IsFadingOut
+            ? 0f
             : Math.Clamp((float)(runtime.Core.Timing.FrameAccumulatorSeconds / LevelSimulation.SecondsPerGameFrame), 0f, 1f);
         var useMessageBoxBuffers = isDissolving || modal == ActivePlayModal.MessageBox;
         ReadOnlySpan<byte> modalSource = useMessageBoxBuffers ? runtime.ModalBuffers.ModalBoxPixels : framebuffer.Pixels;
@@ -61,7 +63,8 @@ public class LevelPlayModernPresenter(
         ActivePlayModal modal,
         bool isModalOpen,
         bool isFullModal,
-        bool isDissolving)
+        bool isDissolving,
+        bool blankViewport)
     {
         var (drawCursor, cursorPos, cursorRegion) = ResolveModernCursor(fade);
         var hideModalCursor = isDissolving
@@ -75,15 +78,19 @@ public class LevelPlayModernPresenter(
             framebuffer,
             effectiveCursorPos,
             isModalOpen ? -1 : cursorRegion,
-            DrawLiveOverlays: !fade.IsFadingOut,
+            DrawLiveOverlays: !fade.IsFadingOut && !fade.IsBlackHold,
             DrawWeapon: sim.Motor.IsWeaponDrawn,
             DrawCursor: effectiveDrawCursor,
             IsModalOpen: isModalOpen,
             IsFullViewportModal: isFullModal,
             IsDissolving: isDissolving,
             IsDissolvingOut: runtime.Modal.DissolveFlags.ModalDissolvingOut,
+            BlankViewport: blankViewport,
             PrePhysicsTile: null);
     }
+
+    private static bool IsViewportBlanked(byte[] pixels) =>
+        pixels.AsSpan(0, LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width).IndexOfAnyExcept((byte)0) < 0;
 
     private (bool Visible, Vec2i Pos, int Region) ResolveModernCursor(ClassicPaletteFade fade)
     {
