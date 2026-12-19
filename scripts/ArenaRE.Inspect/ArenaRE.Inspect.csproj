@@ -6,6 +6,10 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <Using Include="System.Text.Json" />
+    </ItemGroup>
+
+    <ItemGroup>
         <ProjectReference Include="..\..\lib\ArenaRE.Data\ArenaRE.Data.csproj" />
     </ItemGroup>
 

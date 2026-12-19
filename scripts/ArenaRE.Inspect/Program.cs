@@ -16,7 +16,11 @@ public static class Program
             return 1;
         }
 
-        Console.WriteLine($"Game directory: {gameDir}");
+        var quietJson = MifJsonInspector.IsJsonCommand(args);
+
+        if (!quietJson)
+            Console.WriteLine($"Game directory: {gameDir}");
+
         var exePath = ArenaArchive.FindFileCaseInsensitive(gameDir, "ACD.EXE");
 
         if (exePath == null)
@@ -27,9 +31,15 @@ public static class Program
 
         var image = PkLiteUnpacker.LoadVerified(exePath);
         var catalog = ExeDataExtractor.Extract(image);
-        PrintCatalogSummary(image, catalog);
+
+        if (!quietJson)
+            PrintCatalogSummary(image, catalog);
 
         var archive = ArenaArchive.Mount(gameDir, catalog);
+
+        if (MifJsonInspector.TryRun(archive, args, out var jsonExit))
+            return jsonExit;
+
         Console.WriteLine($"Archive mounted: {archive.BsaEntryCount} BSA entries, {archive.LooseFileCount} loose files, {archive.Entries.Count} total.");
 
         for (var i = 0; i < args.Length; i++)
