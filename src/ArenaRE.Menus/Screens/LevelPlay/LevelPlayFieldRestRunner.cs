@@ -25,10 +25,8 @@ public class LevelPlayFieldRestRunner(
         SyncSkyAndDrawPagePalette();
 
         var bannerText = sim.ClockAndRest.FormatActiveRestBanner(isCountdown, bannerHoursBefore);
-        var fontA = renderHelper.MenuHost.Ui.FontA;
-
-        if (fontA != null && !string.IsNullOrEmpty(bannerText))
-            runtime.Buffers.DrawPage.DrawTextCentered(fontA, bannerText, ClassicFramebuffer.Width / 2, 20, 0x3E);
+        runtime.Modal.RestState.ActiveRestBannerText = bannerText;
+        renderHelper.RenderHub.HudRenderer.DrawRestBanner(runtime.Buffers.DrawPage, bannerText);
 
         sim.Simulation.StepDeferredClockMinuteTick();
     }
@@ -50,8 +48,7 @@ public class LevelPlayFieldRestRunner(
             var input = renderHelper.RenderHub.Input;
             renderHelper.RenderHub.HudRenderer.DrawCursorOverlay(framebuffer, input.CursorPosition, input.ActiveCursorRegion);
             session.Clock.AdvancePitTicks(LevelSimulation.PitTicksPerGameFrame);
-            audioController.DrainLevelSounds();
-            audioController.UpdateDynamicMusic();
+            DrainAndUpdateAudio();
             return;
         }
 
@@ -59,23 +56,16 @@ public class LevelPlayFieldRestRunner(
         var isCountdown = rest.PendingTavernRestIsCountdown;
         sim.ClockAndRest.EndRest();
         var banner = restedHours == 1 ? "1 hour passed..." : $"{restedHours} hours passed...";
+        rest.ActiveRestBannerText = banner;
         var restMsgs = renderHelper.Content.Catalog.Tables.Domains.LevelSim.RestAndVision.RestMessages;
         var wakeMsg = isCountdown ? restMsgs.Done : restMsgs.Rested;
-        var fontA = renderHelper.MenuHost.Ui.FontA;
-
-        if (fontA != null && !string.IsNullOrEmpty(banner))
-            framebuffer.DrawTextCentered(fontA, banner, ClassicFramebuffer.Width / 2, 20, 0x3E);
+        renderHelper.RenderHub.HudRenderer.DrawRestBanner(framebuffer, banner);
 
         ref var df = ref runtime.Modal.DissolveFlags;
         df.ModalHasPreSavedVram = false;
         df.ModalDrawHudOnDismiss = true;
-        messageBox.OpenMessageBox(
-            wakeMsg,
-            PlayMessageBoxOptions.FontA(
-                ClassicFramebuffer.Height,
-                () => session.Clock.AdvancePitTicks(LevelSimulation.PitTicksPerGameFrame)));
-        audioController.DrainLevelSounds();
-        audioController.UpdateDynamicMusic();
+        messageBox.OpenMessageBox(wakeMsg, PlayMessageBoxOptions.FontA(ClassicFramebuffer.Height, CompleteTavernRestDismiss));
+        DrainAndUpdateAudio();
     }
 
     /// <summary>Steps one real-time field camping frame; returns true if the caller must run post-tick checks (death).</summary>
@@ -100,6 +90,7 @@ public class LevelPlayFieldRestRunner(
     {
         sim.ClockAndRest.EndRest();
         runtime.Modal.RestState.ActiveFieldRestInterruptRequested = false;
+        runtime.Modal.RestState.ActiveRestBannerText = null;
         var modalClipBottom = runtime.Core.CursorSave.ActiveClipBottom;
         var framebuffer = renderHelper.MenuHost.Screen;
         var bufs = runtime.Buffers;
@@ -124,6 +115,17 @@ public class LevelPlayFieldRestRunner(
                     sim.Simulation.StepDeferredClockMinuteTick();
                     session.Clock.AdvancePitTicks(LevelSimulation.PitTicksPerGameFrame);
                 }));
+        DrainAndUpdateAudio();
+    }
+
+    private void CompleteTavernRestDismiss()
+    {
+        runtime.Modal.RestState.ActiveRestBannerText = null;
+        session.Clock.AdvancePitTicks(LevelSimulation.PitTicksPerGameFrame);
+    }
+
+    private void DrainAndUpdateAudio()
+    {
         audioController.DrainLevelSounds();
         audioController.UpdateDynamicMusic();
     }
@@ -131,6 +133,7 @@ public class LevelPlayFieldRestRunner(
     private void HandlePlayerInterruptedFieldRest()
     {
         runtime.Modal.RestState.ActiveFieldRestInterruptRequested = false;
+        runtime.Modal.RestState.ActiveRestBannerText = null;
         sim.ClockAndRest.EndRest();
         runtime.Core.CursorSave.ActiveClipBottom = ClassicFramebuffer.Height;
         var framebuffer = renderHelper.MenuHost.Screen;
@@ -141,8 +144,7 @@ public class LevelPlayFieldRestRunner(
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
         sim.Simulation.StepDeferredClockMinuteTick();
         session.Clock.AdvancePitTicks(LevelSimulation.PitTicksPerGameFrame);
-        audioController.DrainLevelSounds();
-        audioController.UpdateDynamicMusic();
+        DrainAndUpdateAudio();
     }
 
     private bool StepFieldRestSliceAndPresent()
@@ -226,8 +228,7 @@ public class LevelPlayFieldRestRunner(
         renderHelper.RenderHub.HudRenderer.DrawCursorOverlay(framebuffer, input.CursorPosition, input.ActiveCursorRegion);
         sim.Simulation.StepDeferredClockMinuteTick();
         session.Clock.AdvancePitTicks(LevelSimulation.PitTicksPerGameFrame);
-        audioController.DrainLevelSounds();
-        audioController.UpdateDynamicMusic();
+        DrainAndUpdateAudio();
         return false;
     }
 
@@ -240,11 +241,7 @@ public class LevelPlayFieldRestRunner(
         LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, shake);
         framebuffer.Pixels.CopyTo(bufs.SavedJagarCleanBackdropPixels);
-
-        var fontA = renderHelper.MenuHost.Ui.FontA;
-
-        if (fontA != null && !string.IsNullOrEmpty(bannerText))
-            bufs.DrawPage.DrawTextCentered(fontA, bannerText, ClassicFramebuffer.Width / 2, 20, 0x3E);
+        renderHelper.RenderHub.HudRenderer.DrawRestBanner(bufs.DrawPage, bannerText);
 
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, shake);
         framebuffer.Pixels.CopyTo(bufs.SavedSubscreenRestorePixels);
@@ -268,10 +265,8 @@ public class LevelPlayFieldRestRunner(
 
     private void PresentFieldRestBannerFrame(ClassicFramebuffer framebuffer, LevelPlayBuffers bufs, string bannerText)
     {
-        var fontA = renderHelper.MenuHost.Ui.FontA;
-
-        if (fontA != null && !string.IsNullOrEmpty(bannerText))
-            bufs.DrawPage.DrawTextCentered(fontA, bannerText, ClassicFramebuffer.Width / 2, 20, 0x3E);
+        runtime.Modal.RestState.ActiveRestBannerText = bannerText;
+        renderHelper.RenderHub.HudRenderer.DrawRestBanner(bufs.DrawPage, bannerText);
 
         LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, renderHelper.ResolvePresentViewShake());
@@ -306,8 +301,7 @@ public class LevelPlayFieldRestRunner(
 
         runtime.Core.CursorSave.SavedFadeCursorRegion = input.ActiveCursorRegion;
         runtime.Buffers.Fade.StartFullHold(10, () => OpenFieldRestCompletionModal(doneMsg));
-        audioController.DrainLevelSounds();
-        audioController.UpdateDynamicMusic();
+        DrainAndUpdateAudio();
     }
 
     private void OpenFieldRestCompletionModal(string doneMsg)
@@ -325,6 +319,7 @@ public class LevelPlayFieldRestRunner(
 
     private void CompleteFieldRestDismiss()
     {
+        runtime.Modal.RestState.ActiveRestBannerText = null;
         runtime.Core.CursorSave.ActiveClipBottom = ClassicFramebuffer.Height;
 
         if (sim.ClockAndRest.RunLevelUpCheck(out var levelsGained, out _, out _, deferBonusRoll: true))

@@ -14,6 +14,11 @@ public class LevelNpcTalkController(
 {
     private const ushort GameFlagTalkDisabled = 0x4000;
 
+    /// <summary>Gets the NPC dialogue and directions resolution services.</summary>
+    public LevelNpcDialogueService Dialogue => dialogue;
+    /// <summary>Gets the NPC directions resolution service.</summary>
+    public LevelNpcDirectionsService Directions => directions;
+
     /// <summary>Configures dialogue against a live <see cref="LevelEntKind.Townsfolk"/> Ent.</summary>
     public void Configure(EntMutIdx npcActor)
     {
@@ -253,7 +258,8 @@ public class LevelNpcTalkController(
         runtime.Flags.NpcDisplayName = dialogue.ResolveNpcDisplayName(in runtime.Identity);
     }
 
-    private void ExecuteMainMenuOption(int idx)
+    /// <summary>Executes top-level talk option <paramref name="idx"/> directly.</summary>
+    public void ExecuteMainMenuOption(int idx)
     {
         if (idx == 3)
         {
@@ -282,19 +288,22 @@ public class LevelNpcTalkController(
         }
     }
 
-    private void ContinueTalkMenu()
+    /// <summary>Returns to the top-level <c>ASK ABOUT ?</c> menu.</summary>
+    public void ContinueTalkMenu()
     {
         runtime.Menu.Mode = NpcTalkMenuMode.MainMenu;
         runtime.Menu.SelectedMenuIndex = 0;
     }
 
-    private void CloseDialogueToLevel()
+    /// <summary>Ends dialogue, restores RNG seed, and resumes the active level.</summary>
+    public void CloseDialogueToLevel()
     {
         dialogue.EndDialogue(runtime.Flags.SavedRngSeed);
         lifecycle.ResumeCurrentLevel();
     }
 
-    private bool OpenSpecificBuildingPicker(int buildingKind, string title)
+    /// <summary>Populates and opens the specific building list for <paramref name="buildingKind"/>.</summary>
+    public bool OpenSpecificBuildingPicker(int buildingKind, string title)
     {
         var list = runtime.SpecificList;
         list.Clear();

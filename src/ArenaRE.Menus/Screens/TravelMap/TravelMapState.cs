@@ -39,6 +39,36 @@ public class TravelMapState(
         set => runtime.View.AllowIndoorOverride = value;
     }
 
+    /// <summary>Gets the live travel map runtime state for Modern UI inspection.</summary>
+    public WorldTravelMapRuntime Runtime => runtime;
+
+    /// <summary>Opens the selected 0..8 Tamriel province map.</summary>
+    public void ModernOpenProvince(int provinceIndex) => controller.OpenProvince(provinceIndex);
+
+    /// <summary>Returns from a province map back to the Tamriel world map.</summary>
+    public void ModernCloseProvince() => transitions.CloseProvinceMap();
+
+    /// <summary>Selects a province destination by index and opens its Journey Summary.</summary>
+    public void ModernSelectDestination(int locationIndex) => controller.SelectProvinceDestinationByIndex(locationIndex);
+
+    /// <summary>Opens the province Find search prompt.</summary>
+    public void ModernBeginSearch() => searchController.BeginSearchPrompt();
+
+    /// <summary>Initiates overland travel to the currently selected province destination.</summary>
+    public void ModernExecuteTravel() => controller.ExecuteSelectedTravel();
+
+    /// <summary>Confirms or dismisses the active travel dialog (Journey Summary, Unwell Confirm, Notice, Arrival, or Splash).</summary>
+    public void ModernConfirmActivePhase() => controller.ConfirmActivePhase();
+
+    /// <summary>Cancels or steps back from the active travel dialog or closes the map to the level.</summary>
+    public void ModernCancelActivePhase() => controller.CancelActivePhase();
+
+    /// <summary>Draws the live travel map pixels into the classic framebuffer without presenting.</summary>
+    public void ModernDrawPixels() => transitions.ModernDrawPixels();
+
+    /// <summary>Closes the travel map and returns to live 3D gameplay.</summary>
+    public void ModernCloseToLevel() => transitions.ReturnToCurrentLevel();
+
     /// <inheritdoc />
     public override void Load() => controller.InitializeOnLoad();
 
@@ -59,6 +89,14 @@ public class TravelMapState(
         {
             runtime.View.BlinkTimer -= BlinkTickIntervalSeconds;
             runtime.View.BlinkCounter++;
+        }
+
+        if (host.Overlay.IsModernUiOwningScreen)
+        {
+            if (runtime.View.Phase == TravelPhase.SearchInput && searchController.UpdateSearchInput() is var matched and >= 0)
+                controller.SelectProvinceDestinationByIndex(matched);
+
+            return;
         }
 
         var clicked = host.CanAcceptRawClick && !runtime.Transition.AwaitingModalMouseRelease && host.Mouse.IsMainPressed();

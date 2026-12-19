@@ -21,6 +21,7 @@ public class AppRenderSettings
     private SettingsState state = new()
     {
         RenderMode = ArenaRenderMode.Modern,
+        UiMode = ArenaUiMode.Classic,
         RenderScale = DefaultRenderScale,
         NoticeText = string.Empty,
     };
@@ -32,8 +33,19 @@ public class AppRenderSettings
         set => state.RenderMode = value;
     }
 
+    /// <summary>Gets or sets the preferred UI presentation mode (Classic or Modern).</summary>
+    public ArenaUiMode UiMode
+    {
+        get => state.UiMode;
+        set => state.UiMode = value;
+    }
+
     /// <summary>Gets whether the native-resolution Modern Vulkan 3D renderer is currently selected.</summary>
     public bool IsModern => state.RenderMode == ArenaRenderMode.Modern;
+
+    /// <summary>Gets whether Modern UI is actively enabled (requires Modern 3D renderer).</summary>
+    public bool IsModernUiActive =>
+        state.RenderMode == ArenaRenderMode.Modern && state.UiMode == ArenaUiMode.Modern;
 
     /// <summary>Gets or sets the internal Modern 3D render scale percentage (25..200).</summary>
     public int RenderScale
@@ -74,6 +86,38 @@ public class AppRenderSettings
         state.NoticeExpiresAt = Stopwatch.GetTimestamp() + (long)(Stopwatch.Frequency * NoticeDurationSeconds);
     }
 
+    /// <summary>Toggles between Classic and Modern UI when the Modern 3D renderer is active.</summary>
+    public ArenaUiMode ToggleUiMode()
+    {
+        if (state.RenderMode != ArenaRenderMode.Modern)
+        {
+            PostNotice("Modern UI requires Modern Renderer (F5)");
+            return ArenaUiMode.Classic;
+        }
+
+        var next = state.UiMode == ArenaUiMode.Modern ? ArenaUiMode.Classic : ArenaUiMode.Modern;
+        SetUiMode(next, showNotice: true);
+        return next;
+    }
+
+    /// <summary>Sets <paramref name="mode"/> and optionally displays a brief mode-switch notice.</summary>
+    public void SetUiMode(ArenaUiMode mode, bool showNotice)
+    {
+        state.UiMode = mode;
+
+        if (!showNotice)
+            return;
+
+        PostNotice(mode == ArenaUiMode.Modern ? "Modern UI" : "Classic UI");
+    }
+
+    /// <summary>Displays a brief transient status banner on the active HUD.</summary>
+    public void PostNotice(string text)
+    {
+        state.NoticeText = text;
+        state.NoticeExpiresAt = Stopwatch.GetTimestamp() + (long)(Stopwatch.Frequency * NoticeDurationSeconds);
+    }
+
     /// <summary>Steps <see cref="RenderScale"/> by <paramref name="direction"/> increments of 25%.</summary>
     public int StepRenderScale(int direction)
     {
@@ -93,6 +137,7 @@ public class AppRenderSettings
     private struct SettingsState
     {
         public ArenaRenderMode RenderMode;
+        public ArenaUiMode UiMode;
         public int RenderScale;
         public string NoticeText;
         public long NoticeExpiresAt;

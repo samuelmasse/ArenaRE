@@ -22,6 +22,25 @@ public class VisionState(
     /// <summary>Configures this state with an explicit <see cref="VisionRequest"/> before entering it.</summary>
     public void Configure(VisionRequest request) => runtime.ConfiguredRequest = request;
 
+    /// <summary>Advances subtitle page or skips the active vision segment for Modern UI/gamepad controls.</summary>
+    public void ModernAdvanceOrSkip()
+    {
+        if (runtime.Buffers.Fade.IsFading || runtime.Buffers.Fade.IsFadingOut)
+            return;
+
+        if (!media.TryAdvancePageManually(ref runtime.Subtitles, runtime.Lines.Count))
+            AdvanceSegment();
+    }
+
+    /// <summary>Skips the active vision segment immediately for Modern UI/gamepad cancel controls.</summary>
+    public void ModernCancel()
+    {
+        if (runtime.Buffers.Fade.IsFading || runtime.Buffers.Fade.IsFadingOut)
+            return;
+
+        AdvanceSegment();
+    }
+
     /// <inheritdoc />
     public override void Load()
     {

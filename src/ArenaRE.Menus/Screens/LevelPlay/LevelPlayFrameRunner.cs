@@ -24,10 +24,13 @@ public class LevelPlayFrameRunner(
             PollFieldRestInterruptKeys();
 
         var isResting = sim.ClockAndRest.IsResting;
-        var (movement, action) = renderHelper.RenderHub.Input.Poll(
-            allowWorldInput: !isResting && !overlayCapturing,
-            allowViewportCursor: isResting && !overlayCapturing,
-            blockMouseClicks: !menuHost.CanAcceptRawClick);
+        var hasModernInput = runtime.Core.ModernInput.HasOverride;
+        var (movement, action) = hasModernInput
+            ? ConsumeModernGameplayInput(isResting, overlayCapturing)
+            : renderHelper.RenderHub.Input.Poll(
+                allowWorldInput: !isResting && !overlayCapturing,
+                allowViewportCursor: isResting && !overlayCapturing,
+                blockMouseClicks: !menuHost.CanAcceptRawClick);
         LatchEdgeTriggeredInputs(in movement, action);
 
         ref var timing = ref runtime.Core.Timing;
@@ -130,6 +133,9 @@ public class LevelPlayFrameRunner(
 
         if (phaseHandler.TryHandleUiActionPhase(latched.PendingUiActionLatched))
             return;
+
+        if (renderHelper.RenderHub.Renderer3D.DeferFogOverlayToPostPhysics && renderHelper.RenderHub.LightEngine.IsFogOverlayActive)
+            renderHelper.RenderHub.LightEngine.ApplyFogOverlay(runtime.Buffers.DrawPage, LevelClassic3DRenderer.ViewportHeight - 1);
 
         StepWeaponAnimationFrame();
 
@@ -236,6 +242,7 @@ public class LevelPlayFrameRunner(
         bool runningJump)
     {
         var input = renderHelper.RenderHub.Input;
+        var hasModern = runtime.Core.ModernInput.HasOverride;
         var tickMovement = isFieldResting
             ? default
             : new LevelControlInput(
@@ -243,8 +250,8 @@ public class LevelPlayFrameRunner(
                     continuousMovement.Forward,
                     continuousMovement.Strafe,
                     continuousMovement.Turn,
-                    input.ActiveCursorRegion,
-                    input.IsLeftMouseDown,
+                    hasModern ? (jump ? 1 : -1) : input.ActiveCursorRegion,
+                    !hasModern && input.IsLeftMouseDown,
                     interactMouse,
                     jump,
                     runningJump),
@@ -294,14 +301,38 @@ public class LevelPlayFrameRunner(
             timing.DosWeaponFrame = 0;
         }
 
+        var rightHeld = runtime.Core.ModernInput.HasOverride
+            ? runtime.Core.ModernInput.AttackSwingHeld
+            : render.Input.IsRightMouseDown;
         var drawnWepFrame = render.HudRenderer.WillDrawSpellCastHandsThisTick
             ? -1
             : sim.Combat.StepDosWeaponFrame(
                 ref timing.DosWeaponFrame,
                 ref timing.IsWeaponSwinging,
-                render.Input.IsRightMouseDown,
+                rightHeld,
                 mdx,
                 mdy);
         render.HudRenderer.ExplicitDosWeaponFrame = timing.WeaponClassNeedsReloadAfterCast ? -1 : drawnWepFrame;
+    }
+
+    private (LevelControlInput Movement, LevelUiAction Action) ConsumeModernGameplayInput(bool isResting, bool overlayCapturing)
+    {
+        ref var modern = ref runtime.Core.ModernInput;
+
+        if (isResting || overlayCapturing)
+            return (default, LevelUiAction.None);
+
+        var movement = modern.Movement;
+        var action = modern.Action;
+        modern.Action = LevelUiAction.None;
+
+        if (modern.PendingSwingDx != 0 || modern.PendingSwingDy != 0)
+        {
+            renderHelper.RenderHub.Input.InjectMouseDelta(modern.PendingSwingDx, modern.PendingSwingDy);
+            modern.PendingSwingDx = 0;
+            modern.PendingSwingDy = 0;
+        }
+
+        return (movement, action);
     }
 }

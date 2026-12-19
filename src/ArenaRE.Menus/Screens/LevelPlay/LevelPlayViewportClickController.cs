@@ -51,6 +51,13 @@ public class LevelPlayViewportClickController(
             if (sim.Doors.TryInteractAhead())
                 return FlushPendingDoorModal(LevelClassicHudRenderer.HudTopY);
 
+            if (renderHelper.MenuHost.Overlay.IsModernUiOwningScreen
+                && (r3d.TryPickSpriteAt(clickPos, out _, expandPx: 0)
+                    || r3d.TryPickSpriteAt(clickPos, out _, expandPx: 6)))
+            {
+                runtime.Core.LatchedInput.PendingActorClickPos = clickPos;
+            }
+
             return false;
         }
 

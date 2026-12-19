@@ -178,14 +178,17 @@ public class LevelPlayFramePresenter(
             return false;
 
         var render = renderHelper.RenderHub;
+        var viewShake = renderHelper.ResolvePresentViewShake();
         render.HudRenderer.RenderHud(
             bufs.DrawPage,
             render.Input.CursorPosition,
             true,
             render.Input.ActiveCursorRegion,
             HudRenderOptions.OverlaysNoCompass);
+        LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, viewShake);
+        framebuffer.Pixels.CopyTo(bufs.ModalBackdropPixels);
         renderHelper.ModalRenderer.DrawRiddleQuestionOnly(bufs.DrawPage, pendingRiddle.Value);
-        LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, renderHelper.ResolvePresentViewShake());
+        LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, viewShake);
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
 

@@ -12,6 +12,19 @@ public class LevelPlayModalDispatcher(
     LevelPlayPickerModalController pickerModal,
     LevelPlayRiddleController riddleController)
 {
+    /// <summary>Gets the Options and Save/Load modal controller.</summary>
+    public LevelPlayOptionsSaveController OptionsSave => optionsSave;
+    /// <summary>Gets the Camp and Rest modal controller.</summary>
+    public LevelPlayCampController Camp => camp;
+    /// <summary>Gets the Spell, Use-Item, and Loot picker modal controller.</summary>
+    public LevelPlayPickerModalController Picker => pickerModal;
+    /// <summary>Gets the Riddle prompt controller.</summary>
+    public LevelPlayRiddleController Riddle => riddleController;
+    /// <summary>Gets the Palace main-quest prompt controller.</summary>
+    public LevelPlayPalaceController Palace => palace;
+    /// <summary>Gets the MessageBox modal controller.</summary>
+    public LevelPlayMessageBoxController MessageBox => messageBox;
+
     /// <summary>Steps an active modal dissolve and drains level sounds.</summary>
     public void StepDissolve(double delta)
     {
@@ -30,9 +43,21 @@ public class LevelPlayModalDispatcher(
             cs.AwaitingModalMouseRelease = false;
 
         if (!renderHelper.MenuHost.IsOverlayCapturingInput)
-            DispatchModalInput();
+        {
+            if (renderHelper.MenuHost.Overlay.IsModernUiOwningScreen)
+                DispatchModernTextEntryOnly();
+            else DispatchModalInput();
+        }
 
         riddleController.DrainLevelSounds();
+    }
+
+    private void DispatchModernTextEntryOnly()
+    {
+        if (runtime.Core.Selection.Modal == ActivePlayModal.RiddlePrompt)
+            riddleController.UpdateRiddlePromptModal();
+        else if (runtime.Core.Selection.Modal == ActivePlayModal.CampHoursPrompt)
+            camp.UpdateCampHoursPromptModal();
     }
 
     private void DispatchModalInput()

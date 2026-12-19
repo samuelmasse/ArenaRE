@@ -24,6 +24,13 @@ public class AppLoadSaveRenderer(AppArenaContent content, AppMenuHost host)
     {
         var screen = host.Screen;
 
+        if (host.Overlay.IsModernUiOwningScreen)
+        {
+            screen.Clear(0);
+            host.Presenter.Present(screen, buffers.Fade);
+            return;
+        }
+
         if (host.Dissolve.IsActive)
         {
             host.Dissolve.ApplyTo(screen);

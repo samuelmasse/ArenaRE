@@ -14,6 +14,12 @@ public class IntroSequenceState(
     /// <summary>Gets whether the intro sequence (including any exit fade) has completed.</summary>
     public bool IsCompleted => runner.IsCompleted;
 
+    /// <summary>Advances past the active intro slide or movie for Modern UI/gamepad controls.</summary>
+    public void ModernSkipStep() => runner.ModernSkipCurrentStep();
+
+    /// <summary>Cancels the intro sequence to the Title Menu for Modern UI/gamepad controls.</summary>
+    public void ModernCancel() => runner.ModernCancelSequence();
+
     /// <inheritdoc />
     public override void Load()
     {

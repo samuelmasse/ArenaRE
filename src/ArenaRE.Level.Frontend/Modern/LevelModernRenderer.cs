@@ -44,13 +44,86 @@ public unsafe class LevelModernRenderer(
         int detailRings,
         float interpAlpha)
     {
-        if (!CanRender)
+        if (!TryRenderScenePass(paletteRgba8, detailRings, interpAlpha, overlayInput.BlankViewport, out var swapExtent, out var compassHeading))
             return;
 
-        var swapExtent = frameContext.Extent;
+        var wingTint = overlayBuilder.Build(
+            in overlayInput, modalSourcePixels, preModalWorldPixels, dissolveRevealMask, paletteRgba8, compassHeading);
+        var isWidescreen = swapExtent.Width * 3u > swapExtent.Height * 4u + 4u;
+        overlayPresenter.CompositeOverlay(overlayBuilder.OverlayRgba, wingTint, isWidescreen);
+    }
+
+    /// <summary>Renders the frozen Modern 3D scene and composites a level-scoped subscreen overlay (NPC talk or shop).</summary>
+    public void RenderSubscreenFrame(
+        in ModernSubscreenOverlayInput overlayInput,
+        ReadOnlySpan<byte> cleanBackdropPixels,
+        ReadOnlySpan<byte> dissolveFromPixels,
+        ReadOnlySpan<byte> dissolveToPixels,
+        ReadOnlySpan<byte> dissolveRevealMask,
+        ReadOnlySpan<byte> paletteRgba8,
+        int detailRings)
+    {
+        if (!TryRenderScenePass(paletteRgba8, detailRings, 0f, overlayInput.BlankViewport, out var swapExtent, out var compassHeading))
+            return;
+
+        var wingTint = overlayBuilder.BuildSubscreen(
+            in overlayInput,
+            cleanBackdropPixels,
+            dissolveFromPixels,
+            dissolveToPixels,
+            dissolveRevealMask,
+            paletteRgba8,
+            compassHeading,
+            snapshot.IsWeaponDrawn);
+        var isWidescreen = swapExtent.Width * 3u > swapExtent.Height * 4u + 4u;
+        var hudTopFrac = Math.Clamp(overlayInput.BottomPanelTopY, 0, ClassicFramebuffer.Height) / (float)ClassicFramebuffer.Height;
+        overlayPresenter.CompositeOverlay(overlayBuilder.OverlayRgba, wingTint, isWidescreen, hudTopFrac);
+    }
+
+    /// <summary>Renders the full 100%-height widescreen 3D scene for Modern UI with optional first-person weapon overlay.</summary>
+    public void RenderModernUiScene(
+        ReadOnlySpan<byte> paletteRgba8,
+        int detailRings,
+        float interpAlpha,
+        bool blankViewport,
+        bool drawLiveOverlays,
+        bool drawWeapon)
+    {
+        if (!TryRenderScenePass(paletteRgba8, detailRings, interpAlpha, blankViewport, true, out _, out _))
+            return;
+
+        if (!blankViewport && overlayBuilder.BuildWeaponOnly(paletteRgba8, drawLiveOverlays, drawWeapon))
+            overlayPresenter.CompositeOverlay(overlayBuilder.OverlayRgba, Vec4.Zero, false, 1f);
+    }
+
+    private bool TryRenderScenePass(
+        ReadOnlySpan<byte> paletteRgba8,
+        int detailRings,
+        float interpAlpha,
+        bool blankViewport,
+        out VkExtent2D swapExtent,
+        out int compassHeading) =>
+        TryRenderScenePass(paletteRgba8, detailRings, interpAlpha, blankViewport, false, out swapExtent, out compassHeading);
+
+    private bool TryRenderScenePass(
+        ReadOnlySpan<byte> paletteRgba8,
+        int detailRings,
+        float interpAlpha,
+        bool blankViewport,
+        bool fullHeight,
+        out VkExtent2D swapExtent,
+        out int compassHeading)
+    {
+        swapExtent = default;
+        compassHeading = 0;
+
+        if (!CanRender)
+            return false;
+
+        swapExtent = frameContext.Extent;
 
         if (swapExtent.Width == 0 || swapExtent.Height == 0)
-            return;
+            return false;
 
         EnsureVertexRings();
         assets.EnsureReady();
@@ -61,7 +134,7 @@ public unsafe class LevelModernRenderer(
         var scaled = renderScale != AppRenderSettings.DefaultRenderScale;
         var targetExtent = scaled ? LevelVulkanSceneTarget.ComputeScaledExtent(swapExtent, renderScale) : swapExtent;
 
-        var (vpRect, focalX, focalY) = ComputeViewport(targetExtent);
+        var (vpRect, focalX, focalY) = ComputeViewport(targetExtent, fullHeight);
         var viewProj = BuildViewProjection(in camera, focalX, focalY);
         var hurtTint = ComputeHurtTint();
 
@@ -77,17 +150,14 @@ public unsafe class LevelModernRenderer(
         var (colorView, depthView) = sceneTarget.AcquireAttachments(cmd, targetExtent, scaled);
 
         RecordScenePass(
-            cmd, slot, colorView, depthView, targetExtent, vpRect, in skyPush, in worldPush, in uploaded, overlayInput.BlankViewport);
+            cmd, slot, colorView, depthView, targetExtent, vpRect, in skyPush, in worldPush, in uploaded, blankViewport);
 
         if (scaled)
             sceneTarget.BlitToSwapchain(cmd, swapExtent, renderScale);
         else frameContext.MarkRendered();
 
-        var compassHeading = ((int)MathF.Round(camera.HeadingSteps)) & 0x1FF;
-        var wingTint = overlayBuilder.Build(
-            in overlayInput, modalSourcePixels, preModalWorldPixels, dissolveRevealMask, paletteRgba8, compassHeading);
-        var isWidescreen = swapExtent.Width * 3u > swapExtent.Height * 4u + 4u;
-        overlayPresenter.CompositeOverlay(overlayBuilder.OverlayRgba, wingTint, isWidescreen);
+        compassHeading = ((int)MathF.Round(camera.HeadingSteps)) & 0x1FF;
+        return true;
     }
 
     private void EnsureVertexRings()
@@ -237,12 +307,18 @@ public unsafe class LevelModernRenderer(
             ? new(0.85f, 0.08f, 0.05f, 0.28f)
             : Vec4.Zero;
 
-    private static (Box2 VpRect, float FocalX, float FocalY) ComputeViewport(VkExtent2D extent)
+    private static (Box2 VpRect, float FocalX, float FocalY) ComputeViewport(VkExtent2D extent, bool fullHeight)
     {
         var w = (float)Math.Max(1u, extent.Width);
         var h = (float)Math.Max(1u, extent.Height);
         var aspect = w / h;
         var targetAspect = AppVulkanPresenter.ClassicDisplayAspect;
+
+        if (fullHeight)
+        {
+            var focalX = aspect >= targetAspect ? targetAspect / aspect : 1f;
+            return (new(Vec2.Zero, (w, h)), focalX, BaseFocalY * HudHeightFraction);
+        }
 
         if (aspect >= targetAspect)
         {
@@ -296,16 +372,10 @@ public unsafe class LevelModernRenderer(
     }
 
     private readonly record struct UploadedStreams(
-        VkBuffer WorldOpaqueBuf,
-        int WorldOpaqueCount,
-        VkBuffer WorldMaskedBuf,
-        int WorldMaskedCount,
-        VkBuffer SpriteOpaqueBuf,
-        int SpriteOpaqueCount,
-        VkBuffer SpriteTransBuf,
-        int SpriteTransCount,
-        VkBuffer SkyBuf,
-        int SkyCount,
-        VkBuffer WeatherBuf,
-        int WeatherCount);
+        VkBuffer WorldOpaqueBuf, int WorldOpaqueCount,
+        VkBuffer WorldMaskedBuf, int WorldMaskedCount,
+        VkBuffer SpriteOpaqueBuf, int SpriteOpaqueCount,
+        VkBuffer SpriteTransBuf, int SpriteTransCount,
+        VkBuffer SkyBuf, int SkyCount,
+        VkBuffer WeatherBuf, int WeatherCount);
 }

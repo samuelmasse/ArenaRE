@@ -4,6 +4,9 @@ namespace ArenaRE;
 [Level]
 public class LevelShopBackdropRenderer(AppMenuHost menuHost, WorldSession session)
 {
+    /// <summary>Top Y row of the opaque <c>MENUSCRN.IMG</c> building-service bottom panel.</summary>
+    public const int MenuScreenTopY = 123;
+
     private const int BannerFallbackWidth = 280;
 
     /// <summary>Renders the clean <c>MENUSCRN.IMG</c> shop backdrop without foreground menus or cursor.</summary>

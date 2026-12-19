@@ -29,6 +29,7 @@ public class LevelPlayRuntime(
         mc.ActiveMessageBox = null;
 
         modal.RestState.ActiveCampLegality = null;
+        modal.RestState.ActiveRestBannerText = null;
 
         ref var story = ref modal.StoryState;
         story.PendingMainQuestPages = null;
@@ -42,6 +43,7 @@ public class LevelPlayRuntime(
         latched.PendingInteractLatched = false;
         latched.PendingInteractWasMouse = false;
         latched.PendingUiActionLatched = LevelUiAction.None;
+        core.ModernInput = default;
 
         ref var timing = ref core.Timing;
         timing.FrameAccumulatorSeconds = 0.0;

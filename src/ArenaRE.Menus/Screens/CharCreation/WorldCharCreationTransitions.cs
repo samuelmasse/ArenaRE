@@ -27,6 +27,9 @@ public class WorldCharCreationTransitions(
     /// <summary>Renders and presents the current character creation frame.</summary>
     public void RenderFrame() => presenter.RenderFrame();
 
+    /// <summary>Draws the clean Modern UI stage backdrop, province map, or paperdoll pixels without presenting.</summary>
+    public void ModernDrawBackdropPixels() => presenter.DrawModernBackdropToFramebuffer();
+
     /// <summary>Advances pre-input retrace waits, delayed arrow-click timers, and palette fades; returns true if busy.</summary>
     public bool StepTimersAndFade(double delta)
     {

@@ -22,6 +22,14 @@ public class AppCharCreationRenderer(
     /// <summary>Gets the <c>POPUP2.IMG</c> class list layout computed during the last rendered frame.</summary>
     public ArenaListWindowLayout LastClassListLayout => lastOutput.ClassListLayout;
 
+    /// <summary>Formats the localized racial bio text for step <paramref name="bioStep"/> (0..3).</summary>
+    public string FormatBioStepText(
+        CharacterCreationDraft draft,
+        WorldTextEngine textEngine,
+        int bioStep,
+        string? provinceFactText) =>
+        provinceRenderer.FormatBioStepText(draft, textEngine, bioStep, provinceFactText);
+
     /// <summary>Renders the active character creation stage, overlay, and cursor from <paramref name="frame"/>.</summary>
     public void Render(in CharCreationRenderFrame frame)
     {

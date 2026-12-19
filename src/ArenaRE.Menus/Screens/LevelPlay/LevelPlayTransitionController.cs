@@ -97,21 +97,41 @@ public class LevelPlayTransitionController(
     public void OpenSaveScreen(Func<int, string, bool> onSave) =>
         lifecycle.OpenSaveScreen(onSave, lifecycle.ResumeCurrentLevel);
 
+    /// <summary>Opens the Load/Save screen in <paramref name="mode"/> with the supplied write callback.</summary>
+    public void OpenLoadSaveScreen(LoadSaveMode mode, Func<int, string, bool> onSave) =>
+        lifecycle.OpenLoadSaveScreen(mode, onSave, lifecycle.ResumeCurrentLevel);
+
     /// <summary>Fades out to the Character Sheet with optional level-up bonus points.</summary>
-    public void FadeToCharSheet(int bonusPoints, int steps, int leadHoldRetraces) =>
-        renderHelper.FadeTo(() => lifecycle.OpenCharSheet(bonusPoints), steps, leadHoldRetraces);
+    public void FadeToCharSheet(int bonusPoints, int steps, int leadHoldRetraces)
+    {
+        if (renderHelper.MenuHost.Overlay.IsModernUiOwningScreen)
+            lifecycle.OpenCharSheet(bonusPoints);
+        else renderHelper.FadeTo(() => lifecycle.OpenCharSheet(bonusPoints), steps, leadHoldRetraces);
+    }
 
     /// <summary>Fades out to the Automap subscreen.</summary>
-    public void FadeToAutomap() =>
-        renderHelper.FadeTo(lifecycle.OpenAutomap, ClassicPaletteFade.DefaultFadeInSteps, ClassicPaletteFade.FastFadeRetraces);
+    public void FadeToAutomap()
+    {
+        if (renderHelper.MenuHost.Overlay.IsModernUiOwningScreen)
+            lifecycle.OpenAutomap();
+        else renderHelper.FadeTo(lifecycle.OpenAutomap, ClassicPaletteFade.DefaultFadeInSteps, ClassicPaletteFade.FastFadeRetraces);
+    }
 
     /// <summary>Fades out to the Quest Logbook subscreen.</summary>
-    public void FadeToLogbook() =>
-        renderHelper.FadeTo(lifecycle.OpenLogbook, ClassicPaletteFade.DefaultFadeOutSteps, ClassicPaletteFade.FastFadeRetraces);
+    public void FadeToLogbook()
+    {
+        if (renderHelper.MenuHost.Overlay.IsModernUiOwningScreen)
+            lifecycle.OpenLogbook();
+        else renderHelper.FadeTo(lifecycle.OpenLogbook, ClassicPaletteFade.DefaultFadeOutSteps, ClassicPaletteFade.FastFadeRetraces);
+    }
 
     /// <summary>Fades out to the Travel Map subscreen.</summary>
-    public void FadeToTravelMap() =>
-        renderHelper.FadeTo(lifecycle.OpenTravelMap, ClassicPaletteFade.DefaultFadeOutSteps, ClassicPaletteFade.FastFadeRetraces);
+    public void FadeToTravelMap()
+    {
+        if (renderHelper.MenuHost.Overlay.IsModernUiOwningScreen)
+            lifecycle.OpenTravelMap();
+        else renderHelper.FadeTo(lifecycle.OpenTravelMap, ClassicPaletteFade.DefaultFadeOutSteps, ClassicPaletteFade.FastFadeRetraces);
+    }
 
     /// <summary>Fades out back to the Title Menu.</summary>
     public void FadeToTitleMenu() =>

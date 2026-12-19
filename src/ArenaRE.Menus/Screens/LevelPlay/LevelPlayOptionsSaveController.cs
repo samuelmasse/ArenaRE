@@ -14,6 +14,55 @@ public class LevelPlayOptionsSaveController(
     public void FadeToDefeatEnding() =>
         transitions.FadeToEnding(false, ClassicPaletteFade.DefaultFadeInSteps, 0);
 
+    /// <summary>Resumes live gameplay from the Escape menu for Modern UI.</summary>
+    public void ModernResume() => runtime.Core.Selection.Modal = ActivePlayModal.None;
+
+    /// <summary>Opens the Save Game screen directly from Modern Escape menu.</summary>
+    public void ModernOpenSave()
+    {
+        PrepareOptionsBackdropForLoadSave(renderHelper.RenderHub.Input.CursorPosition);
+        OpenSaveFlow();
+    }
+
+    /// <summary>Opens the Load Game screen directly from Modern Escape menu with Save-tab switching enabled.</summary>
+    public void ModernOpenLoad()
+    {
+        PrepareOptionsBackdropForLoadSave(renderHelper.RenderHub.Input.CursorPosition);
+        OpenLoadSaveFlow(LoadSaveMode.Load);
+    }
+
+    /// <summary>Returns to the Title Menu for a new game from Modern Escape menu.</summary>
+    public void ModernNewGame() => transitions.FadeToTitleMenu();
+
+    /// <summary>Opens the Quit Confirmation dialog from Modern Escape menu.</summary>
+    public void ModernRequestQuit() => renderHelper.OpenModal(ActivePlayModal.QuitConfirm);
+
+    /// <summary>Confirms or cancels exiting to desktop from Modern Quit Confirmation.</summary>
+    public void ModernConfirmQuit(bool quit)
+    {
+        if (quit)
+            renderHelper.FadeTo(screen.Close, ClassicPaletteFade.DefaultFadeInSteps, 0);
+        else renderHelper.OpenModal(ActivePlayModal.Options);
+    }
+
+    /// <summary>Steps SFX volume by <paramref name="delta"/> and plays the classic swish preview.</summary>
+    public void ModernAdjustSfx(int delta)
+    {
+        audio.AdjustSfxVolume(delta);
+        audio.PlaySfx("SWISH.VOC", 0.85f, 0f);
+    }
+
+    /// <summary>Steps music volume by <paramref name="delta"/>.</summary>
+    public void ModernAdjustMusic(int delta) => audio.AdjustMusicVolume(delta);
+
+    /// <summary>Sets 3D view detail rings and syncs classic detail audio parameter.</summary>
+    public void ModernSetDetailRings(int rings)
+    {
+        renderHelper.RenderHub.Renderer3D.DetailRings = Math.Clamp(
+            rings, LevelClassic3DRenderer.MinDetailRings, LevelClassic3DRenderer.MaxDetailRings);
+        renderHelper.SyncAudioDetailFromRings(audio);
+    }
+
     /// <summary>Polls button clicks, sliders, and hotkeys on the <c>OP.IMG</c> Options modal.</summary>
     public void UpdateOptionsModal()
     {
@@ -146,13 +195,20 @@ public class LevelPlayOptionsSaveController(
         runtime.Core.Selection.Modal = ActivePlayModal.None;
     }
 
-    private void OpenSaveFlow()
+    private void OpenSaveFlow() => OpenLoadSaveFlow(LoadSaveMode.Save);
+
+    private void OpenLoadSaveFlow(LoadSaveMode mode)
     {
         var framebuffer = renderHelper.MenuHost.Screen;
         byte[] shotPixels = runtime.Core.CursorFrame.HasRenderedWorldFrame
             ? [.. runtime.Buffers.WorldHudNoCursorPixels]
             : [.. framebuffer.Pixels];
         byte[] shotPal = [.. framebuffer.PaletteRgb6];
-        transitions.OpenSaveScreen((slotIdx, label) => saveHelper.WriteSlotFromSnapshot(slotIdx, label, shotPixels, shotPal));
+
+        bool OnSave(int slotIdx, string label) => saveHelper.WriteSlotFromSnapshot(slotIdx, label, shotPixels, shotPal);
+
+        if (mode == LoadSaveMode.Save)
+            transitions.OpenSaveScreen(OnSave);
+        else transitions.OpenLoadSaveScreen(mode, OnSave);
     }
 }

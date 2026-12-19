@@ -36,6 +36,121 @@ public class CharCreationState(
     /// <summary>Gets whether character creation finished and faded out to the intro vision.</summary>
     public bool IsCompleted => runtime.Flow.Completed;
 
+    /// <summary>Gets the shared mutable character creation runtime state for Modern UI projection.</summary>
+    public WorldCharCreationRuntime Runtime => runtime;
+
+    /// <summary>Gets the number of rolled questions in the active class quiz.</summary>
+    public int QuizQuestionCount => quizController.QuestionCount;
+
+    /// <summary>Gets the active class quiz question, or <see langword="null"/> when none is active.</summary>
+    public QuizQuestion? CurrentQuizQuestion => quizController.CurrentQuestion;
+
+    /// <summary>Starts the 10-question class quiz from Modern UI.</summary>
+    public void ModernChooseQuiz() => quizController.ModernStartQuiz();
+
+    /// <summary>Opens the 18-class list directly from Modern UI.</summary>
+    public void ModernChooseClassList()
+    {
+        runtime.Flow.Stage = CharCreationStage.SelectClass;
+        runtime.Flow.Overlay = CharCreationOverlayKind.None;
+    }
+
+    /// <summary>Cancels character creation back to the Title Menu from Modern UI.</summary>
+    public void ModernCancelToTitle() => wizardLifecycle.CancelToTitle();
+
+    /// <summary>Picks option <paramref name="optionIndex"/> (0..2) in the active quiz question.</summary>
+    public void ModernPickQuizOption(int optionIndex) => quizController.ModernPickOption(optionIndex);
+
+    /// <summary>Accepts or rejects the quiz-resolved class from Modern UI.</summary>
+    public void ModernConfirmQuizClass(bool accept) => quizController.ModernConfirmClass(accept);
+
+    /// <summary>Selects <paramref name="classIndex"/> and advances to character naming from Modern UI.</summary>
+    public void ModernSelectClass(int classIndex) => identityController.ModernSelectClass(classIndex);
+
+    /// <summary>Commits the typed character name and advances to gender selection from Modern UI.</summary>
+    public void ModernCommitName() => identityController.ModernCommitName();
+
+    /// <summary>Selects character gender and opens the Tamriel homeland map from Modern UI.</summary>
+    public void ModernSelectGender(bool isFemale) => identityController.ModernSelectGender(isFemale);
+
+    /// <summary>Steps back from identity creation stages in Modern UI.</summary>
+    public void ModernBackFromIdentity() => identityController.ModernBackFromIdentityStage();
+
+    /// <summary>Highlights and selects homeland province <paramref name="raceIndex"/> in Modern UI.</summary>
+    public void ModernPickProvince(int raceIndex) => provinceController.ModernPickProvince(raceIndex);
+
+    /// <summary>Confirms or clears the selected homeland province in Modern UI.</summary>
+    public void ModernConfirmProvince(bool accept) => provinceController.ModernConfirmProvince(accept);
+
+    /// <summary>Returns from province selection back to gender selection in Modern UI.</summary>
+    public void ModernBackFromProvince()
+    {
+        runtime.Flow.Stage = CharCreationStage.SelectGender;
+        runtime.Flow.Overlay = CharCreationOverlayKind.None;
+    }
+
+    /// <summary>Advances or rewinds the 4-step racial bio sequence in Modern UI.</summary>
+    public void ModernStepBio(int delta) => provinceController.ModernStepBio(delta);
+
+    /// <summary>Formats the localized text for the active racial bio step.</summary>
+    public string ModernFormatBioText() => provinceController.ModernFormatBioText(runtime.Sheet.BioStep);
+
+    /// <summary>Adjusts attribute <paramref name="attrIndex"/> (0..7) by +1 or -1 from Modern UI.</summary>
+    public void ModernAdjustStat(int attrIndex, int delta)
+    {
+        runtime.Sheet.SelectedAttr = Math.Clamp(attrIndex, 0, WorldPlayer.AttributeCount - 1);
+
+        if (delta > 0)
+            runtime.Draft.TryIncrementAttribute(runtime.Sheet.SelectedAttr);
+        else if (delta < 0)
+            runtime.Draft.TryDecrementAttribute(runtime.Sheet.SelectedAttr);
+    }
+
+    /// <summary>Rerolls base attributes and bonus points from Modern UI.</summary>
+    public void ModernRerollStats()
+    {
+        wizardLifecycle.RollStats();
+        runtime.Sheet.SelectedAttr = 0;
+        runtime.Flow.Overlay = CharCreationOverlayKind.None;
+    }
+
+    /// <summary>Keeps rolled attributes (requiring 0 unspent bonus points) and opens portrait selection.</summary>
+    public bool ModernKeepStats()
+    {
+        if (runtime.Draft.BonusPoints > 0)
+        {
+            runtime.Flow.Overlay = CharCreationOverlayKind.StatsSpendPointsNotice;
+            return false;
+        }
+
+        runtime.Flow.Stage = CharCreationStage.SelectPortrait;
+        runtime.Flow.Overlay = CharCreationOverlayKind.None;
+        return true;
+    }
+
+    /// <summary>Dismisses any active stat-allocation modal notice in Modern UI.</summary>
+    public void ModernDismissOverlay() => runtime.Flow.Overlay = CharCreationOverlayKind.None;
+
+    /// <summary>Cycles the character portrait head index by <paramref name="delta"/> in Modern UI.</summary>
+    public void ModernStepFace(int delta) => runtime.Draft.Identity.FaceIndex += delta;
+
+    /// <summary>Returns from portrait selection back to attribute allocation in Modern UI.</summary>
+    public void ModernBackFromPortrait()
+    {
+        runtime.Flow.Stage = CharCreationStage.AllocateStats;
+        runtime.Flow.Overlay = CharCreationOverlayKind.None;
+    }
+
+    /// <summary>Draws the clean Modern UI stage backdrop, province map, or paperdoll pixels without presenting.</summary>
+    public void ModernDrawBackdropPixels() => transitions.ModernDrawBackdropPixels();
+
+    /// <summary>Finalizes the new hero and enters the opening intro vision from Modern UI.</summary>
+    public void ModernCommitCharacter()
+    {
+        if (!runtime.Fade.IsFadingOut)
+            wizardLifecycle.CommitCharacter();
+    }
+
     /// <summary>Sets the line-edit caret visibility explicitly.</summary>
     public void SetCaretVisible(bool visible)
     {
@@ -66,6 +181,19 @@ public class CharCreationState(
         if (host.IsOverlayCapturingInput)
             return;
 
+        if (host.Overlay.IsModernUiOwningScreen)
+        {
+            runtime.Fade.Update(delta);
+
+            if (runtime.Fade.IsFadingOut)
+                return;
+
+            if (runtime.Flow.Stage == CharCreationStage.EnterName)
+                UpdateModernNameEntry(delta);
+
+            return;
+        }
+
         runtime.Flow.CursorPos = host.CursorPosition;
 
         if (transitions.StepTimersAndFade(delta))
@@ -85,6 +213,29 @@ public class CharCreationState(
 
     /// <inheritdoc />
     public override void Render() => transitions.RenderFrame();
+
+    private void UpdateModernNameEntry(double delta)
+    {
+        CharCreationInputHelper.UpdateCaretBlink(ref runtime.Edit, delta);
+
+        if (host.Keyboard.IsKeyPressed(Keys.Escape))
+        {
+            identityController.ModernBackFromIdentityStage();
+            return;
+        }
+
+        var currentName = runtime.Draft.Identity.Name;
+
+        if (CharCreationInputHelper.ApplyLineEditInput(
+            host.Keyboard, ref currentName, ref runtime.Edit.NameCaret, CharCreationInputHelper.MaxCharacterNameLength))
+        {
+            runtime.Draft.Identity.Name = currentName;
+            CharCreationInputHelper.ResetCaretBlink(ref runtime.Edit);
+        }
+
+        if (host.Keyboard.IsKeyPressed(Keys.Enter) || host.Keyboard.IsKeyPressed(Keys.KeypadEnter))
+            identityController.ModernCommitName();
+    }
 
     private void DispatchStageUpdate(double delta, bool clicked)
     {

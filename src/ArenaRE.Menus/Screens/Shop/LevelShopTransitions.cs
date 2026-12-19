@@ -9,8 +9,12 @@ public class LevelShopTransitions(
     LevelClassic3DRenderer renderer3D,
     LevelShopServiceRenderer renderer,
     LevelShopRenderModelBuilder modelBuilder,
-    LevelShopRuntime runtime)
+    LevelShopRuntime runtime,
+    LevelModernRenderer? modernRenderer)
 {
+    /// <summary>Builds the current immutable <see cref="ShopRenderModel"/> snapshot for Modern UI binding.</summary>
+    public ShopRenderModel BuildModernRenderModel() => modelBuilder.BuildRenderModel();
+
     /// <summary>Captures the frozen 3D interior backdrop and begins the initial 3-retrace palette hold.</summary>
     public void CaptureBackdropAndStartEntryHold()
     {
@@ -62,11 +66,25 @@ public class LevelShopTransitions(
         var dissolve = menuHost.Dissolve;
         var tr = runtime.Transitions;
         ref readonly var flags = ref runtime.Flags;
+        var overlay = runtime.Data.Nav.ActiveOverlay;
+        var isFullScreen2D = overlay is ShopOverlayKind.Spellmaker or ShopOverlayKind.SpellPreview;
+        var useModern = !isFullScreen2D && menuHost.RenderSettings.IsModern && modernRenderer is { CanRender: true };
+
+        if (menuHost.Overlay.IsModernUiOwningScreen && menuHost.RenderSettings.IsModern && modernRenderer is { CanRender: true })
+        {
+            RestoreWorldPalette();
+            modernRenderer.RenderModernUiScene(framebuffer.PaletteRgba8, renderer3D.DetailRings, 1f, false, false, false);
+            return;
+        }
 
         if (dissolve.IsActive)
         {
             dissolve.ApplyTo(framebuffer);
-            menuHost.Presenter.Present(framebuffer, tr.Fade);
+
+            if (useModern)
+                PresentModernSubscreen(LevelShopBackdropRenderer.MenuScreenTopY, false, true, true);
+            else menuHost.Presenter.Present(framebuffer, tr.Fade);
+
             return;
         }
 
@@ -74,7 +92,11 @@ public class LevelShopTransitions(
         {
             framebuffer.SetPaletteRgb6(tr.TransitionPalRgb6);
             tr.TransitionPixels.CopyTo(framebuffer.Pixels);
-            menuHost.Presenter.Present(framebuffer, tr.Fade);
+
+            if (useModern)
+                PresentModernSubscreen(LevelShopBackdropRenderer.MenuScreenTopY, false, true, false);
+            else menuHost.Presenter.Present(framebuffer, tr.Fade);
+
             return;
         }
 
@@ -82,21 +104,55 @@ public class LevelShopTransitions(
         {
             RestoreWorldPalette();
             (flags.HasEntryHoldPixels ? tr.EntryHoldPixels : tr.BackdropPixels).CopyTo(framebuffer.Pixels);
-            menuHost.Presenter.Present(framebuffer, tr.Fade);
+
+            if (useModern)
+                PresentModernSubscreen(LevelClassicHudRenderer.HudTopY, false, false, false);
+            else menuHost.Presenter.Present(framebuffer, tr.Fade);
+
             return;
         }
 
-        var overlay = runtime.Data.Nav.ActiveOverlay;
-
-        if (overlay is not (ShopOverlayKind.Spellmaker or ShopOverlayKind.SpellPreview))
+        if (!isFullScreen2D)
         {
             RestoreWorldPalette();
             CopyBackdropToFramebuffer();
         }
 
         var model = modelBuilder.BuildRenderModel();
+
+        if (useModern)
+        {
+            var drawCursor = !model.Chrome.HideCursor;
+            var cursorFreeModel = drawCursor ? model with { Chrome = model.Chrome with { HideCursor = true } } : model;
+            renderer.Render(in cursorFreeModel);
+            PresentModernSubscreen(LevelShopBackdropRenderer.MenuScreenTopY, drawCursor, true, false);
+            return;
+        }
+
         renderer.Render(in model);
         menuHost.Presenter.Present(framebuffer, tr.Fade);
+    }
+
+    private void PresentModernSubscreen(int bottomPanelTopY, bool drawCursor, bool hasForegroundDiff, bool isDissolving)
+    {
+        var tr = runtime.Transitions;
+        var palette = tr.Fade.ResolvePaletteRgba8(menuHost.Screen);
+        var input = new ModernSubscreenOverlayInput(
+            menuHost.Screen,
+            runtime.Data.Nav.CursorPos,
+            bottomPanelTopY,
+            drawCursor,
+            hasForegroundDiff,
+            isDissolving,
+            tr.Fade.IsBlackHold);
+        modernRenderer!.RenderSubscreenFrame(
+            in input,
+            tr.BackdropPixels,
+            tr.DissolveFromPixels,
+            tr.DissolveToPixels,
+            menuHost.Dissolve.RevealMask,
+            palette,
+            renderer3D.DetailRings);
     }
 
     /// <summary>Dissolves a centered shop marble message box in over the current backdrop or screen.</summary>

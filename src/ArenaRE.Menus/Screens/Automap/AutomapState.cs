@@ -33,6 +33,55 @@ public class AutomapState(
     /// <summary>Gets whether the Automap is currently fading in or out.</summary>
     public bool IsFading => runtime.Fade.IsFading || runtime.Fade.IsFadingOut;
 
+    /// <summary>Gets the live automap runtime state for Modern UI inspection.</summary>
+    public AutomapRuntime Runtime => runtime;
+
+    /// <summary>Gets whether map notes can be authored in the active area.</summary>
+    public bool AreNotesAllowed => persistence.NotesAllowedInCurrentArea(runtime.Viewport.IsWilderness);
+
+    /// <summary>Pans the automap by one tile along <paramref name="dx"/> / <paramref name="dy"/>.</summary>
+    public void ModernPan(int dx, int dy)
+    {
+        if (dy < 0)
+            DispatchCompass(AutomapRules.ButtonHandlerPanUp);
+        else if (dy > 0)
+            DispatchCompass(AutomapRules.ButtonHandlerPanDown);
+
+        if (dx > 0)
+            DispatchCompass(AutomapRules.ButtonHandlerPanDecX);
+        else if (dx < 0)
+            DispatchCompass(AutomapRules.ButtonHandlerPanIncX);
+    }
+
+    /// <summary>Recenters the automap viewport on the player's current tile.</summary>
+    public void ModernCenter() => DispatchCompass(AutomapRules.ButtonHandlerCenter);
+
+    /// <summary>Opens the inline note editor at the player's tile.</summary>
+    public void ModernBeginAddNote() => noteController.TryBeginNoteFromHotkey(runtime);
+
+    /// <summary>Opens the inline note editor for an existing note index.</summary>
+    public void ModernEditNote(int index)
+    {
+        if ((uint)index < (uint)runtime.Notes.Count)
+            noteController.BeginExistingNoteEdit(runtime, index);
+    }
+
+    /// <summary>Commits the active inline map note edit.</summary>
+    public void ModernCommitNote() => noteController.CommitNoteEdit(runtime);
+
+    /// <summary>Cancels the active inline map note edit.</summary>
+    public void ModernCancelNote() => LevelAutomapNoteController.CancelNoteEdit(runtime);
+
+    /// <summary>Draws the live automap pixels into the classic framebuffer without presenting.</summary>
+    public void ModernDrawPixels() => renderer.DrawToFramebuffer(runtime);
+
+    /// <summary>Persists notes and returns immediately to live 3D gameplay for Modern UI.</summary>
+    public void ModernClose()
+    {
+        persistence.Persist(runtime.Notes, runtime.Viewport.StorageKind, runtime.Viewport.AutomapKey);
+        lifecycle.ResumeCurrentLevel();
+    }
+
     /// <inheritdoc />
     public override void Load()
     {
@@ -93,6 +142,9 @@ public class AutomapState(
             noteController.UpdateNoteEdit(runtime);
             return;
         }
+
+        if (host.Overlay.IsModernUiOwningScreen)
+            return;
 
         var secondaryClick = host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed();
 

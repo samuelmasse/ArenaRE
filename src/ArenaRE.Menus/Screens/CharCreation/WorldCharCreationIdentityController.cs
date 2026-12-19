@@ -11,6 +11,59 @@ public class WorldCharCreationIdentityController(
     WorldCharCreationTransitions transitions,
     WorldCharCreationLifecycle wizardLifecycle)
 {
+    /// <summary>Selects <paramref name="classIndex"/> immediately for the Modern UI wizard.</summary>
+    public void ModernSelectClass(int classIndex)
+    {
+        runtime.Draft.Identity.ClassIndex = classIndex;
+        runtime.Flow.CameFromQuiz = false;
+        runtime.Flow.Stage = CharCreationStage.EnterName;
+        runtime.Flow.Overlay = CharCreationOverlayKind.None;
+        runtime.Edit.NameCaret = runtime.Draft.Identity.Name.Length;
+        CharCreationInputHelper.ResetCaretBlink(ref runtime.Edit);
+    }
+
+    /// <summary>Commits the typed character name immediately for the Modern UI wizard.</summary>
+    public void ModernCommitName()
+    {
+        if (string.IsNullOrWhiteSpace(runtime.Draft.Identity.Name))
+            return;
+
+        runtime.Draft.Identity.Name = runtime.Draft.Identity.Name.Trim();
+        runtime.Edit.NameCaret = runtime.Draft.Identity.Name.Length;
+        runtime.Flow.Stage = CharCreationStage.SelectGender;
+        runtime.Flow.Overlay = CharCreationOverlayKind.None;
+    }
+
+    /// <summary>Selects gender and opens the Tamriel province map immediately for the Modern UI wizard.</summary>
+    public void ModernSelectGender(bool isFemale)
+    {
+        runtime.Draft.Identity.IsFemale = isFemale;
+        runtime.Flow.Stage = CharCreationStage.SelectProvince;
+        runtime.Flow.Overlay = CharCreationOverlayKind.None;
+        runtime.ScrollAnim.UnrollStep = CharCreationLayout.ParchmentUnrollSteps - 1;
+    }
+
+    /// <summary>Steps backward from identity stages immediately for the Modern UI wizard.</summary>
+    public void ModernBackFromIdentityStage()
+    {
+        if (runtime.Flow.Stage == CharCreationStage.SelectClass)
+        {
+            runtime.Flow.Stage = CharCreationStage.ChooseMode;
+            runtime.Flow.Overlay = CharCreationOverlayKind.None;
+        }
+        else if (runtime.Flow.Stage == CharCreationStage.EnterName)
+        {
+            runtime.Flow.Stage = runtime.Flow.CameFromQuiz ? CharCreationStage.ChooseMode : CharCreationStage.SelectClass;
+            runtime.Flow.Overlay = CharCreationOverlayKind.None;
+        }
+        else if (runtime.Flow.Stage == CharCreationStage.SelectGender)
+        {
+            runtime.Flow.Stage = CharCreationStage.EnterName;
+            runtime.Flow.Overlay = CharCreationOverlayKind.None;
+            runtime.Edit.NameCaret = runtime.Draft.Identity.Name.Length;
+        }
+    }
+
     /// <summary>Handles the Generate-by-Quiz vs Select-from-List choice menu.</summary>
     public void UpdateChooseMode(bool clicked)
     {

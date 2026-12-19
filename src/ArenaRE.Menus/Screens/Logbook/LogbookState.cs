@@ -21,6 +21,21 @@ public class LogbookState(
     /// <summary>Gets whether the Logbook is running its palette upload or exit transition.</summary>
     public bool IsFading => fade.IsFading || fade.IsFadingOut;
 
+    /// <summary>Gets the wrapped display lines for the player's journal entries.</summary>
+    public IReadOnlyList<LogDisplayLine> WrappedLines => wrappedLines;
+
+    /// <summary>Gets the active 0-based journal page index.</summary>
+    public int PageIndex => pageIndex;
+
+    /// <summary>Gets the total number of journal pages.</summary>
+    public int PageCount => Math.Max(1, (wrappedLines.Count + LinesPerPage - 1) / LinesPerPage);
+
+    /// <summary>Navigates directly to clamped 0-based page <paramref name="index"/>.</summary>
+    public void SetPage(int index) => pageIndex = Math.Clamp(index, 0, PageCount - 1);
+
+    /// <summary>Closes the Logbook and returns immediately to live 3D gameplay for Modern UI.</summary>
+    public void ModernClose() => lifecycle.ResumeCurrentLevel();
+
     /// <inheritdoc />
     public override void Load()
     {
@@ -40,7 +55,7 @@ public class LogbookState(
         if (wasFading || fade.IsFading || fade.IsFadingOut)
             return;
 
-        if (host.IsOverlayCapturingInput)
+        if (host.IsOverlayCapturingInput || host.Overlay.IsModernUiOwningScreen)
             return;
 
         var secondaryClick = host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed();

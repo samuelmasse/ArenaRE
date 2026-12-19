@@ -65,6 +65,18 @@ public class LevelShopSpellPreviewController(
         }
     }
 
+    /// <summary>Returns from the guild spell preview screen to the buy-spells list for Modern UI.</summary>
+    public void ModernBackToList()
+    {
+        spellmakerTransitions.RestoreWorldPalette();
+        ref var nav = ref runtime.Data.Nav;
+        nav.ActiveOverlay = ShopOverlayKind.List;
+        nav.ActiveListPurpose = ShopListPurpose.GuildBuySpells;
+    }
+
+    /// <summary>Initiates purchase of the currently previewed guild spell for Modern UI.</summary>
+    public void ModernBuyPreviewedSpell() => BeginPurchasePreviewedSpell();
+
     private ShopSpellPreviewView BuildPreviewView(GuildSpellOption opt)
     {
         var previewDraft = new SpellmakerDraft();

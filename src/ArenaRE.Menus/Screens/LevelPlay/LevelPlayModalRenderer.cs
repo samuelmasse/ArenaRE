@@ -20,6 +20,9 @@ public class LevelPlayModalRenderer(
     /// <summary>Gets the cached hit-test layout produced by the last modal render pass.</summary>
     public ref readonly LevelPlayModalHits Hits => ref hits;
 
+    /// <summary>Gets the status detail text builder and renderer.</summary>
+    public LevelPlayStatusModalRenderer StatusRenderer => statusRenderer;
+
     /// <summary>Returns whether player inventory slot <paramref name="slotIndex"/> appears in the Use Item bar-list.</summary>
     public bool IsInventorySlotUsable(int slotIndex) => pickerRenderer.IsInventorySlotUsable(slotIndex);
 

@@ -20,6 +20,46 @@ public class LoadSaveState(
 
     /// <summary>Gets whether the load/save screen is executing a pixel dissolve or palette hold/fade.</summary>
     public bool IsTransitioning => host.Dissolve.IsActive || session.Buffers.Fade.IsFading;
+    /// <summary>Gets the live load/save session state for Modern UI inspection.</summary>
+    public LoadSaveSession Session => session;
+    /// <summary>Gets whether saving is permitted in the active building or title context.</summary>
+    public bool CanSaveNow => !session.Ui.ReturnToTitle && session.Ui.SaveAction != null && CanSaveInActiveBuilding();
+
+    /// <summary>Switches between Save and Load tabs when in-game from Modern UI.</summary>
+    public void ModernSwitchMode(LoadSaveMode mode)
+    {
+        if (mode == LoadSaveMode.Save && !CanSaveNow) return;
+        session.Edit.EditingLabel = false;
+        session.Ui.Mode = mode;
+    }
+
+    /// <summary>Activates slot <paramref name="index"/> (loads immediately or opens save label edit) from Modern UI.</summary>
+    public void ModernActivateSlot(int index)
+    {
+        session.Ui.SelectedIndex = Math.Clamp(index, 0, Math.Max(0, session.Buffers.Slots.Length - 1));
+        ExecuteSlot(session.Ui.SelectedIndex, session.Buffers, ref session.Ui, ref session.Edit);
+    }
+
+    /// <summary>Commits the active inline save label edit immediately from Modern UI.</summary>
+    public void ModernCommitSaveEdit()
+    {
+        if (!session.Edit.EditingLabel) return;
+        var label = LoadSaveLabelEditor.FinalizeLabel(in session.Edit);
+        session.Edit.EditingLabel = false;
+        CompleteSaveCommit(session.Buffers, label);
+    }
+    /// <summary>Cancels inline save label editing from Modern UI.</summary>
+    public void ModernCancelEdit() => session.Edit.EditingLabel = false;
+    /// <summary>Exits the Load/Save screen back to gameplay or the Title Menu.</summary>
+    public void ModernExit() => ExitScreen(session.Buffers, in session.Ui);
+    /// <summary>Dismisses any active Save/Load notice from Modern UI.</summary>
+    public void ModernDismissNotice()
+    {
+        session.Ui.NoticeText = null;
+
+        if (session.Ui.SaveRefused)
+            ExitScreen(session.Buffers, in session.Ui);
+    }
 
     /// <summary>Configures load vs save mode and return behavior before entering this state.</summary>
     public void Configure(LoadSaveMode mode, bool returnToTitle)
@@ -88,6 +128,14 @@ public class LoadSaveState(
         if (host.IsOverlayCapturingInput)
             return;
 
+        if (host.Overlay.IsModernUiOwningScreen)
+        {
+            if (edit.EditingLabel)
+                UpdateLabelEntry(buffers, ref ui, ref edit);
+
+            return;
+        }
+
         if (HandleNoticeDismiss(ref ui))
             return;
 
@@ -149,18 +197,9 @@ public class LoadSaveState(
 
         var controls = host.Controls;
         var mouseClick = host.CanAcceptRawClick && (host.Mouse.IsMainPressed() || host.Mouse.IsSecondaryPressed());
-        var dismissed = controls.MenuCancel.WasPressed
-            || controls.MenuConfirm.WasPressed
-            || controls.MenuAdvance.WasPressed
-            || mouseClick;
 
-        if (dismissed)
-        {
-            ui.NoticeText = null;
-
-            if (ui.SaveRefused)
-                ExitScreen(session.Buffers, in ui);
-        }
+        if (controls.MenuCancel.WasPressed || controls.MenuConfirm.WasPressed || controls.MenuAdvance.WasPressed || mouseClick)
+            ModernDismissNotice();
 
         return true;
     }
@@ -168,11 +207,8 @@ public class LoadSaveState(
     private bool CanSaveInActiveBuilding()
     {
         var worldSession = lifecycle.ActiveWorld?.Get<WorldSession>();
-
-        if (worldSession == null)
-            return true;
-
-        return AppSaveCatalog.CanSaveInBuilding(worldSession.Geography.Location.AreaKind, worldSession.Geography.Place.BuildingKind);
+        return worldSession == null
+            || AppSaveCatalog.CanSaveInBuilding(worldSession.Geography.Location.AreaKind, worldSession.Geography.Place.BuildingKind);
     }
 
     private void HandleClick(LoadSaveBuffers buffers, ref LoadSaveUiState ui, ref LoadSaveEditState edit)

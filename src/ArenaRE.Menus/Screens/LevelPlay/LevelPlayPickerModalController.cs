@@ -11,6 +11,79 @@ public class LevelPlayPickerModalController(
     LevelPlayLootInteraction lootInteraction,
     LevelPlayTransitionController transitions)
 {
+    /// <summary>Gets the active floor/corpse loot pile when <see cref="ActivePlayModal.LootWindow"/> is open.</summary>
+    public LootPileData? ModernGetActiveLootPile() => loot.LootRegistry.TryGet(runtime.Core.Selection.ActiveLootIndex);
+
+    /// <summary>Collects a single row from the active loot pile for Modern UI.</summary>
+    public void ModernCollectLootRow(int row)
+    {
+        var pile = ModernGetActiveLootPile();
+
+        if (pile == null || pile.IsEmpty)
+        {
+            runtime.Core.Selection.Modal = ActivePlayModal.None;
+            return;
+        }
+
+        lootInteraction.CollectLootRow(pile, row);
+
+        if (pile.IsEmpty)
+            runtime.Core.Selection.Modal = ActivePlayModal.None;
+    }
+
+    /// <summary>Collects all remaining gold and items from the active loot pile for Modern UI.</summary>
+    public void ModernTakeAllLoot()
+    {
+        var pile = ModernGetActiveLootPile();
+
+        if (pile == null)
+        {
+            runtime.Core.Selection.Modal = ActivePlayModal.None;
+            return;
+        }
+
+        var guard = 64;
+
+        while (!pile.IsEmpty && guard-- > 0)
+        {
+            var before = (pile.Gold > 0 ? 1 : 0) + pile.Items.Count;
+            lootInteraction.CollectLootRow(pile, 0);
+
+            if (((pile.Gold > 0 ? 1 : 0) + pile.Items.Count) >= before)
+                break;
+        }
+
+        if (pile.IsEmpty)
+            runtime.Core.Selection.Modal = ActivePlayModal.None;
+    }
+
+    /// <summary>Casts known spell slot <paramref name="knownIndex"/> directly from Modern Spell Picker.</summary>
+    public void ModernCastSpellIndex(int knownIndex)
+    {
+        var known = session.Player.Pack.KnownSpellIds;
+
+        if ((uint)knownIndex >= (uint)known.Count)
+            return;
+
+        session.Player.Hud.LastCastSpellSlot = knownIndex;
+        sim.Magic.SelectedSpellId = known[knownIndex];
+        runtime.Core.Selection.Modal = ActivePlayModal.None;
+        PresentAfterSpellPickerClose(known[knownIndex]);
+    }
+
+    /// <summary>Uses inventory slot <paramref name="inventorySlot"/> directly from Modern Use Item Picker.</summary>
+    public void ModernUseInventorySlot(int inventorySlot)
+    {
+        var outcome = sim.Magic.TryUseInventoryItem(inventorySlot);
+        runtime.Core.Selection.Modal = ActivePlayModal.None;
+
+        if (outcome == MagicUseItemOutcome.OghmaUsed)
+            transitions.FadeToCharSheet(50, ClassicPaletteFade.DefaultFadeInSteps, 0);
+    }
+
+    /// <summary>Closes the active picker or loot modal back to live gameplay.</summary>
+    public void ModernClose() => runtime.Core.Selection.Modal = ActivePlayModal.None;
+
     /// <summary>Polls item selection and Escape/right-click closing on the floor Loot Window.</summary>
     public void UpdateLootModal()
     {

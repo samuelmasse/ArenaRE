@@ -192,4 +192,11 @@ public class LevelHudBannerRenderer(
         framebuffer.DrawTextCentered(font, noticeText, 160, y + 1, 0x70);
         framebuffer.DrawTextCentered(font, noticeText, 161, y, 0xF0);
     }
+
+    /// <summary>Draws the centered active rest-progress banner (<c>FontA</c>, y=20, color <c>0x3E</c>) for Modern compositing.</summary>
+    public void DrawRestBanner(ClassicFramebuffer framebuffer, string bannerText)
+    {
+        if (!string.IsNullOrEmpty(bannerText) && ui.FontA != null)
+            framebuffer.DrawTextCentered(ui.FontA, bannerText, ClassicFramebuffer.Width / 2, 20, 0x3E);
+    }
 }

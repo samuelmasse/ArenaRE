@@ -23,4 +23,7 @@ public struct PlayRestTransitionState
 
     /// <summary>Last evaluated camping/resting legality result.</summary>
     public RestLegalityResult? ActiveCampLegality;
+
+    /// <summary>Active centered rest-progress banner text (<c>FontA</c>, y=20) for Modern overlay compositing.</summary>
+    public string? ActiveRestBannerText;
 }

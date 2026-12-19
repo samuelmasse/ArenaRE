@@ -26,6 +26,22 @@ public class LevelPlayCampController(
         renderHelper.OpenModal(ActivePlayModal.CampRest);
     }
 
+    /// <summary>Opens the camp hours prompt directly for Modern UI.</summary>
+    public void ModernOpenHoursPrompt()
+    {
+        runtime.ModalBuffers.CampHoursEdit.Reset("4", newMaxLength: 3, newDigitsOnly: true, newEscExits: true);
+        renderHelper.OpenModal(ActivePlayModal.CampHoursPrompt);
+    }
+
+    /// <summary>Starts resting for <paramref name="hours"/> hours directly for Modern UI.</summary>
+    public void ModernRestForHours(int hours) => ExecuteRestHours(Math.Clamp(hours, 1, 999), isCountdown: true);
+
+    /// <summary>Starts resting until fully healed directly for Modern UI.</summary>
+    public void ModernRestUntilHealed() => BeginRestUntilHealed();
+
+    /// <summary>Cancels the active Camp menu or hours prompt directly for Modern UI.</summary>
+    public void ModernCancelCamp() => runtime.Core.Selection.Modal = ActivePlayModal.None;
+
     /// <summary>Polls the Camp Options menu (Rest for a while / Rest until healed).</summary>
     public void UpdateCampModal()
     {
@@ -206,10 +222,8 @@ public class LevelPlayCampController(
             renderHelper.RenderHub.HudRenderer.DrawCursorOverlay(framebuffer, mc.CampRestOpenCursorPos, mc.CampRestOpenCursorRegion);
 
         var startBanner = sim.ClockAndRest.FormatActiveRestBanner(isCountdown, sim.ClockAndRest.ActiveRestHours);
-        var fontA = renderHelper.MenuHost.Ui.FontA;
-
-        if (fontA != null && !string.IsNullOrEmpty(startBanner))
-            framebuffer.DrawTextCentered(fontA, startBanner, ClassicFramebuffer.Width / 2, 20, 0x3E);
+        runtime.Modal.RestState.ActiveRestBannerText = startBanner;
+        renderHelper.RenderHub.HudRenderer.DrawRestBanner(framebuffer, startBanner);
 
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;

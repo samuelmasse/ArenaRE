@@ -61,7 +61,8 @@ public class AppTitleMenuRenderer(AppMenuHost host)
             return;
         }
 
-        RenderMenuPixels(state, state.ShowLowDiskWarning, !fade.IsFading || fade.IsFadingOut);
+        var modernOwns = host.Overlay.IsModernUiOwningScreen;
+        RenderMenuPixels(state, !modernOwns && state.ShowLowDiskWarning, !modernOwns && (!fade.IsFading || fade.IsFadingOut));
         host.Presenter.Present(screen, fade);
     }
 

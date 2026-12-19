@@ -13,6 +13,78 @@ public class WorldCharCreationQuizController(
 {
     private const double QuizRollerPixelsPerSecond = 70.0;
 
+    /// <summary>Gets the number of rolled questions in the active quiz session.</summary>
+    public int QuestionCount => quizSession.ActiveQuestions.Count;
+
+    /// <summary>Gets the active quiz question, or <see langword="null"/> when out of range.</summary>
+    public QuizQuestion? CurrentQuestion =>
+        (uint)runtime.Quiz.QuestionIndex < (uint)quizSession.ActiveQuestions.Count
+            ? quizSession.ActiveQuestions[runtime.Quiz.QuestionIndex]
+            : null;
+
+    /// <summary>Starts a fresh 10-question class quiz immediately for the Modern UI wizard.</summary>
+    public void ModernStartQuiz()
+    {
+        if (!quizSession.HasFullQuiz)
+        {
+            runtime.Flow.Stage = CharCreationStage.SelectClass;
+            runtime.Flow.Overlay = CharCreationOverlayKind.None;
+            return;
+        }
+
+        quizSession.RollNewSession();
+        runtime.Quiz = default;
+        runtime.Flow.Stage = CharCreationStage.Quiz;
+        runtime.Flow.Overlay = CharCreationOverlayKind.None;
+    }
+
+    /// <summary>Applies quiz option <paramref name="optionIndex"/> (0..2) and advances immediately for Modern UI.</summary>
+    public void ModernPickOption(int optionIndex)
+    {
+        var q = CurrentQuestion;
+
+        if (!q.HasValue || (uint)optionIndex >= (uint)q.Value.Options.Count)
+            return;
+
+        var archetype = q.Value.Options[optionIndex].Archetype;
+        var c = runtime.Quiz.ArchetypeCounts;
+        runtime.Quiz.ArchetypeCounts = archetype == QuizArchetype.Warrior
+            ? new(c.X + 1, c.Y, c.Z)
+            : archetype == QuizArchetype.Mage
+                ? new(c.X, c.Y, c.Z + 1)
+                : new(c.X, c.Y + 1, c.Z);
+
+        var nextIndex = runtime.Quiz.QuestionIndex + 1;
+
+        if (nextIndex < WorldCharCreationQuizSession.QuestionsPerRun && nextIndex < quizSession.ActiveQuestions.Count)
+        {
+            runtime.Quiz.QuestionIndex = nextIndex;
+            runtime.Flow.Overlay = CharCreationOverlayKind.None;
+            return;
+        }
+
+        var final = runtime.Quiz.ArchetypeCounts;
+        runtime.Draft.Identity.ClassIndex = quizSession.ResolveClassId(final.X, final.Y, final.Z);
+        runtime.Flow.CameFromQuiz = true;
+        runtime.Flow.Overlay = CharCreationOverlayKind.QuizConfirmClass;
+    }
+
+    /// <summary>Accepts the quiz-resolved class or switches to manual class selection for Modern UI.</summary>
+    public void ModernConfirmClass(bool accept)
+    {
+        if (accept)
+        {
+            runtime.Flow.Stage = CharCreationStage.EnterName;
+            runtime.Flow.Overlay = CharCreationOverlayKind.None;
+            runtime.Edit.NameCaret = runtime.Draft.Identity.Name.Length;
+            return;
+        }
+
+        runtime.Flow.CameFromQuiz = false;
+        runtime.Flow.Stage = CharCreationStage.SelectClass;
+        runtime.Flow.Overlay = CharCreationOverlayKind.None;
+    }
+
     /// <summary>Updates the active quiz stage, intro prompt, figure movie, or final class confirmation.</summary>
     public void UpdateQuiz(double delta, bool clicked)
     {

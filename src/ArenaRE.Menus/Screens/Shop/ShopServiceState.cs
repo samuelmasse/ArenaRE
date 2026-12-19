@@ -26,6 +26,55 @@ public class ShopServiceState(
     /// <summary>Gets whether a 62-retrace pixel dissolve is currently active.</summary>
     public bool IsDissolving => menuHost.Dissolve.IsActive;
 
+    /// <summary>Gets whether the active shop overlay is a full-screen 2D screen (<c>SPELLMKR.IMG</c> or <c>BUYSPELL.IMG</c>).</summary>
+    public bool IsFullScreen2DOverlay =>
+        runtime.Data.Nav.ActiveOverlay is ShopOverlayKind.Spellmaker or ShopOverlayKind.SpellPreview;
+
+    /// <summary>Gets the active shop overlay kind for Modern UI coordination.</summary>
+    public ShopOverlayKind CurrentOverlay => runtime.Data.Nav.ActiveOverlay;
+
+    /// <summary>Gets the mutable shop runtime state.</summary>
+    public LevelShopRuntime Runtime => runtime;
+
+    /// <summary>Builds the current immutable <see cref="ShopRenderModel"/> snapshot for Modern UI.</summary>
+    public ShopRenderModel BuildModernRenderModel() => transitions.BuildModernRenderModel();
+
+    /// <summary>Selects a shop menu option by index from Modern UI.</summary>
+    public void ModernSelectMenuOption(int index) => modals.ModernSelectMenuOption(index);
+
+    /// <summary>Steps back from a shop submenu or leaves the building from Modern UI.</summary>
+    public void ModernBackFromMenu() => modals.ModernBackFromMenu();
+
+    /// <summary>Selects an item row from the active shop list from Modern UI.</summary>
+    public void ModernSelectListItem(int index) => modals.ModernSelectListItem(index);
+
+    /// <summary>Closes the active shop list back to the shop menu from Modern UI.</summary>
+    public void ModernCloseList() => modals.ModernCloseList();
+
+    /// <summary>Commits a Yes/No/Third modal choice from Modern UI.</summary>
+    public void ModernCommitYesNo(int choice) => modals.ModernCommitYesNo(choice);
+
+    /// <summary>Dismisses the active shop message box from Modern UI.</summary>
+    public void ModernDismissMessageBox() => modals.ModernDismissMessageBox();
+
+    /// <summary>Commits or cancels the active numeric input modal from Modern UI.</summary>
+    public void ModernResolveNumeric(bool commit) => modals.ModernResolveNumeric(commit);
+
+    /// <summary>Buys or backs out of the Mages Guild spell preview from Modern UI.</summary>
+    public void ModernResolveSpellPreview(bool buy) => modals.ModernResolveSpellPreview(buy);
+
+    /// <summary>Accepts the current merchant asking/offered price in Modern UI haggling.</summary>
+    public void ModernHaggleAccept() => haggleController.ModernAcceptCurrentPrice();
+
+    /// <summary>Submits a counter-offer amount in Modern UI haggling.</summary>
+    public void ModernHaggleOffer(uint amount) => haggleController.ModernSubmitOffer(amount);
+
+    /// <summary>Walks away from the active haggle session from Modern UI.</summary>
+    public void ModernHaggleWalkAway() => haggleController.ModernWalkAway();
+
+    /// <summary>Toggles repair gold vs repair days negotiation mode from Modern UI.</summary>
+    public void ModernHaggleToggleRepairDays() => haggleController.ModernToggleRepairDays();
+
     /// <summary>Configures which building service kind to present upon <see cref="Load"/>.</summary>
     public void Configure(ArenaShopKind kind) => runtime.Data.BuildingIdentity.ShopKind = kind;
 
@@ -47,6 +96,14 @@ public class ShopServiceState(
 
         if (transitions.StepTransitions(delta))
             return;
+
+        if (menuHost.Overlay.IsModernUiOwningScreen)
+        {
+            if (runtime.Data.Nav.ActiveOverlay == ShopOverlayKind.NumericInput)
+                ShopInputHelper.PollNumericDigits(menuHost.Keyboard, runtime.Data.InputBuffer, runtime.Submodals.Numeric.MaxDigits);
+
+            return;
+        }
 
         switch (runtime.Data.Nav.ActiveOverlay)
         {

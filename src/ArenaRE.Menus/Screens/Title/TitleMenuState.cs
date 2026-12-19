@@ -18,6 +18,22 @@ public class TitleMenuState(
     /// <summary>Gets the completed action after the exit fade finishes, or <see langword="null"/> while active.</summary>
     public MainMenuAction? CompletedAction => runtime.CompletedAction;
 
+    /// <summary>Gets whether the classic low-disk warning dialog is currently active.</summary>
+    public bool IsLowDiskWarningShown => runtime.Ui.ShowLowDiskWarning;
+
+    /// <summary>Gets the localized low-disk warning text when active.</summary>
+    public string LowDiskMessage => runtime.Ui.LowDiskMessage;
+
+    /// <summary>Executes a title menu action directly when driven by the Modern UI overlay.</summary>
+    public void ModernExecuteAction(MainMenuAction action)
+    {
+        if (!runtime.Buffers.Fade.IsFadingOut)
+            HandleAction(action);
+    }
+
+    /// <summary>Dismisses the low-disk warning modal immediately when driven by the Modern UI overlay.</summary>
+    public void ModernDismissLowDiskWarning() => runtime.Ui.ShowLowDiskWarning = false;
+
     /// <inheritdoc />
     public override void Load()
     {
@@ -58,7 +74,7 @@ public class TitleMenuState(
         if (fade.IsFadingOut)
             return;
 
-        if (host.IsOverlayCapturingInput)
+        if (host.IsOverlayCapturingInput || host.Overlay.IsModernUiOwningScreen)
             return;
 
         ref var ui = ref runtime.Ui;

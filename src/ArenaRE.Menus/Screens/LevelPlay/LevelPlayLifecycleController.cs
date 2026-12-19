@@ -12,6 +12,9 @@ public class LevelPlayLifecycleController(
     LevelPlayAudioController audioController,
     LevelPlayVisionReturnHandler visionReturn)
 {
+    /// <summary>Gets the active world session bound to this level.</summary>
+    public WorldSession Session => session;
+
     /// <summary>Initializes gameplay state, restores screen handoffs, wires callbacks, and starts entry fade.</summary>
     public void Load()
     {
@@ -24,6 +27,12 @@ public class LevelPlayLifecycleController(
         lf.SkipFadeInOnNextLoad = false;
         var resumeSlowFadeIn = lf.UseSlowFadeInOnNextLoad;
         lf.UseSlowFadeInOnNextLoad = false;
+
+        if (renderHelper.MenuHost.Overlay.IsModernUiOwningScreen && resumeSlowFadeIn)
+        {
+            skipFadeIn = true;
+            resumeSlowFadeIn = false;
+        }
 
         InitializePaletteAndClipBottom(skipFadeIn, resumeSlowFadeIn);
         WireRendererAndCombatCallbacks();
@@ -122,10 +131,15 @@ public class LevelPlayLifecycleController(
     private void WireRendererAndCombatCallbacks()
     {
         var r3d = renderHelper.RenderHub.Renderer3D;
+
+        if (sim.Grid.Meta.IsLoadedFromSave)
+            r3d.FloorAnimState = 0xFF;
+
         r3d.OnActivateFlatCreature = sim.Ai.ActivateFlatCreature;
         r3d.ResolveHumanoidOutfit = sim.Ai.TryGetHumanoidOutfitInfo;
         r3d.StepEffectFlatsOnDraw = true;
         r3d.DeferViewShakeToPresent = true;
+        r3d.DeferFogOverlayToPostPhysics = true;
         sim.Combat.DeferBloodSteppingToRenderer = true;
     }
 

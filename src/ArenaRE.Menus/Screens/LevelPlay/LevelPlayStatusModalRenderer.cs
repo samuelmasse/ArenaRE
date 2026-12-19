@@ -7,8 +7,8 @@ public class LevelPlayStatusModalRenderer(
     AppMenuHost menuHost,
     WorldSession session)
 {
-    /// <summary>Draws the status detail marble message box clipped above the classic HUD strip.</summary>
-    public void DrawStatusDetail()
+    /// <summary>Builds the formatted multi-line status summary text shared by Classic and Modern Status modals.</summary>
+    public string BuildStatusSummaryText()
     {
         var p = session.Player;
         var tables = content.Catalog.Tables;
@@ -41,8 +41,14 @@ public class LevelPlayStatusModalRenderer(
         if ((p.Status.StatusFlags & WorldPlayer.StatusFlagFortified) != 0)
             AppendFortifiedAttributeLines(lines, p, tables.Items.AttributeNames);
 
+        return string.Join('\n', lines);
+    }
+
+    /// <summary>Draws the status detail marble message box clipped above the classic HUD strip.</summary>
+    public void DrawStatusDetail()
+    {
         var ui = menuHost.Ui;
-        var body = string.Join('\r', lines) + '\r';
+        var body = BuildStatusSummaryText().Replace('\n', '\r') + '\r';
         var font = ui.ArenaFont ?? ui.TeenyFont;
         ui.DrawMessageBox(menuHost.Screen, ui.MarbleTiles, font, body, 0xFC, 5, true, true, 0, 0, 0, LevelClassicHudRenderer.HudTopY);
     }

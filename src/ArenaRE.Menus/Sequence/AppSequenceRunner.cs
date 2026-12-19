@@ -41,6 +41,30 @@ public class AppSequenceRunner(
         audio.PlayMusic(songName);
     }
 
+    /// <summary>Skips the current movie/slide step when driven by Modern UI controls.</summary>
+    public void ModernSkipCurrentStep()
+    {
+        if (exitFade.IsFadingOut || state.IsCompleted)
+            return;
+
+        player.SkipCurrentStep();
+
+        if (player.IsFinished)
+            Complete();
+    }
+
+    /// <summary>Cancels and fades out the active sequence when driven by Modern UI controls.</summary>
+    public void ModernCancelSequence()
+    {
+        if (exitFade.IsFadingOut || state.IsCompleted)
+            return;
+
+        if (state.StopMusicOnExit)
+            audio.StopMusic();
+
+        exitFade.StartFadeOut(Complete);
+    }
+
     /// <summary>Handles skip/cancel input and advances the active sequence by <paramref name="delta"/> seconds.</summary>
     public void Update(double delta)
     {

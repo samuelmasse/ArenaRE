@@ -69,7 +69,8 @@ public class LevelAutomapNoteController(
         runtime.Cursor.CaretTimer = 0.0;
     }
 
-    private void BeginExistingNoteEdit(AutomapRuntime runtime, int hitIndex)
+    /// <summary>Begins inline editing for an existing note at <paramref name="hitIndex"/>.</summary>
+    public void BeginExistingNoteEdit(AutomapRuntime runtime, int hitIndex)
     {
         var existing = runtime.Notes[hitIndex];
         var screenPt = ResolveNoteScreenPos(existing, runtime.Viewport.MapLeft, runtime.Viewport.MapTop);
@@ -168,7 +169,8 @@ public class LevelAutomapNoteController(
         }
     }
 
-    private void CommitNoteEdit(AutomapRuntime runtime)
+    /// <summary>Commits the active inline note edit and persists automap notes.</summary>
+    public void CommitNoteEdit(AutomapRuntime runtime)
     {
         ref var edit = ref runtime.NoteEdit;
         var trimmed = edit.DraftNote.TrimEnd();
@@ -190,7 +192,8 @@ public class LevelAutomapNoteController(
         persistence.Persist(runtime.Notes, runtime.Viewport.StorageKind, runtime.Viewport.AutomapKey);
     }
 
-    private static void CancelNoteEdit(AutomapRuntime runtime)
+    /// <summary>Cancels the active inline note edit without saving.</summary>
+    public static void CancelNoteEdit(AutomapRuntime runtime)
     {
         runtime.NoteEdit.EditingNote = false;
         runtime.NoteEdit.EditingIndex = -1;

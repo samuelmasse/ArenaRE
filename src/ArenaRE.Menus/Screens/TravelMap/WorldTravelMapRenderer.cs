@@ -68,24 +68,24 @@ public class WorldTravelMapRenderer(
             case TravelPhase.SearchInput:
                 RenderProvinceMap(true);
                 overlays.RenderSearchInputModal();
-                host.Ui.DrawCursor(host.Screen, drawCursorPos);
+                DrawCursorIf(true, drawCursorPos);
                 break;
             case TravelPhase.SearchList:
                 RenderProvinceMap(true);
                 overlays.RenderSearchListWindow();
-                host.Ui.DrawCursor(host.Screen, drawCursorPos);
+                DrawCursorIf(true, drawCursorPos);
                 break;
             case TravelPhase.UnwellConfirm:
                 RenderProvinceMap(true);
                 overlays.RenderUnwellConfirmMenu();
-                host.Ui.DrawCursor(host.Screen, drawCursorPos);
+                DrawCursorIf(true, drawCursorPos);
                 break;
             case TravelPhase.Traveling:
                 overlays.RenderTravelingFrame();
                 break;
             case TravelPhase.ArrivalNotice:
                 overlays.RenderArrivalNotice();
-                host.Ui.DrawCursor(host.Screen, drawCursorPos);
+                DrawCursorIf(true, drawCursorPos);
                 break;
             case TravelPhase.DungeonSplash:
                 overlays.RenderDungeonSplash();
@@ -96,7 +96,7 @@ public class WorldTravelMapRenderer(
 
     private void DrawCursorIf(bool visible, Vec2i cursorPos)
     {
-        if (visible)
+        if (visible && !host.Overlay.IsModernUiOwningScreen)
             host.Ui.DrawCursor(host.Screen, cursorPos);
     }
 

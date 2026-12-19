@@ -23,6 +23,28 @@ public class LevelPlayState(
     /// <summary>Gets the active modal overlay kind.</summary>
     public ActivePlayModal CurrentModal => runtime.Core.Selection.Modal;
 
+    /// <summary>Gets the active world session for read-only HUD and Modern UI screen binding.</summary>
+    public WorldSession Session => lifecycleController.Session;
+
+    /// <summary>Gets the live level simulation hub.</summary>
+    public LevelPlaySimulationHub Sim => sim;
+
+    /// <summary>Gets the live level play runtime state.</summary>
+    public LevelPlayRuntime Runtime => runtime;
+
+    /// <summary>Gets the level play render helper.</summary>
+    public LevelPlayRenderHelper RenderHelper => renderHelper;
+
+    /// <summary>Gets the level play modal dispatcher.</summary>
+    public LevelPlayModalDispatcher ModalDispatcher => modalDispatcher;
+
+    /// <summary>Queues a gameplay UI action (such as a Modern HUD dock click or radial wheel selection) for the next tick.</summary>
+    public void EnqueueModernUiAction(LevelUiAction action)
+    {
+        if (action != LevelUiAction.None)
+            runtime.Core.LatchedInput.PendingUiActionLatched = action;
+    }
+
     /// <summary>Gets the most recent level transition requested during this level session.</summary>
     public LevelTransitionRequest? LastRequestedTransition => runtime.Core.LoadFlags.LastRequestedTransition;
 

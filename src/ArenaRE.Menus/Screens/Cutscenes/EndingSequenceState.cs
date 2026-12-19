@@ -34,6 +34,17 @@ public class EndingSequenceState(
     /// <summary>Configures victory vs defeat sequence before entering this state.</summary>
     public void Configure(bool isVictory) => runtime.ConfiguredVictory = isVictory;
 
+    /// <summary>Advances the active ending slide or finishes the full-screen epilogue for Modern UI/gamepad controls.</summary>
+    public void ModernAdvanceOrFinish()
+    {
+        if (runtime.Buffers.Fade.IsFading || runtime.Buffers.Fade.IsFadingOut || runtime.Flags.WaitingExitPitTick)
+            return;
+
+        if (runtime.Subtitles.IsFullScreenOverlay)
+            FinishEnding();
+        else AdvanceSlide();
+    }
+
     /// <inheritdoc />
     public override void Load()
     {

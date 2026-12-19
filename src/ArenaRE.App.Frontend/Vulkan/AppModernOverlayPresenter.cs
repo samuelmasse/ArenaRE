@@ -65,7 +65,15 @@ public unsafe class AppModernOverlayPresenter(
     }
 
     /// <summary>Uploads <paramref name="overlayRgba"/> (320x200 RGBA8) and alpha-blends it over the active swapchain image.</summary>
-    public void CompositeOverlay(ReadOnlySpan<uint> overlayRgba, Vec4 wingTint, bool drawWidescreenWings)
+    public void CompositeOverlay(ReadOnlySpan<uint> overlayRgba, Vec4 wingTint, bool drawWidescreenWings) =>
+        CompositeOverlay(overlayRgba, wingTint, drawWidescreenWings, HudTopFraction);
+
+    /// <summary>Uploads <paramref name="overlayRgba"/> (320x200 RGBA8) and alpha-blends it with a custom bottom-panel split.</summary>
+    public void CompositeOverlay(
+        ReadOnlySpan<uint> overlayRgba,
+        Vec4 wingTint,
+        bool drawWidescreenWings,
+        float hudTopFraction)
     {
         if (frameContext == null || !frameContext.IsFrameActive)
             return;
@@ -79,7 +87,7 @@ public unsafe class AppModernOverlayPresenter(
 
         var cmd = frameContext.CommandBuffer;
         UploadOverlayImage(cmd, stagingBuffers[slot].Buffer);
-        RecordCompositePass(cmd, wingTint, drawWidescreenWings);
+        RecordCompositePass(cmd, wingTint, drawWidescreenWings, hudTopFraction);
     }
 
     private void UploadOverlayImage(VkCommandBuffer cmd, VkBuffer staging)
@@ -96,7 +104,7 @@ public unsafe class AppModernOverlayPresenter(
         state.Layout = VkImageLayout.ShaderReadOnlyOptimal;
     }
 
-    private void RecordCompositePass(VkCommandBuffer cmd, Vec4 wingTint, bool drawWidescreenWings)
+    private void RecordCompositePass(VkCommandBuffer cmd, Vec4 wingTint, bool drawWidescreenWings, float hudTopFraction)
     {
         frameContext.EnsureColorAttachmentLayout();
         var extent = frameContext.Extent;
@@ -127,7 +135,7 @@ public unsafe class AppModernOverlayPresenter(
         {
             DestRect = ComputeDestRect(extent),
             OverlaySize = (OverlayWidth, OverlayHeight),
-            HudTopFrac = HudTopFraction,
+            HudTopFrac = hudTopFraction,
             Flags = drawWidescreenWings ? 1u : 0u,
             WingTint = wingTint,
         };

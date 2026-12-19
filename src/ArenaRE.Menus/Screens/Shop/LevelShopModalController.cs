@@ -14,6 +14,89 @@ public class LevelShopModalController(
     /// <summary>Polls the active Mages Guild standard spell preview screen.</summary>
     public void UpdateSpellPreviewOverlay() => trade.UpdateSpellPreviewOverlay();
 
+    /// <summary>Executes menu option <paramref name="index"/> immediately for Modern UI.</summary>
+    public void ModernSelectMenuOption(int index)
+    {
+        var (_, options) = menuListBuilder.BuildCurrentMenu();
+
+        if ((uint)index >= (uint)options.Count)
+            return;
+
+        menuHost.Dissolve.Cancel();
+        ExecuteMenuAction(ShopContextSeedRules.StripColorCodes(options[index]));
+    }
+
+    /// <summary>Steps back from a submenu or exits the shop to the level for Modern UI.</summary>
+    public void ModernBackFromMenu()
+    {
+        menuHost.Dissolve.Cancel();
+
+        if (runtime.Data.Nav.ActiveMenuPage != ShopMenuPage.Root)
+            runtime.Data.Nav.ActiveMenuPage = ShopMenuPage.Root;
+        else transitions.ExitShopToLevel();
+    }
+
+    /// <summary>Activates list row <paramref name="index"/> immediately for Modern UI.</summary>
+    public void ModernSelectListItem(int index)
+    {
+        var (_, _, items) = menuListBuilder.BuildActiveListData();
+
+        if ((uint)index >= (uint)items.Count)
+            return;
+
+        if (!trade.TryExecuteListSelection(runtime.Data.Nav.ActiveListPurpose, index))
+            civic.ExecuteListSelection(runtime.Data.Nav.ActiveListPurpose, index);
+    }
+
+    /// <summary>Closes the active list overlay back to the shop menu for Modern UI.</summary>
+    public void ModernCloseList()
+    {
+        ref var nav = ref runtime.Data.Nav;
+
+        if (nav.ActiveListPurpose is ShopListPurpose.GuildBuySpells
+            or ShopListPurpose.GuildBuyPotions
+            or ShopListPurpose.GuildBuyMagicItems)
+        {
+            nav.ActiveMenuPage = ShopMenuPage.Root;
+        }
+
+        nav.ActiveOverlay = ShopOverlayKind.None;
+    }
+
+    /// <summary>Commits Yes (0), No (1), or optional third option (2) for Modern UI.</summary>
+    public void ModernCommitYesNo(int choice)
+    {
+        ref readonly var yn = ref runtime.Submodals.YesNo;
+        runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.None;
+
+        if (!trade.TryCommitYesNoChoice(yn.Purpose, yn.PayloadIndex, choice))
+            civic.CommitYesNoChoice(yn.Purpose, yn.PayloadIndex, choice);
+    }
+
+    /// <summary>Dismisses the active shop message box immediately for Modern UI.</summary>
+    public void ModernDismissMessageBox()
+    {
+        menuHost.Dissolve.Cancel();
+        runtime.Submodals.MessageBox.Text = string.Empty;
+        runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.None;
+    }
+
+    /// <summary>Commits or cancels the active numeric input prompt for Modern UI.</summary>
+    public void ModernResolveNumeric(bool commit)
+    {
+        if (commit)
+            CommitNumericInput();
+        else runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.None;
+    }
+
+    /// <summary>Buys or backs out of the Mages Guild spell preview for Modern UI.</summary>
+    public void ModernResolveSpellPreview(bool buy)
+    {
+        if (buy)
+            trade.ModernSpellPreviewBuy();
+        else trade.ModernSpellPreviewBack();
+    }
+
     /// <summary>Polls the stacked building service menu overlay.</summary>
     public void UpdateMenuOverlay()
     {

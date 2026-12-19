@@ -27,6 +27,12 @@ public class LevelCharSheetRenderer(
             return;
         }
 
+        if (host.Overlay.IsModernUiOwningScreen)
+        {
+            DrawPaperdoll(screen, showArmorNumbers: true);
+            return;
+        }
+
         DrawPaperdoll(screen, ctx.Page.Page == 1);
 
         if (ctx.Page.Page == 0)

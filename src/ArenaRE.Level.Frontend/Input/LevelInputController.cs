@@ -69,6 +69,9 @@ public class LevelInputController(
     /// <summary>Restores the active viewport cursor region after a blocking in-frame modal closes.</summary>
     public void RestoreCursorRegion(int region) => pointer.ActiveCursorRegion = region;
 
+    /// <summary>Overrides the classic viewport inspect coordinate (used by Modern center-crosshair inspect).</summary>
+    public void SetInspectCursor(Vec2i pos) => pointer.LastInspectCursor = pos;
+
     /// <summary>Resets transient mouse drag and button latch state when opening a modal or leaving the level.</summary>
     public void ResetTransientState()
     {

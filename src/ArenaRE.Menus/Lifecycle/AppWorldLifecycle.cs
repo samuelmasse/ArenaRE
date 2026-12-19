@@ -42,14 +42,21 @@ public class AppWorldLifecycle(
         mount.OpenAppState<LoadSaveState>(screen => screen.Configure(LoadSaveMode.Load, returnToTitle));
 
     /// <summary>Opens the Save Game screen wired to snapshot the active level and return to it.</summary>
-    public virtual void OpenSaveScreen(Func<int, string, bool> saveAction, Action returnAction)
+    public virtual void OpenSaveScreen(Func<int, string, bool> saveAction, Action returnAction) =>
+        OpenLoadSaveScreen(LoadSaveMode.Save, saveAction, returnAction);
+
+    /// <summary>Opens the Load/Save screen in <paramref name="initialMode"/> with live saving enabled.</summary>
+    public virtual void OpenLoadSaveScreen(
+        LoadSaveMode initialMode,
+        Func<int, string, bool> saveAction,
+        Action returnAction)
     {
         if (!mount.HasActiveWorld)
             return;
 
         mount.OpenAppState<LoadSaveState>(screen =>
         {
-            screen.Configure(LoadSaveMode.Save, false);
+            screen.Configure(initialMode, false);
             screen.ConfigureSaveAction(saveAction, returnAction);
         });
     }

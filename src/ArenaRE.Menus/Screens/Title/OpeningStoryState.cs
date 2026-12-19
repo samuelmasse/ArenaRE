@@ -14,6 +14,12 @@ public class OpeningStoryState(
     /// <summary>Gets whether the opening story (including fade-out) has completed.</summary>
     public bool IsCompleted => runner.IsCompleted;
 
+    /// <summary>Advances past the active opening story slide or movie for Modern UI/gamepad controls.</summary>
+    public void ModernSkipStep() => runner.ModernSkipCurrentStep();
+
+    /// <summary>Cancels the opening story sequence into Character Creation for Modern UI/gamepad controls.</summary>
+    public void ModernCancel() => runner.ModernCancelSequence();
+
     /// <inheritdoc />
     public override void Load()
     {

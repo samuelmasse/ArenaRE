@@ -27,6 +27,59 @@ public class WorldTravelMapController(
     public void SelectProvinceDestinationByIndex(int locationIndex) =>
         destinations.SelectProvinceDestinationByIndex(locationIndex);
 
+    /// <summary>Opens province map <paramref name="provinceIndex"/> from Modern UI.</summary>
+    public void OpenProvince(int provinceIndex) => transitions.OpenProvinceMap(provinceIndex, GetProvinceData);
+
+    /// <summary>Executes overland travel to the chosen destination from Modern UI.</summary>
+    public void ExecuteSelectedTravel() => destinations.TryExecuteSelectedTravel();
+
+    /// <summary>Confirms or dismisses the active travel modal phase from Modern UI.</summary>
+    public void ConfirmActivePhase()
+    {
+        switch (runtime.View.Phase)
+        {
+            case TravelPhase.RefusalNotice:
+                if (runtime.Modal.NoticeReturnsToLevel)
+                    transitions.ReturnToCurrentLevel();
+                else runtime.View.Phase = runtime.View.SelectedProvince < 0 ? TravelPhase.WorldMap : TravelPhase.ProvinceMap;
+                break;
+            case TravelPhase.JourneySummary:
+                transitions.StartJourneySummaryDismiss();
+                break;
+            case TravelPhase.UnwellConfirm:
+                destinations.StartTravelSequence();
+                break;
+            case TravelPhase.ArrivalNotice:
+                transitions.EnterDestinationLevel();
+                break;
+            case TravelPhase.DungeonSplash:
+                transitions.ExitDungeonSplashToLevel();
+                break;
+        }
+    }
+
+    /// <summary>Cancels or backs out of the active travel phase from Modern UI.</summary>
+    public void CancelActivePhase()
+    {
+        switch (runtime.View.Phase)
+        {
+            case TravelPhase.WorldMap:
+                transitions.ReturnToCurrentLevel();
+                break;
+            case TravelPhase.ProvinceMap:
+                transitions.CloseProvinceMap();
+                break;
+            case TravelPhase.SearchInput:
+            case TravelPhase.SearchList:
+            case TravelPhase.UnwellConfirm:
+                runtime.View.Phase = TravelPhase.ProvinceMap;
+                break;
+            default:
+                ConfirmActivePhase();
+                break;
+        }
+    }
+
     /// <summary>Handles dismissing a guard refusal or already-here modal notice.</summary>
     public void UpdateNoticeModal(bool clicked)
     {

@@ -1,6 +1,6 @@
 namespace ArenaRE;
 
-/// <summary>Coordinates perf telemetry, input contexts, global hotkeys, and the F10 Display Settings modal.</summary>
+/// <summary>Coordinates perf telemetry, Classic/Modern input contexts, global hotkeys, and the F10 Display Settings modal.</summary>
 [App]
 public class AppOverlayScript(
     RootState rootState,
@@ -9,10 +9,12 @@ public class AppOverlayScript(
     RootScripts scripts,
     AppAudio audio,
     AppControls controls,
+    AppModernControls modernControls,
     AppRenderSettings renderSettings,
     AppOverlayInput overlayInput,
     AppPerfSection perfSection,
-    AppDisplaySettingsController displaySettings) : Script
+    AppDisplaySettingsController displaySettings,
+    AppModernUiHost modernUi) : Script
 {
     private ContextLeases leases;
 
@@ -35,6 +37,7 @@ public class AppOverlayScript(
     /// <inheritdoc />
     public override void Unload()
     {
+        modernUi.Unload();
         displaySettings.Close();
         perf.RemoveSection(perfSection);
         leases.DisposeAll();
@@ -52,14 +55,19 @@ public class AppOverlayScript(
         if (canUseHotkeys && controls.ToggleRenderer.WasPressed)
             renderSettings.ToggleRenderMode();
 
-        if (canUseHotkeys && !isActive3DGameplay && controls.ToggleMusicBackend.WasPressed)
+        if (canUseHotkeys && controls.ToggleUiMode.WasPressed)
+            renderSettings.ToggleUiMode();
+
+        if (canUseHotkeys && (!isActive3DGameplay || renderSettings.IsModernUiActive) && controls.ToggleMusicBackend.WasPressed)
             audio.ToggleMusicBackend();
 
         if (canUseHotkeys
             && controls.ToggleDisplaySettings.WasPressed
             && (displaySettings.IsOpen || CanOpenDisplaySettings(current)))
         {
-            displaySettings.Toggle();
+            if (renderSettings.IsModernUiActive && !displaySettings.IsOpen)
+                modernUi.ToggleDisplayAudioOverlay();
+            else displaySettings.Toggle();
         }
         else displaySettings.Update();
 
@@ -68,6 +76,7 @@ public class AppOverlayScript(
             perf.IsCapturingInput || displaySettings.IsOpen,
             ui.Mouse.Hovered != default,
             displaySettings.IsOpen);
+        modernUi.Update(delta);
     }
 
     /// <inheritdoc />
@@ -79,15 +88,20 @@ public class AppOverlayScript(
         var isTextEntry = current is ITextEntryScreen textScreen && textScreen.IsTextEntryActive;
         var suppressShortcuts = isTextEntry || displaySettings.IsEditing;
         var modalOpen = displaySettings.IsOpen;
-        var gameplayActive = !modalOpen && IsActive3DGameplay(current);
-        var automapActive = !modalOpen && current is AutomapState;
-        var menuActive = !modalOpen && !gameplayActive && !automapActive;
+        var isModern = renderSettings.IsModernUiActive;
+        var modernModal = isModern && modernUi.IsModalCapturingInput;
+        var gameplayActive = !modalOpen && !modernModal && IsActive3DGameplay(current);
+        var automapActive = !modalOpen && !modernModal && current is AutomapState;
+        var menuActive = !modalOpen && (modernModal || (!gameplayActive && !automapActive));
 
         SyncLease(ref leases.TextEntry, controls.Actions.TextEntryContext, suppressShortcuts);
         SyncLease(ref leases.OverlayModal, controls.OverlayModalContext, modalOpen);
-        SyncLease(ref leases.Gameplay, controls.GameplayContext, gameplayActive);
-        SyncLease(ref leases.Automap, controls.AutomapContext, automapActive);
-        SyncLease(ref leases.Menu, controls.MenuContext, menuActive);
+        SyncLease(ref leases.Gameplay, controls.GameplayContext, !isModern && gameplayActive);
+        SyncLease(ref leases.Automap, controls.AutomapContext, !isModern && automapActive);
+        SyncLease(ref leases.Menu, controls.MenuContext, (!isModern || !modernUi.IsOwningScreen) && menuActive);
+        SyncLease(ref leases.ModernGameplay, modernControls.GameplayContext, isModern && gameplayActive);
+        SyncLease(ref leases.ModernAutomap, modernControls.AutomapContext, isModern && automapActive);
+        SyncLease(ref leases.ModernMenu, modernControls.MenuContext, isModern && (menuActive || automapActive));
     }
 
     private static bool IsActive3DGameplay(State state) =>
@@ -114,6 +128,9 @@ public class AppOverlayScript(
         public InputContextLease Gameplay;
         public InputContextLease Automap;
         public InputContextLease Menu;
+        public InputContextLease ModernGameplay;
+        public InputContextLease ModernAutomap;
+        public InputContextLease ModernMenu;
 
         public void DisposeAll()
         {
@@ -122,6 +139,9 @@ public class AppOverlayScript(
             Gameplay.Dispose();
             Automap.Dispose();
             Menu.Dispose();
+            ModernGameplay.Dispose();
+            ModernAutomap.Dispose();
+            ModernMenu.Dispose();
         }
     }
 }

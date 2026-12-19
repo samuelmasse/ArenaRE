@@ -7,7 +7,8 @@ public class LevelNpcTalkRenderer(
     AppMenuHost host,
     LevelClassic3DRenderer renderer3D,
     LevelNpcDialogueService dialogue,
-    LevelNpcTalkRuntime runtime)
+    LevelNpcTalkRuntime runtime,
+    LevelModernRenderer? modernRenderer)
 {
     private const byte DefaultTalkTextColor = 0x60;
 
@@ -48,15 +49,30 @@ public class LevelNpcTalkRenderer(
     /// <summary>Renders and presents either the in-flight pixel dissolve or the live dialogue menu/reply screen.</summary>
     public void RenderFrame()
     {
-        if (host.Dissolve.IsActive)
+        var useModern = host.RenderSettings.IsModern && modernRenderer is { CanRender: true };
+
+        if (useModern && host.Overlay.IsModernUiOwningScreen)
         {
-            host.Dissolve.ApplyTo(host.Screen);
-            host.Presenter.Present(host.Screen);
+            modernRenderer!.RenderModernUiScene(host.Screen.PaletteRgba8, renderer3D.DetailRings, 1f, false, false, false);
             return;
         }
 
-        RenderCurrentModeToFramebuffer(null);
-        host.Presenter.Present(host.Screen);
+        if (host.Dissolve.IsActive)
+        {
+            host.Dissolve.ApplyTo(host.Screen);
+
+            if (useModern)
+                PresentModernSubscreen(drawCursor: false, isDissolving: true);
+            else host.Presenter.Present(host.Screen);
+
+            return;
+        }
+
+        var drawCursor = RenderCurrentModeToFramebuffer(useModern ? false : null);
+
+        if (useModern)
+            PresentModernSubscreen(drawCursor, isDissolving: false);
+        else host.Presenter.Present(host.Screen);
     }
 
     /// <summary>Dissolves the current dialogue UI out to the frozen 3D backdrop, then invokes <paramref name="onComplete"/>.</summary>
@@ -64,8 +80,9 @@ public class LevelNpcTalkRenderer(
     {
         RenderCurrentModeToFramebuffer(keepCursor);
         host.Screen.Pixels.CopyTo(buffers.DissolveFrom);
+        buffers.Backdrop.AsSpan().CopyTo(buffers.DissolveTo);
         runtime.PendingAfterDissolve = onComplete;
-        host.Dissolve.Start(buffers.DissolveFrom, buffers.Backdrop);
+        host.Dissolve.Start(buffers.DissolveFrom, buffers.DissolveTo);
         host.Dissolve.ApplyTo(host.Screen);
     }
 
@@ -89,13 +106,39 @@ public class LevelNpcTalkRenderer(
         host.Dissolve.ApplyTo(host.Screen);
     }
 
+    /// <summary>Returns the unpacked <c>ASK ABOUT ?</c> stacked menu title.</summary>
+    public string GetMainMenuTitle() => Menus.TalkMenuTitle;
+
+    /// <summary>Returns the unpacked <c>Rumor Type</c> stacked menu title.</summary>
+    public string GetRumorMenuTitle() => Menus.RumorMenuTitle;
+
     /// <summary>Returns the unpacked 4-item <c>ASK ABOUT ?</c> stacked menu labels.</summary>
     public string[] GetMainMenuOptions() => Menus.TalkMenuEntries;
 
     /// <summary>Returns the unpacked 2-item <c>Rumor Type</c> stacked menu labels.</summary>
     public string[] GetRumorMenuOptions() => Menus.RumorMenuEntries;
 
-    private void RenderCurrentModeToFramebuffer(bool? drawCursorOverride)
+    private void PresentModernSubscreen(bool drawCursor, bool isDissolving)
+    {
+        var input = new ModernSubscreenOverlayInput(
+            host.Screen,
+            runtime.Menu.CursorPos,
+            LevelClassicHudRenderer.HudTopY,
+            drawCursor,
+            HasForegroundDiff: true,
+            IsDissolving: isDissolving,
+            BlankViewport: false);
+        modernRenderer!.RenderSubscreenFrame(
+            in input,
+            buffers.Backdrop,
+            buffers.DissolveFrom,
+            buffers.DissolveTo,
+            host.Dissolve.RevealMask,
+            host.Screen.PaletteRgba8,
+            renderer3D.DetailRings);
+    }
+
+    private bool RenderCurrentModeToFramebuffer(bool? drawCursorOverride)
     {
         if (buffers.HasBackdrop)
             buffers.Backdrop.AsSpan().CopyTo(host.Screen.Pixels);
@@ -111,6 +154,8 @@ public class LevelNpcTalkRenderer(
 
         if (drawCursorOverride ?? drawCursor)
             host.Ui.DrawCursor(host.Screen, runtime.Menu.CursorPos);
+
+        return drawCursor;
     }
 
     private bool RenderActiveModeOverlay()

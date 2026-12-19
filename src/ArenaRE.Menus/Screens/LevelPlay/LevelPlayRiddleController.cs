@@ -10,6 +10,16 @@ public class LevelPlayRiddleController(
     LevelPlayAudioController audioController,
     LevelPlayPostTickController postTick)
 {
+    /// <summary>Submits the active riddle answer immediately from Modern UI.</summary>
+    public void ModernSubmit()
+    {
+        if (runtime.Modal.ModalCursor.ActiveRiddle.HasValue)
+            SubmitRiddleAnswer(ref runtime.Modal.ModalCursor, runtime.ModalBuffers.RiddleEdit);
+    }
+
+    /// <summary>Cancels the active riddle prompt immediately from Modern UI.</summary>
+    public void ModernCancel() => CancelRiddle(ref runtime.Modal.ModalCursor, runtime.ModalBuffers.RiddleEdit);
+
     /// <summary>Drains queued level sound effects during modal updates.</summary>
     public void DrainLevelSounds() => audioController.DrainLevelSounds();
 

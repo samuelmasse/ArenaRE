@@ -37,15 +37,33 @@ public class LevelPlayModernPresenter(
 
         var fade = bufs.Fade;
         var palette = fade.ResolvePaletteRgba8(framebuffer);
-        var blankViewport = !isModalOpen && !isDissolving
-            && (fade.IsBlackHold || (fade.IsFadingOut && IsViewportBlanked(bufs.WorldHudNoCursorPixels)));
+        var useMessageBoxBuffers = isDissolving || modal == ActivePlayModal.MessageBox;
+        var useBackdropBuffer = useMessageBoxBuffers || modal == ActivePlayModal.RiddlePrompt;
+        ReadOnlySpan<byte> modalSource = useMessageBoxBuffers ? runtime.ModalBuffers.ModalBoxPixels : framebuffer.Pixels;
+        ReadOnlySpan<byte> preModalWorld = useBackdropBuffer ? bufs.ModalBackdropPixels : bufs.WorldHudNoCursorPixels;
+        var blankViewport = (isModalOpen || isDissolving)
+            ? IsViewportBlanked(preModalWorld)
+            : (fade.IsBlackHold || (fade.IsFadingOut && IsViewportBlanked(bufs.WorldHudNoCursorPixels)));
         var overlayInput = BuildOverlayInput(framebuffer, fade, modal, isModalOpen, isFullModal, isDissolving, blankViewport);
         var interpAlpha = isModalOpen || isDissolving || fade.IsFading || fade.IsFadingOut
             ? 0f
             : Math.Clamp((float)(runtime.Core.Timing.FrameAccumulatorSeconds / LevelSimulation.SecondsPerGameFrame), 0f, 1f);
-        var useMessageBoxBuffers = isDissolving || modal == ActivePlayModal.MessageBox;
-        ReadOnlySpan<byte> modalSource = useMessageBoxBuffers ? runtime.ModalBuffers.ModalBoxPixels : framebuffer.Pixels;
-        ReadOnlySpan<byte> preModalWorld = useMessageBoxBuffers ? bufs.ModalBackdropPixels : bufs.WorldHudNoCursorPixels;
+
+        if (menuHost.Overlay.IsModernUiOwningScreen)
+        {
+            var isRestingOrBlank = blankViewport || sim.ClockAndRest.IsResting;
+            var drawLive = !fade.IsFadingOut && !fade.IsBlackHold && !isRestingOrBlank;
+            var drawWeapon = !isModalOpen && !isDissolving && ShouldDrawFirstPersonOverlay(isRestingOrBlank);
+            modern.RenderModernUiScene(
+                palette,
+                render.Renderer3D.DetailRings,
+                interpAlpha,
+                blankViewport,
+                drawLive,
+                drawWeapon);
+            return true;
+        }
+
         modern.RenderFrame(
             in overlayInput,
             modalSource,
@@ -74,23 +92,35 @@ public class LevelPlayModernPresenter(
                 or ActivePlayModal.RiddlePrompt;
         var effectiveDrawCursor = isModalOpen || isDissolving ? (!isFullModal && !hideModalCursor) : drawCursor;
         var effectiveCursorPos = isModalOpen ? render.Input.CursorPosition : cursorPos;
+        var restBannerText = sim.ClockAndRest.IsResting || isDissolving || modal == ActivePlayModal.MessageBox
+            ? runtime.Modal.RestState.ActiveRestBannerText
+            : null;
+        var isRestingOrBlank = blankViewport || sim.ClockAndRest.IsResting || restBannerText != null;
         return new(
             framebuffer,
             effectiveCursorPos,
             isModalOpen ? -1 : cursorRegion,
-            DrawLiveOverlays: !fade.IsFadingOut && !fade.IsBlackHold,
-            DrawWeapon: sim.Motor.IsWeaponDrawn,
+            DrawLiveOverlays: !fade.IsFadingOut && !fade.IsBlackHold && !isRestingOrBlank,
+            DrawWeapon: ShouldDrawFirstPersonOverlay(isRestingOrBlank),
             DrawCursor: effectiveDrawCursor,
             IsModalOpen: isModalOpen,
             IsFullViewportModal: isFullModal,
             IsDissolving: isDissolving,
             IsDissolvingOut: runtime.Modal.DissolveFlags.ModalDissolvingOut,
             BlankViewport: blankViewport,
-            PrePhysicsTile: null);
+            PrePhysicsTile: null,
+            RestBannerText: restBannerText);
     }
 
-    private static bool IsViewportBlanked(byte[] pixels) =>
-        pixels.AsSpan(0, LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width).IndexOfAnyExcept((byte)0) < 0;
+    private bool ShouldDrawFirstPersonOverlay(bool isRestingOrBlank) =>
+        !isRestingOrBlank
+        && (sim.Motor.IsWeaponDrawn
+            || sim.Motor.IsInBoat
+            || render.HudRenderer.SpellCastAnimTicks > 0
+            || (render.HudRenderer.ExplicitDosWeaponFrame ?? -1) >= LevelClassicHudRenderer.WeaponFrameDrawStart);
+
+    private static bool IsViewportBlanked(ReadOnlySpan<byte> pixels) =>
+        pixels[..(LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width)].IndexOfAnyExcept((byte)0) < 0;
 
     private (bool Visible, Vec2i Pos, int Region) ResolveModernCursor(ClassicPaletteFade fade)
     {

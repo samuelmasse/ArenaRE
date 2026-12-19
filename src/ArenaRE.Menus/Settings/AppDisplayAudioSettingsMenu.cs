@@ -38,6 +38,28 @@ public class AppDisplayAudioSettingsMenu(RootBlendUi bl, AppStyle s, AppDisplayS
                     .TooltipV("Classic Software 3D\nAuthentic 320x200 4:3 CD-ROM v1.07 software raycaster.");
             }
 
+            Node(section, out var uiRow)
+                .Mutate(s.SettingRow);
+            {
+                Node(uiRow)
+                    .Mutate(s.SettingLabel)
+                    .TextV("UI Mode")
+                    .TooltipV("UI Mode (F6)\nToggle between Modern 16:9 retro-textured UI and Classic 320x200 UI (Modern Renderer only).");
+
+                Node(uiRow)
+                    .Mutate(n => s.TogglePill(n, () => actions.IsModernUi))
+                    .TextV("Modern (F6)")
+                    .IsInputDisabledF(() => !actions.IsModernRenderer)
+                    .OnClickF(() => actions.SetUiMode(ArenaUiMode.Modern))
+                    .TooltipV("Modern Retro UI\nFull-height 16:9 viewport, native OS cursor, reorganized HUD, and KBM + Controller menus.");
+
+                Node(uiRow)
+                    .Mutate(n => s.TogglePill(n, () => !actions.IsModernUi))
+                    .TextV("Classic (F6)")
+                    .OnClickF(() => actions.SetUiMode(ArenaUiMode.Classic))
+                    .TooltipV("Classic 320x200 UI\nOriginal bottom HUD bar, pixel cursor, and authentic 4:3 screens.");
+            }
+
             Node(section, out var scaleRow)
                 .Mutate(s.SettingRow);
             {
@@ -108,7 +130,7 @@ public class AppDisplayAudioSettingsMenu(RootBlendUi bl, AppStyle s, AppDisplayS
                 Node(synthRow)
                     .Mutate(s.SettingLabel)
                     .TextV("Music Synth")
-                    .TooltipV("Music Synthesizer (F6)\nSwitch live between native General MIDI and YM3812 OPL2 FM synthesis.");
+                    .TooltipV("Music Synthesizer (F7)\nSwitch live between native General MIDI and YM3812 OPL2 FM synthesis.");
 
                 Node(synthRow)
                     .Mutate(n => s.TogglePill(n, () => actions.IsGeneralMidi))

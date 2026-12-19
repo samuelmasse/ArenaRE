@@ -17,8 +17,8 @@ public class LevelAutomapRenderer(
     private const int TitleMainY = 0x0017;
     private const double CaretBlinkPeriodSeconds = 0.44;
 
-    /// <summary>Renders the full automap screen and presents it through <paramref name="runtime"/>'s active fade.</summary>
-    public void Render(AutomapRuntime runtime)
+    /// <summary>Draws the automap backdrop, map cells, and notes directly into the classic framebuffer without presenting.</summary>
+    public void DrawToFramebuffer(AutomapRuntime runtime)
     {
         var screen = host.Screen;
         var bgName = content.IsLoaded
@@ -40,7 +40,7 @@ public class LevelAutomapRenderer(
         DrawAutomapPasses(screen, in runtime.Viewport);
         DrawAutomapNotesAndEditor(screen, runtime);
 
-        if (!runtime.Fade.IsFadingIn)
+        if (!runtime.Fade.IsFadingIn && !host.Overlay.IsModernUiOwningScreen)
         {
             var drawCursor = runtime.Fade.IsFadingOut
                 ? runtime.Cursor.FadeOutCursorPos
@@ -51,8 +51,13 @@ public class LevelAutomapRenderer(
 
             DrawPointerCursor(screen, drawCursor);
         }
+    }
 
-        host.Presenter.Present(screen, runtime.Fade);
+    /// <summary>Renders the full automap screen and presents it through <paramref name="runtime"/>'s active fade.</summary>
+    public void Render(AutomapRuntime runtime)
+    {
+        DrawToFramebuffer(runtime);
+        host.Presenter.Present(host.Screen, runtime.Fade);
     }
 
     private void DrawAutomapTitle(ClassicFramebuffer screen)

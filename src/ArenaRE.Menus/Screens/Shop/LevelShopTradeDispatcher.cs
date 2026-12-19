@@ -12,6 +12,12 @@ public class LevelShopTradeDispatcher(
     /// <summary>Polls the active Mages Guild standard spell preview screen.</summary>
     public void UpdateSpellPreviewOverlay() => spellPreview.UpdateSpellPreviewOverlay();
 
+    /// <summary>Buys the currently previewed guild spell for Modern UI.</summary>
+    public void ModernSpellPreviewBuy() => spellPreview.ModernBuyPreviewedSpell();
+
+    /// <summary>Returns from the guild spell preview back to the spell list for Modern UI.</summary>
+    public void ModernSpellPreviewBack() => spellPreview.ModernBackToList();
+
     /// <summary>Executes an Equipment Store menu label.</summary>
     public void ExecuteStoreMenuAction(string label) => store.ExecuteMenuAction(label);
 

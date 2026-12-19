@@ -74,6 +74,14 @@ public class LevelPlayPalaceController(
         ShowMainQuestAudiencePage();
     }
 
+    /// <summary>Resolves the active Palace main-quest Yes/No audience prompt directly from Modern UI.</summary>
+    public void ModernResolveMainQuestPrompt(bool accepted)
+    {
+        menuHost.Dissolve.Cancel();
+        runtime.Core.Selection.Modal = ActivePlayModal.None;
+        ResolveMainQuestPromptDecision(accepted);
+    }
+
     /// <summary>Polls Yes/No input on the final stacked main-quest audience prompt.</summary>
     public void UpdateMainQuestPromptModal()
     {

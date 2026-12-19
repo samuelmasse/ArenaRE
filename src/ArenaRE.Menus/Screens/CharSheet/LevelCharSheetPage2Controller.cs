@@ -11,6 +11,51 @@ public class LevelCharSheetPage2Controller(
     /// <summary>Rebuilds the quest and Staff of Chaos lines for <paramref name="runtime"/>.</summary>
     public void RebuildQuestLines(CharSheetRuntime runtime) => actions.RebuildQuestLines(runtime.QuestLines);
 
+    /// <summary>Builds the Quest &amp; Staff of Chaos summary text.</summary>
+    public string BuildQuestProgressText() => actions.BuildQuestStaffProgressText();
+
+    /// <summary>Activates (equips/selects) row <paramref name="row"/> for Modern UI.</summary>
+    public void ModernActivateRow(CharSheetRuntime runtime, bool showSpells, int row)
+    {
+        runtime.Page.ShowSpells = showSpells;
+        runtime.Page.SelectedRow = row;
+        ApplyFeedback(runtime, actions.ActivateRow(showSpells, row));
+    }
+
+    /// <summary>Uses inventory item <paramref name="row"/> for Modern UI.</summary>
+    public void ModernUseRow(CharSheetRuntime runtime, int row, Action<int> onOghmaBonus)
+    {
+        runtime.Page.ShowSpells = false;
+        runtime.Page.SelectedRow = row;
+        HandleUseSelectedItem(runtime, onOghmaBonus);
+    }
+
+    /// <summary>Requests floor drop for inventory item <paramref name="row"/> for Modern UI.</summary>
+    public void ModernRequestDropRow(CharSheetRuntime runtime, int row)
+    {
+        runtime.Page.ShowSpells = false;
+        runtime.Page.SelectedRow = row;
+        HandleRequestDropSelectedItem(runtime);
+    }
+
+    /// <summary>Inspects row <paramref name="row"/> and returns its modal description text.</summary>
+    public string? ModernInspectRow(CharSheetRuntime runtime, bool showSpells, int row) =>
+        actions.InspectRow(showSpells, row, runtime.QuestLines);
+
+    /// <summary>Commits or cancels the pending floor drop confirmation dialog for Modern UI.</summary>
+    public void ModernConfirmDrop(CharSheetRuntime runtime, bool confirm)
+    {
+        if (confirm && runtime.Modal.PendingDropSlot >= 0)
+        {
+            actions.CommitPendingDrop(runtime.Modal.PendingDropSlot, runtime.Modal.PendingDropWillBeLost);
+            ClampSelectionAndScroll(runtime, GetTotalRowCount(runtime));
+            runtime.PanelLines.Clear();
+        }
+
+        runtime.Modal.ConfirmPrompt = null;
+        runtime.Modal.PendingDropSlot = -1;
+    }
+
     /// <summary>Transitions from Page 1 into Page 2 after the classic 3-retrace hold.</summary>
     public void EnterPage2(CharSheetRuntime runtime)
     {

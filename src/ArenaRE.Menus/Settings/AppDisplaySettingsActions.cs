@@ -62,11 +62,21 @@ public class AppDisplaySettingsActions(
     /// <summary>Gets whether the Modern native-resolution Vulkan 3D renderer is currently active.</summary>
     public bool IsModernRenderer => renderSettings.IsModern;
 
+    /// <summary>Gets whether Modern UI is currently selected.</summary>
+    public bool IsModernUi => renderSettings.IsModernUiActive;
+
     /// <summary>Switches between Modern Vulkan 3D and Classic 320x200 software rendering.</summary>
     public void SetRenderMode(ArenaRenderMode mode)
     {
         CancelEdit();
         renderSettings.SetRenderMode(mode, showNotice: true);
+    }
+
+    /// <summary>Switches between Modern retro-textured UI and Classic 320x200 UI.</summary>
+    public void SetUiMode(ArenaUiMode mode)
+    {
+        CancelEdit();
+        renderSettings.SetUiMode(mode, showNotice: true);
     }
 
     /// <summary>Steps the Modern internal 3D render scale percentage by 25% increments.</summary>

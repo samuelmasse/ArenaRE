@@ -9,6 +9,16 @@ public class LevelPlayMessageBoxController(
     LevelPlayRuntime runtime,
     LevelPlayRenderHelper renderHelper)
 {
+    /// <summary>Dismisses the active message box immediately and runs any dismiss callback for Modern UI.</summary>
+    public void ModernDismiss()
+    {
+        menuHost.Dissolve.Cancel();
+        var active = runtime.Modal.ModalCursor.ActiveMessageBox;
+        runtime.Modal.ModalCursor.ActiveMessageBox = null;
+        runtime.Core.Selection.Modal = ActivePlayModal.None;
+        active?.OnDismiss?.Invoke();
+    }
+
     /// <summary>Opens a blocking marble message box with classic pixel dissolve IN (or instant presentation).</summary>
     public void OpenMessageBox(string text, in PlayMessageBoxOptions options)
     {

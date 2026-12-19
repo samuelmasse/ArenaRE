@@ -12,6 +12,12 @@ public class WorldCharCreationFramePresenter(
     /// <summary>Renders and presents the active dissolve, black hold, cleared-VRAM wait, or live creation stage.</summary>
     public void RenderFrame()
     {
+        if (host.Overlay.IsModernUiOwningScreen)
+        {
+            RenderModernBackdrop();
+            return;
+        }
+
         if (host.Dissolve.IsActive)
         {
             host.Dissolve.ApplyTo(host.Screen);
@@ -97,6 +103,23 @@ public class WorldCharCreationFramePresenter(
                 host.Screen.DrawImage(bgImg);
         }
 
+        host.Presenter.Present(host.Screen, runtime.Fade);
+    }
+
+    /// <summary>Draws the clean Modern UI backdrop, province map, or paperdoll into the classic framebuffer without presenting.</summary>
+    public void DrawModernBackdropToFramebuffer()
+    {
+        if (runtime.Flow.Stage == CharCreationStage.SelectProvince)
+        {
+            host.Screen.Clear(0);
+            renderer.Assets.DrawProvinceMapBase(runtime.Draft.Identity.RaceIndex);
+        }
+        else RenderCurrentStage(false, true, false);
+    }
+
+    private void RenderModernBackdrop()
+    {
+        DrawModernBackdropToFramebuffer();
         host.Presenter.Present(host.Screen, runtime.Fade);
     }
 }

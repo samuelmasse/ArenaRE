@@ -20,6 +20,30 @@ public class CharSheetState(
 
     /// <summary>Gets whether the Character Sheet is running a VGA palette upload or fade.</summary>
     public bool IsFading => runtime.Fade.IsFading || runtime.Fade.IsFadingOut;
+    /// <summary>Gets the mutable character sheet runtime state for Modern UI binding.</summary>
+    public CharSheetRuntime Runtime => runtime;
+    /// <summary>Gets the active level-up bonus point allocator.</summary>
+    public WorldLevelUpAllocator LevelUp => levelUp;
+    /// <summary>Gets the active world session.</summary>
+    public WorldSession Session => session;
+    /// <summary>Gets the formatted Quest &amp; Staff of Chaos summary text.</summary>
+    public string BuildQuestProgressText() => page2.BuildQuestProgressText();
+    /// <summary>Equips/unequips an inventory row or selects a spell row from Modern UI.</summary>
+    public void ModernActivateRow(bool showSpells, int row) => page2.ModernActivateRow(runtime, showSpells, row);
+    /// <summary>Uses an inventory item row from Modern UI.</summary>
+    public void ModernUseRow(int row) => page2.ModernUseRow(runtime, row, ConfigureLevelUpBonus);
+    /// <summary>Requests dropping an inventory item row from Modern UI.</summary>
+    public void ModernRequestDropRow(int row) => page2.ModernRequestDropRow(runtime, row);
+    /// <summary>Opens the inspection modal for a row from Modern UI.</summary>
+    public void ModernInspectRow(bool showSpells, int row) => runtime.Modal.ModalMessage = page2.ModernInspectRow(runtime, showSpells, row);
+    /// <summary>Resolves the pending drop confirmation dialog from Modern UI.</summary>
+    public void ModernConfirmDrop(bool confirm) => page2.ModernConfirmDrop(runtime, confirm);
+    /// <summary>Dismisses any active modal notice on the Character Sheet.</summary>
+    public void ModernDismissModal() => runtime.Modal.ModalMessage = null;
+    /// <summary>Starts inline character name editing from Modern UI.</summary>
+    public void ModernBeginRename() => runtime.NameEdit = CharSheetNameEditor.Begin(session.Player.Identity.Name);
+    /// <summary>Closes the Character Sheet (validating spent level-up bonus points) and resumes gameplay.</summary>
+    public void ModernClose() => TryCloseCharSheet();
 
     /// <summary>Configures bonus attribute points for level-up allocation or Oghma Infinium bonus points.</summary>
     public void ConfigureLevelUpBonus(int bonusPoints)
@@ -80,6 +104,14 @@ public class CharSheetState(
         if (host.IsOverlayCapturingInput)
             return;
 
+        if (host.Overlay.IsModernUiOwningScreen)
+        {
+            if (runtime.NameEdit.IsEditing)
+                UpdateNameInlineEdit(false, false);
+
+            return;
+        }
+
         var clicked = host.CanAcceptRawClick && host.Mouse.IsMainPressed();
         var rightClicked = host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed();
 
@@ -109,6 +141,9 @@ public class CharSheetState(
         else page2.UpdatePage2(runtime, clicked, rightClicked, ConfigureLevelUpBonus);
     }
 
+    /// <summary>Draws the character sheet and paperdoll directly into the classic framebuffer without presenting.</summary>
+    public void ModernDrawPixels() => DrawPixels(false, false);
+
     /// <inheritdoc />
     public override void Render()
     {
@@ -121,18 +156,20 @@ public class CharSheetState(
             return;
         }
 
+        var modern = host.Overlay.IsModernUiOwningScreen;
+        var drawCursor = !modern && !runtime.Fade.IsFadingIn && !runtime.Page.HideCursorDuringHold;
+        var hideLvlUp = !modern && levelUp.InLevelUpMode && runtime.Fade.IsFadingIn;
+        DrawPixels(drawCursor, hideLvlUp);
+        host.Presenter.Present(screen, runtime.Fade);
+    }
+
+    private void DrawPixels(bool drawCursor, bool hideLevelUpOverlay)
+    {
         var page = runtime.Page;
         var modal = runtime.Modal;
         var edit = runtime.NameEdit;
         var ctx = new CharSheetRenderContext(
-            new(
-                page.Page,
-                page.ShowSpells,
-                page.SelectedRow,
-                page.Scroll,
-                runtime.CursorPos,
-                !runtime.Fade.IsFadingIn && !page.HideCursorDuringHold,
-                levelUp.InLevelUpMode && runtime.Fade.IsFadingIn),
+            new(page.Page, page.ShowSpells, page.SelectedRow, page.Scroll, runtime.CursorPos, drawCursor, hideLevelUpOverlay),
             new(levelUp.BonusPoints, levelUp.InLevelUpMode, page.SelectedAttr),
             new(edit.IsEditing, edit.DraftName, edit.CaretPos, edit.CursorBlinkOn),
             new(
@@ -144,7 +181,6 @@ public class CharSheetState(
                 !string.IsNullOrEmpty(modal.ConfirmPrompt) ? YesNoOptions : null,
                 runtime.QuestLines));
         renderer.Render(in ctx);
-        host.Presenter.Present(screen, runtime.Fade);
     }
 
     private void StartLevelUpAllocation(int bonusPoints)
@@ -275,6 +311,14 @@ public class CharSheetState(
     {
         if (!VerifyAllBonusPointsSpent())
             return;
+
+        if (host.Overlay.IsModernUiOwningScreen)
+        {
+            var restore = levelUp.FinalizeAllocation(levelUp.InLevelUpMode);
+            if (restore.HasValue) handoff.PendingPostLevelUpFatigueRestore = restore.Value;
+            lifecycle.ResumeCurrentLevel();
+            return;
+        }
 
         if (levelUp.InLevelUpMode)
         {

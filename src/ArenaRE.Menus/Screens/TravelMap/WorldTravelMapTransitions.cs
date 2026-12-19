@@ -191,8 +191,14 @@ public class WorldTravelMapTransitions(
         }, ClassicPaletteFade.DefaultFadeOutSteps, ClassicPaletteFade.FastFadeRetraces);
     }
 
+    /// <summary>Draws the active Tamriel or Province map into the classic framebuffer without presenting.</summary>
+    public void ModernDrawPixels() => renderer.RenderActivePhase(runtime.View.CursorPos, false, false);
     /// <summary>Fades out back to the currently active level without changing destinations.</summary>
-    public void ReturnToCurrentLevel() => runtime.Fade.StartFadeOut(lifecycle.ResumeCurrentLevel);
+    public void ReturnToCurrentLevel()
+    {
+        if (host.Overlay.IsModernUiOwningScreen) lifecycle.ResumeCurrentLevel();
+        else runtime.Fade.StartFadeOut(lifecycle.ResumeCurrentLevel);
+    }
 
     /// <summary>Fades out and enters the newly prepared destination level.</summary>
     public void EnterDestinationLevel() => runtime.Fade.StartFadeOut(lifecycle.EnterActiveLevel);
@@ -336,9 +342,5 @@ public class WorldTravelMapTransitions(
         runtime.Transition.AwaitingModalMouseRelease = host.Mouse.IsMainDown() || host.Mouse.IsSecondaryDown();
     }
 
-    private bool FinishDissolveImmediate()
-    {
-        host.Dissolve.Finish(host.Screen);
-        return true;
-    }
+    private bool FinishDissolveImmediate() { host.Dissolve.Finish(host.Screen); return true; }
 }

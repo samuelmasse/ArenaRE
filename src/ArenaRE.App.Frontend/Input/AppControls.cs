@@ -106,14 +106,16 @@ public class AppControls(RootInputActions actions, RootInputPrompts prompts)
 
     /// <summary>Gets the global Classic/Modern renderer toggle action.</summary>
     public DigitalAction ToggleRenderer => digitals[36];
+    /// <summary>Gets the global Classic/Modern UI toggle action.</summary>
+    public DigitalAction ToggleUiMode => digitals[37];
     /// <summary>Gets the global General MIDI / OPL2 music backend toggle action.</summary>
-    public DigitalAction ToggleMusicBackend => digitals[37];
+    public DigitalAction ToggleMusicBackend => digitals[38];
     /// <summary>Gets the global Display &amp; Rendering Settings modal toggle action.</summary>
-    public DigitalAction ToggleDisplaySettings => digitals[38];
+    public DigitalAction ToggleDisplaySettings => digitals[39];
     /// <summary>Gets the Display Settings modal Escape close action.</summary>
-    public DigitalAction CloseModal => digitals[39];
+    public DigitalAction CloseModal => digitals[40];
     /// <summary>Gets the Display Settings fine-step Shift modifier hold action.</summary>
-    public DigitalAction FineStep => digitals[40];
+    public DigitalAction FineStep => digitals[41];
 
     /// <summary>Gets the gameplay forward/backward movement axis.</summary>
     public AxisAction MoveForward => axes[0];
@@ -163,12 +165,14 @@ public class AppControls(RootInputActions actions, RootInputPrompts prompts)
         cache.Revision = rev;
         promptCache.Clear();
         var f5 = ResolvePrompt(ToggleRenderer.Id, "F5");
-        var f6 = ResolvePrompt(ToggleMusicBackend.Id, "F6");
+        var f6 = ResolvePrompt(ToggleUiMode.Id, "F6");
+        var f7 = ResolvePrompt(ToggleMusicBackend.Id, "F7");
         var f9 = ResolvePrompt(PerfOverlayId, "F9");
         var f10 = ResolvePrompt(ToggleDisplaySettings.Id, "F10");
         var f11 = ResolvePrompt(FullscreenId, "F11");
         var f12 = ResolvePrompt(VSyncId, "F12");
-        cache.Footer = $"{f5} Renderer  ·  {f6} Music  ·  {f9} Perf  ·  {f10} Settings  ·  {f11} Fullscreen  ·  {f12} VSync";
+        cache.Footer = $"{f5} Renderer  ·  {f6} UI  ·  {f7} Music  ·  {f9} Perf"
+            + $"  ·  {f10} Settings  ·  {f11} Fullscreen  ·  {f12} VSync";
     }
 
     private string ResolvePrompt(InputActionId id, string fallback)
@@ -213,8 +217,10 @@ public class AppControls(RootInputActions actions, RootInputPrompts prompts)
             actions.DefineDigital("Gameplay", "UseItem", "Use Item", "Gameplay", any, hold, InputBinding.Key(Keys.U)),
             actions.DefineDigital("Gameplay", "CharacterSheet", "Character Sheet", "Gameplay", any, hold, InputBinding.Key(Keys.F1)),
             actions.DefineDigital("Gameplay", "DetailCycle", "Cycle 3D Detail", "Gameplay", any, hold, InputBinding.Key(Keys.F2)),
-            actions.DefineDigital("Gameplay", "CycleHurtMode", "Cycle Hurt Feedback Mode", "Gameplay", any, hold, InputBinding.Key(Keys.F3)),
-            actions.DefineDigital("Gameplay", "ToggleF4Mode", "Toggle Classic Pixel Mode", "Gameplay", any, hold, InputBinding.Key(Keys.F4)),
+            actions.DefineDigital("Gameplay", "CycleHurtMode", "Cycle Hurt Feedback Mode", "Gameplay", any, hold,
+                InputBinding.Key(Keys.F3)),
+            actions.DefineDigital("Gameplay", "ToggleF4Mode", "Toggle Classic Pixel Mode", "Gameplay", any, hold,
+                InputBinding.Key(Keys.F4)),
             actions.DefineDigital("Gameplay", "ToggleCompass", "Toggle Compass HUD", "Gameplay", any, hold, InputBinding.Key(Keys.F8)),
             actions.DefineDigital("Gameplay", "Logbook", "Open Logbook", "Gameplay", any, hold, InputBinding.Key(Keys.L)),
             actions.DefineDigital("Gameplay", "CampRest", "Camp / Rest", "Gameplay", any, hold, InputBinding.Key(Keys.R)),
@@ -238,7 +244,8 @@ public class AppControls(RootInputActions actions, RootInputPrompts prompts)
             actions.DefineDigital("Menu", "Travel", "Travel Map Go", InputBinding.Key(Keys.T)),
 
             actions.DefineDigital("Overlay", "ToggleRenderer", "Toggle Classic / Modern Renderer", InputBinding.Key(Keys.F5)),
-            actions.DefineDigital("Overlay", "ToggleMusicBackend", "Toggle MIDI / OPL2 Music", InputBinding.Key(Keys.F6)),
+            actions.DefineDigital("Overlay", "ToggleUiMode", "Toggle Classic / Modern UI", InputBinding.Key(Keys.F6)),
+            actions.DefineDigital("Overlay", "ToggleMusicBackend", "Toggle MIDI / OPL2 Music", InputBinding.Key(Keys.F7)),
             actions.DefineDigital("Overlay", "ToggleDisplaySettings", "Open Display & Rendering Settings", InputBinding.Key(Keys.F10)),
 
             actions.DefineDigital("OverlayModal", "CloseModal", "Close Display Settings", InputBinding.Key(Keys.Escape)),

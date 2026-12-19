@@ -206,7 +206,15 @@ public class LevelClassicHudRenderer(
             banners.DrawNoticeBanner(target, noticeText);
     }
 
+    /// <summary>Draws only first-person weapon and spell-casting hands for full-height Modern UI compositing.</summary>
+    public void DrawModernWeaponOnly(ClassicFramebuffer target, bool drawLiveOverlays) =>
+        firstPerson.DrawFirstPersonOverlayReadOnly(target, drawLiveOverlays);
+
     /// <summary>Draws only the centered renderer-mode toggle notice banner onto <paramref name="target"/>.</summary>
     public void DrawNoticeBanner(ClassicFramebuffer target, string noticeText) =>
         banners.DrawNoticeBanner(target, noticeText);
+
+    /// <summary>Draws only the centered active rest-progress banner onto <paramref name="target"/>.</summary>
+    public void DrawRestBanner(ClassicFramebuffer target, string bannerText) =>
+        banners.DrawRestBanner(target, bannerText);
 }

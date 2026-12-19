@@ -48,6 +48,25 @@ public class AppCharCreationProvinceRenderer(
         return [];
     }
 
+    /// <summary>Formats the localized text for racial bio step <paramref name="bioStep"/> (0..3).</summary>
+    public string FormatBioStepText(
+        CharacterCreationDraft draft,
+        WorldTextEngine textEngine,
+        int bioStep,
+        string? provinceFactText)
+    {
+        var cc = content.Catalog.Tables.Domains.UiScreens.CharCreation;
+        var cls = content.Catalog.Characters.Classes[draft.Identity.ClassIndex];
+        var race = content.Catalog.Characters.Races[draft.Identity.RaceIndex];
+        var frame = new CharCreationRenderFrame
+        {
+            Draft = draft,
+            TextEngine = textEngine,
+            Ui = new() { BioStep = bioStep, ProvinceFactText = provinceFactText },
+        };
+        return BuildBioStepText(in frame, cc, cls, race).Replace('\r', '\n');
+    }
+
     /// <summary>Renders the active step (0..3) of the post-province racial bio and blessing sequence.</summary>
     public void DrawRaceBio(in CharCreationRenderFrame frame)
     {

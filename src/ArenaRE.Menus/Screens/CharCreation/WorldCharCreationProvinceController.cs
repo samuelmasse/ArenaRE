@@ -14,6 +14,73 @@ public class WorldCharCreationProvinceController(
     private const double UnrollStepsPerSecond = 90.0;
     private const int SheetBlackHoldRetraces = 27;
 
+    /// <summary>Formats the active racial bio text for step <paramref name="bioStep"/> (0..3).</summary>
+    public string ModernFormatBioText(int bioStep) =>
+        renderer.FormatBioStepText(runtime.Draft, session.TextEngine, bioStep, runtime.Sheet.ProvinceFactText);
+
+    /// <summary>Selects a homeland province/race immediately and opens confirmation for Modern UI.</summary>
+    public void ModernPickProvince(int raceIndex)
+    {
+        if ((uint)raceIndex >= (uint)content.Catalog.Characters.Races.Count)
+            return;
+
+        runtime.Draft.Identity.RaceIndex = raceIndex;
+        generator.RollHomeLocation(runtime.Draft);
+        runtime.Sheet.ProvinceFactText = null;
+        runtime.Flow.Overlay = CharCreationOverlayKind.ProvinceConfirm;
+    }
+
+    /// <summary>Confirms or clears the selected homeland province immediately for Modern UI.</summary>
+    public void ModernConfirmProvince(bool accept)
+    {
+        if (!accept)
+        {
+            runtime.Flow.Overlay = CharCreationOverlayKind.None;
+            return;
+        }
+
+        runtime.Flow.Stage = CharCreationStage.RaceBio;
+        runtime.Flow.Overlay = CharCreationOverlayKind.None;
+        runtime.Sheet.BioStep = 0;
+    }
+
+    /// <summary>Advances or rewinds the 4-step racial bio sequence immediately for Modern UI.</summary>
+    public void ModernStepBio(int delta)
+    {
+        if (delta < 0)
+        {
+            if (runtime.Sheet.BioStep > 0)
+                runtime.Sheet.BioStep--;
+            else
+            {
+                runtime.Flow.Stage = CharCreationStage.SelectProvince;
+                runtime.Flow.Overlay = CharCreationOverlayKind.None;
+            }
+
+            return;
+        }
+
+        if (runtime.Sheet.BioStep < 3)
+        {
+            runtime.Sheet.BioStep++;
+
+            if (runtime.Sheet.BioStep == 1)
+            {
+                runtime.Sheet.ProvinceFactText = session.TextEngine.GetRandomExpandedText(
+                    0x0581 + runtime.Draft.Identity.RaceIndex, session.Rng);
+            }
+
+            return;
+        }
+
+        generator.RollStats(runtime.Draft);
+        runtime.Sheet.SelectedAttr = 0;
+        runtime.Edit.EditingSheetName = false;
+        runtime.Sheet.AttrNoted = true;
+        runtime.Flow.Stage = CharCreationStage.AllocateStats;
+        runtime.Flow.Overlay = CharCreationOverlayKind.None;
+    }
+
     /// <summary>Updates the province map unroll, intro prompt, confirmation menu, and province picking.</summary>
     public void UpdateSelectProvince(double delta, bool clicked)
     {

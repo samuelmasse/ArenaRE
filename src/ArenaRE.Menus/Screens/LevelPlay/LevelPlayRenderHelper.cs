@@ -279,9 +279,20 @@ public class LevelPlayRenderHelper(
     {
         var savedChasmFrame = session.State.Carryover.Render.ChasmAnimFrame;
         var savedFloorAnimState = render.Renderer3D.FloorAnimState;
+        var savedRngSeed = session.Rng.Seed;
+        var savedFogScrollX = render.LightEngine.FogScrollX;
+        var savedFogScrollY = render.LightEngine.FogScrollY;
+        render.SkyRenderer.SuppressDynamicWeatherStep = true;
         render.ModernRenderer?.CapturePreTickSnapshot();
         render.Renderer3D.DosFrameCounter = Math.Max(0, sim.Ai.FrameCounter - 1);
+        var savedDeferFog = render.Renderer3D.DeferFogOverlayToPostPhysics;
+        render.Renderer3D.DeferFogOverlayToPostPhysics = false;
         render.Renderer3D.RenderWorld(framebuffer);
+        render.Renderer3D.DeferFogOverlayToPostPhysics = savedDeferFog;
+        render.SkyRenderer.SuppressDynamicWeatherStep = false;
+        render.LightEngine.FogScrollX = savedFogScrollX;
+        render.LightEngine.FogScrollY = savedFogScrollY;
+        session.Rng.Seed = savedRngSeed;
         session.State.Carryover.Render.ChasmAnimFrame = savedChasmFrame;
         render.Renderer3D.FloorAnimState = savedFloorAnimState;
         LevelPlayWorldLookup.ClearRow146(framebuffer);

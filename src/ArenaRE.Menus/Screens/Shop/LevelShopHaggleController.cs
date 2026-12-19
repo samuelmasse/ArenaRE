@@ -64,6 +64,28 @@ public class LevelShopHaggleController(
         UpdatePanelHaggleOverlay();
     }
 
+    /// <summary>Accepts the merchant's current asking/offered price directly for Modern UI.</summary>
+    public void ModernAcceptCurrentPrice() => HandleHaggleStepResult(haggle.AcceptCurrentPrice());
+
+    /// <summary>Submits a numeric gold or repair-days counter-offer directly for Modern UI.</summary>
+    public void ModernSubmitOffer(uint offerValue)
+    {
+        var step = haggle.Status.Mode == HaggleMode.Repair && runtime.Data.HaggleFlow.RepairDaysMode
+            ? haggle.SubmitRepairDaysOffer((ushort)Math.Clamp(offerValue, 1u, ushort.MaxValue))
+            : haggle.SubmitOfferText(offerValue.ToString(CultureInfo.InvariantCulture));
+        HandleHaggleStepResult(step);
+    }
+
+    /// <summary>Walks away from the active haggle negotiation for Modern UI.</summary>
+    public void ModernWalkAway() => HandleHaggleStepResult(haggle.WalkAway());
+
+    /// <summary>Toggles repair gold vs repair days mode during blacksmith repair haggling.</summary>
+    public void ModernToggleRepairDays()
+    {
+        if (haggle.Status.Mode == HaggleMode.Repair)
+            runtime.Data.HaggleFlow.RepairDaysMode = !runtime.Data.HaggleFlow.RepairDaysMode;
+    }
+
     private void UpdatePanelHaggleOverlay()
     {
         var keyboard = menuHost.Keyboard;
