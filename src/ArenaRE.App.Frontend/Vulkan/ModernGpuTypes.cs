@@ -1,5 +1,8 @@
 namespace ArenaRE;
 
+/// <summary>Key identifying a 256-byte townsfolk palette-remap LUT uploaded to the level GPU texel pool.</summary>
+public readonly record struct PaletteRemapKey(ushort ColorMask, int ProvinceIndex);
+
 /// <summary>Descriptor metadata for one packed 8-bit indexed texture or sprite frame in the GPU texel pool.</summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuTexInfo
@@ -88,6 +91,9 @@ public struct GpuSpriteVertex
     /// <summary>Solid color mode: sample palette index packed in bits 16..23 instead of reading a texture.</summary>
     public const uint FlagSolidColor = 1u << 4;
 
+    /// <summary>Remap non-zero sprite texels through the 256x1 LUT texture slot packed in bits 16..28.</summary>
+    public const uint FlagRemapLut = 1u << 5;
+
     /// <summary>World position of the billboard vertex (X = east, Y = up, Z = south).</summary>
     public Vec3 WorldPos;
 
@@ -117,7 +123,11 @@ public struct ArenaWorldPushConstants
     /// <summary>Lighting scalars: ambient shade row (X), behind-wall penalty (Y), dark row (Z), fog start distance (W).</summary>
     public Vec4 LightParams;
 
-    /// <summary>Flags: active light count (X), fog fill palette index (Y), full-daylight flag (Z), outdoor/fog bits (W).</summary>
+    /// <summary>
+    /// Flags: active light count (X bits 0..7) + fog noise texId (X bits 8..20),
+    /// fog fill palette index (Y bits 0..7) + packed fog scroll XZ (Y bits 8..19, 20..31),
+    /// full-daylight flag (Z), outdoor/fog/volumetric-fog bits (W).
+    /// </summary>
     public Vec4u RenderFlags;
 
     /// <summary>Optional combat hurt tint RGB (XYZ) and blend strength (W).</summary>
@@ -131,7 +141,7 @@ public struct ArenaSkyPushConstants
     /// <summary>Normalized horizon height (X), outdoor flag (Y), fog active flag (Z), lightning flash intensity (W).</summary>
     public Vec4 SkyParams;
 
-    /// <summary>Fog fill palette index (X), sky palette start (Y), sky count (Z), packed gradient/chasm texId/shade bits (W).</summary>
+    /// <summary>Fog fill palette index (X), dither gradient texId (Y), packed sky start/count (Z), and chasm/gradient flags (W).</summary>
     public Vec4u PaletteParams;
 
     /// <summary>Optional combat hurt tint RGB (XYZ) and blend strength (W).</summary>

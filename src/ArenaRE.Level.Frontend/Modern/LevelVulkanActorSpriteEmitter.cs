@@ -26,7 +26,6 @@ public class LevelVulkanActorSpriteEmitter(
     private const float LayerDepthStep = 0.2f;
 
     private readonly byte[] townsfolkRemap = new byte[256];
-    private byte[] remappedScratch = new byte[16384];
 
     /// <summary>Emits all visible actor Ents from <see cref="LevelActorBag"/> into opaque and translucent vertex buffers.</summary>
     public void EmitActors(GpuSpriteVertexBuffer opaqueVerts, GpuSpriteVertexBuffer translucentVerts, in SpriteBuildContext ctx)
@@ -96,7 +95,16 @@ public class LevelVulkanActorSpriteEmitter(
         else flipX = false;
 
         var botUp = -pos.Z;
-        var flags = isTranslucent ? GpuSpriteVertex.FlagTranslucent : 0u;
+        var flags = 0u;
+
+        if (isTranslucent)
+        {
+            var renderCarry = session.State.Carryover.Render;
+            flags = GpuSpriteVertex.FlagTranslucent
+                | ((uint)renderCarry.ActiveLightTableRemapPrimary << 8)
+                | ((uint)renderCarry.ActiveLightTableRemapSecondary << 16);
+        }
+
         dst.AddBillboard(
             (pos.X, pos.Y),
             botUp,
@@ -130,23 +138,15 @@ public class LevelVulkanActorSpriteEmitter(
         var province = session.Geography.Location.ProvinceIndex;
         textures.BuildPersonPaletteRemap([], colorMask, province, townsfolkRemap);
 
-        var pixelCount = frame.Size.X * frame.Size.Y;
-
-        if (remappedScratch.Length < pixelCount)
-            remappedScratch = new byte[pixelCount];
-
-        var src = frame.Pixels;
-
-        for (var i = 0; i < pixelCount; i++)
-        {
-            var px = src[i];
-            remappedScratch[i] = px == 0 ? (byte)0 : townsfolkRemap[px];
-        }
-
-        var texId = assets.GetOrUploadRemappedSprite(src, colorMask, province, remappedScratch, frame.Size.X, frame.Size.Y);
+        var texId = assets.GetOrUploadRawSprite(frame.Pixels, frame.Size.X, frame.Size.Y);
+        var lutTexId = assets.GetOrUploadRemapLut(colorMask, province, townsfolkRemap);
         var worldW = (float)frame.Size.X;
         var worldH = (frame.Size.Y * Math.Max(1, config.Options.SpriteHeightScale)) / 256f;
-        var flags = isTranslucent ? GpuSpriteVertex.FlagTranslucent : 0u;
+        var flags = isTranslucent
+            ? GpuSpriteVertex.FlagTranslucent
+            : (lutTexId != LevelVulkanAssets.FallbackTexId
+                ? GpuSpriteVertex.FlagRemapLut | ((lutTexId & 0x1FFFu) << 16)
+                : 0u);
         dst.AddBillboard(
             (pos.X, pos.Y),
             pos.Z,

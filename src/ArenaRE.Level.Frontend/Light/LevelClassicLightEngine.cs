@@ -74,6 +74,13 @@ public class LevelClassicLightEngine(
     public ReadOnlySpan<ushort> FogGrid =>
         state.Fog.Grid.AsSpan(0, LevelLightConstants.FogGridRows * LevelLightConstants.FogGridColumns);
 
+    /// <summary>Gets the 128x128 8.8 fixed-point outdoor fog noise map, loading it on first access.</summary>
+    public ReadOnlySpan<ushort> GetFogNoiseMap()
+    {
+        tables.EnsureFogNoiseLoaded();
+        return state.Fog.NoiseMap;
+    }
+
     /// <summary>Gets or sets the outdoor fog flags byte.</summary>
     public byte OutdoorFogFlags
     {

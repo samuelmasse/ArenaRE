@@ -1,8 +1,5 @@
 namespace ArenaRE;
 
-/// <summary>Key identifying a townsfolk palette-remapped sprite uploaded to the level GPU texel pool.</summary>
-public readonly record struct RemappedSpriteKey(byte[] SourcePixels, ushort ColorMask, int ProvinceIndex);
-
 /// <summary>Owns level-scoped GPU texel/sprite pools, palette, LightTable, and point-light SSBOs on <see cref="LevelVk"/>.</summary>
 [Level]
 public unsafe class LevelVulkanAssets(
@@ -13,19 +10,16 @@ public unsafe class LevelVulkanAssets(
 {
     /// <summary>Starting GPU texture ID for the 5 animated water chasm frames.</summary>
     public const uint WaterFrameBaseId = 128u;
-
     /// <summary>Starting GPU texture ID for the 5 animated lava chasm frames.</summary>
     public const uint LavaFrameBaseId = 133u;
-
     /// <summary>Fallback placeholder texture ID used when a texture slot is missing.</summary>
     public const uint FallbackTexId = 138u;
-
     /// <summary>Maximum number of point lights uploaded per frame.</summary>
     public const int MaxPointLights = 128;
 
     private const uint DynamicSlotStart = 139u;
-    private const uint MaxTexInfos = 4096u;
-    private const ulong TexelPoolBytes = 8ul * 1024ul * 1024ul;
+    private const uint MaxTexInfos = 8192u;
+    private const ulong TexelPoolBytes = 16ul * 1024ul * 1024ul;
     private const ulong LightTableBytes = 16ul * 256ul;
     private const ulong PaletteBytes = 256ul * 4ul;
     private const int Texture64Bytes = 64 * 64;
@@ -38,7 +32,7 @@ public unsafe class LevelVulkanAssets(
     private readonly VulkanBuffer[] pointLightBuffers = new VulkanBuffer[VulkanGraphicsSession.FramesInFlight];
     private readonly VkDescriptorSet[] sceneSets = new VkDescriptorSet[VulkanGraphicsSession.FramesInFlight];
     private readonly Dictionary<object, uint> rawSpriteIds = [];
-    private readonly Dictionary<RemappedSpriteKey, uint> remappedSpriteIds = [];
+    private readonly Dictionary<PaletteRemapKey, uint> remapLutIds = [];
     private AssetsState state;
 
     /// <summary>Gets whether the GPU descriptor sets and pools have been initialized.</summary>
@@ -92,60 +86,72 @@ public unsafe class LevelVulkanAssets(
             return existing;
 
         var id = AppendTexture(pixels[..(width * height)], (uint)width, (uint)height, 0u);
-
-        if (id != FallbackTexId)
-            rawSpriteIds[key] = id;
-
-        return id;
+        return id != FallbackTexId ? (rawSpriteIds[key] = id) : id;
     }
 
-    /// <summary>Gets or uploads a palette-remapped townsfolk sprite into the level GPU texel pool.</summary>
-    public uint GetOrUploadRemappedSprite(
-        byte[] sourcePixels,
-        ushort colorMask,
-        int provinceIndex,
-        ReadOnlySpan<byte> remappedPixels,
-        int width,
-        int height)
+    /// <summary>Gets or uploads a 256-byte townsfolk palette-remap LUT into the level GPU texel pool.</summary>
+    public uint GetOrUploadRemapLut(ushort colorMask, int provinceIndex, ReadOnlySpan<byte> remap256)
     {
-        if (width <= 0 || height <= 0 || remappedPixels.Length < width * height)
+        if (remap256.Length < 256)
             return FallbackTexId;
 
-        var key = new RemappedSpriteKey(sourcePixels, colorMask, provinceIndex);
+        var key = new PaletteRemapKey(colorMask, provinceIndex);
 
-        if (remappedSpriteIds.TryGetValue(key, out var existing))
+        if (remapLutIds.TryGetValue(key, out var existing))
             return existing;
 
-        var id = AppendTexture(remappedPixels[..(width * height)], (uint)width, (uint)height, 0u);
+        var id = AppendTexture(remap256[..256], 256u, 1u, 0u);
+        return id != FallbackTexId ? (remapLutIds[key] = id) : id;
+    }
 
-        if (id != FallbackTexId)
-            remappedSpriteIds[key] = id;
+    /// <summary>Gets or uploads the 128x128 8-bit outdoor volumetric fog noise texture into the level GPU texel pool.</summary>
+    public uint GetOrUploadFogNoiseTexture(ReadOnlySpan<ushort> noiseMap)
+    {
+        if (state.FogNoiseTexId != 0u)
+            return state.FogNoiseTexId;
 
-        return id;
+        const int dim = LevelLightConstants.FogNoiseDim;
+        const int count = dim * dim;
+
+        if (noiseMap.Length < count)
+            return 0u;
+
+        var scratch = state.FogNoiseScratch ??= new byte[count];
+        ushort min = ushort.MaxValue;
+        ushort max = ushort.MinValue;
+
+        for (var i = 0; i < count; i++)
+        {
+            var v = noiseMap[i];
+            if (v < min) min = v;
+            if (v > max) max = v;
+        }
+
+        var span = Math.Max(1, max - min);
+
+        for (var i = 0; i < count; i++)
+            scratch[i] = (byte)(((noiseMap[i] - min) * 255) / span);
+
+        var id = AppendTexture(scratch, dim, dim, 0u);
+        return state.FogNoiseTexId = id == FallbackTexId ? 0u : id;
     }
 
     /// <summary>Uploads the active RGBA8 palette, LightTable, and point lights for frame slot <paramref name="slot"/>.</summary>
     public uint UploadPerFrameLighting(int slot, ReadOnlySpan<byte> paletteRgba8, float camX, float camZ)
     {
-        var palDst = new Span<byte>((void*)paletteBuffers[slot].MappedPointer, (int)PaletteBytes);
-        paletteRgba8[..(int)PaletteBytes].CopyTo(palDst);
-
+        paletteRgba8[..(int)PaletteBytes].CopyTo(new Span<byte>((void*)paletteBuffers[slot].MappedPointer, (int)PaletteBytes));
         var lgtDst = new Span<byte>((void*)lightTableBuffers[slot].MappedPointer, (int)LightTableBytes);
-        var activeTable = lightEngine.ActiveLightTable;
 
-        if (activeTable != null)
+        if (lightEngine.ActiveLightTable is { } activeTable)
         {
             var src = activeTable.EmsEntries;
-            var copyLen = Math.Min(src.Length, lgtDst.Length);
-            src[..copyLen].CopyTo(lgtDst);
+            src[..Math.Min(src.Length, lgtDst.Length)].CopyTo(lgtDst);
         }
         else
         {
             for (var r = 0; r < 15; r++)
-            {
                 for (var c = 0; c < 256; c++)
                     lgtDst[r * 256 + c] = (byte)c;
-            }
         }
 
         return UploadPointLights(slot, camX, camZ);
@@ -155,28 +161,28 @@ public unsafe class LevelVulkanAssets(
     {
         var dst = new Span<GpuPointLight>((void*)pointLightBuffers[slot].MappedPointer, MaxPointLights);
         var count = 0;
-        var playerRadius = lightEngine.PlayerLightRadius;
 
-        if (playerRadius > 0)
-            dst[count++] = new() { X = camX, Z = camZ, Radius = playerRadius };
+        if (lightEngine.PlayerLightRadius > 0)
+            dst[count++] = new() { X = camX, Z = camZ, Radius = lightEngine.PlayerLightRadius };
 
-        var near = lightEngine.NearLights;
-        for (var i = 1; i < near.Length && count < MaxPointLights; i++)
-        {
-            var l = near[i];
-            if (l.Radius > 0) dst[count++] = new() { X = l.X, Z = l.Y, Radius = l.Radius };
-        }
+        AppendLights(dst, lightEngine.NearLights, 1, ref count);
+        AppendLights(dst, lightEngine.DynamicLights, 0, ref count);
 
-        var moving = lightEngine.DynamicLights;
+        if (count == 0)
+            dst[0] = default;
 
-        for (var i = 0; i < moving.Length && count < MaxPointLights; i++)
-        {
-            var l = moving[i];
-            if (l.Radius > 0) dst[count++] = new() { X = l.X, Z = l.Y, Radius = l.Radius };
-        }
-
-        if (count == 0) dst[0] = default;
         return (uint)count;
+    }
+
+    private static void AppendLights(Span<GpuPointLight> dst, ReadOnlySpan<PointLightSource> src, int startIndex, ref int count)
+    {
+        for (var i = startIndex; i < src.Length && count < MaxPointLights; i++)
+        {
+            var l = src[i];
+
+            if (l.Radius > 0)
+                dst[count++] = new() { X = l.X, Z = l.Y, Radius = l.Radius };
+        }
     }
 
     private void InitializeBuffers()
@@ -211,9 +217,7 @@ public unsafe class LevelVulkanAssets(
     {
         var alloc = new VkDescriptorSetAllocateInfo
         {
-            DescriptorPool = state.DescriptorPool,
-            DescriptorSetCount = 1,
-            PSetLayouts = &setLayout,
+            DescriptorPool = state.DescriptorPool, DescriptorSetCount = 1, PSetLayouts = &setLayout,
         };
         VkDescriptorSet set = default;
         vk.Vk.AllocateDescriptorSets(vk.Device, &alloc, &set).EnsureSuccess("vkAllocateDescriptorSets");
@@ -231,11 +235,8 @@ public unsafe class LevelVulkanAssets(
         {
             writes[b] = new()
             {
-                DstSet = set,
-                DstBinding = b,
-                DescriptorCount = 1,
-                DescriptorType = VkDescriptorType.StorageBuffer,
-                PBufferInfo = &infos[b],
+                DstSet = set, DstBinding = b, DescriptorCount = 1,
+                DescriptorType = VkDescriptorType.StorageBuffer, PBufferInfo = &infos[b],
             };
         }
 
@@ -249,7 +250,8 @@ public unsafe class LevelVulkanAssets(
             vk.Vk.DeviceWaitIdle(vk.Device);
 
         rawSpriteIds.Clear();
-        remappedSpriteIds.Clear();
+        remapLutIds.Clear();
+        state.FogNoiseTexId = 0u;
         state.LoadedWorldMask.AsSpan().Clear();
         state.LoadedChasmMask.AsSpan().Clear();
         state.NextTexelByte = 0u;
@@ -257,11 +259,10 @@ public unsafe class LevelVulkanAssets(
 
         var infos = new Span<GpuTexInfo>((void*)state.TexInfoBuffer.MappedPointer, (int)MaxTexInfos);
         infos.Clear();
-
-        var fallbackOffset = ReserveTexels(4u);
         var texelDst = new Span<byte>((void*)state.TexelBuffer.MappedPointer, (int)TexelPoolBytes);
-        texelDst[(int)fallbackOffset] = 0;
-        infos[(int)FallbackTexId] = new() { Offset = fallbackOffset, Width = 1u, Height = 1u, Flags = 0u };
+        var fallbackOff = ReserveTexels(4u);
+        texelDst[(int)fallbackOff] = 0;
+        infos[(int)FallbackTexId] = new() { Offset = fallbackOff, Width = 1u, Height = 1u, Flags = 0u };
 
         for (var id = 1; id < 128; id++)
         {
@@ -295,13 +296,7 @@ public unsafe class LevelVulkanAssets(
 
             var offset = ReserveTexels(ChasmFrameBytes);
             src.AsSpan(0, ChasmFrameBytes).CopyTo(texelDst.Slice((int)offset, ChasmFrameBytes));
-            infos[(int)(baseId + (uint)f)] = new()
-            {
-                Offset = offset,
-                Width = ChasmFrameWidth,
-                Height = ChasmFrameHeight,
-                Flags = 0u,
-            };
+            infos[(int)(baseId + (uint)f)] = new() { Offset = offset, Width = ChasmFrameWidth, Height = ChasmFrameHeight, Flags = 0u };
             state.LoadedChasmMask[maskOff + f] = true;
         }
     }
@@ -325,9 +320,8 @@ public unsafe class LevelVulkanAssets(
 
     private uint ReserveTexels(uint byteLen)
     {
-        var aligned = (byteLen + 3u) & ~3u;
         var offset = state.NextTexelByte;
-        state.NextTexelByte += aligned;
+        state.NextTexelByte += (byteLen + 3u) & ~3u;
         return offset;
     }
 
@@ -338,8 +332,10 @@ public unsafe class LevelVulkanAssets(
         public VkDescriptorPool DescriptorPool;
         public bool[] LoadedWorldMask;
         public bool[] LoadedChasmMask;
+        public byte[]? FogNoiseScratch;
         public uint NextTexelByte;
         public uint NextTexId;
+        public uint FogNoiseTexId;
         public int LoadedVersion;
         public bool Initialized;
     }

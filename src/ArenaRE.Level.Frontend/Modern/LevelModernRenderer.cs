@@ -70,20 +70,22 @@ public unsafe class LevelModernRenderer(
         spriteBuilder.Build(in camera, maxDrawDist, interpAlpha);
         var skyPush = skyBuilder.Build(
             in camera, focalX, hurtTint, worldBuilder.ActiveChasmTexId, worldBuilder.ActiveChasmShadeRow);
-        var worldPush = BuildWorldPushConstants(in camera, viewProj, lightCount, maxDrawDist, hurtTint);
+        var worldPush = BuildWorldPushConstants(in camera, viewProj, lightCount, maxDrawDist, hurtTint, interpAlpha);
 
         var uploaded = UploadVertexStreams(slot);
         var cmd = frameContext.CommandBuffer;
         var (colorView, depthView) = sceneTarget.AcquireAttachments(cmd, targetExtent, scaled);
 
-        RecordScenePass(cmd, slot, colorView, depthView, targetExtent, vpRect, in skyPush, in worldPush, in uploaded);
+        RecordScenePass(
+            cmd, slot, colorView, depthView, targetExtent, vpRect, in skyPush, in worldPush, in uploaded, overlayInput.BlankViewport);
 
         if (scaled)
             sceneTarget.BlitToSwapchain(cmd, swapExtent, renderScale);
         else frameContext.MarkRendered();
 
+        var compassHeading = ((int)MathF.Round(camera.HeadingSteps)) & 0x1FF;
         var wingTint = overlayBuilder.Build(
-            in overlayInput, modalSourcePixels, preModalWorldPixels, dissolveRevealMask, paletteRgba8);
+            in overlayInput, modalSourcePixels, preModalWorldPixels, dissolveRevealMask, paletteRgba8, compassHeading);
         var isWidescreen = swapExtent.Width * 3u > swapExtent.Height * 4u + 4u;
         overlayPresenter.CompositeOverlay(overlayBuilder.OverlayRgba, wingTint, isWidescreen);
     }
@@ -125,7 +127,8 @@ public unsafe class LevelModernRenderer(
         Box2 vpRect,
         in ArenaSkyPushConstants skyPush,
         in ArenaWorldPushConstants worldPush,
-        in UploadedStreams streams)
+        in UploadedStreams streams,
+        bool blankViewport)
     {
         var api = vk.Vk;
         var clearColor = new VkClearValue();
@@ -157,8 +160,13 @@ public unsafe class LevelModernRenderer(
         };
 
         api.CmdBeginRendering(cmd, &renderInfo);
-        LevelVulkanSceneTarget.BindViewportAndScissor(api, cmd, extent, vpRect);
-        DrawAllSceneSubpasses(api, cmd, slot, in skyPush, in worldPush, in streams);
+
+        if (!blankViewport)
+        {
+            LevelVulkanSceneTarget.BindViewportAndScissor(api, cmd, extent, vpRect);
+            DrawAllSceneSubpasses(api, cmd, slot, in skyPush, in worldPush, in streams);
+        }
+
         api.CmdEndRendering(cmd);
     }
 
@@ -197,26 +205,35 @@ public unsafe class LevelModernRenderer(
         Mat4 viewProj,
         uint lightCount,
         float maxDrawDist,
-        Vec4 hurtTint)
+        Vec4 hurtTint,
+        float interpAlpha)
     {
         var isOutdoor = lightEngine.IsOutdoor;
         var isFog = lightEngine.IsFogActive;
-        var ambientRow = lightEngine.IsFullDaylight ? 0f : (lightEngine.AmbientLightLevel88 / 256f);
-        var fogStart = isFog ? 320f : (isOutdoor ? maxDrawDist * 0.65f : maxDrawDist * 0.72f);
-        var fogEnd = isFog ? MathF.Min(maxDrawDist, 1408f) : maxDrawDist;
-        var outdoorFlags = (isOutdoor ? 1u : 0u) | (isFog ? 2u : 0u);
+        var isFogOverlay = lightEngine.IsFogOverlayActive;
+        var isFullDay = lightEngine.IsFullDaylight;
+        var lightRowLimit = isFullDay ? 0f : lightEngine.LightRowLimit;
+        var darkRow = isFullDay ? 0f : lightEngine.LightRowDark;
+        var fogStart = isFog ? 480f : (isFullDay ? 1e9f : maxDrawDist * 0.85f);
+        var fogEnd = isFog ? 896f : (isFullDay ? 0f : maxDrawDist);
+        var fogNoiseTexId = isFogOverlay ? assets.GetOrUploadFogNoiseTexture(lightEngine.GetFogNoiseMap()) : 0u;
+        var packedCountAndNoise = (lightCount & 0xFFu) | ((fogNoiseTexId & 0x1FFFu) << 8);
+        var scrollX = ((uint)MathF.Floor((lightEngine.FogScrollX + 4f * interpAlpha) * 0.5f)) & 0xFFFu;
+        var scrollY = ((uint)MathF.Floor((lightEngine.FogScrollY + 4f * interpAlpha) * 0.5f)) & 0xFFFu;
+        var packedFogFillAndScroll = (lightEngine.FogFillColor & 0xFFu) | (scrollX << 8) | (scrollY << 20);
+        var outdoorFlags = (isOutdoor ? 1u : 0u) | (isFog ? 2u : 0u) | (isFogOverlay ? 4u : 0u);
         return new()
         {
             ViewProj = viewProj,
             CamPosAndMaxDist = (camera.CamX, camera.EyeUp, camera.CamZ, fogEnd),
-            LightParams = (ambientRow, lightEngine.BehindWallPenalty, lightEngine.LightRowDark, fogStart),
-            RenderFlags = (lightCount, lightEngine.FogFillColor, lightEngine.IsFullDaylight ? 1u : 0u, outdoorFlags),
+            LightParams = (lightRowLimit, lightEngine.BehindWallPenalty, darkRow, fogStart),
+            RenderFlags = (packedCountAndNoise, packedFogFillAndScroll, isFullDay ? 1u : 0u, outdoorFlags),
             HurtTint = hurtTint,
         };
     }
 
     private Vec4 ComputeHurtTint() =>
-        skyRenderer.IsHurtShakeActive && skyRenderer.HurtDisplayMode != LevelSkyConstants.HurtModeOff
+        skyRenderer.IsHurtShakeActive && skyRenderer.HurtDisplayMode == LevelSkyConstants.HurtModeCrossHatch
             ? new(0.85f, 0.08f, 0.05f, 0.28f)
             : Vec4.Zero;
 
