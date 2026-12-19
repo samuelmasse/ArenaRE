@@ -9,12 +9,14 @@ public class LevelVulkanSkyBuilder(
     LevelSkyPaletteController skyPalette,
     LevelClassicLightEngine lightEngine,
     LevelVulkanAssets assets,
+    LevelVulkanCelestialBuilder celestialBuilder,
     LevelVulkanWeatherBuilder weatherBuilder)
 {
     private const float SkyRadius = 5000f;
-    private const float SkyCircleScale = 0.25f;
-    private const float PixelToSkyWorld = SkyRadius / 160f;
-    private const float HeadingToRadians = (float)(2.0 * Math.PI / 512.0);
+    private const float PixelToSkyWorld = SkyRadius / LevelRenderConstants.ProjScaleX;
+    private const float HorizonFrac = LevelRenderConstants.DefaultHorizonY / (float)LevelRenderConstants.ViewportHeight;
+    private const float HorizonCenterY = LevelRenderConstants.ViewportHeight * 0.5f;
+    private const float HalfClassicWidth = ClassicFramebuffer.Width * 0.5f;
 
     private readonly GpuSpriteVertexBuffer skyVerts = new();
     private readonly GpuSpriteVertexBuffer weatherVerts = new();
@@ -39,11 +41,11 @@ public class LevelVulkanSkyBuilder(
         var isOutdoor = skyPalette.IsOutdoorArea;
         var isFog = isOutdoor && skyPalette.EvaluateFogActive();
         var isLightning = skyEffects.Lightning.BoltFrameIndex >= 0;
-        const float horizonFrac = 0.5f;
+        var ditherTexId = ResolveDitherTexId();
         var reversedGrad = ResolveGradientReversed();
 
         if (isOutdoor && !isFog)
-            EmitSkyDomeObjects(in camera);
+            EmitSkyDomeObjects(in camera, focalX);
 
         if (isOutdoor)
             weatherBuilder.EmitPrecipitation(weatherVerts, in camera, focalX);
@@ -51,19 +53,29 @@ public class LevelVulkanSkyBuilder(
         var packedMeta = (reversedGrad ? 1u : 0u)
             | ((chasmTexId & 0xFFFu) << 8)
             | ((chasmShadeRow & 0xFFu) << 20);
+        var skyStartAndCount = (uint)LevelSkyConstants.SkyPaletteStartIndex
+            | ((uint)LevelSkyConstants.SkyPaletteEntryCount << 8);
         var panTexels = (camera.HeadingSteps / 128f) * ClassicFramebuffer.Width;
         var (fadeStart, fadeEnd) = ResolveChasmHorizonFade(camera.EyeUp, isOutdoor);
+        var fogColor = isFog ? LevelSkyConstants.FogFillColor : lightEngine.FogFillColor;
         return new()
         {
-            SkyParams = (horizonFrac, isOutdoor ? 1f : 0f, isFog ? 1f : 0f, isLightning ? 0.55f : 0f),
-            PaletteParams = (
-                lightEngine.FogFillColor,
-                (uint)LevelSkyConstants.SkyPaletteStartIndex,
-                (uint)LevelSkyConstants.SkyPaletteEntryCount,
-                packedMeta),
+            SkyParams = (HorizonFrac, isOutdoor ? 1f : 0f, isFog ? 1f : 0f, isLightning ? 0.55f : 0f),
+            PaletteParams = (fogColor, ditherTexId, skyStartAndCount, packedMeta),
             HurtTint = hurtTint,
             ChasmViewParams = (focalX, panTexels, fadeStart, fadeEnd),
         };
+    }
+
+    private uint ResolveDitherTexId()
+    {
+        var dither = skyState.Palette.ActiveDitherImage;
+
+        if (dither == null || dither.Size.X <= 0 || dither.Size.Y <= 0)
+            return 0u;
+
+        var id = assets.GetOrUploadKeyedSprite(dither, dither.Pixels, dither.Size.X, dither.Size.Y);
+        return id == LevelVulkanAssets.FallbackTexId ? 0u : id;
     }
 
     private static (float StartRows, float EndRows) ResolveChasmHorizonFade(float eyeUp, bool isOutdoor)
@@ -86,139 +98,38 @@ public class LevelVulkanSkyBuilder(
         return topIdx > botIdx;
     }
 
-    private void EmitSkyDomeObjects(in InterpolatedCameraPose camera)
+    private void EmitSkyDomeObjects(in InterpolatedCameraPose camera, float focalX)
     {
-        var s = MathF.Sin(camera.HeadingRad);
-        var c = MathF.Cos(camera.HeadingRad);
-        var camRight = new Vec2(c, -s);
-        var camFwd = new Vec2(s, c);
+        var sinH = MathF.Sin(camera.HeadingRad);
+        var cosH = MathF.Cos(camera.HeadingRad);
+        var halfVisPx = HalfClassicWidth / MathF.Max(0.25f, focalX);
+        var ctx = new SkyPlaneContext(
+            camera.CamX,
+            camera.CamZ,
+            camera.EyeUp,
+            sinH,
+            cosH,
+            new(cosH, -sinH),
+            new(sinH, cosH),
+            HalfClassicWidth - halfVisPx,
+            HalfClassicWidth + halfVisPx);
 
         if (session.Geography.Weather.ActiveWeatherCode == WorldGeography.WeatherClear)
-            EmitCelestials(in camera, camRight, camFwd);
+            celestialBuilder.EmitCelestials(skyVerts, in ctx);
 
-        EmitVolcano(in camera, camRight, camFwd);
-        EmitHorizonTable(in camera, camRight, camFwd, isCloud: true);
-        EmitHorizonTable(in camera, camRight, camFwd, isCloud: false);
+        EmitVolcano(in ctx);
+        EmitHorizonTable(in ctx, isCloud: true);
+        EmitHorizonTable(in ctx, isCloud: false);
     }
 
-    private void EmitCelestials(in InterpolatedCameraPose camera, Vec2 camRight, Vec2 camFwd)
-    {
-        var skyTime = Math.Clamp(session.Clock.SkyTime, 0, 1023);
-        var isNightOrTwilight = skyTime < LevelSkyConstants.DayStartSkyTime || skyTime > LevelSkyConstants.DayEndSkyTime;
-
-        if (isNightOrTwilight && skyState.Celestials.StarFieldBuilt)
-            EmitStars(in camera, camRight, camFwd, skyTime);
-
-        if (skyTime >= LevelSkyConstants.SunriseSkyTime && skyTime < LevelSkyConstants.SunsetSkyTime)
-            EmitSun(in camera, camRight, camFwd, skyTime);
-
-        EmitMoon(
-            in camera, camRight, camFwd, skyTime,
-            LevelSkyConstants.Moon1SphereY, LevelSkyConstants.Moon1SphereZ, LevelSkyConstants.Moon1Latitude,
-            in skyState.Moons.Moon1);
-        EmitMoon(
-            in camera, camRight, camFwd, skyTime,
-            LevelSkyConstants.Moon2SphereY, LevelSkyConstants.Moon2SphereZ, LevelSkyConstants.Moon2Latitude,
-            in skyState.Moons.Moon2);
-    }
-
-    private void EmitStars(in InterpolatedCameraPose camera, Vec2 camRight, Vec2 camFwd, int skyTime)
-    {
-        var starField = skyEffects.Stars.StarField;
-        var clusters = skyEffects.Stars.StarClusters;
-
-        for (var i = 0; i < LevelSkyConstants.StarFieldCount; i++)
-        {
-            ref readonly var entry = ref starField[i];
-            var dir = ComputeCelestialWorldDir((short)entry.X, (short)entry.Y, (short)entry.Z, skyTime, skyState.Geo.MoonLatitudeOffset);
-
-            if (dir.Y <= 0.02f)
-                continue;
-
-            var centerXZ = new Vec2(camera.CamX + dir.X * SkyRadius, camera.CamZ + dir.Z * SkyRadius);
-            var centerUp = camera.EyeUp + dir.Y * SkyRadius;
-
-            if (entry.ClusterCount == 0)
-            {
-                var imgIdx = entry.ClusterOrImageIndex;
-                var img = (uint)imgIdx < (uint)skyState.Celestials.StarImages.Length ? skyState.Celestials.StarImages[imgIdx] : null;
-
-                if (img != null)
-                    EmitSkySprite(centerXZ, centerUp, img, img.Pixels, img.Size.X, img.Size.Y, camRight, camFwd, shadeRow: -1);
-
-                continue;
-            }
-
-            var start = entry.ClusterOrImageIndex;
-            var end = Math.Min(start + entry.ClusterCount, LevelSkyConstants.StarClusterPoolCapacity);
-
-            for (var p = start; p < end; p++)
-            {
-                ref readonly var pt = ref clusters[p];
-                var sx = centerXZ.X + camRight.X * ((short)pt.DeltaX * PixelToSkyWorld);
-                var sz = centerXZ.Y + camRight.Y * ((short)pt.DeltaX * PixelToSkyWorld);
-                var sy = centerUp - ((short)pt.DeltaY * PixelToSkyWorld);
-                var size = PixelToSkyWorld * 0.7f;
-                var flags = GpuSpriteVertex.FlagFullbright
-                    | GpuSpriteVertex.FlagNoFogFade
-                    | GpuSpriteVertex.FlagSolidColor
-                    | (((uint)pt.Color & 255u) << 16);
-                skyVerts.AddBillboard(
-                    (sx, sz), sy - size, sy + size, size, 0f, 0f, camRight, camFwd, 1f, 1f, false, LevelVulkanAssets.FallbackTexId, flags);
-            }
-        }
-    }
-
-    private void EmitSun(in InterpolatedCameraPose camera, Vec2 camRight, Vec2 camFwd, int skyTime)
-    {
-        var sun = skyState.Celestials.SunImage;
-
-        if (sun == null)
-            return;
-
-        var dir = ComputeCelestialWorldDir(0, (short)LevelSkyConstants.SunSphereRadius, 0, skyTime, skyState.Geo.MoonLatitudeOffset);
-
-        if (dir.Y <= -0.15f)
-            return;
-
-        var centerXZ = new Vec2(camera.CamX + dir.X * SkyRadius, camera.CamZ + dir.Z * SkyRadius);
-        var centerUp = camera.EyeUp + dir.Y * SkyRadius;
-        EmitSkySprite(centerXZ, centerUp, sun, sun.Pixels, sun.Size.X, sun.Size.Y, camRight, camFwd, shadeRow: -1);
-    }
-
-    private void EmitMoon(
-        in InterpolatedCameraPose camera,
-        Vec2 camRight,
-        Vec2 camFwd,
-        int skyTime,
-        ushort sphereY,
-        ushort sphereZ,
-        ushort latOffset,
-        in LevelSkyMoonBody body)
-    {
-        if (body.FramePixels.Length == 0 || body.Width == 0 || body.Height == 0)
-            return;
-
-        var dayAngle = ((session.Clock.SkyDay & LevelSkyConstants.MoonPhaseMask) << 4) * HeadingToRadians;
-        var sy = (float)(short)sphereY;
-        var sz = (float)(short)sphereZ;
-        var rotY = sy * MathF.Cos(dayAngle) + sz * MathF.Sin(dayAngle);
-        var rotZ = -sy * MathF.Sin(dayAngle) + sz * MathF.Cos(dayAngle);
-        var dir = ComputeCelestialWorldDir(0f, rotY, rotZ, skyTime, latOffset);
-
-        if (dir.Y <= -0.15f)
-            return;
-
-        var centerXZ = new Vec2(camera.CamX + dir.X * SkyRadius, camera.CamZ + dir.Z * SkyRadius);
-        var centerUp = camera.EyeUp + dir.Y * SkyRadius;
-        EmitSkySprite(centerXZ, centerUp, body.FramePixels, body.FramePixels, body.Width, body.Height, camRight, camFwd, shadeRow: -1);
-    }
-
-    private void EmitVolcano(in InterpolatedCameraPose camera, Vec2 camRight, Vec2 camFwd)
+    private void EmitVolcano(in SkyPlaneContext ctx)
     {
         var mode = skyState.Volcano.VolcanoMode;
 
         if (mode == LevelSkyConstants.VolcanoModeNone)
+            return;
+
+        if (!TryProjectHorizonX(in ctx, (short)skyState.Volcano.VolcanoPosX, (short)skyState.Volcano.VolcanoPosY, out var projX))
             return;
 
         object? key = null;
@@ -246,20 +157,22 @@ public class LevelVulkanSkyBuilder(
         if (key == null || w <= 0 || h <= 0)
             return;
 
-        var cx = camera.CamX + (short)skyState.Volcano.VolcanoPosX * SkyCircleScale;
-        var cz = camera.CamZ + (short)skyState.Volcano.VolcanoPosY * SkyCircleScale;
-        var botUp = camera.EyeUp - PixelToSkyWorld;
-        var topUp = botUp + h * PixelToSkyWorld;
+        var pyTop = mode == LevelSkyConstants.VolcanoModeFarImg
+            ? LevelRenderConstants.DefaultHorizonY - h + 2f
+            : LevelRenderConstants.DefaultHorizonY - h + 1f;
         var texId = assets.GetOrUploadKeyedSprite(key, pixels, w, h);
-        var flags = GpuSpriteVertex.FlagFullbright | GpuSpriteVertex.FlagNoFogFade;
-        skyVerts.AddBillboard((cx, cz), botUp, topUp, w * PixelToSkyWorld * 0.5f, 0f, 0f, camRight, camFwd, w, h, false, texId, flags);
+        EmitScreenQuad(skyVerts, in ctx, projX - (w >> 1), pyTop, w, h, texId, GpuSpriteVertex.FlagFullbright | GpuSpriteVertex.FlagNoFogFade);
     }
 
-    private void EmitHorizonTable(in InterpolatedCameraPose camera, Vec2 camRight, Vec2 camFwd, bool isCloud)
+    private void EmitHorizonTable(in SkyPlaneContext ctx, bool isCloud)
     {
         var count = isCloud ? skyState.Horizon.CloudCount : skyState.Horizon.MountainCount;
         var table = isCloud ? skyState.Horizon.SkyClouds : skyState.Horizon.SkyMountains;
         var shadeRow = skyPalette.ActiveSkyShadeRow;
+        var shadeFlag = shadeRow < 0
+            ? GpuSpriteVertex.FlagFullbright
+            : GpuSpriteVertex.FlagHasShadeOverride | ((uint)Math.Clamp(shadeRow, 0, 14) << 8);
+        var flags = GpuSpriteVertex.FlagNoFogFade | shadeFlag;
 
         for (var i = 0; i < count; i++)
         {
@@ -268,57 +181,60 @@ public class LevelVulkanSkyBuilder(
             if (entry.Image == null)
                 continue;
 
+            if (!TryProjectHorizonX(in ctx, (short)entry.PosX, (short)entry.PosY, out var projX))
+                continue;
+
             var w = entry.Image.Size.X;
             var h = entry.Image.Size.Y;
-            var cx = camera.CamX + (short)entry.PosX * SkyCircleScale;
-            var cz = camera.CamZ + (short)entry.PosY * SkyCircleScale;
-            var botUp = isCloud
-                ? camera.EyeUp + (LevelRenderConstants.DefaultHorizonY - (entry.CloudY + h)) * PixelToSkyWorld
-                : camera.EyeUp - PixelToSkyWorld;
-            var topUp = botUp + h * PixelToSkyWorld;
+            var pxLeft = projX - (w >> 1);
+            var pyTop = isCloud ? (float)entry.CloudY : (LevelRenderConstants.DefaultHorizonY - h + 1f);
             var texId = assets.GetOrUploadKeyedSprite(entry.Image, entry.Image.Pixels, w, h);
-            var shadeFlag = shadeRow < 0
-                ? GpuSpriteVertex.FlagFullbright
-                : GpuSpriteVertex.FlagHasShadeOverride | ((uint)Math.Clamp(shadeRow, 0, 14) << 8);
-            var flags = GpuSpriteVertex.FlagNoFogFade | shadeFlag;
-            skyVerts.AddBillboard((cx, cz), botUp, topUp, w * PixelToSkyWorld * 0.5f, 0f, 0f, camRight, camFwd, w, h, false, texId, flags);
+            EmitScreenQuad(skyVerts, in ctx, pxLeft, pyTop, w, h, texId, flags);
         }
     }
 
-    private void EmitSkySprite(
-        Vec2 centerXZ,
-        float centerUp,
-        object cacheKey,
-        ReadOnlySpan<byte> pixels,
-        int w,
-        int h,
-        Vec2 camRight,
-        Vec2 camFwd,
-        int shadeRow)
+    private static bool TryProjectHorizonX(in SkyPlaneContext ctx, float posX, float posY, out float screenX)
     {
-        var texId = assets.GetOrUploadKeyedSprite(cacheKey, pixels, w, h);
-        var halfW = w * PixelToSkyWorld * 0.5f;
-        var halfH = h * PixelToSkyWorld * 0.5f;
-        var shadeFlag = shadeRow < 0
-            ? GpuSpriteVertex.FlagFullbright
-            : GpuSpriteVertex.FlagHasShadeOverride | ((uint)Math.Clamp(shadeRow, 0, 14) << 8);
-        var flags = GpuSpriteVertex.FlagNoFogFade | shadeFlag;
-        skyVerts.AddBillboard(centerXZ, centerUp - halfH, centerUp + halfH, halfW, 0f, 0f, camRight, camFwd, w, h, false, texId, flags);
+        var rotX = posX * ctx.CosH - posY * ctx.SinH;
+        var rotZ = posX * ctx.SinH + posY * ctx.CosH;
+
+        if (rotZ <= LevelSkyConstants.SkyObjectMinDepth)
+        {
+            screenX = 0f;
+            return false;
+        }
+
+        screenX = (rotX * LevelRenderConstants.ProjScaleX) / rotZ + LevelSkyConstants.DefaultViewCenterX;
+        return true;
     }
 
-    private Vec3 ComputeCelestialWorldDir(float x, float y, float z, int skyTime, ushort moonLatOffset)
+    /// <summary>Projects a classic sky-plane rectangle onto the constant-depth Modern sky billboard plane.</summary>
+    public static void EmitScreenQuad(
+        GpuSpriteVertexBuffer dst,
+        in SkyPlaneContext ctx,
+        float pxLeft,
+        float pyTop,
+        float width,
+        float height,
+        uint texId,
+        uint flags)
     {
-        var timeRad = ((skyTime >> 1) & LevelSkyConstants.AngleMask) * HeadingToRadians;
-        var xyX = x * MathF.Cos(timeRad) + y * MathF.Sin(timeRad);
-        var xyY = -x * MathF.Sin(timeRad) + y * MathF.Cos(timeRad);
-        var latRad = (-(skyState.Geo.PlaceLatitude + moonLatOffset) & LevelSkyConstants.AngleMask) * HeadingToRadians;
-        var yzY = xyY * MathF.Cos(latRad) + z * MathF.Sin(latRad);
-        var yzZ = -xyY * MathF.Sin(latRad) + z * MathF.Cos(latRad);
-        var len = MathF.Sqrt(xyX * xyX + yzY * yzY + yzZ * yzZ);
+        if (pxLeft + width <= ctx.MinVisPx || pxLeft >= ctx.MaxVisPx)
+            return;
 
-        if (len < 0.001f)
-            return new(0f, 1f, 0f);
+        var visBot = MathF.Min(pyTop + height, LevelRenderConstants.DefaultHorizonY);
 
-        return new(xyX / len, -yzY / len, yzZ / len);
+        if (visBot <= pyTop)
+            return;
+
+        var vBot = visBot - pyTop;
+        var lat = (pxLeft + width * 0.5f - HalfClassicWidth) * PixelToSkyWorld;
+        var cx = ctx.CamX + ctx.CamFwd.X * SkyRadius + ctx.CamRight.X * lat;
+        var cz = ctx.CamZ + ctx.CamFwd.Y * SkyRadius + ctx.CamRight.Y * lat;
+        var topUp = ctx.EyeUp + (HorizonCenterY - pyTop) * PixelToSkyWorld;
+        var botUp = ctx.EyeUp + (HorizonCenterY - visBot) * PixelToSkyWorld;
+        dst.AddBillboard(
+            (cx, cz), botUp, topUp, width * 0.5f * PixelToSkyWorld, 0f, 0f,
+            ctx.CamRight, ctx.CamFwd, width, 0f, vBot, false, texId, flags);
     }
 }

@@ -1,25 +1,5 @@
 namespace ArenaRE;
 
-/// <summary>Shared per-frame geometry emission parameters for Modern voxel world builders.</summary>
-public readonly record struct WorldBuildContext(
-    float CamX,
-    float CamZ,
-    int PlayerCol,
-    int PlayerRow,
-    float EyeUp,
-    int CeilH,
-    int MapW,
-    int MapD,
-    int DrawRings,
-    bool HasCeiling,
-    bool IsOutdoor,
-    bool IsWilderness,
-    uint CeilTexId,
-    uint TopTexId,
-    int ChasmAnimFrame,
-    int WaterShadeRow,
-    float InterpAlpha);
-
 /// <summary>Emits raised blocks, fences, edge barriers, animated doors, diagonals, and MAP2 multi-story tiers.</summary>
 [Level]
 public class LevelVulkanWorldStructureEmitter(
@@ -67,19 +47,8 @@ public class LevelVulkanWorldStructureEmitter(
                 continue;
 
             maskedVerts.AddVerticalQuad(
-                x0,
-                z0,
-                x1,
-                z1,
-                raisedBottom,
-                raisedTop,
-                0f,
-                64f,
-                texStartV,
-                texStartV + texH,
-                LevelVulkanWorldGeometry.GetCardinalNormal(side),
-                sideTexId,
-                GpuWorldVertex.FlagTransparentZero);
+                x0, z0, x1, z1, raisedBottom, raisedTop, 0f, 64f, texStartV, texStartV + texH,
+                LevelVulkanWorldGeometry.GetCardinalNormal(side), sideTexId, GpuWorldVertex.FlagTransparentZero);
         }
 
         EmitRaisedBlockCaps(opaqueVerts, in ctx, col, row, (loByte >> 4) & 0x0F, raisedBottom, raisedTop);
@@ -202,12 +171,15 @@ public class LevelVulkanWorldStructureEmitter(
         var z0 = row * (float)LevelVoxelGrid.TileUnits;
 
         if (ctx.EyeUp > raisedTop)
-            opaqueVerts.AddHorizontalTile(x0, x0 + 128f, z0, z0 + 128f, raisedTop, 0f, 64f, 0f, 64f, swapUvAxes: false, capTexId, 0u);
-
-        if (raisedBottom > 0 && ctx.EyeUp < raisedBottom + 2)
         {
             opaqueVerts.AddHorizontalTile(
-                x0, x0 + 128f, z0, z0 + 128f, raisedBottom + 2, 0f, 64f, 0f, 64f, swapUvAxes: false, capTexId, 0u);
+                x0, x0 + 128f, z0, z0 + 128f, raisedTop, 0f, 64f, 0f, 64f, swapUvAxes: true, capTexId, GpuWorldVertex.FlagFullbright);
+        }
+
+        if (raisedBottom > 0 && ctx.EyeUp < raisedBottom)
+        {
+            opaqueVerts.AddHorizontalTile(
+                x0, x0 + 128f, z0, z0 + 128f, raisedBottom + 2, 0f, 64f, 0f, 64f, swapUvAxes: true, capTexId, GpuWorldVertex.FlagFullbright);
         }
     }
 
@@ -233,19 +205,8 @@ public class LevelVulkanWorldStructureEmitter(
                 continue;
 
             maskedVerts.AddVerticalQuad(
-                x0,
-                z0,
-                x1,
-                z1,
-                0f,
-                ctx.CeilH,
-                0f,
-                64f,
-                0f,
-                64f,
-                LevelVulkanWorldGeometry.GetCardinalNormal(side),
-                texId,
-                GpuWorldVertex.FlagTransparentZero);
+                x0, z0, x1, z1, 0f, ctx.CeilH, 0f, 64f, 0f, 64f,
+                LevelVulkanWorldGeometry.GetCardinalNormal(side), texId, GpuWorldVertex.FlagTransparentZero);
         }
     }
 
@@ -293,6 +254,56 @@ public class LevelVulkanWorldStructureEmitter(
 
         LevelVulkanWorldGeometry.EmitAnimatedDoor(
             maskedVerts, x0, z0, x1, z1, ceilH, doorStyle, progress, LevelVulkanWorldGeometry.GetCardinalNormal(side), texId);
+    }
+
+    /// <summary>Emits wrapped out-of-bounds outdoor floor tiles and an optional horizon ground skirt beyond the draw box.</summary>
+    public void EmitOutdoorHorizonGround(GpuWorldVertexBuffer opaqueVerts, in WorldBuildContext ctx, bool emitSkirt)
+    {
+        var rowStart = ctx.PlayerRow - ctx.DrawRings;
+        var rowEnd = ctx.PlayerRow + ctx.DrawRings;
+        var colStart = ctx.PlayerCol - ctx.DrawRings;
+        var colEnd = ctx.PlayerCol + ctx.DrawRings;
+
+        for (var row = rowStart; row <= rowEnd; row++)
+        {
+            var outRow = row < 0 || row >= ctx.MapD;
+            var wrappedRowBase = (row & 127) << 7;
+            var z0 = row * (float)LevelVoxelGrid.TileUnits;
+
+            for (var col = colStart; col <= colEnd; col++)
+            {
+                if (!outRow && col >= 0 && col < ctx.MapW)
+                    continue;
+
+                var floorHi = grid.FloorPlane[wrappedRowBase | (col & 127)] >> 8;
+
+                if (floorHi >= 0x0C)
+                    continue;
+
+                var x0 = col * (float)LevelVoxelGrid.TileUnits;
+                var texId = assets.ResolveWorldTexId(floorHi + 1);
+                opaqueVerts.AddHorizontalTile(x0, x0 + 128f, z0, z0 + 128f, 0f, 0f, 64f, 0f, 64f, swapUvAxes: true, texId, 0u);
+            }
+        }
+
+        if (!emitSkirt)
+            return;
+
+        EmitGroundSkirtBands(opaqueVerts, colStart * 128f, (colEnd + 1) * 128f, rowStart * 128f, (rowEnd + 1) * 128f);
+    }
+
+    private void EmitGroundSkirtBands(GpuWorldVertexBuffer dst, float bx0, float bx1, float bz0, float bz1)
+    {
+        const float reach = 8192f;
+        var texId = assets.ResolveWorldTexId(1);
+        var ox0 = bx0 - reach;
+        var ox1 = bx1 + reach;
+        var oz0 = bz0 - reach;
+        var oz1 = bz1 + reach;
+        dst.AddHorizontalTile(ox0, ox1, oz0, bz0, 0f, 0f, (ox1 - ox0) * 0.5f, 0f, reach * 0.5f, swapUvAxes: true, texId, 0u);
+        dst.AddHorizontalTile(ox0, ox1, bz1, oz1, 0f, 0f, (ox1 - ox0) * 0.5f, 0f, reach * 0.5f, swapUvAxes: true, texId, 0u);
+        dst.AddHorizontalTile(ox0, bx0, bz0, bz1, 0f, 0f, reach * 0.5f, 0f, (bz1 - bz0) * 0.5f, swapUvAxes: true, texId, 0u);
+        dst.AddHorizontalTile(bx1, ox1, bz0, bz1, 0f, 0f, reach * 0.5f, 0f, (bz1 - bz0) * 0.5f, swapUvAxes: true, texId, 0u);
     }
 
     private static void StepSide(int col, int row, int side, out int nbCol, out int nbRow)

@@ -1,5 +1,25 @@
 namespace ArenaRE;
 
+/// <summary>Shared per-frame geometry emission parameters for Modern voxel world builders.</summary>
+public readonly record struct WorldBuildContext(
+    float CamX,
+    float CamZ,
+    int PlayerCol,
+    int PlayerRow,
+    float EyeUp,
+    int CeilH,
+    int MapW,
+    int MapD,
+    int DrawRings,
+    bool HasCeiling,
+    bool IsOutdoor,
+    bool IsWilderness,
+    uint CeilTexId,
+    uint TopTexId,
+    int ChasmAnimFrame,
+    int WaterShadeRow,
+    float InterpAlpha);
+
 /// <summary>Growable preallocated vertex accumulator for dynamic Modern Vulkan 3D world geometry.</summary>
 public class GpuWorldVertexBuffer
 {

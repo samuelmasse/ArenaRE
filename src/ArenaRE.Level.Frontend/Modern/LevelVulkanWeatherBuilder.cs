@@ -38,7 +38,10 @@ public class LevelVulkanWeatherBuilder(WorldSession session, LevelSkyEffectState
         float wideScale)
     {
         var drops = skyEffects.Weather.RainDrops;
-        var flags = GpuSpriteVertex.FlagFullbright | GpuSpriteVertex.FlagNoFogFade | GpuSpriteVertex.FlagSolidColor | (0xFEu << 16);
+        var flags = GpuSpriteVertex.FlagFullbright
+            | GpuSpriteVertex.FlagNoFogFade
+            | GpuSpriteVertex.FlagSolidColor
+            | ((uint)LevelSkyConstants.RainPixelColor << 16);
 
         for (var i = 0; i < drops.Length; i++)
         {
@@ -78,7 +81,10 @@ public class LevelVulkanWeatherBuilder(WorldSession session, LevelSkyEffectState
         float wideScale)
     {
         var flakes = skyEffects.Weather.SnowFlakes;
-        var flags = GpuSpriteVertex.FlagFullbright | GpuSpriteVertex.FlagNoFogFade | GpuSpriteVertex.FlagSolidColor | (0xFFu << 16);
+        var flags = GpuSpriteVertex.FlagFullbright
+            | GpuSpriteVertex.FlagNoFogFade
+            | GpuSpriteVertex.FlagSolidColor
+            | ((uint)LevelSkyConstants.SnowPixelColor << 16);
 
         for (var i = 0; i < flakes.Length; i++)
         {

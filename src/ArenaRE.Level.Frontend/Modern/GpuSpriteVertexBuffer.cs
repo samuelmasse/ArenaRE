@@ -29,6 +29,26 @@ public class GpuSpriteVertexBuffer
         float texH,
         bool flipX,
         uint texId,
+        uint flags) =>
+        AddBillboard(
+            centerXZ, botUp, topUp, halfWidth, lateralShift, depthPull, camRightXZ, camFwdXZ,
+            texW, 0f, texH, flipX, texId, flags);
+
+    /// <summary>Emits one camera-facing vertical billboard quad with explicit top and bottom texel V bounds.</summary>
+    public void AddBillboard(
+        Vec2 centerXZ,
+        float botUp,
+        float topUp,
+        float halfWidth,
+        float lateralShift,
+        float depthPull,
+        Vec2 camRightXZ,
+        Vec2 camFwdXZ,
+        float texW,
+        float vTop,
+        float vBot,
+        bool flipX,
+        uint texId,
         uint flags)
     {
         EnsureCapacity(6);
@@ -45,19 +65,19 @@ public class GpuSpriteVertexBuffer
 
         var tl = new GpuSpriteVertex
         {
-            WorldPos = (lx, topUp, lz), TexCoord = (u0, 0f), WorldCenterXZ = centerXZ, TexId = texId, Flags = flags,
+            WorldPos = (lx, topUp, lz), TexCoord = (u0, vTop), WorldCenterXZ = centerXZ, TexId = texId, Flags = flags,
         };
         var tr = new GpuSpriteVertex
         {
-            WorldPos = (rx, topUp, rz), TexCoord = (u1, 0f), WorldCenterXZ = centerXZ, TexId = texId, Flags = flags,
+            WorldPos = (rx, topUp, rz), TexCoord = (u1, vTop), WorldCenterXZ = centerXZ, TexId = texId, Flags = flags,
         };
         var br = new GpuSpriteVertex
         {
-            WorldPos = (rx, botUp, rz), TexCoord = (u1, texH), WorldCenterXZ = centerXZ, TexId = texId, Flags = flags,
+            WorldPos = (rx, botUp, rz), TexCoord = (u1, vBot), WorldCenterXZ = centerXZ, TexId = texId, Flags = flags,
         };
         var bl = new GpuSpriteVertex
         {
-            WorldPos = (lx, botUp, lz), TexCoord = (u0, texH), WorldCenterXZ = centerXZ, TexId = texId, Flags = flags,
+            WorldPos = (lx, botUp, lz), TexCoord = (u0, vBot), WorldCenterXZ = centerXZ, TexId = texId, Flags = flags,
         };
         WriteQuad(in tl, in tr, in br, in bl);
     }

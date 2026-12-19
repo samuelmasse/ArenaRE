@@ -62,6 +62,9 @@ public class LevelVulkanWorldBuilder(
         }
 
         ResolveActiveChasmBackdrop(in ctx, sawWater, sawLava);
+
+        if (ctx.IsOutdoor && ctx.EyeUp > 0f)
+            structures.EmitOutdoorHorizonGround(opaqueVerts, in ctx, !sawWater && !sawLava);
     }
 
     private WorldBuildContext BuildFrameContext(in InterpolatedCameraPose camera, int detailRings, float interpAlpha)
@@ -79,23 +82,15 @@ public class LevelVulkanWorldBuilder(
             : (!lightEngine.IsFullDaylight ? Math.Clamp(lightEngine.SkyLightLevel >> 8, 0, 14) : 0);
 
         return new(
-            camera.CamX,
-            camera.CamZ,
+            camera.CamX, camera.CamZ,
             (int)MathF.Floor(camera.CamX / LevelVoxelGrid.TileUnits),
             (int)MathF.Floor(camera.CamZ / LevelVoxelGrid.TileUnits),
-            camera.EyeUp,
-            Math.Max(64, grid.Meta.CeilingHeight),
+            camera.EyeUp, Math.Max(64, grid.Meta.CeilingHeight),
             Math.Clamp(grid.Meta.MapSize.X, 1, LevelVoxelGrid.GridDim),
             Math.Clamp(grid.Meta.MapSize.Y, 1, LevelVoxelGrid.GridDim),
-            drawRings,
-            grid.Meta.HasCeiling,
-            isOutdoor,
+            drawRings, grid.Meta.HasCeiling, isOutdoor,
             grid.Meta.AreaKind == ArenaAreaKind.Wilderness,
-            ceilTexId,
-            topTexId,
-            renderCarry.ChasmAnimFrame,
-            Math.Clamp(waterShadeRow, 0, 14),
-            interpAlpha);
+            ceilTexId, topTexId, renderCarry.ChasmAnimFrame, Math.Clamp(waterShadeRow, 0, 14), interpAlpha);
     }
 
     private void ResolveActiveChasmBackdrop(in WorldBuildContext ctx, bool sawWater, bool sawLava)
@@ -139,13 +134,7 @@ public class LevelVulkanWorldBuilder(
     }
 
     private void EmitFloorAndCeiling(
-        in WorldBuildContext ctx,
-        int col,
-        int row,
-        ushort floorWord,
-        ushort wallWord,
-        ref bool sawWater,
-        ref bool sawLava)
+        in WorldBuildContext ctx, int col, int row, ushort floorWord, ushort wallWord, ref bool sawWater, ref bool sawLava)
     {
         var x0 = col * (float)LevelVoxelGrid.TileUnits;
         var x1 = x0 + LevelVoxelGrid.TileUnits;
@@ -166,22 +155,29 @@ public class LevelVulkanWorldBuilder(
             EmitChasmFloor(in ctx, x0, x1, z0, z1, floorHi, ref sawWater, ref sawLava);
 
             if (ctx.EyeUp < 0f && IsSolidOpaqueWall(wallWord))
-                opaqueVerts.AddHorizontalTile(x0, x1, z0, z1, 0f, 0f, 64f, 0f, 64f, swapUvAxes: false, ctx.TopTexId, 0u);
+            {
+                var subTexId = ResolveSubmergedCapTexId(in ctx, wallWord);
+                opaqueVerts.AddHorizontalTile(
+                    x0, x1, z0, z1, 0f, 0f, 64f, 0f, 64f, swapUvAxes: true, subTexId, GpuWorldVertex.FlagFullbright);
+            }
         }
 
-        if (ctx.HasCeiling && ctx.EyeUp < ctx.CeilH)
+        if (ctx.HasCeiling && ctx.EyeUp > 0f && ctx.EyeUp < ctx.CeilH)
             opaqueVerts.AddHorizontalTile(x0, x1, z0, z1, ctx.CeilH, 0f, 64f, 0f, 64f, swapUvAxes: true, ctx.CeilTexId, 0u);
     }
 
+    private uint ResolveSubmergedCapTexId(in WorldBuildContext ctx, ushort wallWord)
+    {
+        if (textures.GetTopTexture64() != null)
+            return ctx.TopTexId;
+
+        var wallTex = wallWord & 0x3F;
+        var bank = wallTex > 0 ? (wallTex - 1) / LevelRenderConstants.TexturesPerEmsBank : 0;
+        return assets.ResolveWorldTexId(bank * LevelRenderConstants.TexturesPerEmsBank + 1);
+    }
+
     private void EmitChasmFloor(
-        in WorldBuildContext ctx,
-        float x0,
-        float x1,
-        float z0,
-        float z1,
-        int floorHi,
-        ref bool sawWater,
-        ref bool sawLava)
+        in WorldBuildContext ctx, float x0, float x1, float z0, float z1, int floorHi, ref bool sawWater, ref bool sawLava)
     {
         if (floorHi == 0x0C)
         {

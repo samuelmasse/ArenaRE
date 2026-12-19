@@ -77,6 +77,21 @@ VsOut vertexMain(uint vertexId : SV_VertexID)
     return output;
 }
 
+float4 sampleDitherRowColor(GpuTexInfo info, int row)
+{
+    int clampedRow = clamp(row, 0, max(int(info.height) - 1, 0));
+    int w = clamp(int(info.width), 1, 8);
+    float4 sum = float4(0.0, 0.0, 0.0, 0.0);
+
+    for (int col = 0; col < w; col++)
+    {
+        uint palIdx = readTexelByte(info, col, clampedRow);
+        sum += readPaletteColor(palIdx);
+    }
+
+    return sum / float(w);
+}
+
 [shader("fragment")]
 float4 fragmentMain(VsOut input) : SV_Target
 {
@@ -89,6 +104,7 @@ float4 fragmentMain(VsOut input) : SV_Target
     bool reversedGrad = (packedMeta & 1u) != 0u;
     uint chasmTexId = (packedMeta >> 8u) & 0xFFFu;
     uint chasmShadeRow = (packedMeta >> 20u) & 0xFFu;
+    uint ditherTexId = pc.paletteParams.y;
 
     float4 color = fogColor;
 
@@ -97,17 +113,31 @@ float4 fragmentMain(VsOut input) : SV_Target
         if (isOutdoor && !isFog)
         {
             float t = saturate(input.uv.y / horizonY);
-            if (reversedGrad)
-                t = 1.0 - t;
-            uint startIdx = pc.paletteParams.y;
-            uint count = max(pc.paletteParams.z, 2u);
-            float bandF = t * float(count - 1u);
-            uint i0 = min(uint(floor(bandF)), count - 1u);
-            uint i1 = min(i0 + 1u, count - 1u);
-            float frac = bandF - float(i0);
-            float4 c0 = readPaletteColor(startIdx + i0);
-            float4 c1 = readPaletteColor(startIdx + i1);
-            color = lerp(c0, c1, frac);
+
+            if (ditherTexId != 0u)
+            {
+                GpuTexInfo dInfo = texTable[ditherTexId];
+                float startRow = max(float(dInfo.height) - 73.0, 0.0);
+                float rowF = startRow + t * 72.0;
+                int r0 = int(floor(rowF));
+                int r1 = min(r0 + 1, max(int(dInfo.height) - 1, 0));
+                float frac = rowF - float(r0);
+                color = lerp(sampleDitherRowColor(dInfo, r0), sampleDitherRowColor(dInfo, r1), frac);
+            }
+            else
+            {
+                if (reversedGrad)
+                    t = 1.0 - t;
+                uint startIdx = pc.paletteParams.z & 0xFFu;
+                uint count = max((pc.paletteParams.z >> 8u) & 0xFFu, 2u);
+                float bandF = t * float(count - 1u);
+                uint i0 = min(uint(floor(bandF)), count - 1u);
+                uint i1 = min(i0 + 1u, count - 1u);
+                float frac = bandF - float(i0);
+                float4 c0 = readPaletteColor(startIdx + i0);
+                float4 c1 = readPaletteColor(startIdx + i1);
+                color = lerp(c0, c1, frac);
+            }
 
             if (pc.skyParams.w > 0.001)
                 color.rgb = lerp(color.rgb, float3(0.92, 0.95, 1.0), saturate(pc.skyParams.w));

@@ -274,12 +274,16 @@ public class LevelVulkanSpriteBuilder(
             var texId = assets.GetOrUploadRawSprite(frame.Pixels, frame.Size.X, frame.Size.Y);
             var isQuarter = grid.Meta.EffectFlatsQuarterDepth && ent.SpellId >= 0 && ent.FlatIndex is >= 0 and < 12;
             var scaleMod = ent.SpellId < 0 ? 4f : 1f;
-            var mult = scaleMod * (isQuarter ? 4f : 1f);
+            var scaledW = frame.Size.X * scaleMod;
+            var scaledH = frame.Size.Y * scaleMod;
+            var depthMult = isQuarter ? 4f : 1f;
+            var topUp = pos.Z + scaledH;
+            var botUp = topUp - scaledH * depthMult;
             opaqueVerts.AddBillboard(
                 (pos.X, pos.Y),
-                pos.Z,
-                pos.Z + frame.Size.Y * mult,
-                frame.Size.X * mult * 0.5f,
+                botUp,
+                topUp,
+                scaledW * depthMult * 0.5f,
                 0f,
                 0f,
                 ctx.CamRightXZ,
