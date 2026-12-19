@@ -38,6 +38,10 @@ public unsafe class LevelVulkanAssets(
     /// <summary>Gets whether the GPU descriptor sets and pools have been initialized.</summary>
     public bool IsInitialized => state.Initialized;
 
+    /// <summary>Gets live GPU texel pool and texture slot utilization diagnostics.</summary>
+    public VulkanAssetStats Stats => new(
+        state.NextTexelByte, TexelPoolBytes, state.NextTexId, MaxTexInfos, rawSpriteIds.Count, remapLutIds.Count, state.PoolOverflowCount);
+
     /// <summary>Gets the active Set 0 scene descriptor set for frame-in-flight <paramref name="slot"/>.</summary>
     public VkDescriptorSet GetSceneDescriptorSet(int slot) => sceneSets[slot];
 
@@ -126,9 +130,7 @@ public unsafe class LevelVulkanAssets(
             if (v < min) min = v;
             if (v > max) max = v;
         }
-
         var span = Math.Max(1, max - min);
-
         for (var i = 0; i < count; i++)
             scratch[i] = (byte)(((noiseMap[i] - min) * 255) / span);
 
@@ -256,6 +258,7 @@ public unsafe class LevelVulkanAssets(
         state.LoadedChasmMask.AsSpan().Clear();
         state.NextTexelByte = 0u;
         state.NextTexId = DynamicSlotStart;
+        state.PoolOverflowCount = 0;
 
         var infos = new Span<GpuTexInfo>((void*)state.TexInfoBuffer.MappedPointer, (int)MaxTexInfos);
         infos.Clear();
@@ -306,7 +309,10 @@ public unsafe class LevelVulkanAssets(
         var byteLen = (uint)pixels.Length;
 
         if (state.NextTexId >= MaxTexInfos || state.NextTexelByte + byteLen + 4u > TexelPoolBytes)
+        {
+            state.PoolOverflowCount++;
             return FallbackTexId;
+        }
 
         var offset = ReserveTexels(byteLen);
         var texelDst = new Span<byte>((void*)state.TexelBuffer.MappedPointer, (int)TexelPoolBytes);
@@ -336,6 +342,7 @@ public unsafe class LevelVulkanAssets(
         public uint NextTexelByte;
         public uint NextTexId;
         public uint FogNoiseTexId;
+        public int PoolOverflowCount;
         public int LoadedVersion;
         public bool Initialized;
     }

@@ -176,7 +176,7 @@ public class LevelVulkanWorldStructureEmitter(
                 x0, x0 + 128f, z0, z0 + 128f, raisedTop, 0f, 64f, 0f, 64f, swapUvAxes: true, capTexId, GpuWorldVertex.FlagFullbright);
         }
 
-        if (raisedBottom > 0 && ctx.EyeUp < raisedBottom)
+        if (ctx.EyeUp < raisedBottom)
         {
             opaqueVerts.AddHorizontalTile(
                 x0, x0 + 128f, z0, z0 + 128f, raisedBottom + 2, 0f, 64f, 0f, 64f, swapUvAxes: true, capTexId, GpuWorldVertex.FlagFullbright);

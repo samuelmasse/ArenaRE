@@ -156,7 +156,7 @@ public class LevelVulkanWorldBuilder(
 
             if (ctx.EyeUp < 0f && IsSolidOpaqueWall(wallWord))
             {
-                var subTexId = ResolveSubmergedCapTexId(in ctx, wallWord);
+                var subTexId = ResolveSubmergedCapTexId(in ctx, floorHi);
                 opaqueVerts.AddHorizontalTile(
                     x0, x1, z0, z1, 0f, 0f, 64f, 0f, 64f, swapUvAxes: true, subTexId, GpuWorldVertex.FlagFullbright);
             }
@@ -166,13 +166,13 @@ public class LevelVulkanWorldBuilder(
             opaqueVerts.AddHorizontalTile(x0, x1, z0, z1, ctx.CeilH, 0f, 64f, 0f, 64f, swapUvAxes: true, ctx.CeilTexId, 0u);
     }
 
-    private uint ResolveSubmergedCapTexId(in WorldBuildContext ctx, ushort wallWord)
+    private uint ResolveSubmergedCapTexId(in WorldBuildContext ctx, int floorHi)
     {
         if (textures.GetTopTexture64() != null)
             return ctx.TopTexId;
 
-        var wallTex = wallWord & 0x3F;
-        var bank = wallTex > 0 ? (wallTex - 1) / LevelRenderConstants.TexturesPerEmsBank : 0;
+        var chasmTex = ResolveChasmTextureId(Math.Clamp(floorHi - 0x0C + 1, 1, 3));
+        var bank = chasmTex > 0 ? (chasmTex - 1) / LevelRenderConstants.TexturesPerEmsBank : 0;
         return assets.ResolveWorldTexId(bank * LevelRenderConstants.TexturesPerEmsBank + 1);
     }
 

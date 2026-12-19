@@ -46,7 +46,7 @@ public class LevelVulkanSpriteBuilder(
         EmitFlats(in ctx);
         EmitPerchedFloorFlats(in ctx);
         EmitLoot(in ctx);
-        EmitProjectiles(in ctx);
+        EmitProjectiles(in ctx, camera.EyeUp);
     }
 
     private void EmitFlats(in SpriteBuildContext ctx)
@@ -249,8 +249,26 @@ public class LevelVulkanSpriteBuilder(
         }
     }
 
-    private void EmitProjectiles(in SpriteBuildContext ctx)
+    private void EmitProjectiles(in SpriteBuildContext ctx, float eyeUp)
     {
+        if (snapshot.HasPreTickSnapshot && ctx.InterpAlpha < 0.999f)
+        {
+            var prevs = snapshot.PreTickProjectiles;
+
+            for (var i = 0; i < prevs.Count; i++)
+            {
+                var prev = prevs[i];
+
+                if (prev.IsInvisible)
+                    continue;
+
+                var pos = snapshot.InterpolateProjectilePosition(in prev, ctx.InterpAlpha);
+                EmitSingleProjectile(in ctx, eyeUp, pos, prev.SpellId, prev.FlatIndex, prev.AnimFrame, prev.AnimTimer);
+            }
+
+            return;
+        }
+
         var ents = projectileBag.Ents;
 
         for (var i = 0; i < ents.Length; i++)
@@ -260,53 +278,62 @@ public class LevelVulkanSpriteBuilder(
             if (!ent.IsAlive || (ent.Flags & LevelEntFlags.Invisible) != 0)
                 continue;
 
-            var pos = snapshot.LerpProjectilePosition(ent, ctx.InterpAlpha);
-
-            if (!IsWithinRange(in ctx, pos.X, pos.Y))
-                continue;
-
-            var asset = ResolveProjectileAsset(ent);
-
-            if (asset == null || asset.Frames.Count == 0)
-                continue;
-
-            var frame = asset.GetFrame(ent.AnimFrame % asset.Frames.Count);
-            var texId = assets.GetOrUploadRawSprite(frame.Pixels, frame.Size.X, frame.Size.Y);
-            var isQuarter = grid.Meta.EffectFlatsQuarterDepth && ent.SpellId >= 0 && ent.FlatIndex is >= 0 and < 12;
-            var scaleMod = ent.SpellId < 0 ? 4f : 1f;
-            var scaledW = frame.Size.X * scaleMod;
-            var scaledH = frame.Size.Y * scaleMod;
-            var depthMult = isQuarter ? 4f : 1f;
-            var topUp = pos.Z + scaledH;
-            var botUp = topUp - scaledH * depthMult;
-            opaqueVerts.AddBillboard(
-                (pos.X, pos.Y),
-                botUp,
-                topUp,
-                scaledW * depthMult * 0.5f,
-                0f,
-                0f,
-                ctx.CamRightXZ,
-                ctx.CamFwdXZ,
-                frame.Size.X,
-                frame.Size.Y,
-                false,
-                texId,
-                GpuSpriteVertex.FlagFullbright);
+            var pos = new Vec3(ent.Position.X, ent.Position.Y, ent.Position.Z);
+            EmitSingleProjectile(in ctx, eyeUp, pos, ent.SpellId, ent.FlatIndex, ent.AnimFrame, ent.AnimTimer);
         }
     }
 
-    private LevelSpriteAsset? ResolveProjectileAsset(EntMutIdx ent)
+    private void EmitSingleProjectile(
+        in SpriteBuildContext ctx, float eyeUp, Vec3 pos, int spellId, int flatIndex, int animFrame, int animTimer)
     {
-        if (ent.SpellId < 0)
+        if (!IsWithinRange(in ctx, pos.X, pos.Y))
+            return;
+
+        var asset = ResolveProjectileAsset(spellId, flatIndex, animTimer);
+
+        if (asset == null || asset.Frames.Count == 0)
+            return;
+
+        var frame = asset.GetFrame(animFrame % asset.Frames.Count);
+        var texId = assets.GetOrUploadRawSprite(frame.Pixels, frame.Size.X, frame.Size.Y);
+        var isQuarter = grid.Meta.EffectFlatsQuarterDepth && spellId >= 0 && flatIndex is >= 0 and < 12;
+        var scaleMod = spellId < 0 ? 4f : 1f;
+        var scaledW = frame.Size.X * scaleMod;
+        var scaledH = frame.Size.Y * scaleMod;
+        var depthMult = isQuarter ? 4f : 1f;
+        var topUp = pos.Z + scaledH;
+        var botUp = topUp - scaledH * depthMult;
+        var halfW = scaledW * depthMult * 0.5f;
+        var drawX = pos.X;
+        var drawZ = pos.Y;
+
+        // Perspective-invariant ray pull keeps quarter-depth projectiles above the floor depth plane.
+        if (botUp < 0.5f && eyeUp > 2f)
+        {
+            var k = Math.Clamp((eyeUp - 0.5f) / (eyeUp - botUp), 0.15f, 1f);
+            drawX = ctx.CamX + (drawX - ctx.CamX) * k;
+            drawZ = ctx.CamZ + (drawZ - ctx.CamZ) * k;
+            botUp = eyeUp + (botUp - eyeUp) * k;
+            topUp = eyeUp + (topUp - eyeUp) * k;
+            halfW *= k;
+        }
+
+        opaqueVerts.AddBillboard(
+            (drawX, drawZ), botUp, topUp, halfW, 0f, 0f, ctx.CamRightXZ, ctx.CamFwdXZ,
+            frame.Size.X, frame.Size.Y, false, texId, GpuSpriteVertex.FlagFullbright);
+    }
+
+    private LevelSpriteAsset? ResolveProjectileAsset(int spellId, int flatIndex, int animTimer)
+    {
+        if (spellId < 0)
             return textures.GetProjectileSprite(LevelTextureBank.ArrowMissileFlatIndex, false);
 
-        if (ent.FlatIndex >= 0 && ent.FlatIndex < LevelTextureBank.EffectFlatCount)
-            return textures.GetEffectFlatSprite(ent.FlatIndex);
+        if (flatIndex >= 0 && flatIndex < LevelTextureBank.EffectFlatCount)
+            return textures.GetEffectFlatSprite(flatIndex);
 
-        var spell = session.State.Archive.TryGetSpell(ent.SpellId);
+        var spell = session.State.Archive.TryGetSpell(spellId);
         var element = spell.HasValue ? (int)spell.Value.Element : 0;
-        return textures.GetProjectileSprite(element, ent.AnimTimer <= 2);
+        return textures.GetProjectileSprite(element, animTimer <= 2);
     }
 
     private static bool IsWithinRange(in SpriteBuildContext ctx, float wx, float wz)

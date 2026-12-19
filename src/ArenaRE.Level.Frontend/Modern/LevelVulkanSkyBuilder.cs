@@ -5,7 +5,6 @@ namespace ArenaRE;
 public class LevelVulkanSkyBuilder(
     WorldSession session,
     LevelSkyState skyState,
-    LevelSkyEffectState skyEffects,
     LevelSkyPaletteController skyPalette,
     LevelClassicLightEngine lightEngine,
     LevelVulkanAssets assets,
@@ -40,12 +39,13 @@ public class LevelVulkanSkyBuilder(
 
         var isOutdoor = skyPalette.IsOutdoorArea;
         var isFog = isOutdoor && skyPalette.EvaluateFogActive();
-        var isLightning = skyEffects.Lightning.BoltFrameIndex >= 0;
+        uint lightningFlashColor = 0u;
+        var isLightning = isOutdoor && !isFog && weatherBuilder.TryGetLightningFlashColor(out lightningFlashColor);
         var ditherTexId = ResolveDitherTexId();
         var reversedGrad = ResolveGradientReversed();
 
         if (isOutdoor && !isFog)
-            EmitSkyDomeObjects(in camera, focalX);
+            EmitSkyDomeObjects(in camera, focalX, isLightning);
 
         if (isOutdoor)
             weatherBuilder.EmitPrecipitation(weatherVerts, in camera, focalX);
@@ -54,13 +54,14 @@ public class LevelVulkanSkyBuilder(
             | ((chasmTexId & 0xFFFu) << 8)
             | ((chasmShadeRow & 0xFFu) << 20);
         var skyStartAndCount = (uint)LevelSkyConstants.SkyPaletteStartIndex
-            | ((uint)LevelSkyConstants.SkyPaletteEntryCount << 8);
+            | ((uint)LevelSkyConstants.SkyPaletteEntryCount << 8)
+            | ((lightningFlashColor & 0xFFu) << 16);
         var panTexels = (camera.HeadingSteps / 128f) * ClassicFramebuffer.Width;
         var (fadeStart, fadeEnd) = ResolveChasmHorizonFade(camera.EyeUp, isOutdoor);
         var fogColor = isFog ? LevelSkyConstants.FogFillColor : lightEngine.FogFillColor;
         return new()
         {
-            SkyParams = (HorizonFrac, isOutdoor ? 1f : 0f, isFog ? 1f : 0f, isLightning ? 0.55f : 0f),
+            SkyParams = (HorizonFrac, isOutdoor ? 1f : 0f, isFog ? 1f : 0f, isLightning ? 1f : 0f),
             PaletteParams = (fogColor, ditherTexId, skyStartAndCount, packedMeta),
             HurtTint = hurtTint,
             ChasmViewParams = (focalX, panTexels, fadeStart, fadeEnd),
@@ -98,7 +99,7 @@ public class LevelVulkanSkyBuilder(
         return topIdx > botIdx;
     }
 
-    private void EmitSkyDomeObjects(in InterpolatedCameraPose camera, float focalX)
+    private void EmitSkyDomeObjects(in InterpolatedCameraPose camera, float focalX, bool isLightning)
     {
         var sinH = MathF.Sin(camera.HeadingRad);
         var cosH = MathF.Cos(camera.HeadingRad);
@@ -113,6 +114,12 @@ public class LevelVulkanSkyBuilder(
             new(sinH, cosH),
             HalfClassicWidth - halfVisPx,
             HalfClassicWidth + halfVisPx);
+
+        if (isLightning)
+        {
+            weatherBuilder.EmitLightningBolt(skyVerts, in ctx);
+            return;
+        }
 
         if (session.Geography.Weather.ActiveWeatherCode == WorldGeography.WeatherClear)
             celestialBuilder.EmitCelestials(skyVerts, in ctx);
@@ -193,7 +200,8 @@ public class LevelVulkanSkyBuilder(
         }
     }
 
-    private static bool TryProjectHorizonX(in SkyPlaneContext ctx, float posX, float posY, out float screenX)
+    /// <summary>Projects a distant sky-circle world point onto classic horizontal screen pixels.</summary>
+    public static bool TryProjectHorizonX(in SkyPlaneContext ctx, float posX, float posY, out float screenX)
     {
         var rotX = posX * ctx.CosH - posY * ctx.SinH;
         var rotZ = posX * ctx.SinH + posY * ctx.CosH;

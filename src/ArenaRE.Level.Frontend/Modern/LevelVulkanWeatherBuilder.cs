@@ -1,11 +1,64 @@
 namespace ArenaRE;
 
-/// <summary>Emits outdoor rain streaks and drifting snowflakes into widescreen 3D billboard vertices.</summary>
+/// <summary>Emits outdoor slanted rain streaks, drifting snowflakes, and thunderstorm lightning bolts into widescreen 3D vertices.</summary>
 [Level]
-public class LevelVulkanWeatherBuilder(WorldSession session, LevelSkyEffectState skyEffects)
+public class LevelVulkanWeatherBuilder(
+    AppArenaContent content,
+    WorldSession session,
+    LevelSkyState skyState,
+    LevelSkyEffectState skyEffects,
+    LevelVulkanAssets assets)
 {
     private const float WeatherDepth = 64f;
-    private const float WeatherPixelScale = WeatherDepth / 160f;
+    private const float WeatherPixelScale = WeatherDepth / LevelRenderConstants.ProjScaleX;
+    private const float HalfClassicWidth = ClassicFramebuffer.Width * 0.5f;
+    private const float HorizonCenterY = LevelRenderConstants.ViewportHeight * 0.5f;
+
+    /// <summary>Resolves the active thunderstorm sky flash palette index when a lightning strike is in progress.</summary>
+    public bool TryGetLightningFlashColor(out uint flashPaletteIndex)
+    {
+        flashPaletteIndex = 0u;
+        var frame = ResolveActiveLightningFrame();
+
+        if ((uint)frame >= LevelSkyConstants.LightningFrameCount || !content.IsLoaded)
+            return false;
+
+        var flashColors = content.Catalog.Tables.Domains.Media.Renderer.SkyMotion.LightningFlashColors;
+        flashPaletteIndex = (uint)frame < (uint)flashColors.Length ? flashColors[frame] : 0xFFu;
+        return true;
+    }
+
+    /// <summary>Emits the active animated thunderstorm horizon lightning bolt quad into <paramref name="skyDst"/>.</summary>
+    public void EmitLightningBolt(GpuSpriteVertexBuffer skyDst, in SkyPlaneContext ctx)
+    {
+        var frame = ResolveActiveLightningFrame();
+
+        if ((uint)frame >= LevelSkyConstants.LightningFrameCount || !content.IsLoaded)
+            return;
+
+        var variant = skyEffects.Lightning.BoltVariant;
+
+        if ((uint)variant >= LevelSkyConstants.LightningVariantCount)
+            return;
+
+        var bolt = EnsureBoltSpriteLoaded(variant);
+
+        if (bolt == null || frame >= bolt.Frames.Count)
+            return;
+
+        if (!LevelVulkanSkyBuilder.TryProjectHorizonX(
+                in ctx, (short)skyEffects.Lightning.BoltWorldX, (short)skyEffects.Lightning.BoltWorldY, out var projX))
+            return;
+
+        var w = bolt.Size.X;
+        var h = bolt.Size.Y;
+        var pixels = bolt.Frames[frame];
+        var texId = assets.GetOrUploadKeyedSprite(pixels, pixels, w, h);
+        var pyTop = LevelRenderConstants.DefaultHorizonY - h + 1f;
+        LevelVulkanSkyBuilder.EmitScreenQuad(
+            skyDst, in ctx, projX - (w >> 1), pyTop, w, h, texId,
+            GpuSpriteVertex.FlagFullbright | GpuSpriteVertex.FlagNoFogFade);
+    }
 
     /// <summary>Populates <paramref name="dst"/> with active outdoor rain streaks or snowflakes across the widescreen FOV.</summary>
     public void EmitPrecipitation(GpuSpriteVertexBuffer dst, in InterpolatedCameraPose camera, float focalX)
@@ -24,8 +77,33 @@ public class LevelVulkanWeatherBuilder(WorldSession session, LevelSkyEffectState
         var baseZ = camera.CamZ + camFwd.Y * WeatherDepth;
 
         if (weather == WorldGeography.WeatherRain)
-            EmitRainParticles(dst, baseX, baseZ, camera.EyeUp, camRight, camFwd, wideScale);
+            EmitRainParticles(dst, baseX, baseZ, camera.EyeUp, camRight, wideScale);
         else EmitSnowParticles(dst, baseX, baseZ, camera.EyeUp, camRight, camFwd, wideScale);
+    }
+
+    private int ResolveActiveLightningFrame() =>
+        skyEffects.Lightning.RenderedBoltFrameIndex != -2
+            ? skyEffects.Lightning.RenderedBoltFrameIndex
+            : skyEffects.Lightning.BoltFrameIndex;
+
+    private CfaGraphic? EnsureBoltSpriteLoaded(int variant)
+    {
+        var existing = skyState.Celestials.BoltSprites[variant];
+
+        if (existing != null)
+            return existing;
+
+        var template = content.Catalog.Tables.Domains.Media.Renderer.SkyAssets.Celestials.Bolt;
+
+        if (string.IsNullOrEmpty(template))
+            return null;
+
+        var boltName = LevelSkyMath.SubstituteSingleDigit(template, 6, (char)('1' + variant));
+
+        if (!content.Archive.TryReadAllBytes(boltName, out var raw))
+            return null;
+
+        return skyState.Celestials.BoltSprites[variant] = CfaGraphic.Parse(raw, compressed: false);
     }
 
     private void EmitRainParticles(
@@ -34,7 +112,6 @@ public class LevelVulkanWeatherBuilder(WorldSession session, LevelSkyEffectState
         float baseZ,
         float eyeUp,
         Vec2 camRight,
-        Vec2 camFwd,
         float wideScale)
     {
         var drops = skyEffects.Weather.RainDrops;
@@ -42,6 +119,16 @@ public class LevelVulkanWeatherBuilder(WorldSession session, LevelSkyEffectState
             | GpuSpriteVertex.FlagNoFogFade
             | GpuSpriteVertex.FlagSolidColor
             | ((uint)LevelSkyConstants.RainPixelColor << 16);
+        // Classic rain streaks span 8 pixels from (0, 0) to (-2, +7).
+        var dxWorld = -2.0f * WeatherPixelScale;
+        var dyWorld = -7.5f * WeatherPixelScale;
+        var perpX = -dyWorld;
+        var perpY = dxWorld;
+        var perpInvLen = (WeatherPixelScale * 0.48f) / MathF.Max(0.0001f, MathF.Sqrt(perpX * perpX + perpY * perpY));
+        var halfSide = new Vec3(
+            camRight.X * (perpX * perpInvLen),
+            perpY * perpInvLen,
+            camRight.Y * (perpX * perpInvLen));
 
         for (var i = 0; i < drops.Length; i++)
         {
@@ -50,24 +137,11 @@ public class LevelVulkanWeatherBuilder(WorldSession session, LevelSkyEffectState
             if (!d.HasDrawPosition)
                 continue;
 
-            var lx = ((short)d.DrawX - 160f) * wideScale * WeatherPixelScale;
-            var ly = (LevelRenderConstants.DefaultHorizonY - (short)d.DrawY) * WeatherPixelScale;
-            var halfW = WeatherPixelScale * 0.45f;
-            var streakH = WeatherPixelScale * 5.5f;
-            dst.AddBillboard(
-                (baseX + camRight.X * lx, baseZ + camRight.Y * lx),
-                eyeUp + ly - streakH,
-                eyeUp + ly,
-                halfW,
-                0f,
-                0f,
-                camRight,
-                camFwd,
-                1f,
-                1f,
-                false,
-                LevelVulkanAssets.FallbackTexId,
-                flags);
+            var lx = ((short)d.DrawX + 0.5f - HalfClassicWidth) * wideScale * WeatherPixelScale;
+            var ly = (HorizonCenterY - ((short)d.DrawY + 0.25f)) * WeatherPixelScale;
+            var topPos = new Vec3(baseX + camRight.X * lx, eyeUp + ly, baseZ + camRight.Y * lx);
+            var botPos = new Vec3(topPos.X + camRight.X * dxWorld, topPos.Y + dyWorld, topPos.Z + camRight.Y * dxWorld);
+            dst.AddSlantedStreak(topPos, botPos, halfSide, LevelVulkanAssets.FallbackTexId, flags);
         }
     }
 
@@ -93,9 +167,10 @@ public class LevelVulkanWeatherBuilder(WorldSession session, LevelSkyEffectState
             if (!f.HasDrawPosition)
                 continue;
 
-            var lx = ((short)f.DrawX - 160f) * wideScale * WeatherPixelScale;
-            var ly = (LevelRenderConstants.DefaultHorizonY - (short)f.DrawY) * WeatherPixelScale;
-            var r = WeatherPixelScale * (f.IsLarge ? 1.1f : 0.65f);
+            var offset = f.IsLarge ? 1.0f : 0.5f;
+            var lx = ((short)f.DrawX + offset - HalfClassicWidth) * wideScale * WeatherPixelScale;
+            var ly = (HorizonCenterY - ((short)f.DrawY + offset)) * WeatherPixelScale;
+            var r = WeatherPixelScale * offset;
             dst.AddBillboard(
                 (baseX + camRight.X * lx, baseZ + camRight.Y * lx),
                 eyeUp + ly - r,

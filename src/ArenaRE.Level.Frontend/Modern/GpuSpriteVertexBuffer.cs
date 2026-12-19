@@ -82,6 +82,23 @@ public class GpuSpriteVertexBuffer
         WriteQuad(in tl, in tr, in br, in bl);
     }
 
+    /// <summary>Emits a slanted solid-color camera-plane streak quad from <paramref name="topPos"/> to <paramref name="botPos"/>.</summary>
+    public void AddSlantedStreak(
+        Vec3 topPos,
+        Vec3 botPos,
+        Vec3 halfSideVec,
+        uint texId,
+        uint flags)
+    {
+        EnsureCapacity(6);
+        var center = new Vec2((topPos.X + botPos.X) * 0.5f, (topPos.Z + botPos.Z) * 0.5f);
+        var tl = new GpuSpriteVertex { WorldPos = topPos - halfSideVec, TexCoord = Vec2.Zero, WorldCenterXZ = center, TexId = texId, Flags = flags };
+        var tr = new GpuSpriteVertex { WorldPos = topPos + halfSideVec, TexCoord = (1f, 0f), WorldCenterXZ = center, TexId = texId, Flags = flags };
+        var br = new GpuSpriteVertex { WorldPos = botPos + halfSideVec, TexCoord = (1f, 1f), WorldCenterXZ = center, TexId = texId, Flags = flags };
+        var bl = new GpuSpriteVertex { WorldPos = botPos - halfSideVec, TexCoord = (0f, 1f), WorldCenterXZ = center, TexId = texId, Flags = flags };
+        WriteQuad(in tl, in tr, in br, in bl);
+    }
+
     private void WriteQuad(in GpuSpriteVertex v0, in GpuSpriteVertex v1, in GpuSpriteVertex v2, in GpuSpriteVertex v3)
     {
         var i = count;

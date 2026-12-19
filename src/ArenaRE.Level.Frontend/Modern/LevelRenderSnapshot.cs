@@ -13,16 +13,25 @@ public class LevelRenderSnapshot(
     private const float SnapThresholdUnits = 256f;
 
     private readonly Dictionary<EntMutIdx, Vec3i> prevActorPositions = [];
-    private readonly Dictionary<EntMutIdx, Vec3i> prevProjectilePositions = [];
+    private readonly List<ProjectileFrameSnapshot> prevProjectiles = [];
     private readonly Dictionary<int, byte> prevDoorProgress = [];
     private CameraPoseState prevCamera;
     private bool hasSnapshot;
+
+    /// <summary>Gets whether the player's weapon is currently drawn.</summary>
+    public bool IsWeaponDrawn => motor.IsWeaponDrawn;
+
+    /// <summary>Gets whether a pre-tick snapshot is currently captured for frame-synced Modern rendering.</summary>
+    public bool HasPreTickSnapshot => hasSnapshot;
+
+    /// <summary>Gets the pre-tick projectile snapshots captured before the active tick's render and physics passes.</summary>
+    public IReadOnlyList<ProjectileFrameSnapshot> PreTickProjectiles => prevProjectiles;
 
     /// <summary>Resets all captured interpolation history (call on level load, floor change, or teleport).</summary>
     public void Reset()
     {
         prevActorPositions.Clear();
-        prevProjectilePositions.Clear();
+        prevProjectiles.Clear();
         prevDoorProgress.Clear();
         hasSnapshot = false;
     }
@@ -32,7 +41,7 @@ public class LevelRenderSnapshot(
     {
         prevCamera = ReadCurrentCameraPose();
         CaptureEntBagPositions(actorBag.Ents, prevActorPositions);
-        CaptureEntBagPositions(projectileBag.Ents, prevProjectilePositions);
+        CaptureProjectileSnapshots(projectileBag.Ents, prevProjectiles);
         CaptureOpenDoors();
         hasSnapshot = true;
     }
@@ -61,9 +70,24 @@ public class LevelRenderSnapshot(
     public Vec3 LerpActorPosition(EntMutIdx ent, float alpha) =>
         LerpEntPosition(ent, prevActorPositions, alpha);
 
-    /// <summary>Interpolates a projectile Ent position smoothly across <paramref name="alpha"/>.</summary>
-    public Vec3 LerpProjectilePosition(EntMutIdx ent, float alpha) =>
-        LerpEntPosition(ent, prevProjectilePositions, alpha);
+    /// <summary>Interpolates a pre-tick projectile snapshot smoothly across <paramref name="alpha"/>.</summary>
+    public Vec3 InterpolateProjectilePosition(in ProjectileFrameSnapshot prev, float alpha)
+    {
+        var t = Math.Clamp(alpha, 0f, 1f);
+
+        if (t == 0f || !prev.Ent.IsAlive || prev.Ent.FlatIndex != prev.FlatIndex || prev.Ent.SpellId != prev.SpellId)
+            return new(prev.Position.X, prev.Position.Y, prev.Position.Z);
+
+        var cur = prev.Ent.Position;
+        var dx = cur.X - prev.Position.X;
+        var dy = cur.Y - prev.Position.Y;
+        var dz = cur.Z - prev.Position.Z;
+
+        if (MathF.Abs(dx) > SnapThresholdUnits || MathF.Abs(dy) > SnapThresholdUnits || MathF.Abs(dz) > SnapThresholdUnits)
+            return new(cur.X, cur.Y, cur.Z);
+
+        return new(prev.Position.X + dx * t, prev.Position.Y + dy * t, prev.Position.Z + dz * t);
+    }
 
     /// <summary>Interpolates a MAP1 door open progress (0..8) smoothly across <paramref name="alpha"/>.</summary>
     public float LerpDoorProgress(int cellIdx, int currentProgress, float alpha)
@@ -123,6 +147,28 @@ public class LevelRenderSnapshot(
 
                 if ((word >> 12) == 0xB)
                     prevDoorProgress[cellIdx] = (byte)((word >> 9) & 0x07);
+            }
+        }
+    }
+
+    private static void CaptureProjectileSnapshots(ReadOnlySpan<EntMutIdx> ents, List<ProjectileFrameSnapshot> destination)
+    {
+        destination.Clear();
+
+        for (var i = 0; i < ents.Length; i++)
+        {
+            var ent = ents[i];
+
+            if (ent.IsAlive)
+            {
+                destination.Add(new(
+                    ent,
+                    ent.Position,
+                    ent.AnimFrame,
+                    ent.FlatIndex,
+                    ent.SpellId,
+                    ent.AnimTimer,
+                    (ent.Flags & LevelEntFlags.Invisible) != 0));
             }
         }
     }
@@ -193,6 +239,16 @@ public class LevelRenderSnapshot(
         public float Heading;
     }
 }
+
+/// <summary>Pre-tick projectile position and animation frame snapshot for Modern 3D rendering.</summary>
+public readonly record struct ProjectileFrameSnapshot(
+    EntMutIdx Ent,
+    Vec3i Position,
+    int AnimFrame,
+    int FlatIndex,
+    int SpellId,
+    int AnimTimer,
+    bool IsInvisible);
 
 /// <summary>Smoothly interpolated world camera pose for Modern Vulkan 3D rendering.</summary>
 public readonly record struct InterpolatedCameraPose(

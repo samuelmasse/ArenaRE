@@ -110,7 +110,12 @@ float4 fragmentMain(VsOut input) : SV_Target
 
     if (input.uv.y < horizonY)
     {
-        if (isOutdoor && !isFog)
+        if (isOutdoor && pc.skyParams.w > 0.5)
+        {
+            uint flashIdx = (pc.paletteParams.z >> 16u) & 255u;
+            color = readPaletteColor(flashIdx);
+        }
+        else if (isOutdoor && !isFog)
         {
             float t = saturate(input.uv.y / horizonY);
 
@@ -138,9 +143,6 @@ float4 fragmentMain(VsOut input) : SV_Target
                 float4 c1 = readPaletteColor(startIdx + i1);
                 color = lerp(c0, c1, frac);
             }
-
-            if (pc.skyParams.w > 0.001)
-                color.rgb = lerp(color.rgb, float3(0.92, 0.95, 1.0), saturate(pc.skyParams.w));
         }
     }
     else if (chasmTexId != 0u)
