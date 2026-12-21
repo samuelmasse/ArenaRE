@@ -13,5 +13,7 @@ public readonly record struct ModernOverlayFrameInput(
     bool IsDissolving,
     bool IsDissolvingOut,
     bool BlankViewport,
+    bool PresentOpaqueFramebuffer,
+    bool HideCompass,
     Vec2i? PrePhysicsTile,
     string? RestBannerText);

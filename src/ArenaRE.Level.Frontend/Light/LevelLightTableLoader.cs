@@ -108,9 +108,7 @@ public class LevelLightTableLoader(
         renderCarry.ActiveLightTableRow15OddByte = !IsOutdoor ? (byte)0xE0 : (byte)0;
         renderCarry.WaterBackdropCached = false;
         renderCarry.WaterFrame0OverflowOverlay = null;
-
-        if (grid.Meta.AreaKind != ArenaAreaKind.City && grid.Meta.AreaKind != ArenaAreaKind.Wilderness)
-            renderCarry.CachedWaterShadeRow = 0;
+        renderCarry.CachedWaterShadeRow = 0;
     }
 
     /// <summary>Remaps every byte in <paramref name="pixels"/> through the active light table.</summary>

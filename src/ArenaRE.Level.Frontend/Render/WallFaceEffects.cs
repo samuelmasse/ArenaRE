@@ -9,6 +9,7 @@ namespace ArenaRE;
 /// <param name="DissolveFrame">Passwall/Create Wall 0..15 dissolve frame, or -1 when solid.</param>
 /// <param name="TempShadeOverride">Optional temporary wall shade row override.</param>
 /// <param name="DrawDarkWhenAborted">Whether to render solid dark fill instead of culling on dark abort.</param>
+/// <param name="IsActiveDoor">Whether the door is actively animating on this frame, including the final closing tick.</param>
 public readonly record struct WallFaceEffects(
     bool IsDoor,
     int DoorStyle,
@@ -17,4 +18,5 @@ public readonly record struct WallFaceEffects(
     bool WriteDepth,
     int DissolveFrame,
     int? TempShadeOverride,
-    bool DrawDarkWhenAborted);
+    bool DrawDarkWhenAborted,
+    bool IsActiveDoor);

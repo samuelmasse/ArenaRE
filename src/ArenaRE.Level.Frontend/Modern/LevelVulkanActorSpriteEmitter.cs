@@ -2,15 +2,29 @@ namespace ArenaRE;
 
 /// <summary>Shared per-frame billboard projection parameters for Modern 3D sprite emitters.</summary>
 public readonly record struct SpriteBuildContext(
-    float CamX,
-    float CamZ,
+    Vec2 CamXZ,
     Vec2 CamRightXZ,
     Vec2 CamFwdXZ,
-    float MaxDistSq,
+    Vec2i PlayerTile,
     int CeilH,
     int DrawRings,
     float InterpAlpha,
-    uint AnimTick);
+    uint AnimTick)
+{
+    /// <summary>Returns whether world coordinate (<paramref name="wx"/>, <paramref name="wz"/>) is in front and in draw range.</summary>
+    public bool IsWithinRange(float wx, float wz)
+    {
+        var dx = wx - CamXZ.X;
+        var dz = wz - CamXZ.Y;
+
+        if (dx * CamFwdXZ.X + dz * CamFwdXZ.Y <= LevelRasterConstants.SpriteMinDepth)
+            return false;
+
+        var col = (int)MathF.Floor(wx / LevelVoxelGrid.TileUnits);
+        var row = (int)MathF.Floor(wz / LevelVoxelGrid.TileUnits);
+        return Math.Abs(col - PlayerTile.X) <= DrawRings && Math.Abs(row - PlayerTile.Y) <= DrawRings;
+    }
+}
 
 /// <summary>Emits 3D billboards for directional creatures, palette-remapped townsfolk, and layered humanoids/guards.</summary>
 [Level]
@@ -41,11 +55,12 @@ public class LevelVulkanActorSpriteEmitter(
 
             var pos = snapshot.LerpActorPosition(ent, ctx.InterpAlpha);
 
-            if (!IsWithinRange(in ctx, pos.X, pos.Y))
+            if (!ctx.IsWithinRange(pos.X, pos.Y))
                 continue;
 
             var isDead = (ent.Flags & LevelEntFlags.Dead) != 0;
-            var isAttacking = !isDead && ((ent.Flags & LevelEntFlags.Humanoid) == 0 ? ent.AnimFrame >= 8 : ent.AnimFrame >= 6);
+            var isHumanoid = (ent.Flags & LevelEntFlags.Humanoid) != 0;
+            var isAttacking = isHumanoid ? ent.AnimFrame >= 6 && ent.AnimFrame != 255 : !isDead && ent.AnimFrame >= 8;
             var creatureId = ent.CreatureTypeId;
             var isTranslucent = creatureId is 12 or 15 || (!isDead && (ent.Flags & LevelEntFlags.Invisible) != 0);
             var relativeOctant = ResolveRelativeOctant(in ctx, ent, pos.X, pos.Y);
@@ -267,16 +282,8 @@ public class LevelVulkanActorSpriteEmitter(
         if (ent.Kind == LevelEntKind.Townsfolk && (ent.Flags & LevelEntFlags.Busy) != 0)
             return LevelTextureBank.EncodeDosActorView(0, (ent.Flags & LevelEntFlags.Mirror) != 0);
 
-        var headingToPlayer = LevelSkyMath.ComputeHeading((ushort)wx, (ushort)wz, (ushort)ctx.CamX, (ushort)ctx.CamZ);
+        var headingToPlayer = LevelSkyMath.ComputeHeading((ushort)wx, (ushort)wz, (ushort)ctx.CamXZ.X, (ushort)ctx.CamXZ.Y);
         var viewIdx = LevelTextureBank.ComputeDosActorView(ent.Heading, headingToPlayer, out var flipX);
         return LevelTextureBank.EncodeDosActorView(viewIdx, flipX);
-    }
-
-    private static bool IsWithinRange(in SpriteBuildContext ctx, float wx, float wz)
-    {
-        var dx = wx - ctx.CamX;
-        var dz = wz - ctx.CamZ;
-        var fwd = dx * ctx.CamFwdXZ.X + dz * ctx.CamFwdXZ.Y;
-        return fwd > LevelRasterConstants.SpriteMinDepth && dx * dx + dz * dz <= ctx.MaxDistSq;
     }
 }

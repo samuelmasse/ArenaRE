@@ -51,8 +51,7 @@ public class LevelRenderPicker(LevelVoxelGrid grid, LevelRenderState state)
             var candidate = hits[i];
             var rect = candidate.ScreenRect;
 
-            if (cursorPos.X < rect.Min.X || cursorPos.X > rect.Max.X
-                || cursorPos.Y < rect.Min.Y || cursorPos.Y > rect.Max.Y)
+            if (cursorPos.X < rect.Min.X || cursorPos.X > rect.Max.X)
                 continue;
 
             hit = candidate;
@@ -126,10 +125,23 @@ public class LevelRenderPicker(LevelVoxelGrid grid, LevelRenderState state)
         if (state.Picks.WallPickCount >= LevelRenderConstants.MaxWallPickHits)
             return;
 
-        var pickMinY = Math.Clamp((int)Math.Min(topY0, topY1), 0, LevelRenderConstants.ViewportHeight - 1);
-        var pickMaxY = Math.Clamp((int)Math.Max(botY0, botY1), 0, LevelRenderConstants.ViewportHeight - 1);
-        var pickMinX = Math.Clamp((int)screenX0, 0, LevelRenderConstants.ViewportWidth - 1);
-        var pickMaxX = Math.Clamp((int)screenX1, 0, LevelRenderConstants.ViewportWidth - 1);
+        var wallWord = grid.InBounds(col, row) ? grid.GetWall(col, row) : (ushort)0;
+
+        if ((wallWord >> 12) == 0xA && (wallWord & 0x0100) == 0)
+            return;
+
+        var rawMinX = (int)Math.Min(screenX0, screenX1);
+        var rawMaxX = (int)Math.Max(screenX0, screenX1);
+        var rawMinY = (int)Math.Min(topY0, topY1);
+        var rawMaxY = (int)Math.Max(botY0, botY1);
+
+        if (rawMaxX < 0 || rawMinX >= LevelRenderConstants.ViewportWidth)
+            return;
+
+        var pickMinX = Math.Clamp(rawMinX, 0, LevelRenderConstants.ViewportWidth - 1);
+        var pickMaxX = Math.Clamp(rawMaxX, 0, LevelRenderConstants.ViewportWidth - 1);
+        var pickMinY = Math.Clamp(rawMinY, 0, LevelRenderConstants.ViewportHeight - 1);
+        var pickMaxY = Math.Clamp(rawMaxY, 0, LevelRenderConstants.ViewportHeight - 1);
 
         if (pickMinX > pickMaxX || pickMinY > pickMaxY)
             return;

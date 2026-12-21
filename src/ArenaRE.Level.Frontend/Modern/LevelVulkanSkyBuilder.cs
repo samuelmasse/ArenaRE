@@ -13,7 +13,7 @@ public class LevelVulkanSkyBuilder(
 {
     private const float SkyRadius = 5000f;
     private const float PixelToSkyWorld = SkyRadius / LevelRenderConstants.ProjScaleX;
-    private const float HorizonFrac = LevelRenderConstants.DefaultHorizonY / (float)LevelRenderConstants.ViewportHeight;
+    private const float HorizonFrac = (LevelRenderConstants.DefaultHorizonY + 1f) / LevelRenderConstants.ViewportHeight;
     private const float HorizonCenterY = LevelRenderConstants.ViewportHeight * 0.5f;
     private const float HalfClassicWidth = ClassicFramebuffer.Width * 0.5f;
 
@@ -30,6 +30,7 @@ public class LevelVulkanSkyBuilder(
     public ArenaSkyPushConstants Build(
         in InterpolatedCameraPose camera,
         float focalX,
+        float focalY,
         Vec4 hurtTint,
         uint chasmTexId,
         uint chasmShadeRow)
@@ -59,13 +60,15 @@ public class LevelVulkanSkyBuilder(
         var panTexels = (camera.HeadingSteps / 128f) * ClassicFramebuffer.Width;
         var (fadeStart, fadeEnd) = ResolveChasmHorizonFade(camera.EyeUp, isOutdoor);
         var fogColor = isFog ? LevelSkyConstants.FogFillColor : lightEngine.FogFillColor;
-        var horizonFrac = Math.Clamp(HorizonFrac + camera.PitchShear * 0.5f, 0.05f, 0.95f);
+        var sinPitch = MathF.Sin(camera.PitchRad);
+        var cosPitch = MathF.Cos(camera.PitchRad);
         return new()
         {
-            SkyParams = (horizonFrac, isOutdoor ? 1f : 0f, isFog ? 1f : 0f, isLightning ? 1f : 0f),
+            SkyParams = (HorizonFrac, isOutdoor ? 1f : 0f, isFog ? 1f : 0f, isLightning ? 1f : 0f),
             PaletteParams = (fogColor, ditherTexId, skyStartAndCount, packedMeta),
             HurtTint = hurtTint,
             ChasmViewParams = (focalX, panTexels, fadeStart, fadeEnd),
+            PitchParams = (sinPitch, cosPitch, focalY, 0f),
         };
     }
 
@@ -104,7 +107,8 @@ public class LevelVulkanSkyBuilder(
     {
         var sinH = MathF.Sin(camera.HeadingRad);
         var cosH = MathF.Cos(camera.HeadingRad);
-        var halfVisPx = HalfClassicWidth / MathF.Max(0.25f, focalX);
+        var pitchExpand = 1f / MathF.Max(0.35f, MathF.Cos(camera.PitchRad));
+        var halfVisPx = (HalfClassicWidth / MathF.Max(0.25f, focalX)) * pitchExpand;
         var ctx = new SkyPlaneContext(
             camera.CamX,
             camera.CamZ,
@@ -169,7 +173,8 @@ public class LevelVulkanSkyBuilder(
             ? LevelRenderConstants.DefaultHorizonY - h + 2f
             : LevelRenderConstants.DefaultHorizonY - h + 1f;
         var texId = assets.GetOrUploadKeyedSprite(key, pixels, w, h);
-        EmitScreenQuad(skyVerts, in ctx, projX - (w >> 1), pyTop, w, h, texId, GpuSpriteVertex.FlagFullbright | GpuSpriteVertex.FlagNoFogFade);
+        var flags = GpuSpriteVertex.FlagFullbright | GpuSpriteVertex.FlagNoFogFade;
+        EmitScreenQuad(skyVerts, in ctx, projX - (w >> 1), pyTop, w, h, texId, flags);
     }
 
     private void EmitHorizonTable(in SkyPlaneContext ctx, bool isCloud)

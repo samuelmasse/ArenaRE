@@ -12,8 +12,6 @@ public class LevelVulkanWorldBuilder(
     LevelVulkanAssets assets,
     LevelVulkanWorldStructureEmitter structures)
 {
-    private const int MinModernDrawRings = 18;
-    private const int MaxModernDrawRings = 32;
     private const float ChasmDryFloorUp = -98f;
     private const float ChasmBankTopUp = 2f;
     private const float ChasmBankBotUp = -98f;
@@ -64,7 +62,7 @@ public class LevelVulkanWorldBuilder(
         ResolveActiveChasmBackdrop(in ctx, sawWater, sawLava);
 
         if (ctx.IsOutdoor && ctx.EyeUp > 0f)
-            structures.EmitOutdoorHorizonGround(opaqueVerts, in ctx, !sawWater && !sawLava);
+            structures.EmitOutdoorHorizonGround(opaqueVerts, in ctx, activeChasmTexId != 0u);
     }
 
     private WorldBuildContext BuildFrameContext(in InterpolatedCameraPose camera, int detailRings, float interpAlpha)
@@ -72,7 +70,7 @@ public class LevelVulkanWorldBuilder(
         var isOutdoor = !grid.Meta.HasCeiling
             || grid.Meta.IsOutdoorSky
             || grid.Meta.AreaKind is ArenaAreaKind.City or ArenaAreaKind.Wilderness;
-        var drawRings = Math.Clamp(Math.Max(detailRings + 6, MinModernDrawRings), MinModernDrawRings, MaxModernDrawRings);
+        var drawRings = Math.Clamp(detailRings, LevelRenderConstants.MinDetailRings, LevelRenderConstants.MaxDetailRings);
         var inf = grid.Meta.Inf;
         var ceilTexId = assets.ResolveWorldTexId(inf != null && inf.Metadata.CeilingTextureId > 0 ? inf.Metadata.CeilingTextureId : 1);
         var topTexId = assets.ResolveWorldTexId(inf != null && inf.Metadata.TopTextureId > 0 ? inf.Metadata.TopTextureId : 1);

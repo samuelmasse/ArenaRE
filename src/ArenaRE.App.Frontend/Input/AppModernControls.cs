@@ -40,58 +40,56 @@ public class AppModernControls(RootInputActions actions, RootInputPrompts prompt
     public DigitalAction Inspect => digitals[6];
     /// <summary>Gets the Modern pilfer / lockpick action (<c>P</c> / <c>L3</c>).</summary>
     public DigitalAction Pilfer => digitals[7];
-    /// <summary>Gets the Modern hold-to-free-cursor action (<c>Alt</c>).</summary>
-    public DigitalAction FreeCursor => digitals[8];
-    /// <summary>Gets the Modern hold-to-open 8-action HUD radial wheel action (<c>LB</c>).</summary>
-    public DigitalAction HudWheel => digitals[9];
-    /// <summary>Gets the Modern Character Sheet / Inventory toggle (<c>Tab</c>, <c>I</c> / <c>B</c>).</summary>
-    public DigitalAction CharacterSheet => digitals[10];
+    /// <summary>Gets the Modern hold-to-open radial Quick Menu (<c>Tab</c> / <c>B</c>, <c>LB</c>).</summary>
+    public DigitalAction QuickMenu => digitals[8];
+    /// <summary>Gets the Modern Character Sheet / Inventory direct shortcut (<c>I</c>).</summary>
+    public DigitalAction CharacterSheet => digitals[9];
     /// <summary>Gets the Modern Local Automap shortcut (<c>M</c> / <c>D-Pad Right</c>).</summary>
-    public DigitalAction Automap => digitals[11];
+    public DigitalAction Automap => digitals[10];
     /// <summary>Gets the Modern World Travel Map shortcut (<c>Shift+M</c>).</summary>
-    public DigitalAction WorldMap => digitals[12];
+    public DigitalAction WorldMap => digitals[11];
     /// <summary>Gets the Modern Quest Logbook / Journal shortcut (<c>J</c>, <c>L</c> / <c>D-Pad Up</c>).</summary>
-    public DigitalAction Logbook => digitals[13];
+    public DigitalAction Logbook => digitals[12];
     /// <summary>Gets the Modern unified Map &amp; Journal scroll shortcut (<c>View / Back</c>).</summary>
-    public DigitalAction MapJournal => digitals[14];
+    public DigitalAction MapJournal => digitals[13];
     /// <summary>Gets the Modern Use Magic Item / Potion shortcut (<c>U</c> / <c>D-Pad Down</c>).</summary>
-    public DigitalAction UseItem => digitals[15];
+    public DigitalAction UseItem => digitals[14];
     /// <summary>Gets the Modern Camp / Rest shortcut (<c>T</c> / <c>D-Pad Left</c>).</summary>
-    public DigitalAction CampRest => digitals[16];
+    public DigitalAction CampRest => digitals[15];
     /// <summary>Gets the Modern Status summary shortcut (<c>K</c>).</summary>
-    public DigitalAction StatusBox => digitals[17];
+    public DigitalAction StatusBox => digitals[16];
     /// <summary>Gets the Modern Escape / Pause Menu action (<c>Esc</c> / <c>Start</c>).</summary>
-    public DigitalAction Pause => digitals[18];
+    public DigitalAction Pause => digitals[17];
     /// <summary>Gets the Modern toggle compass HUD shortcut (<c>F8</c>).</summary>
-    public DigitalAction ToggleCompass => digitals[19];
+    public DigitalAction ToggleCompass => digitals[18];
 
     /// <summary>Gets the Modern Automap recenter action (<c>C</c> / <c>X</c>).</summary>
-    public DigitalAction AutomapCenter => digitals[20];
+    public DigitalAction AutomapCenter => digitals[19];
     /// <summary>Gets the Modern Automap add-note action (<c>N</c> / <c>Y</c>).</summary>
-    public DigitalAction AutomapAddNote => digitals[21];
+    public DigitalAction AutomapAddNote => digitals[20];
     /// <summary>Gets the Modern Automap close action (<c>Esc</c>, <c>M</c> / <c>B</c>, <c>View</c>).</summary>
-    public DigitalAction AutomapClose => digitals[22];
+    public DigitalAction AutomapClose => digitals[21];
 
     /// <summary>Gets the Modern Menu confirm / accept action (<c>Enter</c> / <c>A</c>).</summary>
-    public DigitalAction MenuConfirm => digitals[23];
+    public DigitalAction MenuConfirm => digitals[22];
     /// <summary>Gets the Modern Menu back / cancel action (<c>Esc</c> / <c>B</c>).</summary>
-    public DigitalAction MenuCancel => digitals[24];
+    public DigitalAction MenuCancel => digitals[23];
     /// <summary>Gets the Modern Menu secondary action (<c>X</c>).</summary>
-    public DigitalAction MenuSecondary => digitals[25];
+    public DigitalAction MenuSecondary => digitals[24];
     /// <summary>Gets the Modern Menu tertiary action (<c>Y</c>).</summary>
-    public DigitalAction MenuTertiary => digitals[26];
+    public DigitalAction MenuTertiary => digitals[25];
     /// <summary>Gets the Modern Menu previous major tab action (<c>Q</c> / <c>LB</c>).</summary>
-    public DigitalAction MenuTabPrev => digitals[27];
+    public DigitalAction MenuTabPrev => digitals[26];
     /// <summary>Gets the Modern Menu next major tab action (<c>E</c> / <c>RB</c>).</summary>
-    public DigitalAction MenuTabNext => digitals[28];
+    public DigitalAction MenuTabNext => digitals[27];
     /// <summary>Gets the Modern Menu previous sub-tab action (<c>[</c> / <c>LT</c>).</summary>
-    public DigitalAction MenuSubTabPrev => digitals[29];
+    public DigitalAction MenuSubTabPrev => digitals[28];
     /// <summary>Gets the Modern Menu next sub-tab action (<c>]</c> / <c>RT</c>).</summary>
-    public DigitalAction MenuSubTabNext => digitals[30];
+    public DigitalAction MenuSubTabNext => digitals[29];
     /// <summary>Gets the Modern Menu close-character-sheet toggle (<c>Tab</c>, <c>I</c>).</summary>
-    public DigitalAction MenuCloseSheet => digitals[31];
+    public DigitalAction MenuCloseSheet => digitals[30];
     /// <summary>Gets the Modern Menu Start/Pause toggle (<c>Start</c>).</summary>
-    public DigitalAction MenuStart => digitals[32];
+    public DigitalAction MenuStart => digitals[31];
 
     /// <summary>Gets the Modern Menu decrease/increase adjustment axis (<c>-</c>/<c>=</c> or <c>LT</c>/<c>RT</c>).</summary>
     public AxisAction MenuAdjust => axes[0];
@@ -164,12 +162,10 @@ public class AppModernControls(RootInputActions actions, RootInputPrompts prompt
                 InputBinding.Key(Keys.F), InputBinding.Gamepad(GamepadButtons.RightThumb)),
             actions.DefineDigital("ModernGameplay", "Pilfer", "Pilfer / Lockpick", "Modern Gameplay", any, exact,
                 InputBinding.Key(Keys.P), InputBinding.Gamepad(GamepadButtons.LeftThumb)),
-            actions.DefineDigital("ModernGameplay", "FreeCursor", "Hold to Free Cursor", "Modern Gameplay", any, hold,
-                InputBinding.Modifier(InputModifierMask.Alt)),
-            actions.DefineDigital("ModernGameplay", "HudWheel", "Hold 8-Action HUD Wheel", "Modern Gameplay", any, hold,
-                InputBinding.Gamepad(GamepadButtons.LeftBumper)),
+            actions.DefineDigital("ModernGameplay", "QuickMenu", "Hold Quick Menu", "Modern Gameplay", any, hold,
+                InputBinding.Key(Keys.Tab), InputBinding.Gamepad(GamepadButtons.B), InputBinding.Gamepad(GamepadButtons.LeftBumper)),
             actions.DefineDigital("ModernGameplay", "CharacterSheet", "Character Sheet & Equipment", "Modern Gameplay", any, exact,
-                InputBinding.Key(Keys.Tab), InputBinding.Key(Keys.I), InputBinding.Gamepad(GamepadButtons.B)),
+                InputBinding.Key(Keys.I)),
             actions.DefineDigital("ModernGameplay", "Automap", "Local Automap", "Modern Gameplay", any, exact,
                 InputBinding.Key(Keys.M), InputBinding.Gamepad(GamepadButtons.DPadRight)),
             actions.DefineDigital("ModernGameplay", "WorldMap", "World Travel Map", "Modern Gameplay", any, exact,

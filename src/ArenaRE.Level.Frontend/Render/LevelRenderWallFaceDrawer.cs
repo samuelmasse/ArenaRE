@@ -99,7 +99,9 @@ public class LevelRenderWallFaceDrawer(
         else if (p.Placement.OriginalSide != 0 && p.Placement.OriginalSide != 3)
             (wx0, wx1) = (wx1, wx0);
 
-        if (p.Effects.IsDoor && p.Effects.DoorStyle == LevelRasterConstants.DoorStyleSwinging && p.Effects.DoorProgress > 0)
+        if (p.Effects.IsDoor
+            && p.Effects.DoorStyle == LevelRasterConstants.DoorStyleSwinging
+            && (p.Effects.DoorProgress > 0 || p.Effects.IsActiveDoor))
         {
             var doorQuad = new WorldQuad3D(
                 new((short)wx0, p.Geometry.TopY, (short)wz0),

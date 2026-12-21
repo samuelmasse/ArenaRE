@@ -6,6 +6,7 @@ public class LevelLightState
 {
     public const int InvalidKey = 0xFFFF;
     public const int SkyDitherPatternBytes = 800;
+    public const byte OutdoorFogPresentBit = 0b0000_0001;
     public const byte OutdoorFogActiveBit = 0b0000_0010;
     public const byte FogBuiltBit = 0b1000_0000;
     public const ushort MovingSlotFreeX = 0x8000;

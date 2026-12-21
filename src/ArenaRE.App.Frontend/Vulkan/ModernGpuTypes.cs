@@ -134,11 +134,11 @@ public struct ArenaWorldPushConstants
     public Vec4 HurtTint;
 }
 
-/// <summary>64-byte push constants for the native-resolution outdoor/indoor <c>ArenaSky.slang</c> backdrop pass.</summary>
+/// <summary>80-byte push constants for the native-resolution outdoor/indoor <c>ArenaSky.slang</c> backdrop pass.</summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct ArenaSkyPushConstants
 {
-    /// <summary>Normalized horizon height (X), outdoor flag (Y), fog active flag (Z), lightning flash intensity (W).</summary>
+    /// <summary>Normalized base horizon height (X), outdoor flag (Y), fog active flag (Z), lightning flash intensity (W).</summary>
     public Vec4 SkyParams;
 
     /// <summary>Fog fill palette index (X), dither gradient texId (Y), packed sky start/count (Z), and chasm/gradient flags (W).</summary>
@@ -149,6 +149,9 @@ public struct ArenaSkyPushConstants
 
     /// <summary>Chasm backdrop view params: focalX (X), yaw pan in texels (Y), horizon fade start rows (Z), fade end rows (W).</summary>
     public Vec4 ChasmViewParams;
+
+    /// <summary>True 3D camera pitch params: sin(pitch) (X), cos(pitch) (Y), focalY (Z), unused (W).</summary>
+    public Vec4 PitchParams;
 }
 
 /// <summary>48-byte push constants for the transparent HUD, first-person weapon, modal, and cursor overlay pass.</summary>

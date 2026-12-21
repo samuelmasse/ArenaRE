@@ -136,7 +136,9 @@ public class LevelRenderFramePrep(
             if (radius <= 0)
                 continue;
 
-            var useDetonationPrevLight = (proj.Flags & LevelEntFlags.Invisible) != 0
+            var useDetonationPrevLight = proj.HasProjectileFlight
+                && (proj.ProjectileFlight.Flags & ProjectileFlightFlags.IsDetonating) != 0
+                && (proj.Flags & LevelEntFlags.Invisible) != 0
                 && (proj.Velocity.X != 0 || proj.Velocity.Y != 0);
             var lightX = useDetonationPrevLight ? proj.Velocity.X : proj.Position.X;
             var lightY = useDetonationPrevLight ? proj.Velocity.Y : proj.Position.Y;

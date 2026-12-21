@@ -5,17 +5,32 @@ public readonly record struct HudRenderOptions(
     bool DrawCursor,
     bool DrawPanelAndBars,
     bool DrawCompass,
-    Vec2i? PrePhysicsCameraTile)
+    bool DrawPartyFaces,
+    Vec2i? PrePhysicsCameraTile,
+    bool DrawEffectMessage)
 {
-    /// <summary>Renders all HUD layers including cursor, panel, bars, and compass.</summary>
-    public static HudRenderOptions Full => new(true, true, true, null);
+    /// <summary>Renders all HUD layers including cursor, panel, bars, compass, and party faces.</summary>
+    public static HudRenderOptions Full => new(true, true, true, true, null, true);
 
     /// <summary>Renders live viewport overlays and compass without cursor or bottom panel.</summary>
-    public static HudRenderOptions OverlaysOnly => new(false, false, true, null);
+    public static HudRenderOptions OverlaysOnly => new(false, false, true, true, null, true);
+
+    /// <summary>Renders live viewport overlays and compass without cursor, bottom panel, or bottom effect message.</summary>
+    public static HudRenderOptions OverlaysOnlyNoEffectMessage => new(false, false, true, true, null, false);
 
     /// <summary>Renders live viewport overlays without compass, cursor, or bottom panel.</summary>
-    public static HudRenderOptions OverlaysNoCompass => new(false, false, false, null);
+    public static HudRenderOptions OverlaysNoCompass => new(false, false, false, true, null, true);
 
     /// <summary>Renders live viewport overlays using an explicit pre-physics camera tile for effect suppression.</summary>
-    public static HudRenderOptions OverlaysAtTile(Vec2i tile) => new(false, false, true, tile);
+    public static HudRenderOptions OverlaysAtTile(Vec2i tile) => new(false, false, true, true, tile, true);
+
+    /// <summary>Renders live viewport overlays at <paramref name="tile"/> without the bottom status effect message.</summary>
+    public static HudRenderOptions OverlaysAtTileNoEffectMessage(Vec2i tile) => new(false, false, true, true, tile, false);
+
+    /// <summary>Renders live viewport overlays at <paramref name="tile"/> without party companion portraits.</summary>
+    public static HudRenderOptions OverlaysAtTileNoPartyFaces(Vec2i tile) => new(false, false, true, false, tile, true);
+
+    /// <summary>Renders live viewport overlays at <paramref name="tile"/> without party portraits or bottom effect message.</summary>
+    public static HudRenderOptions OverlaysAtTileNoPartyFacesOrEffectMessage(Vec2i tile) =>
+        new(false, false, true, false, tile, false);
 }

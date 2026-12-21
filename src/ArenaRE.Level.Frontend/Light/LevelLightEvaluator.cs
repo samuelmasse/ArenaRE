@@ -306,7 +306,7 @@ public class LevelLightEvaluator(LevelVoxelGrid grid, LevelLightState state, Lev
         var r0 = ComputeLightRow(worldX0, worldZ0).Row;
         var r1 = ComputeLightRow(worldX1, worldZ1).Row;
 
-        if (r0 >= state.Range.LightRowLimit && r1 >= state.Range.LightRowLimit)
+        if (state.Range.LightRowLimit > 0 && r0 >= state.Range.LightRowLimit && r1 >= state.Range.LightRowLimit)
             return new(r0, r1, r0, true);
 
         return new(r0, r1, r1 - r0, false);

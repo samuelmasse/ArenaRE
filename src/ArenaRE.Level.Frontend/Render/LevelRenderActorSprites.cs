@@ -12,6 +12,55 @@ public class LevelRenderActorSprites(
     LevelRenderConfigState config,
     LevelRenderPicker picker)
 {
+    /// <summary>Returns frame-0 stale carryover actors when active, or an empty list otherwise.</summary>
+    public IReadOnlyList<StaleColumnListActor> GetFrameZeroStaleActors() =>
+        config.Options.DosFrameCounter == 0 ? session.State.Carryover.StaleColumnListActors : [];
+
+    /// <summary>Projects, shades, and draws one frame-0 stale carryover townsfolk sprite.</summary>
+    public void DrawStaleCarryoverActor(ClassicFramebuffer framebuffer, int index)
+    {
+        var list = session.State.Carryover.StaleColumnListActors;
+
+        if ((uint)index >= (uint)list.Count)
+            return;
+
+        var stale = list[index];
+
+        if (stale.CreatureTypeId is not (100 or 101))
+            return;
+
+        var worldX = stale.Position.X;
+        var worldZ = stale.Position.Y;
+        var (rotX, rotZ) = rasterizer.RotateXZ(
+            state.Frame.Pose.Heading, (short)(worldX - state.Frame.Pose.CamX), (short)(worldZ - state.Frame.Pose.CamZ));
+
+        if (rotZ <= LevelRasterConstants.SpriteMinDepth)
+            return;
+
+        var shadeRow = state.Frame.Light.IsFullDaylight ? 0 : lightEngine.EvaluateLightAt(worldX, worldZ, -1, false);
+
+        if (!state.Frame.Light.IsFullDaylight && state.Frame.Light.LightRowLimit > 0
+            && shadeRow >= state.Frame.Light.LightRowLimit)
+            return;
+
+        if (!textures.GetTownsfolkSprite(
+                stale.CreatureTypeId == 101, stale.EncodedView, stale.AnimFrame, out var rawFrame, out var flipX))
+        {
+            return;
+        }
+
+        var relBaseY = -stale.Position.Z + state.Frame.Pose.EyeHeight;
+        var projIn = new SpriteProjectionInput(rotX, rotZ, relBaseY, rawFrame.Size.X, rawFrame.Size.Y);
+
+        if (!LevelSpriteProjectionMath.ComputeFramedSpriteProjection(
+                in projIn, in state.Frame.Pose.Camera, false, 0, true, config.Options.SpriteHeightScale, out var projRect))
+        {
+            return;
+        }
+
+        BlitRemappedTownsfolk(framebuffer, rawFrame, in projRect, stale.ColorMask, shadeRow, flipX, false);
+    }
+
     /// <summary>Projects, shades, and draws one actor Ent and records its screen-space pick region.</summary>
     public void DrawActorEnt(ClassicFramebuffer framebuffer, int bagIndex, EntMutIdx ent)
     {
@@ -25,11 +74,17 @@ public class LevelRenderActorSprites(
 
         var relativeOctant = ResolveRelativeOctant(ent, worldX, worldZ);
         var isDead = (ent.Flags & LevelEntFlags.Dead) != 0;
-        var isAttacking = !isDead && ((ent.Flags & LevelEntFlags.Humanoid) == 0 ? ent.AnimFrame >= 8 : ent.AnimFrame >= 6);
+
+        if (config.SuppressLiveCreatures && !isDead && ent.Kind == LevelEntKind.Creature)
+            return;
+
+        var isHumanoid = (ent.Flags & LevelEntFlags.Humanoid) != 0;
+        var isAttacking = isHumanoid ? ent.AnimFrame >= 6 && ent.AnimFrame != 255 : !isDead && ent.AnimFrame >= 8;
         var creatureId = ent.CreatureTypeId;
         var shadeRow = state.Frame.Light.IsFullDaylight ? 0 : lightEngine.EvaluateLightAt(worldX, worldZ, -1, false);
 
-        if (!state.Frame.Light.IsFullDaylight && shadeRow >= state.Frame.Light.LightRowLimit)
+        if (!state.Frame.Light.IsFullDaylight && state.Frame.Light.LightRowLimit > 0
+            && shadeRow >= state.Frame.Light.LightRowLimit)
             return;
 
         var isTranslucent = creatureId is 12 or 15 || (!isDead && (ent.Flags & LevelEntFlags.Invisible) != 0);
@@ -156,6 +211,20 @@ public class LevelRenderActorSprites(
             return;
 
         var colorMask = LevelRenderMath.ComputeTownsfolkColorMask(ent);
+        BlitRemappedTownsfolk(framebuffer, rawFrame, in projRect, colorMask, shadeRow, flipX, isTranslucent);
+        picker.RecordSpritePickHit(
+            Classic3DPickKind.Actor, bagIndex, new(ent.Position.X >> 7, ent.Position.Y >> 7), -1, ent.Position, rotZ, in projRect);
+    }
+
+    private void BlitRemappedTownsfolk(
+        ClassicFramebuffer framebuffer,
+        LevelSpriteFrame rawFrame,
+        in ProjectedSpriteRect projRect,
+        ushort colorMask,
+        int shadeRow,
+        bool flipX,
+        bool isTranslucent)
+    {
         var lightTable = state.Frame.World.LightTable;
         var baseShadeSpan = !state.Frame.Light.IsFullDaylight && lightTable != null && (uint)shadeRow < (uint)lightTable.RowCount
             ? lightTable.Entries.Slice(shadeRow * LightTable.Columns, LightTable.Columns)
@@ -181,8 +250,6 @@ public class LevelRenderActorSprites(
             new(flipX, true, isTranslucent, false, false),
             new(0, state.Frame.World.LightTable, 0, 0, 0));
         rasterizer.DrawScaledSprite(framebuffer, dstScratch.AsSpan(0, pixelCount), in blit);
-        picker.RecordSpritePickHit(
-            Classic3DPickKind.Actor, bagIndex, new(ent.Position.X >> 7, ent.Position.Y >> 7), -1, ent.Position, rotZ, in projRect);
     }
 
     private bool DrawLayeredHumanoidActor(

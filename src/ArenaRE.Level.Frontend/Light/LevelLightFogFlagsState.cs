@@ -8,4 +8,5 @@ public struct LevelLightFogFlagsState
     public byte FogFillColor;
     public ushort FogScrollX;
     public ushort FogScrollY;
+    public bool SuppressSkyGradientForStaleFog;
 }

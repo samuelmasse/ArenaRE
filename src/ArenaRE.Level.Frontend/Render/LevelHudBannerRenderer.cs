@@ -15,6 +15,14 @@ public class LevelHudBannerRenderer(
     private const int SpellCounterMainX = 189;
     private const int SpellCounterY = 2;
     private const int LevelTextLineStepY = 10;
+    private const int MaxPartyFaceSlots = 8;
+    private const byte PartyFaceFemaleFlag = 0x80;
+    private const byte PartyFaceIndexMask = 0x7F;
+    private static readonly Vec2i[] PartyFaceCoords =
+    [
+        new(5, 5), new(280, 5), new(5, 110), new(280, 110),
+        new(45, 5), new(240, 5), new(45, 110), new(240, 110),
+    ];
 
     /// <summary>Draws held dungeon keys along the top-left viewport edge.</summary>
     public void DrawHeldKeys(ClassicFramebuffer framebuffer)
@@ -35,6 +43,34 @@ public class LevelHudBannerRenderer(
             var frameIdx = (keys[i] - 1) % keysCif.Frames.Count;
             framebuffer.DrawCifFrame(keysCif, frameIdx, new(8, 16 + slot * 10), true);
             slot++;
+        }
+    }
+
+    /// <summary>Draws active escort and quest companion portraits along the classic viewport corners.</summary>
+    public void DrawPartyFaces(ClassicFramebuffer framebuffer)
+    {
+        var faces = session.Quests.Slots.ActiveFaces;
+        var end = Math.Min(1 + MaxPartyFaceSlots, faces.Length);
+        var drawn = 0;
+
+        for (var i = 1; i < end && drawn < PartyFaceCoords.Length; i++)
+        {
+            var rawFace = faces[i];
+
+            if (rawFace == QuestRules.NoQuestItem)
+                continue;
+
+            var isFemale = (rawFace & PartyFaceFemaleFlag) != 0;
+            var faceNum = rawFace & PartyFaceIndexMask;
+            var tens = faceNum / 10;
+            var frameIdx = faceNum % 10;
+            var cifName = isFemale ? $"FACESF0{tens}.CIF" : $"FACES0{tens}.CIF";
+            var cif = assets.TryGetCif(cifName);
+
+            if (cif != null && (uint)frameIdx < (uint)cif.Frames.Count)
+                framebuffer.DrawCifFrame(cif, frameIdx, PartyFaceCoords[drawn], true);
+
+            drawn++;
         }
     }
 

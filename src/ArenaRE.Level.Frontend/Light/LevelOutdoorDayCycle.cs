@@ -33,9 +33,12 @@ public class LevelOutdoorDayCycle(
         ref var fogFlags = ref state.FogFlags;
         fogFlags.FogScrollX = 0;
         fogFlags.FogScrollY = 0;
+        fogFlags.SuppressSkyGradientForStaleFog = false;
         fogFlags.LevelFogFlags = grid.Meta.HasFog ? (byte)0x01 : (byte)0x00;
-        fogFlags.OutdoorFogFlags = IsOutdoor && session.Geography.Weather.IsOutdoorFog
-            ? LevelLightState.OutdoorFogActiveBit
+        var hasOutdoorFog = IsOutdoor && session.Geography.Weather.IsOutdoorFog;
+        var hasFogOverlay = hasOutdoorFog && (session.Clock.SkyDay & 0x08) != 0;
+        fogFlags.OutdoorFogFlags = hasOutdoorFog
+            ? (byte)(LevelLightState.OutdoorFogPresentBit | (hasFogOverlay ? LevelLightState.OutdoorFogActiveBit : 0))
             : (byte)0x00;
 
         if (fogFlags.LevelFogFlags != 0 || fogFlags.OutdoorFogFlags != 0)
@@ -188,17 +191,24 @@ public class LevelOutdoorDayCycle(
     {
         var skyTime = (ushort)Math.Clamp(session.Clock.SkyTime, 0, 1023);
         var wantOutdoorFog = IsOutdoor && session.Geography.Weather.IsOutdoorFog && skyTime is >= 0x0100 and <= 0x0300;
+        var wantOverlay = wantOutdoorFog && (session.Clock.SkyDay & 0x08) != 0;
         ref var fogFlags = ref state.FogFlags;
 
-        if (wantOutdoorFog && (fogFlags.OutdoorFogFlags & LevelLightState.OutdoorFogActiveBit) == 0)
+        if (wantOutdoorFog)
+            fogFlags.OutdoorFogFlags |= LevelLightState.OutdoorFogPresentBit;
+        else fogFlags.OutdoorFogFlags = (byte)(fogFlags.OutdoorFogFlags & ~LevelLightState.OutdoorFogPresentBit);
+
+        if (wantOverlay)
             fogFlags.OutdoorFogFlags |= LevelLightState.OutdoorFogActiveBit;
-        else if (!wantOutdoorFog && (fogFlags.OutdoorFogFlags & LevelLightState.OutdoorFogActiveBit) != 0)
-            fogFlags.OutdoorFogFlags = (byte)(fogFlags.OutdoorFogFlags & ~LevelLightState.OutdoorFogActiveBit);
+        else fogFlags.OutdoorFogFlags = (byte)(fogFlags.OutdoorFogFlags & ~LevelLightState.OutdoorFogActiveBit);
 
         var activeFog = grid.Meta.HasFog || wantOutdoorFog;
+        var renderCarry = session.State.Carryover.Render;
 
         if (activeFog)
         {
+            fogFlags.SuppressSkyGradientForStaleFog = false;
+            renderCarry.StaleFogActiveFromPreviousArea = true;
             evaluator.ResetLightRowLimits();
             tables.SetupFogLightTable(fb);
 
@@ -211,6 +221,18 @@ public class LevelOutdoorDayCycle(
             state.DayCycle.IsFullDaylight = false;
             return true;
         }
+
+        if (renderCarry.StaleFogActiveFromPreviousArea
+            && !motor.Physics.HasFlag(PlayerPhysicsFlags.HasSteppedPhysics))
+        {
+            fogFlags.SuppressSkyGradientForStaleFog = IsOutdoor;
+            state.Range.PlayerLightRadius = LevelLightConstants.FogPlayerLightRadius;
+            sources.SyncPlayerLightSlot();
+            return false;
+        }
+
+        fogFlags.SuppressSkyGradientForStaleFog = false;
+        renderCarry.StaleFogActiveFromPreviousArea = false;
 
         if (state.IsFogActive)
             tables.ResetLightTableClear(fb);

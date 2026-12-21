@@ -187,6 +187,7 @@ public class LevelRenderWallPass(
                 state.Frame.Pose.EyeHeight,
                 state.Frame.World.IsOutdoor,
                 state.Frame.World.IsWilderness,
+                grid.Annotations.WasDoorJustClosed(col, row),
                 out var special,
                 out var result))
         {
@@ -224,7 +225,7 @@ public class LevelRenderWallPass(
         var draw = new WallFaceDrawParams(
             new(col, row, sideTexId, sideDir, sideDir, sideDir, 0),
             new((short)-raisedTop, (short)-raisedBottom, texH, texStartV, 0, true, false),
-            new(false, 0, 0, false, false, -1, null, false));
+            new(false, 0, 0, false, false, -1, null, false, false));
         faceDrawer.DrawStandardWallFace(framebuffer, in draw);
     }
 

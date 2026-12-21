@@ -28,50 +28,53 @@ public static class LevelInputHotkeys
         return 4;
     }
 
-    /// <summary>Applies continuous 9-zone mouse movement inside <paramref name="region"/>.</summary>
+    /// <summary>Applies continuous 9-zone mouse movement inside <paramref name="region"/> with integer 8-bit scaling.</summary>
     public static void ApplyMouseRegionMovement(int region, Vec2i pos, ref float forward, ref float strafe, ref float turn)
     {
         var r = ViewportRegions[region];
-        var w = Math.Max(1f, r.Max.X - r.Min.X);
-        var h = Math.Max(1f, r.Max.Y - r.Min.Y);
+        var spanX = Math.Max(1, r.Max.X - r.Min.X);
+        var spanY = Math.Max(1, r.Max.Y - r.Min.Y);
 
         switch (region)
         {
             case 0:
-                forward += Math.Clamp((r.Max.Y - pos.Y) / h, 0.25f, 1f);
-                turn -= Math.Clamp((r.Max.X - pos.X) / w, 0.20f, 1f);
+                forward += ComputeRegionFraction(r.Max.Y - pos.Y, spanY) / 256f;
+                turn -= ComputeRegionFraction(r.Max.X - pos.X, spanX) / 256f;
                 break;
 
             case 1:
-                forward += Math.Clamp((r.Max.Y - pos.Y) / h, 0.25f, 1f);
+                forward += ComputeRegionFraction(r.Max.Y - pos.Y, spanY) / 256f;
                 break;
 
             case 2:
-                forward += Math.Clamp((r.Max.Y - pos.Y) / h, 0.25f, 1f);
-                turn += Math.Clamp((pos.X - r.Min.X) / w, 0.20f, 1f);
+                forward += ComputeRegionFraction(r.Max.Y - pos.Y, spanY) / 256f;
+                turn += ComputeRegionFraction(pos.X - r.Min.X, spanX) / 256f;
                 break;
 
             case 3:
-                turn -= Math.Clamp((r.Max.X - pos.X) / w, 0.20f, 1f);
+                turn -= ComputeRegionFraction(r.Max.X - pos.X, spanX) / 256f;
                 break;
 
             case 5:
-                turn += Math.Clamp((pos.X - r.Min.X) / w, 0.20f, 1f);
+                turn += ComputeRegionFraction(pos.X - r.Min.X, spanX) / 256f;
                 break;
 
             case 6:
-                strafe -= Math.Clamp((r.Max.X - pos.X) / w, 0.25f, 1f);
+                strafe -= ComputeRegionFraction(r.Max.X - pos.X, spanX) / 256f;
                 break;
 
             case 7:
-                forward -= Math.Clamp((pos.Y - r.Min.Y) / h, 0.25f, 1f);
+                forward -= ComputeRegionFraction(pos.Y - r.Min.Y, spanY) / 256f;
                 break;
 
             case 8:
-                strafe += Math.Clamp((pos.X - r.Min.X) / w, 0.25f, 1f);
+                strafe += ComputeRegionFraction(pos.X - r.Min.X, spanX) / 256f;
                 break;
         }
     }
+
+    private static int ComputeRegionFraction(int distance, int span) =>
+        (int)((uint)(ushort)(Math.Max(0, distance) << 8) / (uint)span);
 
     /// <summary>Polls classic Arena single-press level hotkeys in canonical priority order.</summary>
     public static LevelUiAction PollHotkeys(AppControls controls)

@@ -30,31 +30,31 @@ public class LevelClassicHudRenderer(
     public const int BottomEffectMessageY = (HudTopY - 1) - 11;
 
     /// <summary>Clickable HUD hit rectangle for the character portrait and character sheet button.</summary>
-    public static readonly Box2i PortraitButtonRect = new(new(14, 166), new(53, 195));
+    public static readonly Box2i PortraitButtonRect = new(new(15, 166), new(53, 194));
 
     /// <summary>Clickable HUD hit rectangle for the weapon draw/sheathe button.</summary>
-    public static readonly Box2i WeaponButtonRect = new(new(91, 153), new(115, 171));
+    public static readonly Box2i WeaponButtonRect = new(new(91, 153), new(114, 170));
 
     /// <summary>Clickable HUD hit rectangle for the automap / world map button.</summary>
-    public static readonly Box2i MapButtonRect = new(new(117, 153), new(141, 171));
+    public static readonly Box2i MapButtonRect = new(new(120, 153), new(143, 170));
 
     /// <summary>Clickable HUD hit rectangle for the thief / pilfer / lockpick button.</summary>
-    public static readonly Box2i ThiefButtonRect = new(new(143, 153), new(167, 171));
+    public static readonly Box2i ThiefButtonRect = new(new(148, 153), new(172, 170));
 
     /// <summary>Clickable HUD hit rectangle for the status summary button.</summary>
-    public static readonly Box2i StatusButtonRect = new(new(169, 153), new(193, 171));
+    public static readonly Box2i StatusButtonRect = new(new(178, 153), new(202, 170));
 
     /// <summary>Clickable HUD hit rectangle for the cast spell button.</summary>
-    public static readonly Box2i SpellButtonRect = new(new(91, 177), new(115, 195));
+    public static readonly Box2i SpellButtonRect = new(new(91, 177), new(114, 195));
 
     /// <summary>Clickable HUD hit rectangle for the logbook button.</summary>
-    public static readonly Box2i LogbookButtonRect = new(new(117, 177), new(141, 195));
+    public static readonly Box2i LogbookButtonRect = new(new(120, 177), new(143, 195));
 
     /// <summary>Clickable HUD hit rectangle for the use-item button.</summary>
-    public static readonly Box2i UseItemButtonRect = new(new(143, 177), new(167, 195));
+    public static readonly Box2i UseItemButtonRect = new(new(148, 177), new(172, 195));
 
     /// <summary>Clickable HUD hit rectangle for the camp / rest button.</summary>
-    public static readonly Box2i CampButtonRect = new(new(169, 177), new(193, 195));
+    public static readonly Box2i CampButtonRect = new(new(178, 177), new(202, 195));
 
     /// <summary>Gets the current weapon draw, sheathe, or swing frame index.</summary>
     public int WeaponFrame => state.Display.ExplicitDosWeaponFrame ?? state.Weapon.WeaponFrame;
@@ -71,6 +71,10 @@ public class LevelClassicHudRenderer(
 
     /// <summary>Gets the active elemental spell-casting hand index (0..4).</summary>
     public int SpellCastElement => state.SpellHands.SpellCastElement;
+
+    /// <summary>Gets whether field rest is actively holding the portrait backdrop on the LowHp frame.</summary>
+    public bool IsPortraitFrozenAtLowHp =>
+        state.Display.FreezePortraitRecovery && state.Display.LastDrawnPortraitStatus == HudPortraitStatus.LowHp;
 
     /// <summary>Gets or sets whether field rest freezes LowHp portrait backdrop recovery.</summary>
     public bool FreezePortraitRecovery
@@ -124,6 +128,12 @@ public class LevelClassicHudRenderer(
     /// <summary>Draws the bottom HUD panel, vitals bars (HP/Fatigue/SP), and character portrait and name.</summary>
     public void DrawHudPanelAndBars(ClassicFramebuffer framebuffer) => panel.DrawHudPanelAndBars(framebuffer);
 
+    /// <summary>Draws only the vertical HP, Fatigue, and Spell Points status bars onto the bottom HUD panel.</summary>
+    public void DrawStatusBars(ClassicFramebuffer framebuffer) => panel.DrawStatusBars(framebuffer);
+
+    /// <summary>Draws active escort and quest companion portraits along the classic viewport corners.</summary>
+    public void DrawPartyFaces(ClassicFramebuffer framebuffer) => banners.DrawPartyFaces(framebuffer);
+
     /// <summary>Draws the sword mouse cursor at <paramref name="cursorPos"/> onto <paramref name="framebuffer"/>.</summary>
     public void DrawCursorOverlay(ClassicFramebuffer framebuffer, Vec2i cursorPos) =>
         panel.DrawCursorOverlay(framebuffer, cursorPos, -1);
@@ -151,6 +161,9 @@ public class LevelClassicHudRenderer(
         firstPerson.DrawFirstPersonOverlay(framebuffer, drawLiveOverlays);
         banners.DrawHeldKeys(framebuffer);
 
+        if (options.DrawPartyFaces)
+            banners.DrawPartyFaces(framebuffer);
+
         if (drawLiveOverlays)
         {
             if (state.Display.CompassVisible && options.DrawCompass)
@@ -167,7 +180,8 @@ public class LevelClassicHudRenderer(
 
         if (drawLiveOverlays)
         {
-            banners.DrawEffectMessage(framebuffer, options.PrePhysicsCameraTile);
+            if (options.DrawEffectMessage)
+                banners.DrawEffectMessage(framebuffer, options.PrePhysicsCameraTile);
 
             if (options.DrawCursor)
                 panel.DrawCursorOverlay(framebuffer, cursorPos, viewportCursorRegion);
@@ -187,10 +201,11 @@ public class LevelClassicHudRenderer(
             firstPerson.DrawFirstPersonOverlayReadOnly(target, drawLiveOverlays);
 
         banners.DrawHeldKeys(target);
+        banners.DrawPartyFaces(target);
 
         if (drawLiveOverlays)
         {
-            if (state.Display.CompassVisible)
+            if (state.Display.CompassVisible && compassHeadingSteps >= 0)
                 banners.DrawCompass(target, compassHeadingSteps);
 
             banners.DrawSpellCounters(target);
@@ -217,4 +232,34 @@ public class LevelClassicHudRenderer(
     /// <summary>Draws only the centered active rest-progress banner onto <paramref name="target"/>.</summary>
     public void DrawRestBanner(ClassicFramebuffer target, string bannerText) =>
         banners.DrawRestBanner(target, bannerText);
+
+    /// <summary>Draws only the bottom-viewport status effect message onto <paramref name="target"/>.</summary>
+    public void DrawEffectMessage(ClassicFramebuffer target, Vec2i? prePhysicsCameraTile) =>
+        banners.DrawEffectMessage(target, prePhysicsCameraTile);
+
+    /// <summary>Draws pre-menu HUD viewport overlays (weapon/spell hands, held keys, spell counters, banners, and level text).</summary>
+    public void DrawPreMenuOverlays(ClassicFramebuffer target)
+    {
+        firstPerson.DrawFirstPersonOverlay(target, true);
+        banners.DrawHeldKeys(target);
+        banners.DrawSpellCounters(target);
+        banners.DrawHudMessage(target);
+        banners.DrawLevelText(target);
+    }
+
+    /// <summary>Draws post-menu HUD viewport overlays (party faces, compass, and optional bottom status effect message).</summary>
+    public void DrawPostMenuOverlays(ClassicFramebuffer target, Vec2i? prePhysicsCameraTile) =>
+        DrawPostMenuOverlays(target, prePhysicsCameraTile, true);
+
+    /// <summary>Draws post-menu HUD viewport overlays (party faces, compass, and conditionally bottom status effect message).</summary>
+    public void DrawPostMenuOverlays(ClassicFramebuffer target, Vec2i? prePhysicsCameraTile, bool drawEffectMessage)
+    {
+        banners.DrawPartyFaces(target);
+
+        if (state.Display.CompassVisible)
+            banners.DrawCompass(target);
+
+        if (drawEffectMessage)
+            banners.DrawEffectMessage(target, prePhysicsCameraTile);
+    }
 }

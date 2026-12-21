@@ -43,7 +43,20 @@ public class LevelClassicSkyRenderer(
     public void UpdateSkyColors(ClassicFramebuffer? fb) => palette.UpdateSkyColors(fb);
 
     /// <summary>Updates outdoor sky palette slots, sky shade level, daylight flag, and street-lamp glow.</summary>
-    public void UpdateOutdoorLight(ClassicFramebuffer? fb) => palette.UpdateOutdoorLight(fb);
+    public void UpdateOutdoorLight(ClassicFramebuffer? fb)
+    {
+        var prevLight = state.Palette.SkyLightLevel;
+        var prevFullDay = state.Palette.IsFullDaylight;
+        palette.UpdateOutdoorLight(fb);
+
+        if ((state.Palette.SkyLightLevel != prevLight || state.Palette.IsFullDaylight != prevFullDay)
+            && session.Geography.Weather.ActiveWeatherCode == WorldGeography.WeatherClear
+            && session.Clock.SkyDay != state.AreaSync.LastSkyDay)
+        {
+            horizon.RebuildSkyObjects();
+            state.AreaSync.LastSkyDay = session.Clock.SkyDay;
+        }
+    }
 
     /// <summary>Rebuilds distant volcano, climate horizon mountains, and clear-weather clouds.</summary>
     public void RebuildSkyObjects() => horizon.RebuildSkyObjects();
@@ -52,7 +65,10 @@ public class LevelClassicSkyRenderer(
     public void SetVolcanoFrameCounter(uint frameCounter) => state.Volcano.VolcanoFrameCounter = frameCounter;
 
     /// <summary>Rebuilds outdoor volcano, mountains, and clouds when outdoors, or applies the default palette indoors.</summary>
-    public bool PrepareAreaSkyOrPalette(ClassicFramebuffer? fb)
+    public bool PrepareAreaSkyOrPalette(ClassicFramebuffer? fb) => PrepareAreaSkyOrPalette(fb, true);
+
+    /// <summary>Rebuilds outdoor volcano, mountains, and clouds, optionally seeding precipitation particles.</summary>
+    public bool PrepareAreaSkyOrPalette(ClassicFramebuffer? fb, bool initWeatherDrops)
     {
         palette.EnsureExeTablesLoaded();
         state.Horizon.MountainCount = 0;
@@ -65,14 +81,24 @@ public class LevelClassicSkyRenderer(
             horizon.SyncLocationGeoMetrics();
             celestials.LoadSkyGraphics();
             horizon.RebuildSkyObjects();
-            weather.InitWeatherDrops();
+
+            if (initWeatherDrops)
+                weather.InitWeatherDrops();
+
             return true;
         }
 
         RecordSyncedAreaKeys();
         palette.ApplyDefaultIndoorPalette(fb);
+
+        if (initWeatherDrops)
+            weather.InitWeatherDrops();
+
         return false;
     }
+
+    /// <summary>Reseeds heavy-snow drops or clears rain streaks to match interface-bar rebuild weather resets.</summary>
+    public void ResetWeatherDrops() => weather.InitWeatherDrops();
 
     /// <summary>Advances precipitation particles, thunderstorm lightning, volcano animation, and hurt-shake ticks.</summary>
     public void StepWeather(double deltaSeconds)
@@ -99,7 +125,10 @@ public class LevelClassicSkyRenderer(
     }
 
     /// <summary>Renders the outdoor sky gradient, celestials, volcano, clouds, mountains, and lightning.</summary>
-    public void RenderSkyAndHorizon(ClassicFramebuffer fb, int horizonY)
+    public void RenderSkyAndHorizon(ClassicFramebuffer fb, int horizonY) => RenderSkyAndHorizon(fb, horizonY, false);
+
+    /// <summary>Renders the outdoor sky and horizon, optionally omitting sky gradient and celestials on stale-fog frame 0.</summary>
+    public void RenderSkyAndHorizon(ClassicFramebuffer fb, int horizonY, bool suppressSkyGradient)
     {
         palette.EnsureExeTablesLoaded();
         EnsureAreaInitialized(fb);
@@ -109,7 +138,7 @@ public class LevelClassicSkyRenderer(
             return;
 
         palette.UpdateSkyColors(fb);
-        palette.UpdateOutdoorLight(fb);
+        UpdateOutdoorLight(fb);
 
         if (palette.EvaluateFogActive())
         {
@@ -117,8 +146,16 @@ public class LevelClassicSkyRenderer(
             return;
         }
 
-        palette.DrawSkyGradient(fb, clampedHorizon);
-        celestials.DrawCelestialBodies(fb, clampedHorizon);
+        if (suppressSkyGradient)
+        {
+            LevelSkyMath.FillSkyRect(fb, 0, 0, LevelSkyConstants.ScreenWidth, clampedHorizon, 0);
+        }
+        else
+        {
+            palette.DrawSkyGradient(fb, clampedHorizon);
+            celestials.DrawCelestialBodies(fb, clampedHorizon);
+        }
+
         horizon.DrawVolcano(fb, clampedHorizon);
         horizon.DrawSkyObjects(fb, true, clampedHorizon);
         horizon.DrawSkyObjects(fb, false, clampedHorizon);
@@ -147,15 +184,13 @@ public class LevelClassicSkyRenderer(
     private void EnsureAreaInitialized(ClassicFramebuffer? fb)
     {
         var geo = session.Geography;
-        var currentDay = session.Clock.SkyDay;
         var areaChanged = geo.Location.AreaKind != state.AreaSync.LastAreaKind
             || geo.Location.ProvinceIndex != state.AreaSync.LastProvinceIndex
             || geo.Location.LocationId != state.AreaSync.LastLocationId
             || geo.Location.LocationSeed != state.AreaSync.LastLocationSeed
             || geo.Weather.ClimateCode != state.AreaSync.LastClimateCode;
         var skyObjectsChanged = areaChanged
-            || geo.Weather.ActiveWeatherCode != state.AreaSync.LastSkyWeatherCode
-            || (geo.Weather.ActiveWeatherCode == WorldGeography.WeatherClear && currentDay != state.AreaSync.LastSkyDay);
+            || geo.Weather.ActiveWeatherCode != state.AreaSync.LastSkyWeatherCode;
 
         if (!skyObjectsChanged)
             return;

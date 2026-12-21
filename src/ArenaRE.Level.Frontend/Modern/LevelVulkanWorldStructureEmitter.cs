@@ -179,7 +179,8 @@ public class LevelVulkanWorldStructureEmitter(
         if (ctx.EyeUp < raisedBottom)
         {
             opaqueVerts.AddHorizontalTile(
-                x0, x0 + 128f, z0, z0 + 128f, raisedBottom + 2, 0f, 64f, 0f, 64f, swapUvAxes: true, capTexId, GpuWorldVertex.FlagFullbright);
+                x0, x0 + 128f, z0, z0 + 128f, raisedBottom + 2, 0f, 64f, 0f, 64f,
+                swapUvAxes: true, capTexId, GpuWorldVertex.FlagFullbright);
         }
     }
 
@@ -256,50 +257,80 @@ public class LevelVulkanWorldStructureEmitter(
             maskedVerts, x0, z0, x1, z1, ceilH, doorStyle, progress, LevelVulkanWorldGeometry.GetCardinalNormal(side), texId);
     }
 
-    /// <summary>Emits wrapped out-of-bounds outdoor floor tiles and an optional horizon ground skirt beyond the draw box.</summary>
-    public void EmitOutdoorHorizonGround(GpuWorldVertexBuffer opaqueVerts, in WorldBuildContext ctx, bool emitSkirt)
+    /// <summary>Emits wrapped outdoor floor tiles beyond the active draw rings and a continuous horizon ground skirt.</summary>
+    public void EmitOutdoorHorizonGround(GpuWorldVertexBuffer opaqueVerts, in WorldBuildContext ctx, bool hasChasmBackdrop)
     {
-        var rowStart = ctx.PlayerRow - ctx.DrawRings;
-        var rowEnd = ctx.PlayerRow + ctx.DrawRings;
-        var colStart = ctx.PlayerCol - ctx.DrawRings;
-        var colEnd = ctx.PlayerCol + ctx.DrawRings;
+        const int floorRings = 56;
+        var inMinCol = Math.Max(0, ctx.PlayerCol - ctx.DrawRings);
+        var inMaxCol = Math.Min(ctx.MapW - 1, ctx.PlayerCol + ctx.DrawRings);
+        var inMinRow = Math.Max(0, ctx.PlayerRow - ctx.DrawRings);
+        var inMaxRow = Math.Min(ctx.MapD - 1, ctx.PlayerRow + ctx.DrawRings);
+        var rowStart = ctx.PlayerRow - floorRings;
+        var rowEnd = ctx.PlayerRow + floorRings;
+        var colStart = ctx.PlayerCol - floorRings;
+        var colEnd = ctx.PlayerCol + floorRings;
+        Span<int> slotCounts = stackalloc int[12];
 
         for (var row = rowStart; row <= rowEnd; row++)
         {
-            var outRow = row < 0 || row >= ctx.MapD;
+            var inDrawRow = row >= inMinRow && row <= inMaxRow;
+            var inMapRow = (uint)row < (uint)ctx.MapD;
             var wrappedRowBase = (row & 127) << 7;
             var z0 = row * (float)LevelVoxelGrid.TileUnits;
+            var runSlot = -1;
+            var runStart = colStart;
 
             for (var col = colStart; col <= colEnd; col++)
             {
-                if (!outRow && col >= 0 && col < ctx.MapW)
+                var slot = -1;
+
+                if (!inDrawRow || col < inMinCol || col > inMaxCol)
+                {
+                    var floorHi = grid.FloorPlane[wrappedRowBase | (col & 127)] >> 8;
+                    slot = floorHi < 0x0C ? floorHi : (!hasChasmBackdrop ? 0 : -1);
+
+                    if (slot >= 0 && inMapRow && (uint)col < (uint)ctx.MapW)
+                        slotCounts[slot]++;
+                }
+
+                if (slot == runSlot)
                     continue;
 
-                var floorHi = grid.FloorPlane[wrappedRowBase | (col & 127)] >> 8;
+                if (runSlot >= 0)
+                    EmitFloorRun(opaqueVerts, runStart, col, z0, runSlot);
 
-                if (floorHi >= 0x0C)
-                    continue;
-
-                var x0 = col * (float)LevelVoxelGrid.TileUnits;
-                var texId = assets.ResolveWorldTexId(floorHi + 1);
-                opaqueVerts.AddHorizontalTile(x0, x0 + 128f, z0, z0 + 128f, 0f, 0f, 64f, 0f, 64f, swapUvAxes: true, texId, 0u);
+                runSlot = slot;
+                runStart = col;
             }
+
+            if (runSlot >= 0)
+                EmitFloorRun(opaqueVerts, runStart, colEnd + 1, z0, runSlot);
         }
 
-        if (!emitSkirt)
-            return;
+        var dominantSlot = 0;
 
-        EmitGroundSkirtBands(opaqueVerts, colStart * 128f, (colEnd + 1) * 128f, rowStart * 128f, (rowEnd + 1) * 128f);
+        for (var i = 1; i < slotCounts.Length; i++)
+        {
+            if (slotCounts[i] > slotCounts[dominantSlot])
+                dominantSlot = i;
+        }
+
+        EmitGroundSkirtBands(
+            opaqueVerts, colStart * 128f, (colEnd + 1) * 128f, rowStart * 128f, (rowEnd + 1) * 128f, dominantSlot + 1);
     }
 
-    private void EmitGroundSkirtBands(GpuWorldVertexBuffer dst, float bx0, float bx1, float bz0, float bz1)
+    private void EmitFloorRun(GpuWorldVertexBuffer dst, int startCol, int endCol, float z0, int floorSlot)
     {
-        const float reach = 8192f;
-        var texId = assets.ResolveWorldTexId(1);
-        var ox0 = bx0 - reach;
-        var ox1 = bx1 + reach;
-        var oz0 = bz0 - reach;
-        var oz1 = bz1 + reach;
+        var texId = assets.ResolveWorldTexId(floorSlot + 1);
+        dst.AddHorizontalTile(
+            startCol * 128f, endCol * 128f, z0, z0 + 128f, 0f, 0f, (endCol - startCol) * 64f, 0f, 64f, swapUvAxes: true, texId, 0u);
+    }
+
+    private void EmitGroundSkirtBands(GpuWorldVertexBuffer dst, float bx0, float bx1, float bz0, float bz1, int rawTexId)
+    {
+        const float reach = 115000f;
+        var texId = assets.ResolveWorldTexId(rawTexId);
+        var (ox0, ox1, oz0, oz1) = (bx0 - reach, bx1 + reach, bz0 - reach, bz1 + reach);
         dst.AddHorizontalTile(ox0, ox1, oz0, bz0, 0f, 0f, (ox1 - ox0) * 0.5f, 0f, reach * 0.5f, swapUvAxes: true, texId, 0u);
         dst.AddHorizontalTile(ox0, ox1, bz1, oz1, 0f, 0f, (ox1 - ox0) * 0.5f, 0f, reach * 0.5f, swapUvAxes: true, texId, 0u);
         dst.AddHorizontalTile(ox0, bx0, bz0, bz1, 0f, 0f, reach * 0.5f, 0f, (bz1 - bz0) * 0.5f, swapUvAxes: true, texId, 0u);

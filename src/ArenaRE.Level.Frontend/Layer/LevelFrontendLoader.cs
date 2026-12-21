@@ -19,6 +19,6 @@ public class LevelFrontendLoader(
             framebuffer.SetPalette(assets.WorldPalette);
 
         lightEngine.InitializeForLevel(framebuffer);
-        skyRenderer.PrepareAreaSkyOrPalette(framebuffer);
+        skyRenderer.PrepareAreaSkyOrPalette(framebuffer, false);
     }
 }

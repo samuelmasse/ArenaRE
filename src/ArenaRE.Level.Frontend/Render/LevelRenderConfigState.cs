@@ -8,6 +8,8 @@ public class LevelRenderConfigState
     public LevelRenderOptionsState Options;
     /// <summary>Preallocated outfit plan caches and townsfolk palette-remap buffers.</summary>
     public LevelRenderSpriteCacheState SpriteCache;
+    /// <summary>Whether live non-dead creature actors are suppressed from rendering (active while resting).</summary>
+    public bool SuppressLiveCreatures;
 
     /// <summary>Initializes default detail settings and preallocated sprite remap buffers.</summary>
     public LevelRenderConfigState()

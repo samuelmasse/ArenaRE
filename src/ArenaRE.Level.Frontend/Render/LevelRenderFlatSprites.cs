@@ -111,7 +111,7 @@ public class LevelRenderFlatSprites(
         var fullbright = def.IsFullbright || state.Frame.Light.IsFullDaylight;
         var shadeRow = fullbright ? 0 : lightEngine.EvaluateLightAt(worldX, worldZ, -1, false);
 
-        if (!fullbright && !def.IsTranslucent && shadeRow >= state.Frame.Light.LightRowLimit)
+        if (!fullbright && !def.IsTranslucent && state.Frame.Light.LightRowLimit > 0 && shadeRow >= state.Frame.Light.LightRowLimit)
             return;
 
         var blit = new SpriteBlitParams(
@@ -193,7 +193,8 @@ public class LevelRenderFlatSprites(
         var fullbright = (def?.IsFullbright ?? false) || state.Frame.Light.IsFullDaylight;
         var shadeRow = fullbright ? 0 : lightEngine.EvaluateLightAt(worldX, worldZ, -1, false);
 
-        if (!fullbright && !(def?.IsTranslucent ?? false) && shadeRow >= state.Frame.Light.LightRowLimit)
+        if (!fullbright && !(def?.IsTranslucent ?? false) && state.Frame.Light.LightRowLimit > 0
+            && shadeRow >= state.Frame.Light.LightRowLimit)
             return;
 
         var frameIdx = asset.Frames.Count > 1 ? (int)((session.Clock.PitTicks >> 1) % asset.Frames.Count) : 0;

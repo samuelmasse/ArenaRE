@@ -14,6 +14,9 @@ public class LevelRenderRingWalker(
     /// <summary>Traverses concentric map rings around the camera for either the chasm pass or wall/sprite pass.</summary>
     public void WalkConcentricRings(ClassicFramebuffer framebuffer, bool wallPass)
     {
+        if (wallPass)
+            bucketer.BucketStaleCarryoverActors(actorSprites.GetFrameZeroStaleActors());
+
         var detailRings = config.Options.DetailRings;
         var reach = state.Frame.Pose.EyeHeight < 0
             ? (wallPass ? Math.Max(1, detailRings >> 1) : detailRings << 1)
@@ -164,6 +167,9 @@ public class LevelRenderRingWalker(
                     break;
                 case CellEntKind.Actor when wallPass:
                     actorSprites.DrawActorEnt(framebuffer, node.BagIndex, bucketer.GetActor(node.BagIndex));
+                    break;
+                case CellEntKind.StaleCarryoverActor when wallPass:
+                    actorSprites.DrawStaleCarryoverActor(framebuffer, node.BagIndex);
                     break;
                 case CellEntKind.ProjectilePreLaunch when wallPass:
                     flatSprites.DrawProjectileEnt(framebuffer, bucketer.GetProjectile(node.BagIndex), true);

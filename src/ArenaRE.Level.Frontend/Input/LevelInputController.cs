@@ -21,6 +21,7 @@ public class LevelInputController(
     };
     private LevelInputLatchState latch;
     private LevelInputActionState actions = new() { LastSwingSector = 7 };
+    private (Vec2i OverridePos, Vec2i RawPosAtOverride)? pendingCursorOverride;
 
     /// <summary>Gets the latest 320x200 classic cursor coordinate.</summary>
     public Vec2i CursorPosition => pointer.CursorPos;
@@ -30,6 +31,9 @@ public class LevelInputController(
 
     /// <summary>Gets whether the primary mouse button is currently held.</summary>
     public bool IsLeftMouseDown => latch.PrevLeftDown;
+
+    /// <summary>Gets whether the primary mouse button was released on the latest poll.</summary>
+    public bool IsLeftMouseReleased => latch.LeftReleased;
 
     /// <summary>Gets whether the secondary mouse button is currently held.</summary>
     public bool IsRightMouseDown => latch.PrevRightDown;
@@ -72,6 +76,14 @@ public class LevelInputController(
     /// <summary>Overrides the classic viewport inspect coordinate (used by Modern center-crosshair inspect).</summary>
     public void SetInspectCursor(Vec2i pos) => pointer.LastInspectCursor = pos;
 
+    /// <summary>Temporarily overrides classic cursor coordinates until the raw pointer moves away from <paramref name="rawPosAtOverride"/>.</summary>
+    public void SetPendingCursorOverride(Vec2i overridePos, Vec2i rawPosAtOverride)
+    {
+        pendingCursorOverride = (overridePos, rawPosAtOverride);
+        pointer.CursorPos = overridePos;
+        pointer.PrevCursorForDelta = overridePos;
+    }
+
     /// <summary>Resets transient mouse drag and button latch state when opening a modal or leaving the level.</summary>
     public void ResetTransientState()
     {
@@ -103,10 +115,9 @@ public class LevelInputController(
         var rightPressed = rightDown && !latch.PrevRightDown;
         var rightReleased = latch.PrevRightDown && !rightDown;
         var bothDown = leftDown && rightDown;
-        var bothPressed = bothDown && !latch.PrevBothDown;
         latch.PrevLeftDown = leftDown;
         latch.PrevRightDown = rightDown;
-        latch.PrevBothDown = bothDown;
+        latch.LeftReleased = leftReleased;
 
         if (!allowWorldInput)
         {
@@ -120,7 +131,7 @@ public class LevelInputController(
             latch.RightDraggedAsSwing = false;
         }
 
-        var movement = PollMovementAndInteract(leftDown, leftReleased, bothPressed);
+        var movement = PollMovementAndInteract(leftDown, leftReleased, bothDown);
         var swingTriggered = PollRightDragSwing(rightDown);
 
         if (swingTriggered)
@@ -132,7 +143,16 @@ public class LevelInputController(
 
     private void UpdateCursorAndDelta(bool allowWorldInput, bool allowViewportCursor)
     {
-        pointer.CursorPos = AppVulkanPresenter.MapWindowToClassic(mouse.Position, canvas.Size);
+        var rawPos = AppVulkanPresenter.MapWindowToClassic(mouse.Position, canvas.Size);
+
+        if (pendingCursorOverride is { } curOverride)
+        {
+            if (rawPos == curOverride.RawPosAtOverride)
+                rawPos = curOverride.OverridePos;
+            else pendingCursorOverride = null;
+        }
+
+        pointer.CursorPos = rawPos;
 
         if (latch.HasPrevCursor)
         {
@@ -157,7 +177,7 @@ public class LevelInputController(
         pointer.DragAccumY = 0;
     }
 
-    private LevelControlInput PollMovementAndInteract(bool leftDown, bool leftReleased, bool bothPressed)
+    private LevelControlInput PollMovementAndInteract(bool leftDown, bool leftReleased, bool bothDown)
     {
         var forward = 0f;
         var strafe = 0f;
@@ -165,8 +185,20 @@ public class LevelInputController(
         var jump = false;
         var runningJump = false;
         var interact = false;
+        var isCoasting = false;
         actions.LastInteractWasMouseClick = false;
-        var keyMoveActive = PollKeyboardMovement(ref forward, ref strafe, ref turn, ref jump, ref runningJump, ref interact);
+        actions.ShiftHeld = controls.RunModifier.IsDown;
+
+        if (pointer.ActiveCursorRegion >= 0 && controls.Jump.IsDown)
+        {
+            jump = true;
+            runningJump = actions.ShiftHeld;
+        }
+
+        if (controls.Interact.WasPressed)
+            interact = true;
+
+        var keyMoveActive = !leftDown && PollKeyboardMovement(ref forward, ref strafe, ref turn);
 
         if (!keyMoveActive && pointer.ActiveCursorRegion >= 0)
         {
@@ -183,36 +215,31 @@ public class LevelInputController(
                 LevelInputHotkeys.ApplyMouseRegionMovement(
                     pointer.ActiveCursorRegion, pointer.CursorPos, ref forward, ref strafe, ref turn);
             }
+            else if (motor.Physics.WalkAccel > 0 && pointer.ActiveCursorRegion is 0 or 1 or 2 or 6 or 7 or 8)
+            {
+                var ignoredTurn = 0f;
+                LevelInputHotkeys.ApplyMouseRegionMovement(
+                    pointer.ActiveCursorRegion, pointer.CursorPos, ref forward, ref strafe, ref ignoredTurn);
+                isCoasting = true;
+            }
         }
 
-        if (!motor.IsWeaponDrawn && bothPressed && pointer.ActiveCursorRegion >= 0)
+        if (!motor.IsWeaponDrawn && bothDown && pointer.ActiveCursorRegion >= 0)
         {
             jump = true;
-            runningJump = actions.ShiftHeld || forward > 0.1f;
+            runningJump = actions.ShiftHeld;
         }
 
-        return new(new(forward, strafe, turn, -1, false, false, jump, runningJump), interact);
+        return new(new(forward, strafe, turn, -1, false, false, jump, runningJump, isCoasting), interact);
     }
 
-    private bool PollKeyboardMovement(
-        ref float forward,
-        ref float strafe,
-        ref float turn,
-        ref bool jump,
-        ref bool runningJump,
-        ref bool interact)
+    private bool PollKeyboardMovement(ref float forward, ref float strafe, ref float turn)
     {
         var ctrlHeld = controls.StrafeOn.IsDown;
-        actions.ShiftHeld = controls.RunModifier.IsDown;
         var keyMoveActive = false;
         var moveForward = controls.MoveForward.Value;
 
-        if (moveForward > 0f)
-        {
-            forward += moveForward;
-            keyMoveActive = true;
-        }
-        else if (moveForward < 0f)
+        if (moveForward != 0f)
         {
             forward += moveForward;
             keyMoveActive = true;
@@ -228,15 +255,6 @@ public class LevelInputController(
 
             keyMoveActive = true;
         }
-
-        if (pointer.ActiveCursorRegion >= 0 && controls.Jump.IsDown)
-        {
-            jump = true;
-            runningJump = actions.ShiftHeld;
-        }
-
-        if (controls.Interact.WasPressed)
-            interact = true;
 
         return keyMoveActive;
     }

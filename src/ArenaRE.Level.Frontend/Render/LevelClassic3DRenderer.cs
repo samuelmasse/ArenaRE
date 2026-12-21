@@ -66,6 +66,13 @@ public class LevelClassic3DRenderer(
         set => config.Options.StepEffectFlatsOnDraw = value;
     }
 
+    /// <summary>Gets or sets whether live non-dead creature actors are suppressed from 3D rendering while resting.</summary>
+    public bool SuppressLiveCreatures
+    {
+        get => config.SuppressLiveCreatures;
+        set => config.SuppressLiveCreatures = value;
+    }
+
     /// <summary>Gets or sets the active 0..4 animation frame index used for animated water/lava chasm backdrops.</summary>
     public int ActiveChasmFrame
     {

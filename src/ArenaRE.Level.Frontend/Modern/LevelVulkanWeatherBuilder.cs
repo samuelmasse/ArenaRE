@@ -1,6 +1,6 @@
 namespace ArenaRE;
 
-/// <summary>Emits outdoor slanted rain streaks, drifting snowflakes, and thunderstorm lightning bolts into widescreen 3D vertices.</summary>
+/// <summary>Emits outdoor slanted rain streaks, drifting snowflakes, and thunderstorm lightning into widescreen 3D vertices.</summary>
 [Level]
 public class LevelVulkanWeatherBuilder(
     AppArenaContent content,
@@ -70,15 +70,18 @@ public class LevelVulkanWeatherBuilder(
 
         var s = MathF.Sin(camera.HeadingRad);
         var c = MathF.Cos(camera.HeadingRad);
+        var sp = MathF.Sin(camera.PitchRad);
+        var cp = MathF.Cos(camera.PitchRad);
         var camRight = new Vec2(c, -s);
         var camFwd = new Vec2(s, c);
+        var camFwd3 = new Vec3(cp * s, sp, cp * c);
+        var camUp3 = new Vec3(-sp * s, cp, -sp * c);
         var wideScale = 1f / MathF.Max(0.35f, focalX);
-        var baseX = camera.CamX + camFwd.X * WeatherDepth;
-        var baseZ = camera.CamZ + camFwd.Y * WeatherDepth;
+        var basePos = new Vec3(camera.CamX, camera.EyeUp, camera.CamZ) + camFwd3 * WeatherDepth;
 
         if (weather == WorldGeography.WeatherRain)
-            EmitRainParticles(dst, baseX, baseZ, camera.EyeUp, camRight, wideScale);
-        else EmitSnowParticles(dst, baseX, baseZ, camera.EyeUp, camRight, camFwd, wideScale);
+            EmitRainParticles(dst, basePos, camRight, camUp3, wideScale);
+        else EmitSnowParticles(dst, basePos, camRight, camUp3, camFwd, wideScale);
     }
 
     private int ResolveActiveLightningFrame() =>
@@ -108,10 +111,9 @@ public class LevelVulkanWeatherBuilder(
 
     private void EmitRainParticles(
         GpuSpriteVertexBuffer dst,
-        float baseX,
-        float baseZ,
-        float eyeUp,
+        Vec3 basePos,
         Vec2 camRight,
+        Vec3 camUp,
         float wideScale)
     {
         var drops = skyEffects.Weather.RainDrops;
@@ -126,9 +128,9 @@ public class LevelVulkanWeatherBuilder(
         var perpY = dxWorld;
         var perpInvLen = (WeatherPixelScale * 0.48f) / MathF.Max(0.0001f, MathF.Sqrt(perpX * perpX + perpY * perpY));
         var halfSide = new Vec3(
-            camRight.X * (perpX * perpInvLen),
-            perpY * perpInvLen,
-            camRight.Y * (perpX * perpInvLen));
+            camRight.X * (perpX * perpInvLen) + camUp.X * (perpY * perpInvLen),
+            camUp.Y * (perpY * perpInvLen),
+            camRight.Y * (perpX * perpInvLen) + camUp.Z * (perpY * perpInvLen));
 
         for (var i = 0; i < drops.Length; i++)
         {
@@ -139,18 +141,23 @@ public class LevelVulkanWeatherBuilder(
 
             var lx = ((short)d.DrawX + 0.5f - HalfClassicWidth) * wideScale * WeatherPixelScale;
             var ly = (HorizonCenterY - ((short)d.DrawY + 0.25f)) * WeatherPixelScale;
-            var topPos = new Vec3(baseX + camRight.X * lx, eyeUp + ly, baseZ + camRight.Y * lx);
-            var botPos = new Vec3(topPos.X + camRight.X * dxWorld, topPos.Y + dyWorld, topPos.Z + camRight.Y * dxWorld);
+            var topPos = new Vec3(
+                basePos.X + camRight.X * lx + camUp.X * ly,
+                basePos.Y + camUp.Y * ly,
+                basePos.Z + camRight.Y * lx + camUp.Z * ly);
+            var botPos = new Vec3(
+                topPos.X + camRight.X * dxWorld + camUp.X * dyWorld,
+                topPos.Y + camUp.Y * dyWorld,
+                topPos.Z + camRight.Y * dxWorld + camUp.Z * dyWorld);
             dst.AddSlantedStreak(topPos, botPos, halfSide, LevelVulkanAssets.FallbackTexId, flags);
         }
     }
 
     private void EmitSnowParticles(
         GpuSpriteVertexBuffer dst,
-        float baseX,
-        float baseZ,
-        float eyeUp,
+        Vec3 basePos,
         Vec2 camRight,
+        Vec3 camUp,
         Vec2 camFwd,
         float wideScale)
     {
@@ -171,10 +178,13 @@ public class LevelVulkanWeatherBuilder(
             var lx = ((short)f.DrawX + offset - HalfClassicWidth) * wideScale * WeatherPixelScale;
             var ly = (HorizonCenterY - ((short)f.DrawY + offset)) * WeatherPixelScale;
             var r = WeatherPixelScale * offset;
+            var px = basePos.X + camRight.X * lx + camUp.X * ly;
+            var py = basePos.Y + camUp.Y * ly;
+            var pz = basePos.Z + camRight.Y * lx + camUp.Z * ly;
             dst.AddBillboard(
-                (baseX + camRight.X * lx, baseZ + camRight.Y * lx),
-                eyeUp + ly - r,
-                eyeUp + ly + r,
+                (px, pz),
+                py - r,
+                py + r,
                 r,
                 0f,
                 0f,

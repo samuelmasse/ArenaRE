@@ -159,6 +159,24 @@ public static class ClassicUiBoxHelper
         return itemRects;
     }
 
+    /// <summary>
+    /// Computes the classic menu-bounded cursor position for a stacked menu, warping an initially out-of-bounds
+    /// cursor to the classic horizontal quarter-center and vertical midpoint, or clamping once moved.
+    /// </summary>
+    public static Vec2i ClampOrWarpMenuCursor(Vec2i rawPos, Vec2i openedRawPos, Box2i firstRect, Box2i lastRect)
+    {
+        var minX = firstRect.Min.X;
+        var maxX = firstRect.Max.X - 1;
+        var minY = firstRect.Min.Y;
+        var maxY = lastRect.Max.Y - 1;
+        var inside = rawPos.X >= minX && rawPos.X <= maxX && rawPos.Y >= minY && rawPos.Y <= maxY;
+
+        if (!inside && rawPos == openedRawPos)
+            return new((minX + maxX) >> 2, (minY + maxY) >> 1);
+
+        return new(Math.Clamp(rawPos.X, minX, maxX), Math.Clamp(rawPos.Y, minY, Math.Max(minY, maxY - 1)));
+    }
+
     private static void DrawLineEditCaret(
         ClassicFramebuffer fb,
         ClassicLineEdit edit,

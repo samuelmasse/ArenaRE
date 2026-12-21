@@ -31,14 +31,17 @@ public class LevelVulkanSpriteBuilder(
 
         var s = MathF.Sin(camera.HeadingRad);
         var c = MathF.Cos(camera.HeadingRad);
+        var drawRings = Math.Clamp(
+            (int)MathF.Round(maxDrawDist / LevelVoxelGrid.TileUnits),
+            LevelRenderConstants.MinDetailRings,
+            LevelRenderConstants.MaxDetailRings);
         var ctx = new SpriteBuildContext(
-            camera.CamX,
-            camera.CamZ,
+            (camera.CamX, camera.CamZ),
             (c, -s),
             (s, c),
-            (maxDrawDist + 128f) * (maxDrawDist + 128f),
+            ((int)MathF.Floor(camera.CamX / LevelVoxelGrid.TileUnits), (int)MathF.Floor(camera.CamZ / LevelVoxelGrid.TileUnits)),
             Math.Max(64, grid.Meta.CeilingHeight),
-            Math.Clamp((int)MathF.Ceiling(maxDrawDist / LevelVoxelGrid.TileUnits), 18, 32),
+            drawRings,
             interpAlpha,
             config.Options.DosFrameCounter >= 0 ? (uint)config.Options.DosFrameCounter : session.Clock.PitTicks);
 
@@ -86,12 +89,10 @@ public class LevelVulkanSpriteBuilder(
     {
         var mapW = Math.Clamp(grid.Meta.MapSize.X, 1, LevelVoxelGrid.GridDim);
         var mapD = Math.Clamp(grid.Meta.MapSize.Y, 1, LevelVoxelGrid.GridDim);
-        var pCol = (int)MathF.Floor(ctx.CamX / LevelVoxelGrid.TileUnits);
-        var pRow = (int)MathF.Floor(ctx.CamZ / LevelVoxelGrid.TileUnits);
-        var minCol = Math.Max(0, pCol - ctx.DrawRings);
-        var maxCol = Math.Min(mapW - 1, pCol + ctx.DrawRings);
-        var minRow = Math.Max(0, pRow - ctx.DrawRings);
-        var maxRow = Math.Min(mapD - 1, pRow + ctx.DrawRings);
+        var minCol = Math.Max(0, ctx.PlayerTile.X - ctx.DrawRings);
+        var maxCol = Math.Min(mapW - 1, ctx.PlayerTile.X + ctx.DrawRings);
+        var minRow = Math.Max(0, ctx.PlayerTile.Y - ctx.DrawRings);
+        var maxRow = Math.Min(mapD - 1, ctx.PlayerTile.Y + ctx.DrawRings);
 
         for (var row = minRow; row <= maxRow; row++)
         {
@@ -130,7 +131,7 @@ public class LevelVulkanSpriteBuilder(
         var wx = (col << 7) + 64f;
         var wz = (row << 7) + 64f;
 
-        if (!IsWithinRange(in ctx, wx, wz))
+        if (!ctx.IsWithinRange(wx, wz))
             return;
 
         var asset = textures.GetFlatSprite(flatIdx);
@@ -175,7 +176,7 @@ public class LevelVulkanSpriteBuilder(
         var wx = (float)ent.Position.X;
         var wz = (float)ent.Position.Y;
 
-        if (!IsWithinRange(in ctx, wx, wz))
+        if (!ctx.IsWithinRange(wx, wz))
             return;
 
         var frame = asset.Frames[ent.AnimFrame];
@@ -214,7 +215,7 @@ public class LevelVulkanSpriteBuilder(
             var wx = (float)ent.Position.X;
             var wz = (float)ent.Position.Y;
 
-            if (!IsWithinRange(in ctx, wx, wz))
+            if (!ctx.IsWithinRange(wx, wz))
                 continue;
 
             var asset = textures.GetFlatSprite(ent.FlatIndex) ?? textures.GetCorpseFlatSprite();
@@ -286,7 +287,7 @@ public class LevelVulkanSpriteBuilder(
     private void EmitSingleProjectile(
         in SpriteBuildContext ctx, float eyeUp, Vec3 pos, int spellId, int flatIndex, int animFrame, int animTimer)
     {
-        if (!IsWithinRange(in ctx, pos.X, pos.Y))
+        if (!ctx.IsWithinRange(pos.X, pos.Y))
             return;
 
         var asset = ResolveProjectileAsset(spellId, flatIndex, animTimer);
@@ -311,8 +312,8 @@ public class LevelVulkanSpriteBuilder(
         if (botUp < 0.5f && eyeUp > 2f)
         {
             var k = Math.Clamp((eyeUp - 0.5f) / (eyeUp - botUp), 0.15f, 1f);
-            drawX = ctx.CamX + (drawX - ctx.CamX) * k;
-            drawZ = ctx.CamZ + (drawZ - ctx.CamZ) * k;
+            drawX = ctx.CamXZ.X + (drawX - ctx.CamXZ.X) * k;
+            drawZ = ctx.CamXZ.Y + (drawZ - ctx.CamXZ.Y) * k;
             botUp = eyeUp + (botUp - eyeUp) * k;
             topUp = eyeUp + (topUp - eyeUp) * k;
             halfW *= k;
@@ -334,13 +335,5 @@ public class LevelVulkanSpriteBuilder(
         var spell = session.State.Archive.TryGetSpell(spellId);
         var element = spell.HasValue ? (int)spell.Value.Element : 0;
         return textures.GetProjectileSprite(element, animTimer <= 2);
-    }
-
-    private static bool IsWithinRange(in SpriteBuildContext ctx, float wx, float wz)
-    {
-        var dx = wx - ctx.CamX;
-        var dz = wz - ctx.CamZ;
-        var fwd = dx * ctx.CamFwdXZ.X + dz * ctx.CamFwdXZ.Y;
-        return fwd > LevelRasterConstants.SpriteMinDepth && dx * dx + dz * dz <= ctx.MaxDistSq;
     }
 }

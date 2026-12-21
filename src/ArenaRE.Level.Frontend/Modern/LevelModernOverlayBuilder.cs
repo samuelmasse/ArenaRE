@@ -33,7 +33,7 @@ public class LevelModernOverlayBuilder(
     {
         PackPalette(paletteRgba8);
 
-        if (input.IsModalOpen && input.IsFullViewportModal && !input.IsDissolving)
+        if (input.PresentOpaqueFramebuffer || (input.IsModalOpen && input.IsFullViewportModal && !input.IsDissolving))
         {
             PackOpaqueFramebuffer(input.SourceFramebuffer.Pixels);
             return SampleWingTint(input.SourceFramebuffer.Pixels);
@@ -44,12 +44,18 @@ public class LevelModernOverlayBuilder(
         input.SourceFramebuffer.Pixels.Slice(HudTopY * Width).CopyTo(overlayPixels.Slice(HudTopY * Width));
 
         var notice = renderSettings.ActiveNoticeText;
-        var hasCompassBox = input.DrawLiveOverlays && hudRenderer.CompassVisible;
+        var hasCompassBox = !input.BlankViewport && input.DrawLiveOverlays && !input.HideCompass && hudRenderer.CompassVisible;
+        var compassHeading = input.HideCompass ? -1 : compassHeadingSteps;
 
         if (!input.IsModalOpen && !input.IsDissolving)
         {
-            hudRenderer.DrawModernForegroundOverlay(
-                overlayFb, input.DrawLiveOverlays, input.DrawWeapon, input.PrePhysicsTile, compassHeadingSteps, notice);
+            if (!input.BlankViewport)
+            {
+                hudRenderer.DrawModernForegroundOverlay(
+                    overlayFb, input.DrawLiveOverlays, input.DrawWeapon, input.PrePhysicsTile, compassHeading, notice);
+            }
+            else if (!string.IsNullOrEmpty(notice))
+                hudRenderer.DrawNoticeBanner(overlayFb, notice);
 
             if (!string.IsNullOrEmpty(input.RestBannerText))
                 hudRenderer.DrawRestBanner(overlayFb, input.RestBannerText);
@@ -68,7 +74,7 @@ public class LevelModernOverlayBuilder(
             preModalWorldPixels,
             dissolveRevealMask,
             overlayPixels,
-            compassHeadingSteps,
+            compassHeading,
             notice,
             hasCompassBox);
         return SampleWingTint(input.SourceFramebuffer.Pixels);
@@ -154,8 +160,11 @@ public class LevelModernOverlayBuilder(
         string notice,
         bool hasCompassBox)
     {
-        hudRenderer.DrawModernForegroundOverlay(
-            overlayFb, input.DrawLiveOverlays, input.DrawWeapon, input.PrePhysicsTile, compassHeadingSteps, string.Empty);
+        if (!input.BlankViewport)
+        {
+            hudRenderer.DrawModernForegroundOverlay(
+                overlayFb, input.DrawLiveOverlays, input.DrawWeapon, input.PrePhysicsTile, compassHeadingSteps, string.Empty);
+        }
 
         if (!string.IsNullOrEmpty(input.RestBannerText))
             hudRenderer.DrawRestBanner(overlayFb, input.RestBannerText);

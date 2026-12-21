@@ -18,21 +18,19 @@ public unsafe class LevelModernRenderer(
     LevelVulkanSkyBuilder skyBuilder,
     LevelModernOverlayBuilder overlayBuilder)
 {
-    private const float NearPlane = 2f;
-    private const float FarPlane = 16384f;
-    private const float HudHeightFraction = LevelClassicHudRenderer.HudTopY / (float)ClassicFramebuffer.Height;
-    private const float BaseFocalY = LevelRenderConstants.ProjScaleY / (LevelClassicHudRenderer.HudTopY * 0.5f);
-
     private VertexRingSet rings;
 
     /// <summary>Gets whether the active Vulkan frame context supports Modern 3D rendering.</summary>
     public bool CanRender => frameContext != null && frameContext.IsFrameActive && vk != null;
 
-    /// <summary>Sets or clears zero-latency Modern UI camera yaw and vertical shear pitch.</summary>
-    public void SetLiveCameraLook(float? headingSteps, float pitchShear) => snapshot.SetLiveCameraLook(headingSteps, pitchShear);
+    /// <summary>Gets whether the player's weapon is currently drawn for first-person overlay rendering.</summary>
+    public bool IsWeaponDrawn => snapshot.IsWeaponDrawn;
+
+    /// <summary>Sets or clears zero-latency Modern UI camera yaw and true 3D vertical pitch angle in radians.</summary>
+    public void SetLiveCameraLook(float? headingSteps, float pitchRad) => snapshot.SetLiveCameraLook(headingSteps, pitchRad);
 
     /// <summary>Resets sub-tick interpolation history after a level load, floor change, or teleport.</summary>
-    public void ResetInterpolation() => snapshot.Reset();
+    public void ResetInterpolation(bool resetPitch = true) => snapshot.Reset(resetPitch);
 
     /// <summary>Captures pre-tick camera, door, actor, and projectile state for smooth sub-tick interpolation.</summary>
     public void CapturePreTickSnapshot() => snapshot.CapturePreTick();
@@ -47,7 +45,8 @@ public unsafe class LevelModernRenderer(
         int detailRings,
         float interpAlpha)
     {
-        if (!TryRenderScenePass(paletteRgba8, detailRings, interpAlpha, overlayInput.BlankViewport, out var swapExtent, out var compassHeading))
+        if (!TryRenderScenePass(
+            paletteRgba8, detailRings, interpAlpha, overlayInput.BlankViewport, out var swapExtent, out var compassHeading))
             return;
 
         var wingTint = overlayBuilder.Build(
@@ -137,16 +136,17 @@ public unsafe class LevelModernRenderer(
         var scaled = renderScale != AppRenderSettings.DefaultRenderScale;
         var targetExtent = scaled ? LevelVulkanSceneTarget.ComputeScaledExtent(swapExtent, renderScale) : swapExtent;
 
-        var (vpRect, focalX, focalY) = ComputeViewport(targetExtent, fullHeight);
-        var viewProj = BuildViewProjection(in camera, focalX, focalY);
+        var (vpRect, focalX, focalY) = LevelVulkanSceneMath.ComputeViewport(targetExtent, fullHeight);
+        var viewProj = LevelVulkanSceneMath.BuildViewProjection(in camera, focalX, focalY);
         var hurtTint = ComputeHurtTint();
 
         var lightCount = assets.UploadPerFrameLighting(slot, paletteRgba8, camera.CamX, camera.CamZ);
         worldBuilder.Build(in camera, detailRings, interpAlpha, out var maxDrawDist);
         spriteBuilder.Build(in camera, maxDrawDist, interpAlpha);
         var skyPush = skyBuilder.Build(
-            in camera, focalX, hurtTint, worldBuilder.ActiveChasmTexId, worldBuilder.ActiveChasmShadeRow);
-        var worldPush = BuildWorldPushConstants(in camera, viewProj, lightCount, maxDrawDist, hurtTint, interpAlpha);
+            in camera, focalX, focalY, hurtTint, worldBuilder.ActiveChasmTexId, worldBuilder.ActiveChasmShadeRow);
+        var worldPush = LevelVulkanSceneMath.BuildWorldPushConstants(
+            lightEngine, assets, in camera, viewProj, lightCount, maxDrawDist, hurtTint, interpAlpha);
 
         var uploaded = UploadVertexStreams(slot);
         var cmd = frameContext.CommandBuffer;
@@ -273,85 +273,10 @@ public unsafe class LevelModernRenderer(
         DrawVertexBuffer(api, cmd, h.SpriteSkyPipeline, s.WeatherBuf, s.WeatherCount);
     }
 
-    private ArenaWorldPushConstants BuildWorldPushConstants(
-        in InterpolatedCameraPose camera,
-        Mat4 viewProj,
-        uint lightCount,
-        float maxDrawDist,
-        Vec4 hurtTint,
-        float interpAlpha)
-    {
-        var isOutdoor = lightEngine.IsOutdoor;
-        var isFog = lightEngine.IsFogActive;
-        var isFogOverlay = lightEngine.IsFogOverlayActive;
-        var isFullDay = lightEngine.IsFullDaylight;
-        var lightRowLimit = isFullDay ? 0f : lightEngine.LightRowLimit;
-        var darkRow = isFullDay ? 0f : lightEngine.LightRowDark;
-        var fogStart = isFog ? 480f : (isFullDay ? 1e9f : maxDrawDist * 0.85f);
-        var fogEnd = isFog ? 896f : (isFullDay ? 0f : maxDrawDist);
-        var fogNoiseTexId = isFogOverlay ? assets.GetOrUploadFogNoiseTexture(lightEngine.GetFogNoiseMap()) : 0u;
-        var packedCountAndNoise = (lightCount & 0xFFu) | ((fogNoiseTexId & 0x1FFFu) << 8);
-        var scrollX = ((uint)MathF.Floor((lightEngine.FogScrollX + 4f * interpAlpha) * 0.5f)) & 0xFFFu;
-        var scrollY = ((uint)MathF.Floor((lightEngine.FogScrollY + 4f * interpAlpha) * 0.5f)) & 0xFFFu;
-        var packedFogFillAndScroll = (lightEngine.FogFillColor & 0xFFu) | (scrollX << 8) | (scrollY << 20);
-        var outdoorFlags = (isOutdoor ? 1u : 0u) | (isFog ? 2u : 0u) | (isFogOverlay ? 4u : 0u);
-        return new()
-        {
-            ViewProj = viewProj,
-            CamPosAndMaxDist = (camera.CamX, camera.EyeUp, camera.CamZ, fogEnd),
-            LightParams = (lightRowLimit, lightEngine.BehindWallPenalty, darkRow, fogStart),
-            RenderFlags = (packedCountAndNoise, packedFogFillAndScroll, isFullDay ? 1u : 0u, outdoorFlags),
-            HurtTint = hurtTint,
-        };
-    }
-
     private Vec4 ComputeHurtTint() =>
         skyRenderer.IsHurtShakeActive && skyRenderer.HurtDisplayMode == LevelSkyConstants.HurtModeCrossHatch
             ? new(0.85f, 0.08f, 0.05f, 0.28f)
             : Vec4.Zero;
-
-    private static (Box2 VpRect, float FocalX, float FocalY) ComputeViewport(VkExtent2D extent, bool fullHeight)
-    {
-        var w = (float)Math.Max(1u, extent.Width);
-        var h = (float)Math.Max(1u, extent.Height);
-        var aspect = w / h;
-        var targetAspect = AppVulkanPresenter.ClassicDisplayAspect;
-
-        if (fullHeight)
-        {
-            var focalX = aspect >= targetAspect ? targetAspect / aspect : 1f;
-            return (new(Vec2.Zero, (w, h)), focalX, BaseFocalY * HudHeightFraction);
-        }
-
-        if (aspect >= targetAspect)
-        {
-            var vpH = h * HudHeightFraction;
-            var focalX = targetAspect / aspect;
-            return (new(Vec2.Zero, (w, vpH)), focalX, BaseFocalY);
-        }
-
-        var contentH = w / targetAspect;
-        var topY = (h - contentH) * 0.5f;
-        var vpHeight = contentH * HudHeightFraction;
-        return (new((0f, topY), (w, topY + vpHeight)), 1f, BaseFocalY);
-    }
-
-    private static Mat4 BuildViewProjection(in InterpolatedCameraPose cam, float focalX, float focalY)
-    {
-        var s = MathF.Sin(cam.HeadingRad);
-        var c = MathF.Cos(cam.HeadingRad);
-        var a = FarPlane / (FarPlane - NearPlane);
-        var b = -(FarPlane * NearPlane) / (FarPlane - NearPlane);
-        var dotR = cam.CamX * c - cam.CamZ * s;
-        var dotF = cam.CamX * s + cam.CamZ * c;
-
-        var pitch = cam.PitchShear;
-        var row0 = new Vec4(focalX * c, 0f, -focalX * s, -focalX * dotR);
-        var row1 = new Vec4(-pitch * s, focalY, -pitch * c, -focalY * cam.EyeUp + pitch * dotF);
-        var row2 = new Vec4(a * s, 0f, a * c, -a * dotF + b);
-        var row3 = new Vec4(s, 0f, c, -dotF);
-        return Mat4.CreateRows(row0, row1, row2, row3);
-    }
 
     private static void DrawVertexBuffer(Vk api, VkCommandBuffer cmd, VkPipeline pipeline, VkBuffer buffer, int count)
     {

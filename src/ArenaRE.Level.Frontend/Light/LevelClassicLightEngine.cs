@@ -30,6 +30,8 @@ public class LevelClassicLightEngine(
     public bool IsFogActive => state.IsFogActive;
     /// <summary>Gets whether the outdoor 8x8 fog screen overlay is active.</summary>
     public bool IsFogOverlayActive => state.IsFogOverlayActive;
+    /// <summary>Gets whether a previous foggy area suppresses the outdoor sky gradient on frame 0.</summary>
+    public bool SuppressSkyGradientForStaleFog => state.FogFlags.SuppressSkyGradientForStaleFog;
     /// <summary>Gets the active dark or fog fill palette index.</summary>
     public byte FogFillColor => state.FogFlags.FogFillColor;
     /// <summary>Gets the active behind-wall occlusion penalty.</summary>

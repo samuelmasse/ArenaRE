@@ -27,7 +27,12 @@ public class LevelHudPanelRenderer(
 
             if (arrows != null && (uint)viewportCursorRegion < (uint)arrows.Frames.Count)
             {
-                framebuffer.DrawCifFrame(arrows, viewportCursorRegion, cursorPos, true);
+                var frame = arrows.Frames[viewportCursorRegion];
+                var clipH = Math.Min(frame.Size.Y, LevelClassicHudRenderer.HudTopY - 1 - cursorPos.Y);
+
+                if (clipH > 0)
+                    framebuffer.DrawBufferAt(frame.Pixels, new(frame.Size.X, clipH), cursorPos, true);
+
                 return;
             }
         }
@@ -51,7 +56,8 @@ public class LevelHudPanelRenderer(
             framebuffer.DrawImageAt(textures.NoSpellPatch, new(91, 177), false);
     }
 
-    private void DrawStatusBars(ClassicFramebuffer framebuffer)
+    /// <summary>Draws the vertical HP, Fatigue, and Spell Points status bars onto <paramref name="framebuffer"/>.</summary>
+    public void DrawStatusBars(ClassicFramebuffer framebuffer)
     {
         var p = session.Player;
         LevelHudPortraitRules.DrawVerticalBar(framebuffer, 57, p.Vitals.Hp, p.Vitals.MaxHp, 0x1A);

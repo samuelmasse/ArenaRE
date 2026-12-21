@@ -29,7 +29,7 @@ public static class LevelWallFaceBuilder
         return new(
             new(col, row, texId, sideDir, sideDir, sideDir, 0),
             new((short)-ceilH, 0, LevelRasterConstants.TextureDim, 0, 0, false, false),
-            new(false, 0, 0, false, dissolveFrame < 0 && eyeHeight <= ceilH, dissolveFrame, tempShade, false));
+            new(false, 0, 0, false, dissolveFrame < 0 && eyeHeight <= ceilH, dissolveFrame, tempShade, false, false));
     }
 
     /// <summary>Builds draw parameters for a special MAP1 face (fence, edge barrier, door, or diagonal).</summary>
@@ -45,6 +45,7 @@ public static class LevelWallFaceBuilder
         int eyeHeight,
         bool isOutdoor,
         bool isWilderness,
+        bool doorJustClosed,
         out WallFaceDrawParams draw,
         out int sideResult)
     {
@@ -61,7 +62,7 @@ public static class LevelWallFaceBuilder
             draw = new(
                 new(col, row, texId, sideDir, sideDir, sideDir, 0),
                 new((short)-ceilH, 0, LevelRasterConstants.TextureDim, 0, 0, true, false),
-                new(false, 0, 0, false, false, -1, null, false));
+                new(false, 0, 0, false, false, -1, null, false, false));
             return true;
         }
 
@@ -76,7 +77,7 @@ public static class LevelWallFaceBuilder
             draw = new(
                 new(col, row, texId, edgeSide, sideDir, -1, 4),
                 new((short)(-ceilH - shift), (short)-shift, LevelRasterConstants.TextureDim, 0, 0, true, false),
-                new(false, 0, 0, false, false, -1, null, false));
+                new(false, 0, 0, false, false, -1, null, false, false));
             sideResult = 1;
             return true;
         }
@@ -85,10 +86,12 @@ public static class LevelWallFaceBuilder
         {
             var doorStyle = (loByte >> 6) & 0x03;
             var doorProgress = (hiByte >> 1) & 0x07;
+            var isActiveDoor = (hiByte & 0x0F) != 0
+                || (doorJustClosed && doorStyle == LevelRasterConstants.DoorStyleSwinging);
             draw = new(
-                new(col, row, texId, sideDir, sideDir, (hiByte & 0x0F) != 0 ? -1 : sideDir, 0),
+                new(col, row, texId, sideDir, sideDir, isActiveDoor ? -1 : sideDir, 0),
                 new((short)-ceilH, 0, LevelRasterConstants.TextureDim, 0, 0, true, false),
-                new(true, doorStyle, doorProgress, false, false, -1, null, false));
+                new(true, doorStyle, doorProgress, false, false, -1, null, false, isActiveDoor));
             return true;
         }
 
@@ -98,7 +101,7 @@ public static class LevelWallFaceBuilder
             draw = new(
                 new(col, row, texId, diagSide, diagSide, -1, 8),
                 new((short)-ceilH, 0, LevelRasterConstants.TextureDim, 0, 0, false, true),
-                new(false, 0, 0, false, eyeHeight <= ceilH, -1, null, false));
+                new(false, 0, 0, false, eyeHeight <= ceilH, -1, null, false, false));
             sideResult = 1;
             return true;
         }
@@ -118,7 +121,7 @@ public static class LevelWallFaceBuilder
         new(
             new(col, row, texId, sideDir, sideDir, sideDir, 0),
             new(topY, botY, LevelRasterConstants.TextureDim, 0, repeatCount, false, false),
-            new(false, 0, 0, false, false, -1, null, false));
+            new(false, 0, 0, false, false, -1, null, false, false));
 
     /// <summary>Builds draw parameters for a sunken pit, water, or lava chasm drop-off bank.</summary>
     public static WallFaceDrawParams BuildChasmBank(
@@ -138,5 +141,5 @@ public static class LevelWallFaceBuilder
                 0,
                 transparentChasm,
                 false),
-            new(false, 0, 0, chasmAdjust, false, -1, null, true));
+            new(false, 0, 0, chasmAdjust, false, -1, null, true, false));
 }

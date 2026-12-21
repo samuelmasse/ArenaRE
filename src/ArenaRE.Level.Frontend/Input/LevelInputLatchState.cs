@@ -7,7 +7,7 @@ public struct LevelInputLatchState
     public int RawDeltaY;
     public bool PrevLeftDown;
     public bool PrevRightDown;
-    public bool PrevBothDown;
+    public bool LeftReleased;
     public bool RightDragActive;
     public bool RightDraggedAsSwing;
     public bool HasPrevCursor;

@@ -164,8 +164,13 @@ public static class LevelHudPortraitRules
 
         for (var i = 0; i < slots.Length; i++)
         {
-            if (slots[i].Identity.IsActive && slots[i].Identity.Phase != ActiveEffectSlot.FreeSentinel)
+            if (slots[i].Identity.IsActive
+                && slots[i].Identity.Phase != ActiveEffectSlot.FreeSentinel
+                && (slots[i].Target.Offset == ActiveEffectSlot.PlayerTargetOffset
+                    || slots[i].Target.Segment == ActiveEffectSlot.PlayerTargetSegment))
+            {
                 return true;
+            }
         }
 
         return false;

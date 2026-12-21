@@ -13,4 +13,6 @@ public enum CellEntKind : byte
     LootPile = 3,
     /// <summary>Launch-tick projectile bucketed at its caster tile before actors.</summary>
     ProjectilePreLaunch = 4,
+    /// <summary>Stale outdoor actor still present in the column list on frame 0 of an interior.</summary>
+    StaleCarryoverActor = 5,
 }

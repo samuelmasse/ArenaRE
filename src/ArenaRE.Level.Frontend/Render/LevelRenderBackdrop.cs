@@ -38,7 +38,7 @@ public class LevelRenderBackdrop(
             if (config.Options.DosFrameCounter >= 0)
                 skyRenderer.SetVolcanoFrameCounter((uint)config.Options.DosFrameCounter);
 
-            skyRenderer.RenderSkyAndHorizon(framebuffer, horizonY);
+            skyRenderer.RenderSkyAndHorizon(framebuffer, horizonY, lightEngine.SuppressSkyGradientForStaleFog);
         }
         else if (state.Frame.Pose.EyeHeight < 0)
         {
@@ -101,18 +101,8 @@ public class LevelRenderBackdrop(
         return true;
     }
 
-    private int ResolveWaterShadeRow(byte chasmKind, int cachedWaterShadeRow)
-    {
-        if (chasmKind != LevelRenderConstants.ChasmWaterKind)
-            return 0;
-
-        if (!state.Frame.World.IsOutdoor)
-            return cachedWaterShadeRow;
-
-        return !state.Frame.Light.IsFullDaylight && state.Frame.Light.SkyLightLevel != LevelLightConstants.FullDayLightLevel
-            ? state.Frame.Light.SkyLightLevel >> 8
-            : 0;
-    }
+    private static int ResolveWaterShadeRow(byte chasmKind, int cachedWaterShadeRow) =>
+        chasmKind == LevelRenderConstants.ChasmWaterKind ? cachedWaterShadeRow : 0;
 
     private void CopyChasmBackdropPixels(Span<byte> pixels, byte[] src, int dstOff, int totalPixels, int waterShadeRow)
     {

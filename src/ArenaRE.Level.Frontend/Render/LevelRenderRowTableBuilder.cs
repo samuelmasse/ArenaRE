@@ -12,8 +12,7 @@ public class LevelRenderRowTableBuilder(
     /// <summary>Computes active floor and indoor ceiling row UV span tables for the current frame pose.</summary>
     public void BuildRowTables()
     {
-        var staleClimbHeight = motor.ConsumeStaleClimbRowTableHeight();
-        var rowEyeHeight = staleClimbHeight > 0 ? staleClimbHeight : state.Frame.Pose.EyeHeight;
+        var rowEyeHeight = motor.ResolveRowTableEyeHeight(state.Frame.Pose.EyeHeight);
 
         if (rowEyeHeight <= 0)
             return;
@@ -26,11 +25,7 @@ public class LevelRenderRowTableBuilder(
         if (!grid.Meta.HasCeiling)
             return;
 
-        var rowCeilHeight = !motor.Physics.HasFlag(PlayerPhysicsFlags.HasSteppedPhysics)
-            && grid.Meta.AreaKind == ArenaAreaKind.Dungeon
-            && session.State.Carryover.PreviousAreaCeilingHeight > 0
-            ? session.State.Carryover.PreviousAreaCeilingHeight
-            : state.Frame.World.CeilingHeight;
+        var rowCeilHeight = ResolveRowCeilingHeight();
         var ceilDelta = (ushort)(rowCeilHeight - rowEyeHeight);
 
         if (rowEyeHeight == (rowCeilHeight >> 1))
@@ -48,6 +43,20 @@ public class LevelRenderRowTableBuilder(
         state.Rows.ActiveCeilRowCount = Math.Clamp(ceilLimit - 2, 0, state.Rows.CeilRowTable.Length);
         var ceilNumerator = ((uint)ceilDelta * (uint)LevelRenderConstants.ProjScaleY) & 0xFFFFu;
         FillRowTableEntries(state.Rows.CeilRowTable, ceilNumerator, state.Rows.ActiveCeilRowCount);
+    }
+
+    private int ResolveRowCeilingHeight()
+    {
+        if (motor.Physics.HasFlag(PlayerPhysicsFlags.HasSteppedPhysics))
+            return state.Frame.World.CeilingHeight;
+
+        if (grid.Meta.AreaKind == ArenaAreaKind.Dungeon && session.State.Carryover.PreviousAreaCeilingHeight > 0)
+            return session.State.Carryover.PreviousAreaCeilingHeight;
+
+        if (grid.Meta.AreaKind == ArenaAreaKind.Interior)
+            return 100;
+
+        return state.Frame.World.CeilingHeight;
     }
 
     private void FillRowTableEntries(RowSpanEntry[] table, uint numerator, int rowCount)

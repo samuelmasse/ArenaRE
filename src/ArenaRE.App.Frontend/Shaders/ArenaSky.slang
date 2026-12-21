@@ -17,6 +17,7 @@ struct SkyPushConstants
     uint4 paletteParams;
     float4 hurtTint;
     float4 chasmViewParams;
+    float4 pitchParams;
 };
 
 [[vk::push_constant]]
@@ -106,9 +107,24 @@ float4 fragmentMain(VsOut input) : SV_Target
     uint chasmShadeRow = (packedMeta >> 20u) & 0xFFu;
     uint ditherTexId = pc.paletteParams.y;
 
+    float sinPitch = pc.pitchParams.x;
+    float cosPitch = pc.pitchParams.y;
+    float focalY = max(pc.pitchParams.z, 0.01);
+    float equivUvY = input.uv.y;
+
+    if (abs(sinPitch) > 0.00001)
+    {
+        float ny = (1.0 - 2.0 * input.uv.y) / focalY;
+        float worldY = ny * cosPitch + sinPitch;
+        float worldHoriz = cosPitch - ny * sinPitch;
+        equivUvY = worldHoriz <= 0.0001
+            ? (worldY >= 0.0 ? 0.0 : 2.0)
+            : (0.5 - 0.5 * focalY * (worldY / worldHoriz));
+    }
+
     float4 color = fogColor;
 
-    if (input.uv.y < horizonY)
+    if (equivUvY < horizonY)
     {
         if (isOutdoor && pc.skyParams.w > 0.5)
         {
@@ -117,7 +133,7 @@ float4 fragmentMain(VsOut input) : SV_Target
         }
         else if (isOutdoor && !isFog)
         {
-            float t = saturate(input.uv.y / horizonY);
+            float t = saturate(equivUvY / horizonY);
 
             if (ditherTexId != 0u)
             {
@@ -150,7 +166,7 @@ float4 fragmentMain(VsOut input) : SV_Target
         GpuTexInfo info = texTable[chasmTexId];
         int texW = max(int(info.width), 1);
         int texH = max(int(info.height), 1);
-        float classicRow = (input.uv.y - horizonY) * 147.0;
+        float classicRow = (equivUvY - horizonY) * 147.0;
         float focalX = max(pc.chasmViewParams.x, 0.01);
         float uClassic = (input.uv.x - 0.5) / focalX + 0.5;
         int rawX = int(floor(uClassic * float(texW) + pc.chasmViewParams.y));
