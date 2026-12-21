@@ -170,6 +170,13 @@ public class WorldGuildServices(
     /// <summary>Attempts to steal a potion or magic accessory from a Mages Guild.</summary>
     public bool TryStealGuildItem(GuildStockCatalog stock, out StealResult result)
     {
+        var stealMagic = stock.Items.Count > 0 && rng.Range(0, 2) != 0;
+        return TryStealGuildItem(stock, stealMagic, out result);
+    }
+
+    /// <summary>Attempts to steal either a potion or a magic accessory from a Mages Guild.</summary>
+    public bool TryStealGuildItem(GuildStockCatalog stock, bool stealMagicItems, out StealResult result)
+    {
         var lockpick = rolls.RollShopLockpick(stock.Profile.ShopLevel, true);
 
         if (!lockpick.Succeeded)
@@ -179,8 +186,7 @@ public class WorldGuildServices(
             return false;
         }
 
-        var stealMagic = stock.Items.Count > 0 && rng.Range(0, 2) != 0;
-        return stealMagic
+        return stealMagicItems && stock.Items.Count > 0
             ? TryStealGuildMagicAccessory(stock, lockpick, out result)
             : TryStealGuildPotion(lockpick, out result);
     }
@@ -245,17 +251,17 @@ public class WorldGuildServices(
         ShopLockpickOutcome lockpick,
         out StealResult result)
     {
+        var pickIdx = rng.Range(0, stock.Items.Count);
+        var stolen = stock.Items[pickIdx].Item;
+        stolen.IsEquipped = false;
         var freeSlot = ItemQueryRules.FindFreeSlot(player.Pack.Inventory);
 
         if (freeSlot < 0)
         {
-            result = new(false, lockpick, null, -1, "Inventory is full.");
+            result = new(false, lockpick, stolen, -1, "Inventory is full.");
             return false;
         }
 
-        var pickIdx = rng.Range(0, stock.Items.Count);
-        var stolen = stock.Items[pickIdx].Item;
-        stolen.IsEquipped = false;
         player.Pack.Inventory[freeSlot] = stolen;
         ItemQueryRules.SortInventory(player.Pack.Inventory);
         stock.Items.RemoveAt(pickIdx);

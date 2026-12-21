@@ -52,6 +52,7 @@ public class WorldClock
     private double tickAccumulator;
     private uint pitTicks;
     private uint lastMinuteTick;
+    private uint biosTicks = 0x0000_1336u;
 
     /// <summary>Gets total elapsed Tamriel minutes since 3E 389 Day 0 00:00.</summary>
     public uint TotalMinutes => totalMinutes;
@@ -87,9 +88,19 @@ public class WorldClock
     public uint PitTicks => pitTicks;
     /// <summary>Gets the PIT tick counter at the last minute boundary.</summary>
     public uint LastMinuteTick => lastMinuteTick;
+    /// <summary>Gets whether at least one full 90-tick Tamriel minute has elapsed since the last minute tick.</summary>
+    public bool HasElapsedMinute => (ushort)(pitTicks - lastMinuteTick) >= TicksPerGameMinute;
+    /// <summary>Gets the monotonic 18.2 Hz BIOS tick counter preserved across area transitions.</summary>
+    public uint BiosTicks => biosTicks;
 
     /// <summary>Gets a reference to whether sky lighting is locked to noon (interiors and palaces).</summary>
     public ref bool FixedSkyNoon => ref fixedSkyNoon;
+
+    /// <summary>Sets the monotonic BIOS tick counter directly.</summary>
+    public void SetBiosTicks(uint newBiosTicks) => biosTicks = newBiosTicks;
+
+    /// <summary>Advances the monotonic BIOS tick counter by <paramref name="count"/> ticks without changing area ticks.</summary>
+    public void AdvanceBiosTicks(uint count) => biosTicks += count;
 
     /// <summary>Restores the PIT tick counter and minute-boundary watermark from a deterministic checkpoint.</summary>
     public void SetPitTicks(uint newPitTicks, uint newLastMinuteTick)
@@ -144,7 +155,11 @@ public class WorldClock
     public (int SkyDay, int SkyTime) UpdateSkyTime() => (SkyDay, SkyTime);
 
     /// <summary>Advances the 18.2065 Hz PIT tick counter by <paramref name="count"/> ticks without consuming minutes.</summary>
-    public void AdvancePitTicks(uint count) => pitTicks += count;
+    public void AdvancePitTicks(uint count)
+    {
+        pitTicks += count;
+        biosTicks += count;
+    }
 
     /// <summary>Consumes a 90-tick Tamriel game minute when elapsed ticks reach the minute interval.</summary>
     public ClockAdvanceResult ConsumeElapsedMinutes()
@@ -168,6 +183,7 @@ public class WorldClock
         {
             tickAccumulator -= SecondsPerPitTick;
             pitTicks++;
+            biosTicks++;
             pitTickDelta++;
         }
 

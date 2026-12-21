@@ -53,7 +53,8 @@ public class WorldLevelUpAllocator(
             state.BonusPoints = clamped;
             state.RolledBonusPoints = clamped;
             state.InLevelUpMode = true;
-            ApplyLiveDraft(false);
+            state.SpRefilledByIntelEdit = false;
+            ApplyLiveDraft(false, false);
             return true;
         }
 
@@ -74,7 +75,7 @@ public class WorldLevelUpAllocator(
 
         draftBasePct[attrIndex]++;
         state.BonusPoints--;
-        ApplyLiveDraft(true);
+        ApplyLiveDraft(true, attrIndex == 1);
     }
 
     /// <summary>Undoes one spent bonus point on attribute <paramref name="attrIndex"/> down to its snapshot value.</summary>
@@ -87,7 +88,7 @@ public class WorldLevelUpAllocator(
 
         draftBasePct[attrIndex]--;
         state.BonusPoints++;
-        ApplyLiveDraft(true);
+        ApplyLiveDraft(true, attrIndex == 1);
     }
 
     /// <summary>Returns whether all bonus points have been spent (or all attributes are maxed), outputting a notice if not.</summary>
@@ -114,10 +115,10 @@ public class WorldLevelUpAllocator(
     }
 
     /// <summary>Commits allocated attributes, re-equips temporarily removed enchanted gear, and restores vitals.</summary>
-    public int? FinalizeAllocation(bool deferFatigueRestore)
+    public (int? DeferredFatigue, int? DeferredSp) FinalizeAllocation(bool deferVitalsRestore)
     {
         if (!state.InLevelUpMode)
-            return null;
+            return (null, null);
 
         var p = session.Player;
         var cls = content.Catalog.Characters.Classes[p.Identity.ClassIndex];
@@ -132,28 +133,37 @@ public class WorldLevelUpAllocator(
         progression.ReequipEnchantedWornItems(removedEnchantSlots, cls);
         p.RecomputeDerived(cls);
         p.ComputeEncumbranceByte();
-        p.Vitals.Sp = Math.Clamp(state.SavedSpBeforeLevelUp, 0, p.Vitals.MaxSp);
 
         int? deferredFatigue = null;
+        int? deferredSp = null;
 
-        if (deferFatigueRestore)
+        if (deferVitalsRestore)
         {
             p.Vitals.Fatigue = Math.Max(1, p.Vitals.Derived.Tiers.MaxFatigue);
             deferredFatigue = state.SavedFatigueBeforeLevelUp;
+
+            if (state.SpRefilledByIntelEdit)
+            {
+                p.Vitals.Sp = p.Vitals.MaxSp;
+                deferredSp = state.SavedSpBeforeLevelUp;
+            }
+            else p.Vitals.Sp = Math.Clamp(state.SavedSpBeforeLevelUp, 0, p.Vitals.MaxSp);
         }
         else
         {
             p.Vitals.Fatigue = Math.Clamp(state.SavedFatigueBeforeLevelUp, 0, Math.Max(1, p.Vitals.Derived.Tiers.MaxFatigue));
+            p.Vitals.Sp = Math.Clamp(state.SavedSpBeforeLevelUp, 0, p.Vitals.MaxSp);
         }
 
         removedEnchantSlots.Clear();
         state.InLevelUpMode = false;
         state.BonusPoints = 0;
         state.RolledBonusPoints = 0;
-        return deferredFatigue;
+        state.SpRefilledByIntelEdit = false;
+        return (deferredFatigue, deferredSp);
     }
 
-    private void ApplyLiveDraft(bool syncFatigueToMax)
+    private void ApplyLiveDraft(bool syncFatigueToMax, bool syncSpToMax)
     {
         var p = session.Player;
         var cls = content.Catalog.Characters.Classes[p.Identity.ClassIndex];
@@ -166,10 +176,16 @@ public class WorldLevelUpAllocator(
 
         p.RecomputeDerived(cls);
         p.ComputeEncumbranceByte();
-        p.Vitals.Sp = Math.Clamp(state.SavedSpBeforeLevelUp, 0, p.Vitals.MaxSp);
+
+        if (syncSpToMax)
+            state.SpRefilledByIntelEdit = true;
 
         if (syncFatigueToMax)
             p.Vitals.Fatigue = Math.Max(1, p.Vitals.Derived.Tiers.MaxFatigue);
+
+        p.Vitals.Sp = state.SpRefilledByIntelEdit
+            ? p.Vitals.MaxSp
+            : Math.Clamp(state.SavedSpBeforeLevelUp, 0, p.Vitals.MaxSp);
     }
 
     private bool AreAllDraftMaxed()

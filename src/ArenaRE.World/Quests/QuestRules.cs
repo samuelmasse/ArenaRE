@@ -43,10 +43,10 @@ public static class QuestRules
     public const int RandomDungeonEntryCount = 14;
 
     /// <summary>BSA intro text ID shown before presenting a Tavern errand offer.</summary>
-    public const ushort TavernOfferIntroTextId = 0x0055;
+    public const ushort TavernOfferIntroTextId = 0x0056;
 
     /// <summary>BSA intro Yes/No text ID shown before presenting a Palace quest offer.</summary>
-    public const ushort PalaceOfferIntroTextId = 0x0004;
+    public const ushort PalaceOfferIntroTextId = 0x000E;
 
     /// <summary>Default quest text color.</summary>
     public const byte DefaultQuestTextColor = 0x60;
@@ -69,18 +69,19 @@ public static class QuestRules
     internal const ushort TextFetchFailed = 0x001B;
     internal const ushort TextRescueFailed = 0x001D;
     internal const ushort TextFindRoundTripFailed = 0x001E;
-    internal const ushort TextStage1ReturnQuest = 0x0026;
-    internal const ushort TextAcceptQuest = 0x0027;
-    internal const ushort TextAcceptDungeon = 0x002A;
-    internal const ushort TextPalaceQueueEmpty = 0x002C;
-    internal const ushort TextPalaceRefused = 0x002D;
-    internal const ushort TextPalaceScoldBase = 0x002E;
-    internal const ushort TextErrandOfferBase = 0x0056;
-    internal const ushort TextStage1ReturnErrand = 0x0060;
-    internal const ushort TextAcceptErrand = 0x0062;
-    internal const ushort TextNonPalaceRefused = 0x0064;
-    internal const ushort TextQuestLogBase = 0x0168;
-    internal const ushort TextErrandLogDelta = 0x0008;
+    internal const ushort TextStage1ReturnQuest = 0x002E;
+    internal const ushort TextAcceptQuest = 0x056D;
+    internal const ushort TextAcceptDungeon = 0x056C;
+    internal const ushort TextPalaceQueueEmpty = 0x000D;
+    internal const ushort TextPalaceRefused = 0x000F;
+    internal const ushort TextPalaceScoldBase = 0x0010;
+    /// <summary>Base TEMPLATE.DAT text ID for Tavern errand offers (stage offset added).</summary>
+    public const ushort TextErrandOfferBase = 0x0057;
+    internal const ushort TextStage1ReturnErrand = 0x005D;
+    internal const ushort TextAcceptErrand = 0x056F;
+    internal const ushort TextNonPalaceRefused = 0x005B;
+    internal const ushort TextQuestLogBase = 0x0027;
+    internal const ushort TextErrandLogDelta = 0x04D6;
     internal const ushort TextDailyStageBase = 0x04FA;
     internal const ushort TextAmbushBase = 0x0506;
     internal const ushort TextMainQuestWrongProvince = 0x0519;
@@ -103,7 +104,8 @@ public static class QuestRules
     internal const byte StaffDreamColor = 0x2F;
     internal const byte KeySlotEmpty = 0xC5;
     internal const ushort GameFlagAltQuestText = 0b0000_0000_0010_0000;
-    internal const ushort GameFlagDisableTalkQuests = 0b0000_0000_0100_0000;
+    /// <summary>Game-flag bit suppressing shop talk quest offers and turn-ins.</summary>
+    public const ushort GameFlagDisableTalkQuests = 0b0100_0000_0000_0000;
     internal const byte QuestWideWrapWidth = 0x32;
     internal const int QuestPersonFlatBaseIndex = 0x39;
 

@@ -9,6 +9,8 @@ public class WorldAreaTransitions(AppArenaContent content, WorldSession session)
     private const ushort GameFlagWildDungeon = 0x0080;
     private const ushort GameFlagReturnToWild = 0x4000;
     private const ushort LevelFlagWilderness = 0x0200;
+    private const ushort LevelFlagWildReturn = 0x2000;
+    private const ushort MapFlagIndoorClearMask = 0x7FFB;
     private const string ImperialPalaceMif = "IMPPAL.MIF";
     private const string DefaultWildDungeonMif = "RANDOM1.MIF";
 
@@ -23,7 +25,8 @@ public class WorldAreaTransitions(AppArenaContent content, WorldSession session)
 
         session.Quests.EscapedStartDungeon = true;
         session.State.Flags.GameFlags = (ushort)(session.State.Flags.GameFlags & ~(GameFlagWildDungeon | GameFlagReturnToWild));
-        session.State.Save.Meta.SavedLevelFlags = (ushort)(session.State.Save.Meta.SavedLevelFlags & ~LevelFlagWilderness);
+        session.State.Save.Meta.SavedLevelFlags = (ushort)(
+            session.State.Save.Meta.SavedLevelFlags & ~(LevelFlagWilderness | LevelFlagWildReturn));
 
         geo.Location.AreaKind = ArenaAreaKind.City;
         geo.Location.ProvinceIndex = provinceIdx;
@@ -64,6 +67,9 @@ public class WorldAreaTransitions(AppArenaContent content, WorldSession session)
         geo.Place.BuildingKind = buildingKind;
         geo.Place.ActiveBuildingIndex = buildingIndex;
         geo.Place.IsBrokenIn = isBreakIn;
+        session.State.Save.Meta.SavedMapFlags = (ushort)(session.State.Save.Meta.SavedMapFlags & MapFlagIndoorClearMask);
+        session.State.Save.Meta.SavedLevelFlags = (ushort)(
+            session.State.Save.Meta.SavedLevelFlags & ~(LevelFlagWilderness | LevelFlagWildReturn));
         session.State.Flags.UiFlags = isBreakIn
             ? (ushort)(session.State.Flags.UiFlags | UiFlagBreakIn)
             : (ushort)(session.State.Flags.UiFlags & ~UiFlagBreakIn);
@@ -81,7 +87,7 @@ public class WorldAreaTransitions(AppArenaContent content, WorldSession session)
         var returnToWild = (session.State.Flags.GameFlags & (GameFlagWildDungeon | GameFlagReturnToWild)) != 0
             || geo.Outdoor.AreaKind == ArenaAreaKind.Wilderness;
 
-        if (hasInteriorHeading)
+        if (hasInteriorHeading && !returnToWild)
             geo.Outdoor.Heading = interiorHeading & 0x1FF;
 
         savedPos = geo.Outdoor.Position;
@@ -93,8 +99,8 @@ public class WorldAreaTransitions(AppArenaContent content, WorldSession session)
         session.State.Flags.GameFlags = (ushort)(session.State.Flags.GameFlags & ~(GameFlagWildDungeon | GameFlagReturnToWild));
         session.State.Flags.UiFlags = (ushort)(session.State.Flags.UiFlags & ~UiFlagBreakIn);
         session.State.Save.Meta.SavedLevelFlags = returnToWild
-            ? (ushort)(session.State.Save.Meta.SavedLevelFlags | LevelFlagWilderness)
-            : (ushort)(session.State.Save.Meta.SavedLevelFlags & ~LevelFlagWilderness);
+            ? (ushort)(session.State.Save.Meta.SavedLevelFlags | LevelFlagWilderness | LevelFlagWildReturn)
+            : (ushort)(session.State.Save.Meta.SavedLevelFlags & ~(LevelFlagWilderness | LevelFlagWildReturn));
 
         geo.Location.AreaKind = returnToWild ? ArenaAreaKind.Wilderness : ArenaAreaKind.City;
         geo.Location.ActiveMifName = returnMif;
@@ -120,7 +126,8 @@ public class WorldAreaTransitions(AppArenaContent content, WorldSession session)
         geo.Outdoor.Heading = heading;
         geo.Outdoor.GateTile = gateTile;
         geo.Outdoor.HasGateNudge = true;
-        session.State.Save.Meta.SavedLevelFlags |= LevelFlagWilderness;
+        session.State.Save.Meta.SavedLevelFlags = (ushort)(
+            (session.State.Save.Meta.SavedLevelFlags & ~LevelFlagWildReturn) | LevelFlagWilderness);
     }
 
     /// <summary>Configures geography for re-entering the active city from wilderness.</summary>
@@ -132,9 +139,11 @@ public class WorldAreaTransitions(AppArenaContent content, WorldSession session)
         geo.Place.BuildingKind = 0;
         geo.Place.ActiveBuildingIndex = -1;
         geo.Place.IsBrokenIn = false;
+        geo.Outdoor.Position = default;
         geo.Location.ActiveMifName = WorldCityTemplates.SelectTemplateMif(
             content, geo.Location.ProvinceIndex, (byte)geo.Location.LocationId);
-        session.State.Save.Meta.SavedLevelFlags = (ushort)(session.State.Save.Meta.SavedLevelFlags & ~LevelFlagWilderness);
+        session.State.Save.Meta.SavedLevelFlags = (ushort)(
+            session.State.Save.Meta.SavedLevelFlags & ~(LevelFlagWilderness | LevelFlagWildReturn));
     }
 
     /// <summary>Configures geography and flags for entering a procedural wilderness dungeon.</summary>
@@ -146,7 +155,8 @@ public class WorldAreaTransitions(AppArenaContent content, WorldSession session)
             : WorldGeography.StartDungeonMif;
 
         session.State.Flags.GameFlags |= GameFlagWildDungeon;
-        session.State.Save.Meta.SavedLevelFlags = (ushort)(session.State.Save.Meta.SavedLevelFlags & ~LevelFlagWilderness);
+        session.State.Save.Meta.SavedLevelFlags = (ushort)(
+            session.State.Save.Meta.SavedLevelFlags & ~(LevelFlagWilderness | LevelFlagWildReturn));
         geo.Location.AreaKind = ArenaAreaKind.Dungeon;
         geo.Location.ActiveMifName = dungeonMif;
         geo.Place.CurrentFloorLevel = 0;
@@ -174,7 +184,8 @@ public class WorldAreaTransitions(AppArenaContent content, WorldSession session)
         session.Quests.MainQuest = mq;
         session.Quests.GameCompleted = true;
         session.State.Save.Meta.SavedMapFlags |= 0x0080;
-        session.State.Save.Meta.SavedLevelFlags = (ushort)(session.State.Save.Meta.SavedLevelFlags & ~LevelFlagWilderness);
+        session.State.Save.Meta.SavedLevelFlags = (ushort)(
+            session.State.Save.Meta.SavedLevelFlags & ~(LevelFlagWilderness | LevelFlagWildReturn));
         session.State.Flags.GameFlags = (ushort)(session.State.Flags.GameFlags & ~GameFlagWildDungeon);
         session.Clock.SetPitTicks(0, 0);
         WorldLogbookJournal.AppendEntryIfMissing(session, WorldLogbookJournal.BuildVictorySummary(session));
@@ -197,7 +208,8 @@ public class WorldAreaTransitions(AppArenaContent content, WorldSession session)
     {
         session.Clock.SetPitTicks(0, 0);
         session.State.Flags.GameFlags = (ushort)(session.State.Flags.GameFlags & ~GameFlagWildDungeon);
-        session.State.Save.Meta.SavedLevelFlags = (ushort)(session.State.Save.Meta.SavedLevelFlags & ~LevelFlagWilderness);
+        session.State.Save.Meta.SavedLevelFlags = (ushort)(
+            session.State.Save.Meta.SavedLevelFlags & ~(LevelFlagWilderness | LevelFlagWildReturn));
         session.State.Save.Meta.SavedMapFlags = (ushort)((session.State.Save.Meta.SavedMapFlags & ~0x0004) | 0x0080);
 
         var geo = session.Geography;

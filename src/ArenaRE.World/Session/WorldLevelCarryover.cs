@@ -4,16 +4,18 @@ namespace ArenaRE;
 public class WorldLevelCarryover
 {
     private readonly int[] actorSlotFrames = new int[23];
-    private readonly List<(int Slot, int Col, int Row)> staleColumnListActors = [];
+    private readonly List<StaleColumnListActor> staleColumnListActors = [];
     private readonly WorldRenderCarryover render = new();
     private int waterBobStep;
     private bool isWeaponDrawn;
     private int previousAreaCeilingHeight;
+    private byte flatCreatureNumber;
+    private byte savedFlatCreatureByte;
 
     /// <summary>Gets persistent actor animation frame bytes per active actor slot (0..22).</summary>
     public int[] ActorSlotFrames => actorSlotFrames;
     /// <summary>Gets stale actor column-list entries carried over across transitions.</summary>
-    public List<(int Slot, int Col, int Row)> StaleColumnListActors => staleColumnListActors;
+    public List<StaleColumnListActor> StaleColumnListActors => staleColumnListActors;
     /// <summary>Gets classic renderer water-cache and light-table carryover state.</summary>
     public WorldRenderCarryover Render => render;
 
@@ -23,4 +25,8 @@ public class WorldLevelCarryover
     public ref bool IsWeaponDrawn => ref isWeaponDrawn;
     /// <summary>Gets a reference to the previous level's ceiling height used during initial entry framing.</summary>
     public ref int PreviousAreaCeilingHeight => ref previousAreaCeilingHeight;
+    /// <summary>Gets a reference to the most recently inspected creature flat index.</summary>
+    public ref byte FlatCreatureNumber => ref flatCreatureNumber;
+    /// <summary>Gets a reference to the latched flat creature byte restored when an out-of-range creature despawns.</summary>
+    public ref byte SavedFlatCreatureByte => ref savedFlatCreatureByte;
 }

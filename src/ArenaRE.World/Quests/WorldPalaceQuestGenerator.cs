@@ -31,7 +31,35 @@ public class WorldPalaceQuestGenerator(
             playerLevel,
             playerClassIndex,
             cityData,
-            buildCityInfo);
+            buildCityInfo,
+            null);
+        return TryGenerateCore(args, currentMinutes, null, out slotIndex);
+    }
+
+    /// <summary>Generates a randomly rolled Palace radiant quest stamped with explicit <paramref name="questSeedScratch"/>.</summary>
+    public bool TryGeneratePalaceQuest(
+        int currentProvince,
+        byte currentLocationId,
+        uint locationSeed,
+        int settlementKind,
+        uint currentMinutes,
+        byte playerLevel,
+        int playerClassIndex,
+        CityDataTable? cityData,
+        Func<byte, CityBuildingDirectory?>? buildCityInfo,
+        uint questSeedScratch,
+        out int slotIndex)
+    {
+        var args = new GenerationArgs(
+            currentProvince,
+            currentLocationId,
+            locationSeed,
+            settlementKind,
+            playerLevel,
+            playerClassIndex,
+            cityData,
+            buildCityInfo,
+            questSeedScratch);
         return TryGenerateCore(args, currentMinutes, null, out slotIndex);
     }
 
@@ -57,7 +85,8 @@ public class WorldPalaceQuestGenerator(
             playerLevel,
             playerClassIndex,
             cityData,
-            buildCityInfo);
+            buildCityInfo,
+            null);
         return TryGenerateCore(args, currentMinutes, forcedStage, out slotIndex);
     }
 
@@ -74,7 +103,7 @@ public class WorldPalaceQuestGenerator(
             return false;
 
         ref var rec = ref quests.Slots.PalaceQuests[slotIndex];
-        InitializeBlankRecord(ref rec, a.Province, a.LocationId, a.LocationSeed, startNoon.Value);
+        InitializeBlankRecord(ref rec, a.Province, a.LocationId, a.LocationSeed, startNoon.Value, a.Word0Override);
         var stage = forcedStage ?? RollRandomPalaceStage();
         var worldPos = QuestMapRules.ResolveLocationWorldPos(a.CityData, a.Province, a.LocationId);
 
@@ -94,10 +123,11 @@ public class WorldPalaceQuestGenerator(
         int province,
         byte locationId,
         uint locationSeed,
-        uint startNoon)
+        uint startNoon,
+        uint? word0Override)
     {
         rec = default;
-        rec.Header.Word0 = rng.Seed;
+        rec.Header.Word0 = word0Override ?? rng.Seed;
         rec.Header.Flags = (ushort)((ushort)QuestKind.Offered << 6);
         rec.Header.StartMinutes = startNoon;
         rec.Header.QuestSeed = locationSeed;
@@ -331,5 +361,6 @@ public class WorldPalaceQuestGenerator(
         byte PlayerLevel,
         int ClassIndex,
         CityDataTable? CityData,
-        Func<byte, CityBuildingDirectory?>? BuildCityInfo);
+        Func<byte, CityBuildingDirectory?>? BuildCityInfo,
+        uint? Word0Override);
 }

@@ -138,8 +138,9 @@ public class WorldGeography(AppArenaContent content)
         {
             var b = cityBuildings[i];
             var tileXY = (uint)(((b.Tile.Y & 0xFF) << 8) | (b.Tile.X & 0xFF));
-            var words = (uint)(((b.PriceFactor & 0xFF) << 24) | ((b.ShopLevel & 0xFF) << 16));
-            var entry = words | tileXY;
+            var entry = b.PlaceSeed.PlaceRecordWord != 0u
+                ? b.PlaceSeed.PlaceRecordWord
+                : (uint)(((b.PriceFactor & 0xFF) << 24) | ((b.ShopLevel & 0xFF) << 16)) | tileXY;
 
             switch (b.BuildingKind)
             {
@@ -153,7 +154,7 @@ public class WorldGeography(AppArenaContent content)
                     stores.Add(entry);
                     break;
                 case BuildingKindPalace:
-                    palaceSquare = (ushort)tileXY;
+                    palaceSquare = b.PlaceSeed.EncodedSquare != 0 ? b.PlaceSeed.EncodedSquare : (ushort)tileXY;
                     break;
             }
         }

@@ -72,6 +72,16 @@ public class WorldWeatherState
         hasThunder = pickedWeather == WorldGeography.WeatherRain && rng.Next() <= WeatherRollThunderThreshold;
     }
 
+    /// <summary>Advances <paramref name="rng"/> for pre-level weather-drop initialization (100 heavy-snow flakes x 3 rolls).</summary>
+    public void ConsumePreLevelWeatherDropInitRng(ArenaRng rng)
+    {
+        if (activeWeatherCode != WorldGeography.WeatherHeavySnow)
+            return;
+
+        for (var i = 0; i < 300; i++)
+            rng.Next();
+    }
+
     private static (bool Fog, byte Weather) ResolveZoneWeather(byte zoneWeather, bool quarterFog, ushort firstRoll) =>
         zoneWeather switch
         {

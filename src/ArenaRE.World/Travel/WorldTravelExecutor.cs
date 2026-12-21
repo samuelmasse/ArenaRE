@@ -53,6 +53,7 @@ public class WorldTravelExecutor(
         session.State.Flags.GameFlags = (ushort)(session.State.Flags.GameFlags & ~(GameFlagWildDungeon | GameFlagReturnToWild));
         session.State.Save.Meta.SavedLevelFlags = (ushort)(session.State.Save.Meta.SavedLevelFlags & ~LevelFlagWilderness);
         session.Quests.EscapedStartDungeon = true;
+        session.Quests.Slots.LastQuestPlaceDay = ushort.MaxValue;
 
         geo.Location.ProvinceIndex = destProv;
         geo.Location.LocationKind = request.DestKind;
@@ -108,7 +109,6 @@ public class WorldTravelExecutor(
 
         var scaledProvY = (ushort)((ushort)destGlobal.Y * (ushort)destProv);
         var scaledProvXLow = (ushort)(((ushort)destGlobal.X & 0xFFu) * (ushort)destProv);
-        geo.Location.AreaKind = ArenaAreaKind.City;
         geo.Location.LocationId = packedId;
         geo.Location.LocationSeed = ((uint)scaledProvXLow << 16) | scaledProvY;
         geo.Place.CitySeedWord = (ushort)((worldX >> 8) | ((worldY & 0xFF) << 8));
@@ -124,6 +124,8 @@ public class WorldTravelExecutor(
                 $"Traveled {totalDays} days to '{request.DestName}' "
                 + $"(prov={destProv}, id={packedId}, template={geo.Location.ActiveMifName}).");
         }
+
+        geo.Location.AreaKind = ArenaAreaKind.City;
     }
 
     private TravelArrivalResult ApplyDungeonArrival(in TravelDestinationRequest request, int destProv, int totalDays, int animFrame)

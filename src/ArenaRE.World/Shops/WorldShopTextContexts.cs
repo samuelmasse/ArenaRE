@@ -22,6 +22,7 @@ public class WorldShopTextContexts(AppArenaContent content, WorldSession session
         ctx.Place.StoreName = shopKind == ArenaShopKind.EquipmentStore ? buildingTitle : null;
         ctx.Place.TavernName = shopKind == ArenaShopKind.Tavern ? buildingTitle : null;
         ctx.Place.TempleName = shopKind == ArenaShopKind.Temple ? buildingTitle : null;
+        ctx.Place.PlayerTile = ResolveCurrentBuildingTile();
         ctx.World.ClockTotalMinutes = session.Clock.TotalMinutes;
         return ctx;
     }
@@ -64,7 +65,7 @@ public class WorldShopTextContexts(AppArenaContent content, WorldSession session
         in TavernErrandRecord rec)
     {
         var ctx = BuildShopContext(shopKind, buildingTitle, merchantName, null);
-        ctx.Quest.Actors.RecordMode = 1;
+        ctx.Quest.Actors.RecordMode = 0;
         ctx.Quest.Header.RecordWord0 = rec.Header.Word0;
         ctx.Quest.Header.Flags = rec.Header.Flags;
         ctx.Quest.Header.SubValue = rec.Header.SubValue;
@@ -131,11 +132,26 @@ public class WorldShopTextContexts(AppArenaContent content, WorldSession session
         return fallback;
     }
 
+    /// <summary>Expands a template entry using the live session RNG and wraps it to 60 columns for classic dialogue boxes.</summary>
+    public string ExpandWrappedTemplateOrFallback(int textId, TextExpansionContext ctx, string fallback) =>
+        TextFormattingRules.WrapDosText(ExpandTemplateOrFallback(textId, ctx, fallback), TextFormattingRules.DefaultWrapWidth);
+
     /// <summary>Expands and appends a dated entry to the player's quest logbook.</summary>
     public void AppendExpandedLogbookEntry(int logTextId, TextExpansionContext ctx)
     {
         var dateHeader = session.TextEngine.FormatOrdinalDate(session.Clock.TotalMinutes, includeYear: true);
         var body = ExpandTemplateOrFallback(logTextId, ctx, $"Quest note recorded in {session.Geography.Location.LocationName}.");
         QuestRules.AppendQuestLogEntry(session.State.Archive.Logbook, dateHeader, body);
+    }
+
+    private Vec2i ResolveCurrentBuildingTile()
+    {
+        var geo = session.Geography;
+        var bldgIdx = geo.Place.ActiveBuildingIndex;
+
+        if ((uint)bldgIdx < (uint)geo.CityBuildings.Count)
+            return geo.CityBuildings[bldgIdx].Tile;
+
+        return new(geo.Outdoor.Position.X >> 7, geo.Outdoor.Position.Y >> 7);
     }
 }

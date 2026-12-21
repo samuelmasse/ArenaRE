@@ -161,7 +161,8 @@ internal static class WorldSaveQuestMapper
         }
 
         if (!anyAssigned)
-            dst[0] = (byte)Math.Clamp(player.Identity.RaceIndex * 10 + player.Identity.FaceIndex, 0, 254);
+            dst[0] = QuestSlotTables.EncodeFaceId(
+                player.Identity.RaceIndex, player.Identity.FaceIndex, player.Identity.IsFemale);
 
         return dst;
     }

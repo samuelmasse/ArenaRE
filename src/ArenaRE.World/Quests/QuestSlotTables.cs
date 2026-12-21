@@ -10,6 +10,7 @@ public class QuestSlotTables
     private readonly byte[] activeFaces = new byte[QuestRules.ActiveFaceSlotCount];
     private readonly List<QueuedQuestEntry> questQueue = [];
     private PalaceQuestRecord lastCompletedPalaceQuest;
+    private ushort lastQuestPlaceDay = ushort.MaxValue;
 
     /// <summary>Gets active radiant sidequests synchronized with Palace and Errand slots.</summary>
     public List<SideQuestEntry> SideQuests => sideQuests;
@@ -32,8 +33,19 @@ public class QuestSlotTables
     /// <summary>Gets a mutable reference to the last completed Palace quest record.</summary>
     public ref PalaceQuestRecord LastCompletedPalaceQuest => ref lastCompletedPalaceQuest;
 
+    /// <summary>Gets a mutable reference to the sky-day marker when city quests were last generated (0xFFFF = unset).</summary>
+    public ref ushort LastQuestPlaceDay => ref lastQuestPlaceDay;
+
     /// <summary>Initializes empty quest tables with sentinel face slots.</summary>
     public QuestSlotTables() => Reset();
+
+    /// <summary>Encodes a race, face variant, and sex into the classic active-face slot byte.</summary>
+    public static byte EncodeFaceId(int raceIndex, int faceIndex, bool isFemale) =>
+        (byte)(Math.Clamp(raceIndex * 10 + faceIndex, 0, 127) | (isFemale ? 0x80 : 0));
+
+    /// <summary>Records the player's own portrait in slot 0 so companion rolls cannot duplicate it.</summary>
+    public void SetPlayerFace(PlayerIdentity identity) =>
+        activeFaces[0] = EncodeFaceId(identity.RaceIndex, identity.FaceIndex, identity.IsFemale);
 
     /// <summary>Resets all quest slots, failed history, active faces, and talk queues.</summary>
     public void Reset()
@@ -48,6 +60,7 @@ public class QuestSlotTables
         activeFaces.AsSpan().Fill(QuestRules.NoQuestItem);
         questQueue.Clear();
         lastCompletedPalaceQuest = default;
+        lastQuestPlaceDay = ushort.MaxValue;
     }
 
     /// <summary>Finds the first free Palace quest slot, or -1 if all 4 slots are occupied.</summary>

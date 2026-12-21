@@ -17,4 +17,7 @@ public struct LevelUpAllocationState
 
     /// <summary>Saved fatigue prior to removing enchanted gear during allocation.</summary>
     public int SavedFatigueBeforeLevelUp;
+
+    /// <summary>Whether Intelligence was edited during this allocation, refilling displayed SP to max.</summary>
+    public bool SpRefilledByIntelEdit;
 }

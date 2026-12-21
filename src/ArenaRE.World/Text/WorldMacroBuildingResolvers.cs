@@ -145,9 +145,13 @@ public class WorldMacroBuildingResolvers(
         var useWild = geography.Location.AreaKind == ArenaAreaKind.Wilderness;
         var pos = ctx.World.WildPos;
 
-        if (!useWild && geography.Location.AreaKind == ArenaAreaKind.Interior && ctx.World.UseDungeonWildSeed)
+        if (!useWild
+            && geography.Location.AreaKind == ArenaAreaKind.Interior
+            && (ctx.World.UseDungeonWildSeed || geography.Outdoor.AreaKind == ArenaAreaKind.Wilderness))
         {
-            pos = ctx.World.DungeonPos;
+            pos = ctx.World.UseDungeonWildSeed
+                ? ctx.World.DungeonPos
+                : new((ushort)geography.Outdoor.Position.X, (ushort)geography.Outdoor.Position.Y);
             useWild = true;
         }
 
@@ -217,9 +221,11 @@ public class WorldMacroBuildingResolvers(
         useWild = false;
         pos = ctx.World.WildPos;
 
-        if (ctx.World.UseDungeonWildSeed)
+        if (ctx.World.UseDungeonWildSeed || geography.Outdoor.AreaKind == ArenaAreaKind.Wilderness)
         {
-            pos = ctx.World.DungeonPos;
+            pos = ctx.World.UseDungeonWildSeed
+                ? ctx.World.DungeonPos
+                : new((ushort)geography.Outdoor.Position.X, (ushort)geography.Outdoor.Position.Y);
             useWild = true;
             return false;
         }
