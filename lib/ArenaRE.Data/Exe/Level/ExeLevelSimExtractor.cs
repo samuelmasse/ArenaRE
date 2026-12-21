@@ -78,6 +78,7 @@ public class ExeLevelSimExtractor
     private const ushort DgroupCurseDiseasesTable = 0x83D5;
     private const ushort DgroupStealFailMsg = 0x8480;
     private const ushort DgroupInteriorFmt = 0x871C;
+    private const ushort DgroupCryptSpawnTable = 0x8732;
     private const ushort DgroupInteriorPrefixTable = 0x876E;
     private const ushort DgroupMsgEmperorBusy = 0x8888;
     private const ushort DgroupMsgPalaceClosed = 0x88D0;
@@ -116,7 +117,8 @@ public class ExeLevelSimExtractor
         var wildInfs = ReadFixedWidthStrings(image, dg, DgroupWildInfTable, 9, 8);
         var inhabitedCount = image.ReadU8(dg, DgroupWildBlockListCount);
         var inhabited = inhabitedCount > 0 ? image.ReadBytes(dg, DgroupWildBlockList, inhabitedCount) : [];
-        return new(wildLists, cityInfs, wildInfs, ExtractDungeonAssets(image), inhabited);
+        var cryptSpawns = image.ReadBytes(dg, DgroupCryptSpawnTable, 60);
+        return new(wildLists, cityInfs, wildInfs, ExtractDungeonAssets(image), inhabited, cryptSpawns);
     }
 
     private DungeonAssetCatalog ExtractDungeonAssets(AcdImage image)

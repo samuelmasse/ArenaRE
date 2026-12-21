@@ -1,6 +1,7 @@
 namespace ArenaRE;
 
-/// <summary>Grouped Spellmaker description templates and validation messages.</summary>
+/// <summary>Grouped Spellmaker description templates, validation messages, and Effects action menu.</summary>
 public readonly record struct SpellmakerStrings(
     SpellmakerDescStrings Desc,
-    SpellmakerMessages Messages);
+    SpellmakerMessages Messages,
+    ShopMenuOptions EffectsMenu);

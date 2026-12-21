@@ -9,4 +9,6 @@ public readonly record struct ShopUiMessages(
     string MagesGuildName,
     string RoomsAvailableTitle,
     string TavernStayDaysPrompt,
-    string TavernDrinkFinishFormat);
+    string TavernDrinkFinishFormat,
+    string StealFailedMessage,
+    string StolenItemFormat);

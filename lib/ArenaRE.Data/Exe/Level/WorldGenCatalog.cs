@@ -6,4 +6,5 @@ public readonly record struct WorldGenCatalog(
     string[] CityInfNames,
     string[] WildInfNames,
     DungeonAssetCatalog DungeonAssets,
-    byte[] InhabitedWildBlockList);
+    byte[] InhabitedWildBlockList,
+    byte[] CryptSpawnTable);

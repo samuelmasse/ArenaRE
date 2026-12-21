@@ -5,6 +5,7 @@ public class ExeUiDialogueTravelExtractor
 {
     private const ushort DgroupPlaceKindNames = 0x18F5;
     private const ushort DgroupMainQuestPlaceNames = 0x1C7E;
+    private const ushort DgroupStealFailedMsg = 0x20FA;
     private const ushort DgroupTerrainBaseCost = 0x349A;
     private const ushort DgroupWildNoClueMsg = 0x3870;
     private const ushort DgroupWildBlockLists = 0x396B;
@@ -31,10 +32,19 @@ public class ExeUiDialogueTravelExtractor
     private const ushort DgroupImperialCityPhrase = 0x6C42;
     private const ushort DgroupWorldWindowRec = 0x6C56;
     private const ushort DgroupProvinceWindowRec = 0x6C7C;
+    private const ushort DgroupQuestOfferEntries = 0x6D71;
     private const ushort DgroupMagesGuildName = 0x6F11;
     private const ushort DgroupRoomsAvailableTitle = 0x7351;
     private const ushort DgroupTavernStayDaysPrompt = 0x739E;
     private const ushort DgroupTavernDrinkFinishFmt = 0x74AF;
+    private const ushort DgroupTempleMenuTitle = 0x7554;
+    private const ushort DgroupTempleMenuEntries = 0x756A;
+    private const ushort DgroupTempleBlessingMsg = 0x75A3;
+    private const ushort DgroupTempleHealedFmt = 0x75BC;
+    private const ushort DgroupTempleFullHealthFmt = 0x75D3;
+    private const ushort DgroupTempleDonationPrompt = 0x75F7;
+    private const ushort DgroupTempleCureNoneFmt = 0x766C;
+    private const ushort DgroupTempleHealCostFmt = 0x76A7;
     private const ushort DgroupChestOpenedMsg = 0x7C4B;
     private const ushort DgroupNoItemHereMsg = 0x7CD3;
     private const ushort DgroupEmperorBusyMsg = 0x80EB;
@@ -50,6 +60,7 @@ public class ExeUiDialogueTravelExtractor
     private const ushort DgroupWhereIsCityList = 0x85D3;
     private const ushort DgroupWhereIsWildList = 0x8635;
     private const ushort DgroupUnknownCategoryTable = 0x8693;
+    private const ushort DgroupStolenItemFmt = 0x8B29;
     private const ushort DgroupEquippedSellConfirm = 0x8B46;
 
     private const ushort DataArrivalPrefix = 0x4F05;
@@ -129,8 +140,27 @@ public class ExeUiDialogueTravelExtractor
             image.ReadCString(dg, DgroupMagesGuildName),
             image.ReadCString(dg, DgroupRoomsAvailableTitle),
             image.ReadCString(dg, DgroupTavernStayDaysPrompt),
-            image.ReadCString(dg, DgroupTavernDrinkFinishFmt));
-        return new(menus, messages);
+            image.ReadCString(dg, DgroupTavernDrinkFinishFmt),
+            image.ReadCString(dg, DgroupStealFailedMsg),
+            image.ReadCString(dg, DgroupStolenItemFmt));
+        var templeEntries = image.ReadNearPtrStrings(dg, DgroupTempleMenuEntries, 4);
+
+        for (var i = 0; i < templeEntries.Length; i++)
+            templeEntries[i] = templeEntries[i].TrimEnd('\r', '\n');
+
+        var templeMenu = new ShopMenuOptions(
+            image.ReadCString(dg, DgroupTempleMenuTitle).TrimEnd('\r', '\n'),
+            templeEntries);
+        var temple = new ShopUiTempleMessages(
+            templeMenu,
+            image.ReadCString(dg, DgroupTempleBlessingMsg),
+            image.ReadCString(dg, DgroupTempleHealedFmt),
+            image.ReadCString(dg, DgroupTempleFullHealthFmt),
+            image.ReadCString(dg, DgroupTempleDonationPrompt),
+            image.ReadCString(dg, DgroupTempleCureNoneFmt),
+            image.ReadCString(dg, DgroupTempleHealCostFmt));
+        var questOfferOptions = image.ReadNearPtrStrings(dg, DgroupQuestOfferEntries, 2);
+        return new(menus, messages, temple, questOfferOptions);
     }
 
     /// <summary>Extracts <see cref="TravelMapCatalog"/> from <paramref name="image"/>.</summary>

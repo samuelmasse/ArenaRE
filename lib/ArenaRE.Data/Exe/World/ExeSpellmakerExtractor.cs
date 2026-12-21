@@ -27,6 +27,8 @@ public class ExeSpellmakerExtractor
     private const ushort DgroupDescStrFlag40Set = 0x589F;
     private const ushort DgroupDescStrFlag100Set = 0x58A5;
     private const ushort DgroupCostFactorPoolBase = 0x58B7;
+    private const ushort DgroupEffectsMenuTitle = 0x59A1;
+    private const ushort DgroupEffectsMenuEntries = 0x59B5;
     private const ushort DgroupMsgInscribed = 0x5A1E;
     private const ushort DgroupMsgNoGold = 0x5A4F;
     private const ushort DgroupMsgNoRoom = 0x5A8A;
@@ -199,6 +201,14 @@ public class ExeSpellmakerExtractor
             image.ReadCString(dg, DgroupMsgNoRoom),
             image.ReadCString(dg, DgroupMsgNeedName),
             image.ReadCString(dg, DgroupMsgNeedEffect));
-        return new(desc, msgs);
+        var effectEntries = image.ReadNearPtrStrings(dg, DgroupEffectsMenuEntries, 3);
+
+        for (var i = 0; i < effectEntries.Length; i++)
+            effectEntries[i] = effectEntries[i].TrimEnd('\r', '\n');
+
+        var effectsMenu = new ShopMenuOptions(
+            image.ReadCString(dg, DgroupEffectsMenuTitle).TrimEnd('\r', '\n'),
+            effectEntries);
+        return new(desc, msgs, effectsMenu);
     }
 }
