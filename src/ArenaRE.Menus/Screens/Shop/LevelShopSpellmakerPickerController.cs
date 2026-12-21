@@ -6,7 +6,8 @@ public class LevelShopSpellmakerPickerController(
     AppMenuHost menuHost,
     WorldSpellmaker spellmaker,
     LevelShopServiceRenderer renderer,
-    LevelShopRuntime runtime)
+    LevelShopRuntime runtime,
+    LevelShopSpellmakerTransitions spellmakerTransitions)
 {
     /// <summary>Opens the add-effect picker directly when empty, or the Effects action menu when slots exist.</summary>
     public void HandleEffectsButton()
@@ -69,37 +70,48 @@ public class LevelShopSpellmakerPickerController(
 
         if (menuHost.Controls.MenuCancel.WasPressed || (menuHost.CanAcceptRawClick && menuHost.Mouse.IsSecondaryPressed()))
         {
-            sm.SubOverlay = SpellmakerSubOverlayKind.None;
+            spellmakerTransitions.StartSpellmakerActionMenuDissolveOut(
+                () => runtime.Submodals.SpellmakerEditor.SubOverlay = SpellmakerSubOverlayKind.None);
             return;
         }
 
-        var options = LevelShopMenuListBuilder.BuildSpellmakerEffectsMenuOptions(spellmaker);
         var chosen = ShopInputHelper.PollStackedMenuSelection(
             menuHost,
             renderer.Hits.MenuRects,
             runtime.Data.Nav.CursorPos,
-            options.Count);
+            3);
 
-        if (chosen < 0 || chosen >= options.Count)
+        if (chosen < 0)
+        {
+            var kb = menuHost.Keyboard;
+
+            if (kb.IsKeyPressed(Keys.A))
+                chosen = 0;
+            else if (kb.IsKeyPressed(Keys.M))
+                chosen = 1;
+            else if (kb.IsKeyPressed(Keys.D))
+                chosen = 2;
+        }
+
+        if (chosen < 0 || chosen >= 3)
             return;
 
-        switch (options[chosen])
+        var actionIndex = chosen;
+        spellmakerTransitions.StartSpellmakerActionMenuDissolveOut(() => DispatchActionIndex(actionIndex));
+    }
+
+    private void DispatchActionIndex(int index)
+    {
+        switch (index)
         {
-            case "Add Effect":
-                OpenAddEffectPicker();
-                break;
+            case 0:
+                if (spellmaker.Draft.HasFreeSlot)
+                    OpenAddEffectPicker();
 
-            case "Modify Effect":
-                OpenSlotPicker(isDelete: false);
                 break;
-
-            case "Delete Effect":
-                OpenSlotPicker(isDelete: true);
-                break;
-
-            default:
-                sm.SubOverlay = SpellmakerSubOverlayKind.None;
-                break;
+            case 1: OpenSlotPicker(isDelete: false); break;
+            case 2: OpenSlotPicker(isDelete: true); break;
+            default: runtime.Submodals.SpellmakerEditor.SubOverlay = SpellmakerSubOverlayKind.None; break;
         }
     }
 
@@ -110,7 +122,8 @@ public class LevelShopSpellmakerPickerController(
 
         if (menuHost.Controls.MenuCancel.WasPressed || (menuHost.CanAcceptRawClick && menuHost.Mouse.IsSecondaryPressed()))
         {
-            sm.SubOverlay = SpellmakerSubOverlayKind.None;
+            spellmakerTransitions.StartSpellmakerActionMenuDissolveOut(
+                () => runtime.Submodals.SpellmakerEditor.SubOverlay = SpellmakerSubOverlayKind.None);
             return;
         }
 
@@ -134,7 +147,10 @@ public class LevelShopSpellmakerPickerController(
     }
 
     /// <summary>Opens the parameter form editor for the given effect slot index.</summary>
-    public void OpenEffectForm(int slotIdx)
+    public void OpenEffectForm(int slotIdx) =>
+        spellmakerTransitions.HoldEffectFormOpen(() => ActivateEffectForm(slotIdx));
+
+    private void ActivateEffectForm(int slotIdx)
     {
         ref var sm = ref runtime.Submodals.SpellmakerEditor;
         sm.FormSlotIndex = slotIdx;
@@ -143,6 +159,26 @@ public class LevelShopSpellmakerPickerController(
         spellmaker.EvaluateSlotEffectCost(slotIdx);
         sm.SubOverlay = SpellmakerSubOverlayKind.EffectForm;
     }
+
+    /// <summary>Executes an Effects action menu selection by index for Modern UI.</summary>
+    public void ModernSelectAction(int index)
+    {
+        if ((uint)index < 3u)
+            DispatchActionIndex(index);
+    }
+
+    /// <summary>Applies a picker list row selection by absolute index for Modern UI.</summary>
+    public void ModernSelectPickerRow(int index)
+    {
+        var lists = runtime.Submodals.SpellmakerLists;
+
+        if ((uint)index < (uint)lists.PickerValueMap.Count)
+            ApplyPickerSelection(index, lists.PickerValueMap[index]);
+    }
+
+    /// <summary>Cancels the active Spellmaker action menu or picker sub-overlay for Modern UI.</summary>
+    public void ModernCancelSubOverlay() =>
+        runtime.Submodals.SpellmakerEditor.SubOverlay = SpellmakerSubOverlayKind.None;
 
     private void OpenAddEffectPicker()
     {
@@ -234,24 +270,45 @@ public class LevelShopSpellmakerPickerController(
                 break;
 
             case SpellmakerPickerPurpose.DeleteSlot:
-                spellmaker.RemoveEffectSlot(pickedValue);
-                lists.StatusLine = "Effect removed.";
-                sm.SubOverlay = SpellmakerSubOverlayKind.None;
+                spellmakerTransitions.HoldSpellmakerPaletteRefresh(
+                    () =>
+                    {
+                        spellmaker.RemoveEffectSlot(pickedValue);
+                        runtime.Submodals.SpellmakerLists.StatusLine = "Effect removed.";
+                        runtime.Submodals.SpellmakerEditor.SubOverlay = SpellmakerSubOverlayKind.None;
+                    },
+                    hideCursor: false);
                 break;
 
             case SpellmakerPickerPurpose.Target:
-                spellmaker.TrySetTargetType((SpellmakerTargetType)pickedValue);
-                sm.NameDrawnAtEditY = false;
-                lists.StatusLine = $"Target set to {lists.PickerLabels[chosen]}.";
-                sm.SubOverlay = SpellmakerSubOverlayKind.None;
+            {
+                var targetLabel = lists.PickerLabels[chosen];
+                spellmakerTransitions.HoldSpellmakerPaletteRefresh(
+                    () =>
+                    {
+                        spellmaker.TrySetTargetType((SpellmakerTargetType)pickedValue);
+                        runtime.Submodals.SpellmakerEditor.NameDrawnAtEditY = false;
+                        runtime.Submodals.SpellmakerLists.StatusLine = $"Target set to {targetLabel}.";
+                        runtime.Submodals.SpellmakerEditor.SubOverlay = SpellmakerSubOverlayKind.None;
+                    },
+                    hideCursor: false);
                 break;
+            }
 
             case SpellmakerPickerPurpose.Element:
-                spellmaker.TrySetElement((SpellmakerElement)pickedValue);
-                sm.NameDrawnAtEditY = false;
-                lists.StatusLine = $"Element set to {lists.PickerLabels[chosen]}.";
-                sm.SubOverlay = SpellmakerSubOverlayKind.None;
+            {
+                var elemLabel = lists.PickerLabels[chosen];
+                spellmakerTransitions.HoldSpellmakerPaletteRefresh(
+                    () =>
+                    {
+                        spellmaker.TrySetElement((SpellmakerElement)pickedValue);
+                        runtime.Submodals.SpellmakerEditor.NameDrawnAtEditY = false;
+                        runtime.Submodals.SpellmakerLists.StatusLine = $"Element set to {elemLabel}.";
+                        runtime.Submodals.SpellmakerEditor.SubOverlay = SpellmakerSubOverlayKind.None;
+                    },
+                    hideCursor: false);
                 break;
+            }
         }
     }
 
@@ -311,13 +368,23 @@ public class LevelShopSpellmakerPickerController(
 
     private void FinalizeAddEffect(int effectId, byte kind, byte subKind)
     {
-        if (spellmaker.TryAddEffect(effectId, kind, subKind, out var slotIdx))
+        if (!spellmaker.Draft.HasFreeSlot)
         {
-            OpenEffectForm(slotIdx);
+            runtime.Submodals.SpellmakerLists.StatusLine = "Could not add selected effect to draft.";
+            runtime.Submodals.SpellmakerEditor.SubOverlay = SpellmakerSubOverlayKind.None;
             return;
         }
 
-        runtime.Submodals.SpellmakerLists.StatusLine = "Could not add selected effect to draft.";
-        runtime.Submodals.SpellmakerEditor.SubOverlay = SpellmakerSubOverlayKind.None;
+        spellmakerTransitions.HoldEffectFormOpen(() =>
+        {
+            if (spellmaker.TryAddEffect(effectId, kind, subKind, out var slotIdx))
+            {
+                ActivateEffectForm(slotIdx);
+                return;
+            }
+
+            runtime.Submodals.SpellmakerLists.StatusLine = "Could not add selected effect to draft.";
+            runtime.Submodals.SpellmakerEditor.SubOverlay = SpellmakerSubOverlayKind.None;
+        });
     }
 }

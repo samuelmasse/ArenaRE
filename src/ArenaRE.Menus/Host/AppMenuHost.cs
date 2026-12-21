@@ -45,6 +45,9 @@ public class AppMenuHost(
     /// <summary>Gets the active Classic/Modern renderer mode and internal render scale settings.</summary>
     public AppRenderSettings RenderSettings => renderSettings;
 
+    /// <summary>Gets whether Modern Vulkan 3D rendering and the Modern UI are both active.</summary>
+    public bool IsModernUiActive => renderSettings.IsModernUiActive;
+
     /// <summary>Gets the live AlvorKit UI overlay capture and hover state.</summary>
     public AppOverlayInput Overlay => overlay;
 

@@ -87,8 +87,8 @@ public class ModernCharSheetData(
     /// <summary>Gets whether visible slot <paramref name="slot"/> is an enchanted/magic item.</summary>
     public bool IsRowMagic(int slot) => (uint)slot < (uint)rowMagic.Length && rowMagic[slot];
 
-    /// <summary>Refreshes character stats, paperdoll texture, list rows, and polls Modern controls.</summary>
-    public void Update(CharSheetState sheet)
+    /// <summary>Refreshes character stats, paperdoll texture, list rows, and optionally polls Modern controls.</summary>
+    public void Update(CharSheetState sheet, bool pollInput = true)
     {
         snap.Sheet = sheet;
         snap.IsGamepadActive = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
@@ -102,7 +102,7 @@ public class ModernCharSheetData(
         sheet.ModernDrawPixels();
         snap.PaperdollTex = dynamicSprites.UpdateCroppedClassicView(appFramebuffer.Screen, 172, 0, 148, 200);
 
-        if (sheet.IsTextEntryActive)
+        if (!pollInput || sheet.IsTextEntryActive)
             return;
 
         PollControls();

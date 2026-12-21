@@ -23,4 +23,7 @@ public struct ShopNavigationState
 
     /// <summary>Current highlighted index of the active list window.</summary>
     public int ListSelected;
+
+    /// <summary>Raw classic cursor position captured when a stacked Yes/No menu opened.</summary>
+    public Vec2i StackedMenuOpenCursor;
 }

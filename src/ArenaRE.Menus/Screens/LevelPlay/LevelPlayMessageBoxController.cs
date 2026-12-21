@@ -47,7 +47,7 @@ public class LevelPlayMessageBoxController(
         df.ModalDissolvingOut = false;
         runtime.Core.CursorSave.AwaitingModalMouseRelease = menuHost.Mouse.IsMainDown() || menuHost.Mouse.IsSecondaryDown();
 
-        if (options.Instant)
+        if (options.Instant || menuHost.IsModernUiActive)
         {
             menuHost.Dissolve.Cancel();
             mb.ModalBoxPixels.AsSpan().CopyTo(framebuffer.Pixels);
@@ -83,6 +83,16 @@ public class LevelPlayMessageBoxController(
     /// <summary>Dissolves the currently rendered camp or main-quest stacked menu out to the clean 3D backdrop.</summary>
     public void DissolveCampMenuOut(Action? afterDissolve)
     {
+        if (menuHost.IsModernUiActive)
+        {
+            menuHost.Dissolve.Cancel();
+            runtime.Modal.DissolveFlags.ModalDissolvingOut = false;
+            runtime.Modal.DissolveFlags.PendingModalDissolveAction = null;
+            runtime.Core.Selection.Modal = ActivePlayModal.None;
+            afterDissolve?.Invoke();
+            return;
+        }
+
         var framebuffer = menuHost.Screen;
         var bufs = runtime.Buffers;
         var mb = runtime.ModalBuffers;
@@ -91,7 +101,12 @@ public class LevelPlayMessageBoxController(
             bufs.WorldHudNoCursorPixels.AsSpan().CopyTo(framebuffer.Pixels);
 
         var ctx = renderHelper.BuildModalRenderContext(drawCursor: true);
-        var edit = new PlayModalEditContext(runtime.Modal.ModalCursor.ActiveRiddle, null, null, null);
+        var edit = new PlayModalEditContext(
+            runtime.Modal.ModalCursor.ActiveRiddle,
+            null,
+            null,
+            null,
+            runtime.Modal.ModalCursor.ModalOpenCursorPos);
         modalRenderer.Render(in ctx, in edit);
         framebuffer.Pixels.CopyTo(mb.ModalBoxPixels);
 
@@ -102,6 +117,7 @@ public class LevelPlayMessageBoxController(
         ref var df = ref runtime.Modal.DissolveFlags;
         df.PendingModalDissolveAction = afterDissolve;
         df.ModalDrawHudOnDismiss = false;
+        df.ModalPresentShakenOnDismiss = afterDissolve == null;
         df.ModalSavedCursorRegion = -1;
         df.ModalDissolvingOut = true;
         runtime.Core.CursorSave.AwaitingModalMouseRelease = menuHost.Mouse.IsMainDown() || menuHost.Mouse.IsSecondaryDown();
@@ -225,6 +241,8 @@ public class LevelPlayMessageBoxController(
         if (suppressCursor)
             runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
 
+        render.Input.ResetTransientState();
+
         if (savedRegion >= 0)
             render.Input.RestoreCursorRegion(savedRegion);
 
@@ -233,9 +251,11 @@ public class LevelPlayMessageBoxController(
 
     private void RestoreShakenAfterDismiss(ClassicFramebuffer framebuffer, LevelPlayBuffers bufs, int savedRegion)
     {
+        render.HudRenderer.DrawEffectMessage(bufs.DrawPage, null);
+        render.HudRenderer.DrawEffectMessage(framebuffer, null);
         LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
         LevelPlayWorldLookup.ClearRow146(framebuffer);
-        LevelPlayWorldLookup.ClearRow146(bufs.WorldHudNoCursorPixels);
+        framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         var deferredShake = renderHelper.ResolvePresentViewShake();
 
         if (deferredShake == 0)
@@ -269,6 +289,7 @@ public class LevelPlayMessageBoxController(
         mb.ModalBoxPixels.AsSpan().CopyTo(framebuffer.Pixels);
         mb.ModalBoxPixels.AsSpan().CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
+        runtime.Core.ModernHold.HoldModalOverlayUntilNextTick = true;
 
         var onDismiss = mc.ActiveMessageBox?.OnDismiss;
         var savedRegion = df.ModalSavedCursorRegion;
@@ -279,6 +300,7 @@ public class LevelPlayMessageBoxController(
         runtime.Core.Selection.Modal = ActivePlayModal.None;
         runtime.Core.Timing.FrameAccumulatorSeconds = 0.0;
         runtime.Core.CursorSave.AwaitingModalMouseRelease = menuHost.Mouse.IsMainDown() || menuHost.Mouse.IsSecondaryDown();
+        render.Input.ResetTransientState();
 
         if (savedRegion >= 0)
             render.Input.RestoreCursorRegion(savedRegion);

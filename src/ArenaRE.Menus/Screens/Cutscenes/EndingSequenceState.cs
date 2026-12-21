@@ -31,6 +31,28 @@ public class EndingSequenceState(
     /// <summary>Gets whether post-victory exit is waiting for the final game-frame tick before entering Imperial City.</summary>
     public bool IsWaitingExitPitTick => runtime.Flags.WaitingExitPitTick;
 
+    /// <summary>Gets whether the active ending slide has subtitle or epilogue text ready to display in Modern UI.</summary>
+    public bool HasActiveSubtitles => runtime.Flags.PrePresentStage == 0 && runtime.Lines.Count > 0;
+
+    /// <summary>Gets whether the active ending slide displays the full-screen victory epilogue overlay.</summary>
+    public bool IsFullScreenEpilogue => runtime.Subtitles.IsFullScreenOverlay;
+
+    /// <summary>Formats the currently visible ending subtitle or epilogue text for crisp Modern UI rendering.</summary>
+    public string ModernGetSubtitleText()
+    {
+        if (!HasActiveSubtitles)
+            return string.Empty;
+
+        if (runtime.Subtitles.IsFullScreenOverlay)
+            return string.Join('\n', runtime.Lines);
+
+        if (runtime.Subtitles.LineOffset >= runtime.Lines.Count)
+            return string.Empty;
+
+        var count = Math.Min(VisionCatalog.LinesPerPage, runtime.Lines.Count - runtime.Subtitles.LineOffset);
+        return string.Join('\n', runtime.Lines.GetRange(runtime.Subtitles.LineOffset, count));
+    }
+
     /// <summary>Configures victory vs defeat sequence before entering this state.</summary>
     public void Configure(bool isVictory) => runtime.ConfiguredVictory = isVictory;
 
@@ -60,7 +82,7 @@ public class EndingSequenceState(
         audio.PlayMusic(runtime.Flags.IsVictory ? VisionCatalog.EmperorAudienceSongName : VisionCatalog.DefaultSongName);
         runtime.Flags.StartedMusic = true;
 
-        if (runtime.Flags.IsVictory)
+        if (runtime.Flags.IsVictory && !host.IsModernUiActive)
         {
             runtime.Flags.PrePresentStage = 2;
             runtime.Buffers.Fade.StartBlackHold(VictoryEntryBlackHoldRetraces, () =>
@@ -167,7 +189,7 @@ public class EndingSequenceState(
                 return;
             }
 
-            if (controls.MenuAdvance.IsDown || controls.MenuConfirm.IsDown)
+            if (!host.IsModernUiActive && (controls.MenuAdvance.IsDown || controls.MenuConfirm.IsDown))
                 runtime.Flags.WaitingCancelKeyRelease = true;
             else AdvanceSlide();
 
@@ -198,6 +220,12 @@ public class EndingSequenceState(
         if (runtime.Flags.SlideIndex + 1 >= runtime.Slides.Count)
         {
             FinishEnding();
+            return;
+        }
+
+        if (host.IsModernUiActive)
+        {
+            AdvanceSlideImmediate();
             return;
         }
 
@@ -270,6 +298,12 @@ public class EndingSequenceState(
 
     private void FinishEnding()
     {
+        if (host.IsModernUiActive)
+        {
+            FinishEndingImmediate();
+            return;
+        }
+
         audio.StopSpeech();
         var fade = runtime.Buffers.Fade;
 

@@ -44,6 +44,16 @@ public class LevelPlayRenderHelper(
     {
         runtime.Core.Timing.FrameAccumulatorSeconds = 0.0;
         var framebuffer = menuHost.Screen;
+        var bufs = runtime.Buffers;
+
+        if (menuHost.IsModernUiActive)
+        {
+            framebuffer.SetPaletteRgb6(bufs.DrawPage.PaletteRgb6);
+            bufs.Fade.Reset();
+            runtime.Core.CursorFrame.HasRenderedWorldFrame = false;
+            runtime.Core.CursorFrame.SuppressCursorUntilNextTick = false;
+            return;
+        }
 
         if (menuHost.Assets.WorldPalette != null)
             framebuffer.SetPalette(menuHost.Assets.WorldPalette);
@@ -53,7 +63,6 @@ public class LevelPlayRenderHelper(
         if (!clearFullScreen)
             render.HudRenderer.DrawHudPanelAndBars(framebuffer);
 
-        var bufs = runtime.Buffers;
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
 
@@ -111,6 +120,13 @@ public class LevelPlayRenderHelper(
         render.Input.ResetTransientState();
         var fade = runtime.Buffers.Fade;
 
+        if (menuHost.IsModernUiActive)
+        {
+            fade.Reset();
+            transition();
+            return;
+        }
+
         if (leadHoldRetraces > 0)
         {
             fade.StartFullHold(
@@ -140,6 +156,20 @@ public class LevelPlayRenderHelper(
         sel.Modal = modal;
         sel.ListScroll = 0;
         sel.ListSelected = 0;
+    }
+
+    /// <summary>Renders HUD overlays onto <paramref name="target"/> while suppressing any first-person weapon sprite.</summary>
+    public void RenderHudOverlaysWithoutWeapon(
+        ClassicFramebuffer target,
+        Vec2i cursorPos,
+        bool drawOverlays,
+        int cursorRegion,
+        HudRenderOptions options)
+    {
+        var prevWepFrame = render.HudRenderer.ExplicitDosWeaponFrame;
+        render.HudRenderer.ExplicitDosWeaponFrame = -1;
+        render.HudRenderer.RenderHud(target, cursorPos, drawOverlays, cursorRegion, options);
+        render.HudRenderer.ExplicitDosWeaponFrame = prevWepFrame;
     }
 
     /// <summary>Renders HUD overlays onto <paramref name="target"/> while hiding unsheathed weapon sprites temporarily.</summary>
@@ -187,7 +217,8 @@ public class LevelPlayRenderHelper(
             mc.ActiveRiddle,
             modal == ActivePlayModal.RiddlePrompt ? mb.RiddleEdit : null,
             modal == ActivePlayModal.CampHoursPrompt ? mb.CampHoursEdit : null,
-            mc.ActiveMessageBox);
+            mc.ActiveMessageBox,
+            mc.ModalOpenCursorPos);
     }
 
     /// <summary>Presents the active dissolve, gameplay modal, or live 3D + HUD + software cursor frame.</summary>
@@ -286,8 +317,11 @@ public class LevelPlayRenderHelper(
         render.ModernRenderer?.CapturePreTickSnapshot();
         render.Renderer3D.DosFrameCounter = Math.Max(0, sim.Ai.FrameCounter - 1);
         var savedDeferFog = render.Renderer3D.DeferFogOverlayToPostPhysics;
+        var savedActivateFlat = render.Renderer3D.OnActivateFlatCreature;
         render.Renderer3D.DeferFogOverlayToPostPhysics = false;
+        render.Renderer3D.OnActivateFlatCreature = null;
         render.Renderer3D.RenderWorld(framebuffer);
+        render.Renderer3D.OnActivateFlatCreature = savedActivateFlat;
         render.Renderer3D.DeferFogOverlayToPostPhysics = savedDeferFog;
         render.SkyRenderer.SuppressDynamicWeatherStep = false;
         render.LightEngine.FogScrollX = savedFogScrollX;

@@ -8,8 +8,8 @@ namespace ArenaRE;
 [App]
 public class ModernControlsView(ArenaRetroStyle style, ModernControlsData data)
 {
-    /// <summary>Refreshes bindings, advances press-to-bind capture, and polls navigation.</summary>
-    public void Update() => data.Update();
+    /// <summary>Refreshes bindings, advances press-to-bind capture, and optionally polls navigation.</summary>
+    public void Update(bool pollInput = true) => data.Update(pollInput);
 
     /// <summary>Cancels any active capture and clears transient view state.</summary>
     public void Reset() => data.Reset();
@@ -317,12 +317,12 @@ public class ModernControlsView(ArenaRetroStyle style, ModernControlsData data)
                 .IsFloatingV(true)
                 .AlignmentV(Alignment.Center)
                 .SizeRelativeV(Vec2.Zero)
-                .SizeV((560f, 250f))
-                .PaddingV((24f, 20f, 24f, 18f))
+                .SizeV((576f, 264f))
+                .PaddingV((28f, 24f, 28f, 22f))
                 .InnerLayoutV(InnerLayout.VerticalList)
                 .InnerSizingV(InnerSizing.VerticalWeight)
                 .InnerSpacingV(14f);
-            style.MarbleSlab(box);
+            style.OrnateMarbleWindow(box, tealVariant: false);
             {
                 Node(box).SizeWeightTypeV(SizeWeightType.Self).SizeRelativeV((1f, 0f)).SizeV((0f, 28f))
                     .FontV(style.Fonts.Heading).FontSizeV(20).TextAlignmentV(Alignment.Center)

@@ -19,18 +19,13 @@ public class ModernCharGenData(
     public const int RaceCount = 8;
 
     private static readonly string[] AttrNames =
-    [
-        "STRENGTH", "INTELLIGENCE", "WILLPOWER", "AGILITY",
-        "SPEED", "ENDURANCE", "PERSONALITY", "LUCK",
-    ];
-
+        ["STRENGTH", "INTELLIGENCE", "WILLPOWER", "AGILITY", "SPEED", "ENDURANCE", "PERSONALITY", "LUCK"];
     private static readonly string[] SampleHeroNames =
-    [
-        "Talos", "Uriel", "Barenziah", "Ria", "Ocato", "Cyrus", "Lyris", "Abnur", "Valen", "Fargoth",
-    ];
+        ["Talos", "Uriel", "Barenziah", "Ria", "Ocato", "Cyrus", "Lyris", "Abnur", "Valen", "Fargoth"];
 
     private readonly string[] classRowLabels = new string[VisibleClassRows];
     private readonly int[] classRowIndices = new int[VisibleClassRows];
+    private readonly string[] modeChoices = ["Answer Questions", "Select Class"];
     private readonly string[] quizOptions = new string[3];
     private readonly string[] raceLabels = new string[RaceCount];
     private readonly string[] attrValues = new string[WorldPlayer.AttributeCount];
@@ -38,78 +33,62 @@ public class ModernCharGenData(
 
     /// <summary>Gets the active character creation wizard stage.</summary>
     public CharCreationStage Stage => snap.Stage;
-
     /// <summary>Gets the active modal overlay within the current stage.</summary>
     public CharCreationOverlayKind Overlay => snap.Overlay;
-
     /// <summary>Gets whether the gamepad is currently the active input device.</summary>
     public bool IsGamepad => snap.IsGamepad;
-
     /// <summary>Gets the top wizard step index (0=Class, 1=Identity, 2=Homeland, 3=Stats, 4=Portrait).</summary>
     public int StepIndex => snap.StepIndex;
-
     /// <summary>Gets the current stage headline.</summary>
     public string HeaderTitle => snap.HeaderTitle;
-
     /// <summary>Gets the current stage prompt or body text.</summary>
     public string BodyText => snap.BodyText;
-
     /// <summary>Gets the formatted hero summary line (name, race, class, HP, SP, gold).</summary>
     public string HeroSummary => snap.HeroSummary;
-
     /// <summary>Gets the typed character name with blinking caret.</summary>
     public string NameInputText => snap.NameInputText;
-
     /// <summary>Gets the remaining bonus attribute points text.</summary>
     public string BonusPointsText => snap.BonusPointsText;
-
     /// <summary>Gets the selected class details panel text.</summary>
     public string ClassInfoText => snap.ClassInfoText;
-
     /// <summary>Gets the selected province confirmation prompt or homeland subtitle.</summary>
     public string ProvinceBannerText => snap.ProvinceBannerText;
-
     /// <summary>Gets the currently focused index for the active stage.</summary>
     public int SelectedIndex => snap.SelectedIndex;
-
+    /// <summary>Gets the province currently under the mouse pointer on the Tamriel map (-1 if none).</summary>
+    public int HoveredMapProvince => snap.HoveredMapProvince;
     /// <summary>Gets the selected attribute index (0..7) on the AllocateStats stage.</summary>
     public int SelectedAttr => snap.SelectedAttr;
-
     /// <summary>Gets the active class-row scroll offset.</summary>
     public int ClassScroll => snap.ClassScroll;
-
     /// <summary>Gets the live full-frame Tamriel province map texture.</summary>
     public Texture2D? MapTexture => snap.MapTexture;
-
     /// <summary>Gets the live cropped character paperdoll texture.</summary>
     public Texture2D? PaperdollTexture => snap.PaperdollTexture;
 
     /// <summary>Gets the attribute display name for <paramref name="attrIndex"/> (0..7).</summary>
     public static string GetAttrName(int attrIndex) => AttrNames[Math.Clamp(attrIndex, 0, AttrNames.Length - 1)];
-
     /// <summary>Gets the attribute numeric text for <paramref name="attrIndex"/> (0..7).</summary>
     public string GetAttrValue(int attrIndex) => attrValues[Math.Clamp(attrIndex, 0, attrValues.Length - 1)];
-
     /// <summary>Gets the class name shown in visible slot <paramref name="slot"/> (0..8).</summary>
     public string GetClassRowLabel(int slot) => classRowLabels[slot];
-
     /// <summary>Gets whether visible class slot <paramref name="slot"/> is currently highlighted.</summary>
     public bool IsClassSlotSelected(int slot) => snap.ClassScroll + slot == snap.SelectedIndex;
-
+    /// <summary>Gets the class-selection method option label for <paramref name="index"/> (0..1).</summary>
+    public string GetModeChoice(int index) => modeChoices[Math.Clamp(index, 0, modeChoices.Length - 1)];
     /// <summary>Gets the quiz answer label for option <paramref name="index"/> (0..2).</summary>
     public string GetQuizOption(int index) => quizOptions[index];
-
     /// <summary>Gets the province/race row label for <paramref name="raceIndex"/> (0..7).</summary>
     public string GetRaceLabel(int raceIndex) => raceLabels[raceIndex];
 
-    /// <summary>Synchronizes all character creation view data and polls Modern controls.</summary>
-    public void Update(CharCreationState state)
+    /// <summary>Synchronizes all character creation view data and optionally polls Modern controls.</summary>
+    public void Update(CharCreationState state, bool pollInput = true)
     {
         snap.State = state;
         snap.Stage = state.CurrentStage;
         snap.Overlay = state.CurrentOverlay;
         snap.IsGamepad = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
-        snap.StepIndex = ComputeStepIndex(snap.Stage);
+        snap.StepIndex = ModernCharGenSnap.ComputeStepIndex(snap.Stage);
 
         if (snap.Stage != snap.PrevStage)
         {
@@ -129,7 +108,9 @@ public class ModernCharGenData(
         }
 
         PopulateStageData(state);
-        ModernCharGenInputDriver.Poll(state, content, modernControls, ref snap, ConfirmSelectedClass);
+
+        if (pollInput)
+            ModernCharGenInputDriver.Poll(state, content, modernControls, ref snap, ConfirmSelectedClass);
     }
 
     /// <summary>Clicks or activates a visible class slot (first click selects, second confirms).</summary>
@@ -159,7 +140,22 @@ public class ModernCharGenData(
         snap.ClassScroll = Math.Clamp(snap.ClassScroll + delta, 0, maxScroll);
     }
 
-    /// <summary>Selects homeland province <paramref name="raceIndex"/> (first highlights map, confirm picks).</summary>
+    /// <summary>Hit-tests a classic 320x200 coordinate against the Tamriel province map masks (-1 if none).</summary>
+    public int HitTestProvince(Vec2i classicPt) => snap.State?.ModernHitTestProvince(classicPt) ?? -1;
+
+    /// <summary>Updates the hovered province on the full-screen Tamriel map without opening confirmation.</summary>
+    public void UpdateMapHover(int raceIndex)
+    {
+        snap.HoveredMapProvince = raceIndex;
+
+        if (snap.State == null || raceIndex < 0 || snap.Overlay == CharCreationOverlayKind.ProvinceConfirm)
+            return;
+
+        snap.SelectedIndex = raceIndex;
+        snap.State.ModernHoverProvince(raceIndex);
+    }
+
+    /// <summary>Selects homeland province <paramref name="raceIndex"/> (highlights map and opens confirm).</summary>
     public void ClickProvince(int raceIndex)
     {
         if (snap.State == null)
@@ -226,9 +222,13 @@ public class ModernCharGenData(
         var race = races[Math.Clamp(draft.Identity.RaceIndex, 0, races.Count - 1)];
 
         snap.SelectedAttr = state.Runtime.Sheet.SelectedAttr;
+
+        if (snap.Stage == CharCreationStage.SelectProvince)
+            snap.SelectedIndex = draft.Identity.RaceIndex;
+
         snap.BonusPointsText = $"BONUS POINTS: {draft.BonusPoints}";
         var heroName = string.IsNullOrWhiteSpace(draft.Identity.Name) ? "Hero" : draft.Identity.Name;
-        snap.HeroSummary = $"{heroName}  |  {race.PluralName} {cls.Name}  |  HP {draft.RolledMaxHp}  |  Gold {draft.StartingGold}";
+        snap.HeroSummary = $"{heroName}  |  {race.Name} {cls.Name}  |  HP {draft.RolledMaxHp}  |  Gold {draft.StartingGold}";
         var caret = state.Runtime.Edit.CaretVisible ? "_" : " ";
         snap.NameInputText = $"{draft.Identity.Name}{caret}";
 
@@ -243,70 +243,84 @@ public class ModernCharGenData(
 
     private void PopulateStageDetails(CharCreationState state, ClassDef cls, RaceDef race)
     {
+        var cc = content.Catalog.Tables.Domains.UiScreens.CharCreation;
+
         switch (snap.Stage)
         {
             case CharCreationStage.ChooseMode:
-                snap.HeaderTitle = "CHOOSE CHARACTER CREATION PATH";
-                snap.BodyText = "Discover your calling through the classic 10-question moral trial, "
-                    + "or select directly from all 18 Tamrielic hero classes.";
+                snap.HeaderTitle = "Select Class";
+                snap.BodyText = ModernCharGenSnap.CleanPrompt(cc.Prompts.ClassMethodPrompt);
+
+                if (cc.Menus.QuizMenu.Options.Length > 0)
+                    modeChoices[0] = cc.Menus.QuizMenu.Options[0];
+
+                if (cc.Menus.QuizMenu.Options.Length > 1)
+                    modeChoices[1] = cc.Menus.QuizMenu.Options[1];
+
                 break;
             case CharCreationStage.Quiz:
-                PopulateQuiz(state, cls);
+                PopulateQuiz(state, cls, cc);
                 break;
             case CharCreationStage.SelectClass:
-                PopulateClassList();
+                PopulateClassList(cc);
                 break;
             case CharCreationStage.EnterName:
-                snap.HeaderTitle = $"NAME YOUR {cls.Name.ToUpperInvariant()}";
-                snap.BodyText = "Type the name by which Tamriel shall know you, then press Enter or click Continue.";
+                snap.HeaderTitle = string.Empty;
+                snap.BodyText = ModernCharGenSnap.CleanPrompt(CharCreationTextRules.FormatPrintf(cc.Prompts.NamePromptFormat, cls.Name));
                 break;
             case CharCreationStage.SelectGender:
-                snap.HeaderTitle = "CHOOSE YOUR GENDER";
-                snap.BodyText = $"Select how {state.Draft.Identity.Name} will be portrayed across Tamriel.";
+                snap.HeaderTitle = string.Empty;
+                snap.BodyText = ModernCharGenSnap.CleanPrompt(cc.Prompts.SexPrompt);
                 break;
             case CharCreationStage.SelectProvince:
-                snap.HeaderTitle = "CHOOSE YOUR HOMELAND";
+                snap.HeaderTitle = "Homeland";
                 snap.ProvinceBannerText = snap.Overlay == CharCreationOverlayKind.ProvinceConfirm
-                    ? $"Confirm homeland: {race.ProvinceName} ({race.PluralName})?"
-                    : $"Highlighted: {race.ProvinceName} — {race.PluralName}";
+                    ? ModernCharGenSnap.CleanPrompt(
+                        CharCreationTextRules.FormatPrintf(cc.Prompts.ProvinceConfirmFormat, race.ProvinceName, race.PluralName))
+                    : $"{race.ProvinceName} ({race.PluralName})";
                 break;
             case CharCreationStage.RaceBio:
-                snap.HeaderTitle = $"HERITAGE & DESTINY ({state.Runtime.Sheet.BioStep + 1} / 4)";
-                snap.BodyText = state.ModernFormatBioText();
+                snap.HeaderTitle = string.Empty;
+                snap.BodyText = ModernCharGenSnap.CleanPrompt(state.ModernFormatBioText());
                 break;
             case CharCreationStage.AllocateStats:
-                snap.HeaderTitle = "ROLL & ALLOCATE ATTRIBUTES";
+                snap.HeaderTitle = "Attributes";
                 snap.BodyText = snap.Overlay == CharCreationOverlayKind.StatsSpendPointsNotice
-                    ? "Spend all remaining bonus points before continuing to portrait selection."
-                    : "Distribute bonus points across your eight core attributes, or reroll for a new spread.";
+                    ? ModernCharGenSnap.CleanPrompt(cc.FlowTexts.SpendPointsNotice)
+                    : string.Empty;
                 break;
             case CharCreationStage.SelectPortrait:
-                snap.HeaderTitle = "CHOOSE YOUR PORTRAIT";
-                snap.BodyText = $"Cycle faces for {state.Draft.Identity.Name}, then begin your escape from the Imperial Dungeons.";
+                snap.HeaderTitle = "Portrait";
+                snap.BodyText = ModernCharGenSnap.CleanPrompt(cc.FlowTexts.FaceIntroText);
                 break;
         }
     }
 
-    private void PopulateQuiz(CharCreationState state, ClassDef cls)
+    private void PopulateQuiz(CharCreationState state, ClassDef cls, CharCreationCatalog cc)
     {
         if (snap.Overlay == CharCreationOverlayKind.QuizConfirmClass)
         {
-            snap.HeaderTitle = $"YOUR DESTINY: {cls.Name.ToUpperInvariant()}";
-            snap.BodyText = $"The ancient trial reveals you as a {cls.Name}. Accept this calling, or choose another class manually?";
+            snap.HeaderTitle = cls.Name;
+            snap.BodyText = ModernCharGenSnap.CleanPrompt(CharCreationTextRules.FormatPrintf(cc.Prompts.QuizConfirmFormat, cls.Name));
             return;
         }
 
         var q = state.CurrentQuizQuestion;
-        snap.HeaderTitle = $"CLASS TRIAL — QUESTION {state.Runtime.Quiz.QuestionIndex + 1} OF {Math.Max(1, state.QuizQuestionCount)}";
-        snap.BodyText = q.HasValue ? q.Value.Prompt : string.Empty;
+        snap.HeaderTitle = $"Question {state.Runtime.Quiz.QuestionIndex + 1} of {Math.Max(1, state.QuizQuestionCount)}";
+        snap.BodyText = q.HasValue ? ModernCharGenSnap.CleanPrompt(q.Value.Prompt) : string.Empty;
 
         for (var i = 0; i < 3; i++)
-            quizOptions[i] = q.HasValue && i < q.Value.Options.Count ? $"{(char)('A' + i)})  {q.Value.Options[i].Text}" : string.Empty;
+        {
+            quizOptions[i] = q.HasValue && i < q.Value.Options.Count
+                ? $"{(char)('A' + i)})  {ModernCharGenSnap.CleanPrompt(q.Value.Options[i].Text)}"
+                : string.Empty;
+        }
     }
 
-    private void PopulateClassList()
+    private void PopulateClassList(CharCreationCatalog cc)
     {
-        snap.HeaderTitle = "SELECT YOUR HERO CLASS";
+        var listTitle = ModernCharGenSnap.CleanPrompt(cc.FlowTexts.ClassListTitle);
+        snap.HeaderTitle = listTitle.Length > 0 ? listTitle : "Select Class";
         var order = content.Catalog.Characters.AlphabeticalClassIndices;
         var classes = content.Catalog.Characters.Classes;
         snap.SelectedIndex = Math.Clamp(snap.SelectedIndex, 0, Math.Max(0, order.Count - 1));
@@ -325,17 +339,10 @@ public class ModernCharGenData(
 
         var sel = classes[order[snap.SelectedIndex]];
         var magic = sel.CanCastMagic ? "Spellcaster" : "Non-Caster";
-        var traits = content.Catalog.Tables.Domains.UiScreens.CharCreation.GenderAndConfirm.ClassTraits;
-        var trait = (uint)order[snap.SelectedIndex] < (uint)traits.Length ? traits[order[snap.SelectedIndex]] : string.Empty;
-        snap.ClassInfoText = $"{sel.Name.ToUpperInvariant()}\n\nType: {magic}  |  Hit Die: d{sel.HitDie}\n{trait}";
+        var traits = cc.GenderAndConfirm.ClassTraits;
+        var trait = (uint)order[snap.SelectedIndex] < (uint)traits.Length
+            ? ModernCharGenSnap.CleanPrompt(traits[order[snap.SelectedIndex]])
+            : string.Empty;
+        snap.ClassInfoText = $"{sel.Name}\n\n{magic}  |  Hit Die: d{sel.HitDie}\n\n{trait}";
     }
-
-    private static int ComputeStepIndex(CharCreationStage stage) => stage switch
-    {
-        CharCreationStage.ChooseMode or CharCreationStage.Quiz or CharCreationStage.SelectClass => 0,
-        CharCreationStage.EnterName or CharCreationStage.SelectGender => 1,
-        CharCreationStage.SelectProvince or CharCreationStage.RaceBio => 2,
-        CharCreationStage.AllocateStats => 3,
-        _ => 4,
-    };
 }

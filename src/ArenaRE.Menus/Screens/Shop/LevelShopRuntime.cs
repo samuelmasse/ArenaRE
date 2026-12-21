@@ -42,6 +42,7 @@ public class LevelShopRuntime(LevelShopSessionData data, LevelShopSubmodalData s
         ref var box = ref submodals.MessageBox;
         box.Text = string.Empty;
         box.Color = 0x60;
+        box.OnDismiss = null;
 
         ref var sm = ref submodals.SpellmakerEditor;
         sm.SubOverlay = SpellmakerSubOverlayKind.None;
@@ -53,6 +54,8 @@ public class LevelShopRuntime(LevelShopSessionData data, LevelShopSubmodalData s
         flags.LingeringHaggleButtonsImg = null;
         flags.UseTransitionPixels = false;
         flags.VisitedSpellmaker = false;
+        flags.HudDirtyOnExit = false;
+        flags.PendingTavernProfileRoll = false;
     }
 
     /// <summary>Switches the active overlay to a scrollable list reset to row zero.</summary>
@@ -107,6 +110,16 @@ public class LevelShopRuntime(LevelShopSessionData data, LevelShopSubmodalData s
         yn.YesLabel = yesLabel;
         yn.NoLabel = noLabel;
         yn.ThirdLabel = thirdLabel;
+        data.Nav.StackedMenuOpenCursor = data.Nav.CursorPos;
         data.Nav.ActiveOverlay = ShopOverlayKind.YesNo;
+    }
+
+    /// <summary>Opens a click-to-dismiss message inside the bottom <c>MENUSCRN.IMG</c> text strip.</summary>
+    public void ShowStripMessage(string text)
+    {
+        submodals.MessageBox.Text = text;
+        submodals.MessageBox.Color = 0xC0;
+        data.Nav.StatusMessage = string.Empty;
+        data.Nav.ActiveOverlay = ShopOverlayKind.StripMessage;
     }
 }

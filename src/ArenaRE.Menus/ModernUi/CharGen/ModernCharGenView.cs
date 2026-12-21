@@ -1,8 +1,9 @@
 namespace ArenaRE;
 
 /// <summary>
-/// Retro-2D stone &amp; marble Character Creation wizard view covering all 9 Arena stages
-/// with full keyboard, mouse, and gamepad support.
+/// Faithful retro-2D Character Creation UI letting Arena's original full-screen starry night cottage,
+/// full-screen Empire of Tamriel map, and dark-teal character sheet shine behind compact illuminated parchment
+/// modals with full keyboard, mouse, and controller support.
 /// </summary>
 [App]
 public class ModernCharGenView(
@@ -11,236 +12,281 @@ public class ModernCharGenView(
     ModernCharGenIdentityStepsView identitySteps,
     ModernCharGenVisualStepsView visualSteps)
 {
-    private static readonly string[] StepLabels = ["1. CLASS", "2. IDENTITY", "3. HOMELAND", "4. STATS", "5. PORTRAIT"];
+    private static readonly string[] StepLabels = ["1. Class", "2. Identity", "3. Homeland", "4. Stats", "5. Portrait"];
 
-    /// <summary>Updates wizard snapshot and input controls from <paramref name="state"/>.</summary>
-    public void Update(CharCreationState state) => data.Update(state);
+    /// <summary>Updates wizard snapshot and optionally polls Modern input controls from <paramref name="state"/>.</summary>
+    public void Update(CharCreationState state, bool pollInput = true) => data.Update(state, pollInput);
 
-    /// <summary>Mounts the Modern Character Creation screen under <paramref name="parent"/>.</summary>
+    /// <summary>Mounts the atmospheric Character Creation overlay under <paramref name="parent"/>.</summary>
     public EntMut Create(EntMut parent)
     {
-        Node(parent, out var dim)
+        Node(parent, out var root)
             .SizeRelativeV((1f, 1f))
-            .ColorV(ArenaRetroPalette.ModalDim);
+            .InnerSizingV(InnerSizing.None);
         {
-            Node(dim, out var shell)
-                .IsFloatingV(true)
-                .AlignmentV(Alignment.Center)
-                .SizeRelativeV(Vec2.Zero)
-                .SizeV((1120f, 650f))
-                .PaddingV((24f, 18f, 24f, 16f))
+            BuildTopStepRibbon(root);
+            BuildChooseModeModal(root);
+            BuildQuizModal(root);
+            identitySteps.BuildIdentityStages(root);
+            visualSteps.BuildVisualStages(root);
+            BuildBottomHintBar(root);
+        }
+
+        return root;
+    }
+
+    private void BuildTopStepRibbon(EntMut root)
+    {
+        Node(root, out var ribbon)
+            .IsFloatingV(true)
+            .AlignmentV(Alignment.Top | Alignment.Horizontal)
+            .OffsetV((0f, 5f))
+            .SizeRelativeV(Vec2.Zero)
+            .SizeV((740f, 34f))
+            .PaddingV((8f, 4f, 8f, 4f))
+            .InnerLayoutV(InnerLayout.HorizontalList)
+            .InnerSizingV(InnerSizing.HorizontalWeight)
+            .InnerSpacingV(6f);
+        style.Parchment.ParchmentFrame(ribbon);
+        {
+            for (var i = 0; i < StepLabels.Length; i++)
+            {
+                var idx = i;
+                Node(ribbon, out var pill)
+                    .SizeRelativeV((0f, 1f))
+                    .SizeWeightV(1f)
+                    .TextV(StepLabels[i]);
+                style.Parchment.ParchmentTab(pill, idx, () => data.StepIndex == idx);
+                pill.Mutate().FontSizeV(14);
+            }
+        }
+    }
+
+    private void BuildChooseModeModal(EntMut root)
+    {
+        Node(root, out var wrap)
+            .IsFloatingV(true)
+            .IsDisabledF(() => data.Stage != CharCreationStage.ChooseMode)
+            .AlignmentV(Alignment.Center)
+            .SizeRelativeV(Vec2.Zero)
+            .SizeV((560f, 344f))
+            .InnerLayoutV(InnerLayout.VerticalList)
+            .InnerSizingV(InnerSizing.VerticalWeight);
+        {
+            Node(wrap)
+                .SizeWeightTypeV(SizeWeightType.Self)
+                .SizeRelativeV((1f, 0f))
+                .SizeV((0f, 22f))
+                .TextureF(() => style.Sprites.ScrollRollerTop);
+
+            Node(wrap, out var sheet)
+                .AlignmentV(Alignment.Horizontal)
+                .SizeRelativeV((0.94f, 0f))
+                .SizeWeightV(1f)
+                .PaddingV((36f, 18f, 36f, 18f))
+                .InnerLayoutV(InnerLayout.VerticalList)
+                .InnerSizingV(InnerSizing.VerticalWeight)
+                .InnerSpacingV(10f);
+            style.Parchment.ParchmentFrame(sheet);
+            {
+                AddScrollTitle(sheet, () => data.HeaderTitle);
+
+                Node(sheet)
+                    .SizeRelativeV((1f, 0f))
+                    .SizeWeightV(1f)
+                    .TextWrapV(true)
+                    .FontV(style.Fonts.Body)
+                    .FontSizeV(21)
+                    .TextAlignmentV(Alignment.Center)
+                    .TextColorV(ArenaRetroPalette.DarkInk)
+                    .TextF(() => data.BodyText);
+
+                AddParchmentChoiceBtn(sheet, 0, () => data.GetModeChoice(0), data.TriggerChooseQuiz, false);
+                AddParchmentChoiceBtn(sheet, 1, () => data.GetModeChoice(1), data.TriggerChooseList, false);
+                AddParchmentChoiceBtn(sheet, 2, () => "Back", data.TriggerCancelToTitle, true);
+            }
+
+            Node(wrap)
+                .SizeWeightTypeV(SizeWeightType.Self)
+                .SizeRelativeV((1f, 0f))
+                .SizeV((0f, 22f))
+                .TextureF(() => style.Sprites.ScrollRollerBottom);
+        }
+    }
+
+    private void BuildQuizModal(EntMut root)
+    {
+        Node(root, out var wrap)
+            .IsFloatingV(true)
+            .IsDisabledF(() => data.Stage != CharCreationStage.Quiz)
+            .AlignmentV(Alignment.Center)
+            .SizeRelativeV(Vec2.Zero)
+            .SizeV((760f, 490f))
+            .InnerLayoutV(InnerLayout.VerticalList)
+            .InnerSizingV(InnerSizing.VerticalWeight);
+        {
+            Node(wrap)
+                .SizeWeightTypeV(SizeWeightType.Self)
+                .SizeRelativeV((1f, 0f))
+                .SizeV((0f, 22f))
+                .TextureF(() => style.Sprites.ScrollRollerTop);
+
+            Node(wrap, out var sheet)
+                .AlignmentV(Alignment.Horizontal)
+                .SizeRelativeV((0.95f, 0f))
+                .SizeWeightV(1f)
+                .PaddingV((36f, 20f, 36f, 18f))
                 .InnerLayoutV(InnerLayout.VerticalList)
                 .InnerSizingV(InnerSizing.VerticalWeight)
                 .InnerSpacingV(12f);
-            style.GranitePanel(shell, addRivets: true);
+            style.Parchment.ParchmentFrame(sheet);
             {
-                BuildStepHeader(shell);
-                BuildStageBody(shell);
-                BuildFooter(shell);
-            }
-        }
+                AddScrollTitle(sheet, () => data.HeaderTitle);
 
-        return dim;
+                Node(sheet)
+                    .SizeRelativeV((1f, 0f))
+                    .SizeWeightV(1f)
+                    .TextWrapV(true)
+                    .FontV(style.Fonts.Body)
+                    .FontSizeV(19)
+                    .TextAlignmentV(Alignment.Left | Alignment.Vertical)
+                    .TextColorV(ArenaRetroPalette.DarkInk)
+                    .TextF(() => data.BodyText);
+
+                BuildQuizOptions(sheet);
+                BuildQuizConfirmRow(sheet);
+            }
+
+            Node(wrap)
+                .SizeWeightTypeV(SizeWeightType.Self)
+                .SizeRelativeV((1f, 0f))
+                .SizeV((0f, 22f))
+                .TextureF(() => style.Sprites.ScrollRollerBottom);
+        }
     }
 
-    private void BuildStepHeader(EntMut shell)
+    private void BuildQuizOptions(EntMut sheet)
     {
-        Node(shell, out var top)
+        Node(sheet, out var optionsBox)
+            .IsDisabledF(() => data.Overlay == CharCreationOverlayKind.QuizConfirmClass)
             .SizeWeightTypeV(SizeWeightType.Self)
             .SizeRelativeV((1f, 0f))
-            .SizeV((0f, 76f))
+            .SizeV((0f, 198f))
             .InnerLayoutV(InnerLayout.VerticalList)
-            .InnerSpacingV(6f);
+            .InnerSpacingV(8f);
         {
-            Node(top, out var steps)
-                .SizeRelativeV((1f, 0f))
-                .SizeV((0f, 34f))
-                .InnerLayoutV(InnerLayout.HorizontalList)
-                .InnerSizingV(InnerSizing.HorizontalWeight)
-                .InnerSpacingV(8f);
+            for (var i = 0; i < 3; i++)
             {
-                for (var i = 0; i < StepLabels.Length; i++)
-                {
-                    var idx = i;
-                    Node(steps, out var tab)
-                        .SizeRelativeV((0f, 1f))
-                        .SizeWeightV(1f)
-                        .TextV(StepLabels[i]);
-                    style.RetroTab(tab, idx, () => data.StepIndex == idx);
-                    tab.Mutate().FontSizeV(14);
-                }
+                var optIdx = i;
+                Node(optionsBox, out var opt)
+                    .SizeRelativeV((1f, 0f))
+                    .SizeV((0f, 60f))
+                    .TextPaddingV((14f, 4f, 14f, 4f))
+                    .TextWrapV(true)
+                    .TextF(() => data.GetQuizOption(optIdx))
+                    .OnClickF(() => data.TriggerQuizOption(optIdx));
+                style.Parchment.ParchmentRow(opt, optIdx, () => data.SelectedIndex == optIdx);
+                opt.Mutate().FontSizeV(16);
             }
-
-            Node(top)
-                .SizeRelativeV((1f, 0f))
-                .SizeV((0f, 34f))
-                .FontV(style.Fonts.Heading)
-                .FontSizeV(22)
-                .TextAlignmentV(Alignment.Center)
-                .TextColorV(ArenaRetroPalette.BrightGold)
-                .TextShadowOffsetV((2f, 2f))
-                .TextShadowColorV(ArenaRetroPalette.Black)
-                .TextF(() => data.HeaderTitle);
         }
     }
 
-    private void BuildStageBody(EntMut shell)
+    private void BuildQuizConfirmRow(EntMut sheet)
     {
-        Node(shell, out var body)
+        Node(sheet, out var confirmRow)
+            .IsDisabledF(() => data.Overlay != CharCreationOverlayKind.QuizConfirmClass)
+            .SizeWeightTypeV(SizeWeightType.Self)
             .SizeRelativeV((1f, 0f))
-            .SizeWeightV(1f);
+            .SizeV((0f, 52f))
+            .InnerLayoutV(InnerLayout.HorizontalList)
+            .InnerSizingV(InnerSizing.HorizontalWeight)
+            .InnerSpacingV(14f);
         {
-            BuildChooseModeStage(body);
-            BuildQuizStage(body);
-            identitySteps.BuildIdentityStages(body);
-            visualSteps.BuildVisualStages(body);
-        }
-    }
-
-    private void BuildChooseModeStage(EntMut body)
-    {
-        Node(body, out var panel)
-            .IsDisabledF(() => data.Stage != CharCreationStage.ChooseMode)
-            .SizeRelativeV((1f, 1f))
-            .PaddingV((80f, 36f, 80f, 36f))
-            .InnerLayoutV(InnerLayout.VerticalList)
-            .InnerSizingV(InnerSizing.VerticalWeight)
-            .InnerSpacingV(16f);
-        style.MarbleSlab(panel);
-        {
-            Node(panel)
-                .SizeRelativeV((1f, 0f))
+            Node(confirmRow, out var yes)
+                .SizeRelativeV((0f, 1f))
                 .SizeWeightV(1f)
-                .TextWrapV(true)
-                .FontV(style.Fonts.Body)
-                .FontSizeV(19)
-                .TextAlignmentV(Alignment.Center)
-                .TextColorV(ArenaRetroPalette.MutedGold)
-                .TextF(() => data.BodyText);
+                .TextV("YES")
+                .OnClickF(() => data.TriggerConfirmQuizClass(true));
+            style.Parchment.ParchmentButton(yes, 0, () => true, isDanger: false);
+            yes.Mutate().FontSizeV(18);
 
-            AddBigChoiceBtn(panel, 0, "ANSWER THE 10 CLASS QUESTIONS", data.TriggerChooseQuiz, false);
-            AddBigChoiceBtn(panel, 1, "SELECT FROM 18 HERO CLASSES", data.TriggerChooseList, false);
-            AddBigChoiceBtn(panel, 2, "RETURN TO TITLE MENU", data.TriggerCancelToTitle, true);
-        }
-    }
-
-    private void BuildQuizStage(EntMut body)
-    {
-        Node(body, out var panel)
-            .IsDisabledF(() => data.Stage != CharCreationStage.Quiz)
-            .SizeRelativeV((1f, 1f))
-            .PaddingV((32f, 24f, 32f, 22f))
-            .InnerLayoutV(InnerLayout.VerticalList)
-            .InnerSizingV(InnerSizing.VerticalWeight)
-            .InnerSpacingV(12f);
-        style.MarbleSlab(panel);
-        {
-            Node(panel)
-                .SizeRelativeV((1f, 0f))
+            Node(confirmRow, out var no)
+                .SizeRelativeV((0f, 1f))
                 .SizeWeightV(1f)
-                .TextWrapV(true)
-                .FontV(style.Fonts.Body)
-                .FontSizeV(19)
-                .TextAlignmentV(Alignment.Left | Alignment.Vertical)
-                .TextColorV(ArenaRetroPalette.FocusText)
-                .TextF(() => data.BodyText);
-
-            Node(panel, out var optionsBox)
-                .IsDisabledF(() => data.Overlay == CharCreationOverlayKind.QuizConfirmClass)
-                .SizeWeightTypeV(SizeWeightType.Self)
-                .SizeRelativeV((1f, 0f))
-                .SizeV((0f, 200f))
-                .InnerLayoutV(InnerLayout.VerticalList)
-                .InnerSpacingV(8f);
-            {
-                for (var i = 0; i < 3; i++)
-                {
-                    var optIdx = i;
-                    Node(optionsBox, out var opt)
-                        .SizeRelativeV((1f, 0f))
-                        .SizeV((0f, 60f))
-                        .PaddingV((14f, 4f, 14f, 4f))
-                        .TextWrapV(true)
-                        .FontV(style.Fonts.Body)
-                        .FontSizeV(16)
-                        .TextAlignmentV(Alignment.Left | Alignment.Vertical)
-                        .TextColorF(() => data.SelectedIndex == optIdx ? ArenaRetroPalette.BrightGold : ArenaRetroPalette.FocusText)
-                        .TextF(() => data.GetQuizOption(optIdx))
-                        .OnClickF(() => data.TriggerQuizOption(optIdx));
-                    style.MarbleRow(opt, optIdx, () => data.SelectedIndex == optIdx);
-                }
-            }
-
-            Node(panel, out var confirmRow)
-                .IsDisabledF(() => data.Overlay != CharCreationOverlayKind.QuizConfirmClass)
-                .SizeWeightTypeV(SizeWeightType.Self)
-                .SizeRelativeV((1f, 0f))
-                .SizeV((0f, 58f))
-                .InnerLayoutV(InnerLayout.HorizontalList)
-                .InnerSizingV(InnerSizing.HorizontalWeight)
-                .InnerSpacingV(16f);
-            {
-                Node(confirmRow, out var yes)
-                    .SizeRelativeV((0f, 1f))
-                    .SizeWeightV(1f)
-                    .TextV("ACCEPT THIS CLASS")
-                    .OnClickF(() => data.TriggerConfirmQuizClass(true));
-                style.StoneButton(yes, 0, () => true, isDanger: false);
-                yes.Mutate().FontSizeV(18);
-
-                Node(confirmRow, out var no)
-                    .SizeRelativeV((0f, 1f))
-                    .SizeWeightV(1f)
-                    .TextV("CHOOSE ANOTHER CLASS")
-                    .OnClickF(() => data.TriggerConfirmQuizClass(false));
-                style.StoneButton(no, 1, () => false, isDanger: false);
-                no.Mutate().FontSizeV(18);
-            }
+                .TextV("NO")
+                .OnClickF(() => data.TriggerConfirmQuizClass(false));
+            style.Parchment.ParchmentButton(no, 1, () => false, isDanger: false);
+            no.Mutate().FontSizeV(18);
         }
     }
 
-    private void AddBigChoiceBtn(EntMut panel, int idx, string label, Action onClick, bool isDanger)
+    private void AddScrollTitle(EntMut parent, Func<string> title) =>
+        Node(parent)
+            .SizeWeightTypeV(SizeWeightType.Self)
+            .SizeRelativeV((1f, 0f))
+            .SizeV((0f, 40f))
+            .TextWrapV(true)
+            .FontV(style.Fonts.Signboard)
+            .FontSizeV(26)
+            .TextAlignmentV(Alignment.Center)
+            .TextColorV(ArenaRetroPalette.ParchmentHeading)
+            .TextShadowOffsetV((1f, 1f))
+            .TextShadowColorV(ArenaRetroPalette.ParchmentBevelLight)
+            .TextF(() => title());
+
+    private void AddParchmentChoiceBtn(EntMut panel, int idx, Func<string> label, Action onClick, bool isDanger)
     {
         Node(panel, out var btn)
             .SizeWeightTypeV(SizeWeightType.Self)
             .SizeRelativeV((1f, 0f))
-            .SizeV((0f, 60f))
-            .TextV(label)
+            .SizeV((0f, 48f))
+            .TextF(() => label())
             .OnClickF(onClick);
-        style.StoneButton(btn, idx, () => data.SelectedIndex == idx, isDanger: isDanger);
-        btn.Mutate().FontSizeV(20);
+        style.Parchment.ParchmentButton(btn, idx, () => data.SelectedIndex == idx, isDanger: isDanger);
+        btn.Mutate().FontSizeV(18);
     }
 
-    private void BuildFooter(EntMut shell)
+    private void BuildBottomHintBar(EntMut root)
     {
-        Node(shell, out var footer)
-            .SizeWeightTypeV(SizeWeightType.Self)
-            .SizeRelativeV((1f, 0f))
+        Node(root, out var bar)
+            .IsFloatingV(true)
+            .AlignmentV(Alignment.Bottom | Alignment.Horizontal)
+            .OffsetV((0f, -10f))
+            .SizeRelativeV(Vec2.Zero)
+            .SizeInnerSumRelativeV((1f, 0f))
             .SizeV((0f, 34f))
+            .PaddingV((16f, 4f, 16f, 4f))
             .InnerLayoutV(InnerLayout.HorizontalList)
-            .InnerSpacingV(18f);
+            .InnerSpacingV(16f);
+        style.Parchment.ParchmentFooterStrip(bar);
         {
-            Node(footer, out var kbm)
+            Node(bar, out var kbm)
                 .IsDisabledF(() => data.IsGamepad)
-                .SizeRelativeV((1f, 1f))
+                .SizeWeightTypeV(SizeWeightType.Self)
+                .SizeRelativeV(Vec2.Zero)
+                .SizeInnerSumRelativeV((1f, 0f))
+                .SizeV((0f, 26f))
                 .InnerLayoutV(InnerLayout.HorizontalList)
-                .InnerSpacingV(18f);
+                .InnerSpacingV(16f);
             {
-                style.AddKeycapPrompt(kbm, "Arrows", "Navigate");
-                style.AddKeycapPrompt(kbm, "Enter", "Confirm");
-                style.AddKeycapPrompt(kbm, "Esc", "Back");
-                style.AddKeycapPrompt(kbm, "F6", "Classic UI");
+                style.Parchment.AddParchmentKeycapPrompt(kbm, "Arrows", "Navigate");
+                style.Parchment.AddParchmentKeycapPrompt(kbm, "Enter", "Confirm");
+                style.Parchment.AddParchmentKeycapPrompt(kbm, "Esc", "Back");
+                style.Parchment.AddParchmentKeycapPrompt(kbm, "F6", "Classic UI");
             }
 
-            Node(footer, out var pad)
+            Node(bar, out var pad)
                 .IsDisabledF(() => !data.IsGamepad)
-                .SizeRelativeV((1f, 1f))
+                .SizeWeightTypeV(SizeWeightType.Self)
+                .SizeRelativeV(Vec2.Zero)
+                .SizeInnerSumRelativeV((1f, 0f))
+                .SizeV((0f, 26f))
                 .InnerLayoutV(InnerLayout.HorizontalList)
-                .InnerSpacingV(18f);
+                .InnerSpacingV(16f);
             {
                 style.AddGamepadPrompt(pad, "A", ArenaRetroPalette.PadAGreen, ArenaRetroPalette.FocusText, "Confirm");
                 style.AddGamepadPrompt(pad, "B", ArenaRetroPalette.PadBRed, ArenaRetroPalette.FocusText, "Back");
-                style.AddGamepadPrompt(pad, "Y", ArenaRetroPalette.PadYGold, ArenaRetroPalette.DarkInk, "Reroll Stats");
+                style.AddGamepadPrompt(pad, "Y", ArenaRetroPalette.PadYGold, ArenaRetroPalette.DarkInk, "Reroll");
             }
         }
     }

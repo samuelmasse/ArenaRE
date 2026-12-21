@@ -4,11 +4,11 @@ namespace ArenaRE;
 [Level]
 public class LevelShopGuildController(
     AppArenaContent content,
-    AppAudio audio,
     WorldSession session,
     WorldShopServices shops,
     WorldShopTextContexts textContexts,
     LevelShopRuntime runtime,
+    LevelShopTransitions transitions,
     LevelShopHaggleController haggleController,
     LevelShopCrimeHandler crimeHandler)
 {
@@ -29,6 +29,13 @@ public class LevelShopGuildController(
     {
         var stock = runtime.Data.Stock;
         ref var nav = ref runtime.Data.Nav;
+
+        if (nav.ActiveMenuPage == ShopMenuPage.GuildSteal)
+        {
+            nav.ActiveMenuPage = ShopMenuPage.Root;
+            ExecuteGuildSteal(label is "Magic items" or "Magic item");
+            return;
+        }
 
         switch (label)
         {
@@ -64,7 +71,7 @@ public class LevelShopGuildController(
                     "You carry no items to identify.");
                 break;
             case "Steal":
-                ExecuteGuildSteal();
+                OpenGuildStealMenuOrAttempt();
                 break;
         }
     }
@@ -225,31 +232,51 @@ public class LevelShopGuildController(
         runtime.OpenList(ShopListPurpose.GuildBuySpells);
     }
 
-    private void ExecuteGuildSteal()
+    private void OpenGuildStealMenuOrAttempt()
+    {
+        var guildStock = runtime.Data.Stock.GuildStock;
+        runtime.Data.Nav.StatusMessage = string.Empty;
+
+        if (guildStock != null && guildStock.Items.Count > 0)
+        {
+            runtime.Data.Nav.ActiveMenuPage = ShopMenuPage.GuildSteal;
+            return;
+        }
+
+        ExecuteGuildSteal(false);
+    }
+
+    private void ExecuteGuildSteal(bool stealMagicItems)
     {
         var guildStock = runtime.Data.Stock.GuildStock;
 
         if (guildStock == null)
             return;
 
-        if (shops.Guild.TryStealGuildItem(guildStock, out var steal))
+        var succeeded = shops.Guild.TryStealGuildItem(guildStock, stealMagicItems, out var steal);
+
+        if (steal.Lockpick.Succeeded)
         {
-            audio.PlaySfx("CLICKS.VOC", 0.85f, 0f);
+            var invFullMsg = content.Catalog.Tables.Domains.WorldDomain.Quests.Assets.InventoryFullMessage;
+
+            if (!succeeded && !stealMagicItems)
+            {
+                transitions.DissolveMessageBoxIn(invFullMsg, 0x60, false);
+                return;
+            }
+
             var itemName = steal.StolenItem is { } si
                 ? ItemNamingRules.GetDisplayName(si, content.Catalog.Tables)
-                : "a magical item";
-            runtime.Data.Nav.StatusMessage = $"You slip {itemName} into your pack unseen!";
+                : string.Empty;
+            var stolenMsg = ShopUi.Messages.StolenItemFormat.Replace("%s", itemName, StringComparison.Ordinal);
+            Action? onDismiss = !succeeded ? () => transitions.DissolveMessageBoxIn(invFullMsg, 0x60, false) : null;
+            transitions.DissolveMessageBoxIn(stolenMsg, 0x60, false, onDismiss);
             return;
         }
 
-        if (steal.Lockpick.GuardsAlerted)
-        {
-            crimeHandler.TriggerCrimeGuardsAndClose("Thief in the Mages Guild! Guards! Seize them!");
-            return;
-        }
-
-        runtime.Data.Nav.StatusMessage = string.IsNullOrWhiteSpace(steal.Reason)
-            ? "Your sleight of hand fails, though the mages remain oblivious."
-            : steal.Reason;
+        Action? failDismiss = steal.Lockpick.GuardsAlerted
+            ? () => crimeHandler.TriggerCrimeGuardsAndClose(string.Empty)
+            : null;
+        transitions.DissolveMessageBoxIn(ShopUi.Messages.StealFailedMessage, 0x60, false, failDismiss);
     }
 }

@@ -6,6 +6,11 @@ public class AppCutsceneMediaPlayer(AppAudio audio, AppMenuHost host)
 {
     private const double RetraceDelaySeconds = 1.0 / ClassicPaletteFade.VgaRetraceHz;
 
+    private uint lastAdvancedPitTicks;
+
+    /// <summary>Gets the PIT tick count advanced during the most recent <see cref="AdvanceMovieFrame"/> call.</summary>
+    public uint LastAdvancedPitTicks => lastAdvancedPitTicks;
+
     /// <summary>Blits the decoded FLIC frame into <paramref name="dst"/> with clipping and optional zero transparency.</summary>
     public static void BlitFlicFrameToBuffer(
         FlcMovie movie,
@@ -79,10 +84,13 @@ public class AppCutsceneMediaPlayer(AppAudio audio, AppMenuHost host)
         bool transparentZero,
         bool loopMovie)
     {
+        lastAdvancedPitTicks = 0;
+
         if (flic.Movie == null || flic.Decoder == null)
             return false;
 
-        var step = ClassicFlicTiming.ComputeFrameDelaySeconds(flic.Movie.SpeedMs);
+        var delayTicks = ClassicFlicTiming.ComputeFrameDelayTicks(flic.Movie.SpeedMs);
+        var step = delayTicks * WorldClock.SecondsPerPitTick;
         flic.FrameTimer += Math.Max(0.0, delta);
 
         if (flic.PendingPostLoopFrame1ShortHold)
@@ -91,6 +99,7 @@ public class AppCutsceneMediaPlayer(AppAudio audio, AppMenuHost host)
         if (flic.FrameTimer + 1e-9 < step)
             return false;
 
+        lastAdvancedPitTicks = (uint)delayTicks;
         flic.FrameTimer -= step;
 
         if (flic.FrameTimer > step * 4.0)

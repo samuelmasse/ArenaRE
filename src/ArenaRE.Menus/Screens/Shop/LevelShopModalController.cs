@@ -77,8 +77,11 @@ public class LevelShopModalController(
     public void ModernDismissMessageBox()
     {
         menuHost.Dissolve.Cancel();
+        var onDismiss = runtime.Submodals.MessageBox.OnDismiss;
+        runtime.Submodals.MessageBox.OnDismiss = null;
         runtime.Submodals.MessageBox.Text = string.Empty;
         runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.None;
+        onDismiss?.Invoke();
     }
 
     /// <summary>Commits or cancels the active numeric input prompt for Modern UI.</summary>
@@ -205,9 +208,19 @@ public class LevelShopModalController(
         ref readonly var yn = ref runtime.Submodals.YesNo;
         ref readonly var modalHits = ref renderer.Hits.Modals;
         var cursorPos = runtime.Data.Nav.CursorPos;
+        var isStackedQuest = yn.Purpose is ShopYesNoPurpose.AcceptTavernErrand or ShopYesNoPurpose.AcceptPalaceQuest;
         var choice = -1;
 
-        if (controls.MenuYes.WasPressed
+        if (isStackedQuest && clicked && modalHits.YesRect.Size.X > 0 && modalHits.NoRect.Size.X > 0)
+        {
+            var bounded = ClassicUiBoxHelper.ClampOrWarpMenuCursor(
+                cursorPos,
+                runtime.Data.Nav.StackedMenuOpenCursor,
+                modalHits.YesRect,
+                modalHits.NoRect);
+            choice = bounded.Y < modalHits.NoRect.Min.Y ? 0 : 1;
+        }
+        else if (controls.MenuYes.WasPressed
             || controls.MenuConfirm.WasPressed
             || (clicked && AppMenuHost.ContainsInclusive(modalHits.YesRect, cursorPos)))
         {
@@ -234,10 +247,25 @@ public class LevelShopModalController(
         if (choice < 0)
             return;
 
+        var purpose = yn.Purpose;
+        var payloadIndex = yn.PayloadIndex;
+
+        if (purpose is ShopYesNoPurpose.AcceptTavernErrand or ShopYesNoPurpose.AcceptPalaceQuest)
+        {
+            transitions.DissolveCurrentOverlayOut(() =>
+            {
+                runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.None;
+
+                if (!trade.TryCommitYesNoChoice(purpose, payloadIndex, choice))
+                    civic.CommitYesNoChoice(purpose, payloadIndex, choice);
+            });
+            return;
+        }
+
         runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.None;
 
-        if (!trade.TryCommitYesNoChoice(yn.Purpose, yn.PayloadIndex, choice))
-            civic.CommitYesNoChoice(yn.Purpose, yn.PayloadIndex, choice);
+        if (!trade.TryCommitYesNoChoice(purpose, payloadIndex, choice))
+            civic.CommitYesNoChoice(purpose, payloadIndex, choice);
     }
 
     /// <summary>Polls dismiss input for a centered shop marble message box.</summary>
@@ -257,9 +285,24 @@ public class LevelShopModalController(
 
         transitions.DissolveCurrentOverlayOut(() =>
         {
+            var onDismiss = runtime.Submodals.MessageBox.OnDismiss;
+            runtime.Submodals.MessageBox.OnDismiss = null;
             runtime.Submodals.MessageBox.Text = string.Empty;
             runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.None;
+            onDismiss?.Invoke();
         });
+    }
+
+    /// <summary>Polls mouse-click dismiss input for a bottom <c>MENUSCRN.IMG</c> strip message.</summary>
+    public void UpdateStripMessageOverlay()
+    {
+        var mouse = menuHost.Mouse;
+
+        if (!menuHost.CanAcceptRawClick || (!mouse.IsMainPressed() && !mouse.IsSecondaryPressed()))
+            return;
+
+        runtime.Submodals.MessageBox.Text = string.Empty;
+        runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.None;
     }
 
     private void ExecuteMenuAction(string label)

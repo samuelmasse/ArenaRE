@@ -28,6 +28,9 @@ public class LevelShopMenuListBuilder(
 
             case ShopMenuPage.GuildBuy:
                 return BuildGuildBuyMenu(shopMenus);
+
+            case ShopMenuPage.GuildSteal:
+                return (shopMenus.MagesBuyPotionsAndMagic.Title, shopMenus.MagesBuyPotionsAndMagic.Entries);
         }
 
         return BuildRootMenu(shopMenus);
@@ -54,17 +57,20 @@ public class LevelShopMenuListBuilder(
     }
 
     /// <summary>Builds the Spellmaker Effects action submenu options based on available draft slots.</summary>
-    public static IReadOnlyList<string> BuildSpellmakerEffectsMenuOptions(WorldSpellmaker spellmaker)
+    public static IReadOnlyList<string> BuildSpellmakerEffectsMenuOptions(
+        AppArenaContent content,
+        WorldSpellmaker spellmaker)
     {
-        var opts = new List<string>(4);
+        var entries = content.Catalog.Tables.Domains.WorldDomain.Spellmaker.Strings.EffectsMenu.Entries;
 
-        if (spellmaker.Draft.HasFreeSlot)
-            opts.Add("Add Effect");
+        if (entries.Length < 3)
+            return entries;
 
-        opts.Add("Modify Effect");
-        opts.Add("Delete Effect");
-        opts.Add("Cancel");
-        return opts;
+        var addEntry = spellmaker.Draft.HasFreeSlot
+            ? entries[0]
+            : entries[0].Replace("\t\u00D6", "\t\u0000", StringComparison.Ordinal)
+                .Replace("\t\u00D8", "\t\u0000", StringComparison.Ordinal);
+        return [addEntry, entries[1], entries[2]];
     }
 
     private (string MenuTitle, IReadOnlyList<string> Options) BuildGuildBuyMenu(ShopUiMenus shopMenus)
@@ -120,15 +126,15 @@ public class LevelShopMenuListBuilder(
         }
     }
 
-    private static (string MenuTitle, IReadOnlyList<string> Options) BuildTempleRootMenu(bool isMainQuestContactHere)
+    private (string MenuTitle, IReadOnlyList<string> Options) BuildTempleRootMenu(bool isMainQuestContactHere)
     {
-        var opts = new List<string> { "Heal", "Cure Afflictions", "Blessing" };
+        var menu = ShopUi.Temple.RootMenu;
+        List<string> opts = [.. menu.Entries];
 
         if (isMainQuestContactHere)
-            opts.Add("Main Quest Contact");
+            opts.Insert(Math.Max(0, opts.Count - 1), "Main Quest Contact");
 
-        opts.Add("Exit");
-        return ("TEMPLE SERVICES", opts);
+        return (menu.Title, opts);
     }
 
     private (string MenuTitle, IReadOnlyList<string> Options) BuildPalaceRootMenu(bool isMainQuestContactHere)

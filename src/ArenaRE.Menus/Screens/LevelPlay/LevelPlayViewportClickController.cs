@@ -37,7 +37,7 @@ public class LevelPlayViewportClickController(
                 return FlushPendingDoorModal(LevelClassicHudRenderer.HudTopY);
         }
 
-        if (hitSprite)
+        if (!fromKeyboardSpace)
         {
             runtime.Core.LatchedInput.PendingActorClickPos = clickPos;
             return false;
@@ -61,8 +61,11 @@ public class LevelPlayViewportClickController(
             return false;
         }
 
-        return sim.Doors.TryInteractAhead() && FlushPendingDoorModal(LevelClassicHudRenderer.HudTopY);
+        return false;
     }
+
+    /// <summary>Returns whether a deferred click position currently hits a rendered sprite, actor, or flat.</summary>
+    public bool HasDeferredSpriteHit(Vec2i clickPos) => spriteClick.HasDeferredSpriteHit(clickPos);
 
     /// <summary>Delegates deferred sprite/actor/flat click resolution to <see cref="LevelPlaySpriteClickController"/>.</summary>
     public bool HandleDeferredActorOrObjectClick(Vec2i clickPos) =>

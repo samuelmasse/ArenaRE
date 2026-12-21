@@ -59,6 +59,16 @@ public class AutomapState(
     /// <summary>Opens the inline note editor at the player's tile.</summary>
     public void ModernBeginAddNote() => noteController.TryBeginNoteFromHotkey(runtime);
 
+    /// <summary>Begins adding or editing a map note at classic automap screen coordinates for Modern UI clicks.</summary>
+    public void ModernBeginNoteAtScreenPos(int sx, int sy)
+    {
+        if (persistence.NotesAllowedInCurrentArea(runtime.Viewport.IsWilderness)
+            && AutomapRules.IsClickInAutomap(sx, sy))
+        {
+            noteController.BeginNoteEditAtScreenPos(runtime, sx, sy);
+        }
+    }
+
     /// <summary>Opens the inline note editor for an existing note index.</summary>
     public void ModernEditNote(int index)
     {
@@ -116,7 +126,9 @@ public class AutomapState(
             HoveredNoteIndex = -1,
             DraftNote = string.Empty,
         };
-        runtime.Fade.StartFadeIn();
+        if (host.IsModernUiActive)
+            runtime.Fade.Reset();
+        else runtime.Fade.StartFadeIn();
     }
 
     /// <inheritdoc />
@@ -174,6 +186,13 @@ public class AutomapState(
     private void BeginCloseAutomap()
     {
         persistence.Persist(runtime.Notes, runtime.Viewport.StorageKind, runtime.Viewport.AutomapKey);
+
+        if (host.IsModernUiActive)
+        {
+            lifecycle.ResumeCurrentLevel();
+            return;
+        }
+
         runtime.Fade.StartFadeOut(
             lifecycle.ResumeCurrentLevel,
             ClassicPaletteFade.DefaultFadeInSteps,

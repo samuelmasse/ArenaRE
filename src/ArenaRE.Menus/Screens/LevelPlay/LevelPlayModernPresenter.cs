@@ -28,6 +28,9 @@ public class LevelPlayModernPresenter(
         var modal = runtime.Core.Selection.Modal;
         var isModalOpen = modal != ActivePlayModal.None;
         var isFullModal = !isDissolving && modal is ActivePlayModal.Options or ActivePlayModal.QuitConfirm;
+        ref readonly var hold = ref runtime.Core.ModernHold;
+        var holdOpaqueVram = !isModalOpen && !isDissolving && hold.HoldOpaqueVramUntilNextTick;
+        var holdModalOverlay = !isModalOpen && !isDissolving && !holdOpaqueVram && hold.HoldModalOverlayUntilNextTick;
 
         if (isDissolving)
             menuHost.Dissolve.ApplyTo(framebuffer);
@@ -38,22 +41,23 @@ public class LevelPlayModernPresenter(
         var fade = bufs.Fade;
         var palette = fade.ResolvePaletteRgba8(framebuffer);
         var useMessageBoxBuffers = isDissolving || modal == ActivePlayModal.MessageBox;
-        var useBackdropBuffer = useMessageBoxBuffers || modal == ActivePlayModal.RiddlePrompt;
+        var useBackdropBuffer = useMessageBoxBuffers || modal == ActivePlayModal.RiddlePrompt || holdModalOverlay;
+        var effectiveModalOpen = isModalOpen || holdModalOverlay;
         ReadOnlySpan<byte> modalSource = useMessageBoxBuffers ? runtime.ModalBuffers.ModalBoxPixels : framebuffer.Pixels;
         ReadOnlySpan<byte> preModalWorld = useBackdropBuffer ? bufs.ModalBackdropPixels : bufs.WorldHudNoCursorPixels;
-        var blankViewport = (isModalOpen || isDissolving)
-            ? IsViewportBlanked(preModalWorld)
-            : (fade.IsBlackHold || (fade.IsFadingOut && IsViewportBlanked(bufs.WorldHudNoCursorPixels)));
-        var overlayInput = BuildOverlayInput(framebuffer, fade, modal, isModalOpen, isFullModal, isDissolving, blankViewport);
-        var interpAlpha = isModalOpen || isDissolving || fade.IsFading || fade.IsFadingOut
+        var blankViewport = holdOpaqueVram
+            || ((effectiveModalOpen || isDissolving)
+                ? IsViewportBlanked(preModalWorld)
+                : (fade.IsBlackHold || IsViewportBlanked(bufs.WorldHudNoCursorPixels)));
+        var interpAlpha = effectiveModalOpen || holdOpaqueVram || isDissolving || fade.IsFading || fade.IsFadingOut
             ? 0f
             : Math.Clamp((float)(runtime.Core.Timing.FrameAccumulatorSeconds / LevelSimulation.SecondsPerGameFrame), 0f, 1f);
 
         if (menuHost.Overlay.IsModernUiOwningScreen)
         {
             var isRestingOrBlank = blankViewport || sim.ClockAndRest.IsResting;
-            var drawLive = !fade.IsFadingOut && !fade.IsBlackHold && !isRestingOrBlank;
-            var drawWeapon = !isModalOpen && !isDissolving && ShouldDrawFirstPersonOverlay(isRestingOrBlank);
+            var drawLive = !fade.IsBlackHold && !isRestingOrBlank;
+            var drawWeapon = !isFullModal && ShouldDrawFirstPersonOverlay(isRestingOrBlank);
             modern.RenderModernUiScene(
                 palette,
                 render.Renderer3D.DetailRings,
@@ -64,6 +68,8 @@ public class LevelPlayModernPresenter(
             return true;
         }
 
+        var overlayInput = BuildOverlayInput(
+            framebuffer, fade, modal, effectiveModalOpen, isFullModal, holdOpaqueVram, holdModalOverlay, isDissolving, blankViewport);
         modern.RenderFrame(
             in overlayInput,
             modalSource,
@@ -81,11 +87,14 @@ public class LevelPlayModernPresenter(
         ActivePlayModal modal,
         bool isModalOpen,
         bool isFullModal,
+        bool holdOpaqueVram,
+        bool holdModalOverlay,
         bool isDissolving,
         bool blankViewport)
     {
         var (drawCursor, cursorPos, cursorRegion) = ResolveModernCursor(fade);
         var hideModalCursor = isDissolving
+            || holdModalOverlay
             || modal is ActivePlayModal.CampHoursPrompt
                 or ActivePlayModal.StatusDetail
                 or ActivePlayModal.MessageBox
@@ -100,7 +109,7 @@ public class LevelPlayModernPresenter(
             framebuffer,
             effectiveCursorPos,
             isModalOpen ? -1 : cursorRegion,
-            DrawLiveOverlays: !fade.IsFadingOut && !fade.IsBlackHold && !isRestingOrBlank,
+            DrawLiveOverlays: !fade.IsBlackHold && !isRestingOrBlank,
             DrawWeapon: ShouldDrawFirstPersonOverlay(isRestingOrBlank),
             DrawCursor: effectiveDrawCursor,
             IsModalOpen: isModalOpen,
@@ -108,7 +117,9 @@ public class LevelPlayModernPresenter(
             IsDissolving: isDissolving,
             IsDissolvingOut: runtime.Modal.DissolveFlags.ModalDissolvingOut,
             BlankViewport: blankViewport,
-            PrePhysicsTile: null,
+            PresentOpaqueFramebuffer: holdOpaqueVram,
+            HideCompass: modal == ActivePlayModal.RiddlePrompt,
+            PrePhysicsTile: runtime.Core.ModernHold.LastPrePhysicsTile,
             RestBannerText: restBannerText);
     }
 

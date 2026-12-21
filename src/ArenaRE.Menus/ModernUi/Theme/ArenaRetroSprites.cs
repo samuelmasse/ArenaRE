@@ -39,6 +39,28 @@ public class ArenaRetroSprites(AppAssetCache assets, IGraphics2DBackend graphics
     /// <summary>Gets the bottom wooden scroll roller unpacked from <c>AUTOMAP.IMG</c>.</summary>
     public Texture2D? ScrollRollerBottom => EnsureLoaded().ScrollBottom;
 
+    /// <summary>Gets the inked N/W/E/S compass rose unpacked from <c>AUTOMAP.IMG</c>.</summary>
+    public Texture2D? AutomapCompass => EnsureLoaded().Ornaments.AutomapCompass;
+
+    /// <summary>Gets the repeating horizontal gold Celtic filigree strip unpacked from <c>POPUP3.IMG</c>.</summary>
+    public Texture2D? GoldFiligreeH => EnsureLoaded().Ornaments.GoldFiligreeH;
+
+    /// <summary>Gets the repeating vertical gold Celtic filigree strip rotated from <c>POPUP3.IMG</c>.</summary>
+    public Texture2D? GoldFiligreeV => EnsureLoaded().Ornaments.GoldFiligreeV;
+
+    /// <summary>Gets the seamless text-free <c>MENU.IMG</c> parchment scroll with intact baroque ruby-and-vine frame.</summary>
+    public Texture2D? MenuBlankScroll => EnsureLoaded().Ornaments.MenuBlankScroll;
+
+    /// <summary>Gets the pixel-clean soft-alpha calligraphic flourish unpacked from <c>MENU.IMG</c>.</summary>
+    public Texture2D? ScrollFlourish => EnsureLoaded().Ornaments.ScrollFlourish;
+
+    /// <summary>Gets one of the 4 beveled gold corner gem triangles (0=TL, 1=TR, 2=BL, 3=BR).</summary>
+    public Texture2D? GetGoldCorner(int cornerIndex)
+    {
+        var corners = EnsureLoaded().Ornaments.GoldCorners;
+        return corners != null && (uint)cornerIndex < (uint)corners.Length ? corners[cornerIndex] : null;
+    }
+
     /// <summary>Gets one of the 4 gold corner rivet textures (0=TL, 1=TR, 2=BL, 3=BR).</summary>
     public Texture2D? GetRivet(int cornerIndex)
     {
@@ -86,6 +108,7 @@ public class ArenaRetroSprites(AppAssetCache assets, IGraphics2DBackend graphics
         bank.GoldTriDown?.Dispose();
         bank.ScrollTop?.Dispose();
         bank.ScrollBottom?.Dispose();
+        ArenaRetroOrnamentLoader.DisposeAll(ref bank.Ornaments);
         bank = default;
     }
 
@@ -105,6 +128,7 @@ public class ArenaRetroSprites(AppAssetCache assets, IGraphics2DBackend graphics
         UnpackHudButtons(worldRgba);
         UnpackOptionsSprites(worldRgba);
         UnpackScrollRollers(worldRgba);
+        ArenaRetroOrnamentLoader.UnpackAll(assets, graphics, worldRgba, ref bank.Ornaments);
         bank.Initialized = true;
         return ref bank;
     }
@@ -239,6 +263,7 @@ public class ArenaRetroSprites(AppAssetCache assets, IGraphics2DBackend graphics
         public Texture2D? GoldTriDown;
         public Texture2D? ScrollTop;
         public Texture2D? ScrollBottom;
+        public ArenaRetroOrnamentLoader.OrnamentBank Ornaments;
         public bool Initialized;
     }
 }

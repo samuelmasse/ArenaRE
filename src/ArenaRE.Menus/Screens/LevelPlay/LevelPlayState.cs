@@ -69,6 +69,9 @@ public class LevelPlayState(
     /// <summary>Gets whether a deferred actor/object sprite click is queued for the next frame.</summary>
     public bool HasPendingActorClick => runtime.Core.LatchedInput.PendingActorClickPos.HasValue;
 
+    /// <summary>Gets whether the most recent gameplay tick suppressed the software viewport cursor.</summary>
+    public bool LastTickSuppressViewportCursor => runtime.Core.CursorFrame.LastTickSuppressViewportCursor;
+
     /// <summary>Gets or sets whether the next <see cref="Load"/> skips area-arrival music.</summary>
     public bool SkipAreaArrivalMusicOnNextLoad
     {
@@ -134,6 +137,9 @@ public class LevelPlayState(
             modalDispatcher.StepActiveModal();
             return;
         }
+
+        if (menuHost.Overlay.IsModernUiModalOpen)
+            return;
 
         frameRunner.StepGameplayInputAndTicks(delta);
     }

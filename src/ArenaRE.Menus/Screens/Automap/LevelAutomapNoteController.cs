@@ -89,12 +89,20 @@ public class LevelAutomapNoteController(
         runtime.Cursor.CaretTimer = 0.0;
     }
 
-    /// <summary>Processes inline keyboard note editing, commit on Enter, and cancel on Escape/right-click.</summary>
+    /// <summary>Processes inline keyboard note editing, clear on Escape, and commit on Enter or right-click.</summary>
     public void UpdateNoteEdit(AutomapRuntime runtime)
     {
-        if (host.Keyboard.IsKeyPressed(Keys.Escape) || host.Mouse.IsSecondaryPressed())
+        if (host.Mouse.IsSecondaryPressed())
         {
-            CancelNoteEdit(runtime);
+            CommitNoteEdit(runtime);
+            return;
+        }
+
+        if (host.Keyboard.IsKeyPressed(Keys.Escape))
+        {
+            runtime.NoteEdit.DraftNote = string.Empty;
+            runtime.NoteEdit.EditCaret = 0;
+            runtime.Cursor.CaretTimer = 0.0;
             return;
         }
 

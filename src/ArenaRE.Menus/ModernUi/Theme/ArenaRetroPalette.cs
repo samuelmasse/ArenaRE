@@ -57,6 +57,8 @@ public static class ArenaRetroPalette
     public static readonly Vec4 ModalDim = new(0.024f, 0.024f, 0.039f, 0.56f);
     /// <summary>Primary warm gold label and button text color.</summary>
     public static readonly Vec4 GoldText = new(0.941f, 0.761f, 0.235f, 1f);
+    /// <summary>Classic Arena <c>PAL.COL[0x60]</c> yellow (<c>#E7D700</c>) for message boxes, story prose, and dialogue.</summary>
+    public static readonly Vec4 ClassicYellow = new(0.906f, 0.843f, 0.000f, 1f);
     /// <summary>Bright yellow-gold header and active title color.</summary>
     public static readonly Vec4 BrightGold = new(1f, 0.918f, 0.278f, 1f);
     /// <summary>Focused button and selected row pale gold text color.</summary>
@@ -65,6 +67,12 @@ public static class ArenaRetroPalette
     public static readonly Vec4 MutedGold = new(0.847f, 0.776f, 0.596f, 1f);
     /// <summary>Subtle dimmed older log message gold color.</summary>
     public static readonly Vec4 DimLogGold = new(0.710f, 0.616f, 0.388f, 1f);
+    /// <summary>Classic Arena floating narrative warm amber-orange text color.</summary>
+    public static readonly Vec4 NarrativeAmber = new(0.973f, 0.745f, 0.314f, 1f);
+    /// <summary>Classic Arena top-center HUD alert red (palette 0x9F: enemy sightings, combat, locks).</summary>
+    public static readonly Vec4 HudAlertRed = new(0.960f, 0.240f, 0.196f, 1f);
+    /// <summary>Luminous ethereal ice-blue text for Ria Silmane dream subtitles.</summary>
+    public static readonly Vec4 VisionBlue = new(0.682f, 0.847f, 1f, 1f);
     /// <summary>Dark espresso ink used over hammered gold plaques and parchment scrolls.</summary>
     public static readonly Vec4 DarkInk = new(0.078f, 0.051f, 0.016f, 1f);
     /// <summary>Parchment section header crimson-brown ink color.</summary>
@@ -73,6 +81,24 @@ public static class ArenaRetroPalette
     public static readonly Vec4 ParchmentNoteFill = new(0.588f, 0.435f, 0.247f, 1f);
     /// <summary>Parchment dark brown inner border color.</summary>
     public static readonly Vec4 ParchmentBorder = new(0.322f, 0.200f, 0.082f, 1f);
+    /// <summary>Warm aged parchment button fill color.</summary>
+    public static readonly Vec4 ParchmentBtnFill = new(0.667f, 0.506f, 0.298f, 1f);
+    /// <summary>Warm illuminated golden-parchment hover and active button fill.</summary>
+    public static readonly Vec4 ParchmentBtnActive = new(0.835f, 0.678f, 0.365f, 1f);
+    /// <summary>Raised light parchment highlight bevel edge.</summary>
+    public static readonly Vec4 ParchmentBevelLight = new(0.875f, 0.745f, 0.510f, 1f);
+    /// <summary>Recessed dark sepia parchment shadow bevel edge.</summary>
+    public static readonly Vec4 ParchmentBevelDark = new(0.380f, 0.243f, 0.106f, 1f);
+    /// <summary>Deep wax-crimson ink for exit or destructive actions on parchment.</summary>
+    public static readonly Vec4 ParchmentDangerInk = new(0.502f, 0.098f, 0.067f, 1f);
+    /// <summary>Warm sepia footer band tint on parchment scrolls.</summary>
+    public static readonly Vec4 ParchmentFooterFill = new(0.525f, 0.376f, 0.204f, 1f);
+    /// <summary>Warm tan parchment keycap fill on scrolls.</summary>
+    public static readonly Vec4 ParchmentKeyFill = new(0.796f, 0.651f, 0.416f, 1f);
+    /// <summary>Subtle illuminated crimson inner accent line for parchment frames.</summary>
+    public static readonly Vec4 OrnateCrimsonLine = new(0.490f, 0.118f, 0.094f, 1f);
+    /// <summary>Warm antique filigree gold rule for ornate window frames.</summary>
+    public static readonly Vec4 FiligreeGoldRule = new(0.820f, 0.608f, 0.145f, 1f);
     /// <summary>Classic OP.IMG green numeral and detail-meter fill color.</summary>
     public static readonly Vec4 ArenaGreen = new(0.275f, 0.875f, 0.298f, 1f);
     /// <summary>Flat 2D vertical Fatigue bar fill green.</summary>

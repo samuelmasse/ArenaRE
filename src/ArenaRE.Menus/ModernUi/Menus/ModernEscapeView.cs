@@ -9,8 +9,8 @@ namespace ArenaRE;
 [App]
 public class ModernEscapeView(ArenaRetroStyle style, ModernEscapeData data)
 {
-    /// <summary>Refreshes audio/detail settings and polls Modern controls.</summary>
-    public void Update(LevelPlayState play) => data.Update(play);
+    /// <summary>Refreshes audio/detail settings and optionally polls Modern controls.</summary>
+    public void Update(LevelPlayState play, bool pollInput = true) => data.Update(play, pollInput);
 
     /// <summary>Clears cached Escape Menu state on unmount.</summary>
     public void Reset() => data.Reset();
@@ -298,9 +298,13 @@ public class ModernEscapeView(ArenaRetroStyle style, ModernEscapeData data)
     {
         Node(dim, out var box)
             .IsFloatingV(true).IsDisabledF(() => !data.IsQuitConfirm).AlignmentV(Alignment.Center)
-            .SizeRelativeV(Vec2.Zero).SizeV((480f, 210f)).PaddingV((24f, 20f, 24f, 20f))
-            .InnerLayoutV(InnerLayout.VerticalList).InnerSizingV(InnerSizing.VerticalWeight).InnerSpacingV(16f);
-        style.GranitePanel(box, addRivets: true);
+            .SizeRelativeV(Vec2.Zero)
+            .SizeV((500f, 228f))
+            .PaddingV((28f, 24f, 28f, 22f))
+            .InnerLayoutV(InnerLayout.VerticalList)
+            .InnerSizingV(InnerSizing.VerticalWeight)
+            .InnerSpacingV(14f);
+        style.OrnateMarbleWindow(box, tealVariant: false);
         {
             Node(box).SizeWeightTypeV(SizeWeightType.Self).SizeRelativeV((1f, 0f)).SizeV((0f, 32f))
                 .FontV(style.Fonts.Heading).FontSizeV(22).TextAlignmentV(Alignment.Center)

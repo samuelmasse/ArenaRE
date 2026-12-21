@@ -93,6 +93,15 @@ public class LevelPlayPalaceController(
         var clicked = canClick && mouse.IsMainPressed();
         var cursor = render.Input.CursorPosition;
 
+        if (!menuHost.IsModernUiActive && rects.Length >= 2)
+        {
+            cursor = ClassicUiBoxHelper.ClampOrWarpMenuCursor(
+                cursor,
+                runtime.Modal.ModalCursor.ModalOpenCursorPos,
+                rects[0],
+                rects[^1]);
+        }
+
         var chooseYes = controls.MenuYes.WasPressed
             || keyboard.IsKeyPressed(Keys.D1)
             || (clicked && rects.Length >= 1 && AppMenuHost.ContainsInclusive(rects[0], cursor));

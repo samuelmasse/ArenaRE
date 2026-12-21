@@ -68,17 +68,14 @@ public class LevelPlayOptionsSaveController(
     {
         var menuHost = renderHelper.MenuHost;
         var keyboard = menuHost.Keyboard;
-        var controls = menuHost.Controls;
         var mouse = menuHost.Mouse;
         var cursor = renderHelper.RenderHub.Input.CursorPosition;
         var clicked = menuHost.CanAcceptRawClick && mouse.IsMainPressed();
         var rightClicked = menuHost.CanAcceptRawClick && mouse.IsSecondaryPressed();
 
-        if (controls.MenuCancel.WasPressed
-            || rightClicked
-            || (clicked && AppMenuHost.ContainsInclusive(LevelPlayModalLayout.OptResumeRect, cursor)))
+        if ((clicked || rightClicked) && AppMenuHost.ContainsInclusive(LevelPlayModalLayout.OptResumeRect, cursor))
         {
-            runtime.Core.Selection.Modal = ActivePlayModal.None;
+            ResumeFromOptionsPanel();
             return;
         }
 
@@ -174,6 +171,48 @@ public class LevelPlayOptionsSaveController(
         }
     }
 
+    private void ResumeFromOptionsPanel()
+    {
+        var framebuffer = renderHelper.MenuHost.Screen;
+        var render = renderHelper.RenderHub;
+        ref readonly var mc = ref runtime.Modal.ModalCursor;
+
+        if (runtime.Core.CursorFrame.HasRenderedWorldFrame)
+            runtime.Buffers.WorldHudNoCursorPixels.AsSpan().CopyTo(framebuffer.Pixels);
+
+        var ctx = new PlayModalRenderContext(
+            ActivePlayModal.Options,
+            -1,
+            0,
+            0,
+            mc.ModalOpenCursorPos,
+            render.Renderer3D.DetailRings,
+            false,
+            null);
+        var edit = new PlayModalEditContext(null, null, runtime.ModalBuffers.CampHoursEdit, null, mc.ModalOpenCursorPos);
+        renderHelper.ModalRenderer.Render(in ctx, in edit);
+        renderHelper.RenderHudOverlaysPreservingWeapon(
+            framebuffer,
+            mc.ModalOpenCursorPos,
+            true,
+            mc.ModalOpenCursorRegion,
+            HudRenderOptions.OverlaysOnly);
+        LevelPlayWorldLookup.ClearRow146(framebuffer);
+
+        if (!runtime.Core.CursorFrame.LastTickSuppressViewportCursor
+            && mc.ModalOpenCursorPos.Y < LevelClassicHudRenderer.HudTopY)
+        {
+            render.HudRenderer.DrawCursorOverlay(framebuffer, mc.ModalOpenCursorPos, mc.ModalOpenCursorRegion);
+        }
+
+        framebuffer.Pixels.CopyTo(runtime.Buffers.WorldHudNoCursorPixels);
+        runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
+        runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
+        runtime.Core.ModernHold.HoldOpaqueVramUntilNextTick = true;
+        runtime.Core.Selection.Modal = ActivePlayModal.None;
+        render.Input.ResetTransientState();
+    }
+
     private void PrepareOptionsBackdropForLoadSave(Vec2i cursor)
     {
         var framebuffer = renderHelper.MenuHost.Screen;
@@ -190,7 +229,7 @@ public class LevelPlayOptionsSaveController(
             renderHelper.RenderHub.Renderer3D.DetailRings,
             false,
             null);
-        var edit = new PlayModalEditContext(null, null, runtime.ModalBuffers.CampHoursEdit, null);
+        var edit = new PlayModalEditContext(null, null, runtime.ModalBuffers.CampHoursEdit, null, cursor);
         renderHelper.ModalRenderer.Render(in ctx, in edit);
         runtime.Core.Selection.Modal = ActivePlayModal.None;
     }

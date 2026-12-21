@@ -77,10 +77,15 @@ public class AppOverlayScript(
             ui.Mouse.Hovered != default,
             displaySettings.IsOpen);
         modernUi.Update(delta);
+        SyncContexts();
     }
 
     /// <inheritdoc />
-    public override void Frame(double delta) => SyncContexts();
+    public override void Frame(double delta)
+    {
+        modernUi.SyncAfterStateUpdate(delta);
+        SyncContexts();
+    }
 
     private void SyncContexts()
     {

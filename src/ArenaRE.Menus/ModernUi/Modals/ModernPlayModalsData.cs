@@ -34,6 +34,16 @@ public class ModernPlayModalsData(
     public string Title => snap.Title;
     /// <summary>Gets the dialog body text (MessageBox, Riddle Question, Palace Prompt, or Death Screen).</summary>
     public string BodyText => snap.BodyText;
+    /// <summary>Gets the adaptive horizontal width for compact notices and wide narrative message boxes.</summary>
+    public float NoticeCardWidth => snap.NoticeCardWidth;
+    /// <summary>Gets the adaptive text alignment for notices (centered) vs multi-sentence story boxes (left-aligned).</summary>
+    public Alignment NoticeAlignment => snap.NoticeAlignment;
+    /// <summary>Gets the adaptive horizontal width for Riddle and Main-Quest dialog cards.</summary>
+    public float DialogCardWidth => snap.Modal == ActivePlayModal.MainQuestPrompt ? 780f : 640f;
+    /// <summary>Gets the text alignment for Riddle (centered verse) vs Main-Quest dialog (left-aligned prose).</summary>
+    public Alignment DialogAlignment => snap.Modal == ActivePlayModal.MainQuestPrompt
+        ? Alignment.Left | Alignment.Top
+        : Alignment.Center;
     /// <summary>Gets the live typed dungeon riddle answer with caret.</summary>
     public string RiddleAnswer => snap.RiddleAnswer;
     /// <summary>Gets the primary dialog button text.</summary>
@@ -48,8 +58,8 @@ public class ModernPlayModalsData(
     /// <summary>Gets the display label for visible picker row <paramref name="slot"/>.</summary>
     public string GetRowLabel(int slot) => (uint)slot < (uint)rowLabels.Length ? rowLabels[slot] ?? string.Empty : string.Empty;
 
-    /// <summary>Refreshes active gameplay modal data and processes Modern KBM/Controller controls.</summary>
-    public void Update(LevelPlayState play)
+    /// <summary>Refreshes active gameplay modal data and optionally processes Modern KBM/Controller controls.</summary>
+    public void Update(LevelPlayState play, bool pollInput = true)
     {
         snap.Play = play;
         snap.Modal = play.CurrentModal;
@@ -66,7 +76,8 @@ public class ModernPlayModalsData(
             PopulatePicker(play);
         else PopulateDialog(play);
 
-        PollControls(play);
+        if (pollInput)
+            PollControls(play);
     }
 
     /// <summary>Activates visible picker slot <paramref name="slot"/>.</summary>
@@ -209,14 +220,16 @@ public class ModernPlayModalsData(
         switch (snap.Modal)
         {
             case ActivePlayModal.MessageBox:
-                snap.Title = "NOTICE";
-                snap.BodyText = CleanDialog(play.ActiveMessageBoxText);
-                snap.PrimaryBtn = snap.IsGamepadActive ? "CONTINUE (A)" : "CONTINUE [Enter]";
+                snap.Title = string.Empty;
+                snap.BodyText = ArenaRetroTextHelper.ReflowDosText(play.ActiveMessageBoxText, preserveLineBreaks: false);
+                snap.PrimaryBtn = snap.IsGamepadActive ? "OK (A)" : "OK [Enter]";
                 break;
             case ActivePlayModal.RiddlePrompt:
                 snap.Title = "DUNGEON RIDDLE";
                 var riddle = play.Runtime.Modal.ModalCursor.ActiveRiddle;
-                snap.BodyText = riddle.HasValue ? CleanDialog(riddle.Value.QuestionText) : string.Empty;
+                snap.BodyText = riddle.HasValue
+                    ? ArenaRetroTextHelper.ReflowDosText(riddle.Value.QuestionText, preserveLineBreaks: true)
+                    : string.Empty;
                 snap.RiddleAnswer = $"{play.Runtime.ModalBuffers.RiddleEdit.Text}_";
                 snap.PrimaryBtn = "ANSWER [Enter]";
                 snap.SecondaryBtn = "CANCEL [Esc]";
@@ -225,13 +238,13 @@ public class ModernPlayModalsData(
                 snap.Title = "ROYAL AUDIENCE";
                 var questPrompt = play.Runtime.Modal.StoryState.ActiveMainQuestPromptText
                     ?? "Will you accept this quest?";
-                snap.BodyText = CleanDialog(questPrompt);
+                snap.BodyText = ArenaRetroTextHelper.ReflowDosText(questPrompt, preserveLineBreaks: false);
                 snap.PrimaryBtn = "YES, ACCEPT";
                 snap.SecondaryBtn = "DECLINE";
                 break;
             case ActivePlayModal.DeathScreen:
-                snap.Title = "YOU HAVE PERISHED";
-                snap.BodyText = "Your quest to recover the Staff of Chaos has ended in defeat.";
+                snap.Title = "YOU HAVE DIED";
+                snap.BodyText = "You have died.";
                 snap.PrimaryBtn = "CONTINUE [Enter]";
                 break;
             default:
@@ -240,6 +253,9 @@ public class ModernPlayModalsData(
                 snap.PrimaryBtn = "CLOSE [Esc]";
                 break;
         }
+
+        snap.NoticeCardWidth = ArenaRetroTextHelper.ResolveNoticeWidth(snap.BodyText);
+        snap.NoticeAlignment = ArenaRetroTextHelper.ResolveNoticeAlignment(snap.BodyText);
     }
 
     private void PollControls(LevelPlayState play)
@@ -292,34 +308,6 @@ public class ModernPlayModalsData(
             ResolveDialog(false);
     }
 
-    private static string CleanDialog(string? raw)
-    {
-        if (string.IsNullOrEmpty(raw))
-            return string.Empty;
-
-        var sb = new StringBuilder(raw.Length);
-
-        for (var i = 0; i < raw.Length; i++)
-        {
-            var ch = raw[i];
-
-            if (ch == '\t')
-            {
-                if (i + 1 < raw.Length)
-                    i++;
-
-                continue;
-            }
-
-            if (ch == '\x0C')
-                continue;
-
-            sb.Append(ch == '\r' ? '\n' : ch);
-        }
-
-        return sb.ToString().Trim();
-    }
-
     private struct ModalSnap
     {
         public LevelPlayState? Play;
@@ -330,6 +318,8 @@ public class ModernPlayModalsData(
         public string RiddleAnswer;
         public string PrimaryBtn;
         public string SecondaryBtn;
+        public float NoticeCardWidth;
+        public Alignment NoticeAlignment;
         public int VisibleRowCount;
         public int SelectedSlot;
         public int ScrollOffset;

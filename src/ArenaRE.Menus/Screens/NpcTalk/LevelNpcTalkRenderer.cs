@@ -53,7 +53,13 @@ public class LevelNpcTalkRenderer(
 
         if (useModern && host.Overlay.IsModernUiOwningScreen)
         {
-            modernRenderer!.RenderModernUiScene(host.Screen.PaletteRgba8, renderer3D.DetailRings, 1f, false, false, false);
+            modernRenderer!.RenderModernUiScene(
+                host.Screen.PaletteRgba8,
+                renderer3D.DetailRings,
+                0f,
+                blankViewport: false,
+                drawLiveOverlays: true,
+                drawWeapon: modernRenderer.IsWeaponDrawn);
             return;
         }
 
@@ -78,6 +84,14 @@ public class LevelNpcTalkRenderer(
     /// <summary>Dissolves the current dialogue UI out to the frozen 3D backdrop, then invokes <paramref name="onComplete"/>.</summary>
     public void StartDissolveOutToBackdrop(Action onComplete, bool keepCursor)
     {
+        if (host.IsModernUiActive)
+        {
+            host.Dissolve.Cancel();
+            runtime.PendingAfterDissolve = null;
+            onComplete();
+            return;
+        }
+
         RenderCurrentModeToFramebuffer(keepCursor);
         host.Screen.Pixels.CopyTo(buffers.DissolveFrom);
         buffers.Backdrop.AsSpan().CopyTo(buffers.DissolveTo);
@@ -89,6 +103,16 @@ public class LevelNpcTalkRenderer(
     /// <summary>Dissolves a centered marble text reply box onto screen from the backdrop or current menu screen.</summary>
     public void ShowTextReply(string text, bool closeAfterReply, bool dissolveFromCurrentScreen)
     {
+        if (host.IsModernUiActive)
+        {
+            runtime.Menu.DialogueText = text;
+            runtime.Menu.CloseAfterReply = closeAfterReply;
+            runtime.Menu.Mode = NpcTalkMenuMode.TextReply;
+            runtime.PendingAfterDissolve = null;
+            host.Dissolve.Cancel();
+            return;
+        }
+
         if (dissolveFromCurrentScreen)
         {
             RenderCurrentModeToFramebuffer(true);

@@ -7,8 +7,8 @@ namespace ArenaRE;
 [App]
 public class ModernSaveLoadView(ArenaRetroStyle style, ModernSaveLoadData data)
 {
-    /// <summary>Refreshes save slot summaries and polls Modern controls.</summary>
-    public void Update(LoadSaveState loadSave) => data.Update(loadSave);
+    /// <summary>Refreshes save slot summaries and optionally polls Modern controls.</summary>
+    public void Update(LoadSaveState loadSave, bool pollInput = true) => data.Update(loadSave, pollInput);
 
     /// <summary>Clears cached save/load references on exit.</summary>
     public void Reset() => data.Reset();
@@ -263,12 +263,12 @@ public class ModernSaveLoadView(ArenaRetroStyle style, ModernSaveLoadData data)
                 .IsFloatingV(true)
                 .AlignmentV(Alignment.Center)
                 .SizeRelativeV(Vec2.Zero)
-                .SizeV((500f, 220f))
-                .PaddingV((24f, 20f, 24f, 18f))
+                .SizeV((520f, 236f))
+                .PaddingV((28f, 24f, 28f, 22f))
                 .InnerLayoutV(InnerLayout.VerticalList)
                 .InnerSizingV(InnerSizing.VerticalWeight)
                 .InnerSpacingV(14f);
-            style.MarbleSlab(box);
+            style.OrnateMarbleWindow(box, tealVariant: false);
             {
                 Node(box)
                     .SizeRelativeV((1f, 0f))

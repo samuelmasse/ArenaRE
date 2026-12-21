@@ -4,6 +4,13 @@ namespace ArenaRE;
 [Level]
 public class LevelShopSpellmakerFormRenderer(AppMenuHost menuHost, LevelShopModalRenderer modals)
 {
+    private const int CostRestoreWidth = 26;
+    private const int CostRestoreHeight = 12;
+
+    private string? lastCostFormName;
+    private int lastCostSlotIndex = -1;
+    private string? widestPreviousCostText;
+
     /// <summary>Renders an active Spellmaker parameter form centered on screen and writes its control hitboxes.</summary>
     public void DrawEffectForm(
         WorldSpellmaker engine,
@@ -14,6 +21,15 @@ public class LevelShopSpellmakerFormRenderer(AppMenuHost menuHost, LevelShopModa
         var framebuffer = menuHost.Screen;
         var ui = menuHost.Ui;
         var form = formView.Form;
+
+        if (!string.Equals(lastCostFormName, form.FormPictureName, StringComparison.Ordinal)
+            || lastCostSlotIndex != formView.SlotIndex)
+        {
+            lastCostFormName = form.FormPictureName;
+            lastCostSlotIndex = formView.SlotIndex;
+            widestPreviousCostText = null;
+        }
+
         var img = !string.IsNullOrWhiteSpace(form.FormPictureName)
             ? menuHost.Assets.TryGetImage(form.FormPictureName)
             : null;
@@ -38,10 +54,72 @@ public class LevelShopSpellmakerFormRenderer(AppMenuHost menuHost, LevelShopModa
         {
             var costX = formView.CostRelativePos.X > 0 ? fx + formView.CostRelativePos.X : fx + imgW - 44;
             var costY = formView.CostRelativePos.Y > 0 ? fy + formView.CostRelativePos.Y : fy + imgH - 22;
-            framebuffer.DrawText(font, formView.DisplayedSlotCost.ToString(), new(costX, costY), 0xFF);
+            var costText = formView.DisplayedSlotCost.ToString();
+            DrawCostWithClassicRestoreStrip(framebuffer, img, font, fx, fy, costX, costY, costText);
         }
 
         DrawDoneButton(in formView, cursorPos, fx, fy, imgW, imgH, ref hits);
+    }
+
+    private void DrawCostWithClassicRestoreStrip(
+        ClassicFramebuffer framebuffer,
+        ImgGraphic? formImg,
+        ArenaFont font,
+        int fx,
+        int fy,
+        int costX,
+        int costY,
+        string costText)
+    {
+        if (!menuHost.IsModernUiActive && formImg != null && widestPreviousCostText != null)
+        {
+            var prevW = font.MeasureText(widestPreviousCostText);
+            var curW = font.MeasureText(costText);
+
+            if (prevW > curW)
+            {
+                framebuffer.DrawText(font, widestPreviousCostText, new(costX, costY), 0xFF);
+                RestoreFormRect(framebuffer, formImg, fx, fy, costX - fx - 2, costY - fy);
+            }
+        }
+
+        framebuffer.DrawText(font, costText, new(costX, costY), 0xFF);
+
+        if (widestPreviousCostText == null || font.MeasureText(costText) >= font.MeasureText(widestPreviousCostText))
+            widestPreviousCostText = costText;
+    }
+
+    private static void RestoreFormRect(
+        ClassicFramebuffer framebuffer,
+        ImgGraphic formImg,
+        int fx,
+        int fy,
+        int relX,
+        int relY)
+    {
+        var stride = formImg.Size.X;
+        var srcPixels = formImg.Pixels;
+        var dstPixels = framebuffer.Pixels;
+
+        for (var row = 0; row < CostRestoreHeight; row++)
+        {
+            var sy = relY + row;
+            var dy = fy + sy;
+
+            if ((uint)sy >= (uint)formImg.Size.Y || (uint)dy >= ClassicFramebuffer.Height)
+                continue;
+
+            for (var col = 0; col < CostRestoreWidth; col++)
+            {
+                var sx = relX + col;
+                var dx = fx + sx;
+
+                if ((uint)sx >= (uint)stride || (uint)dx >= ClassicFramebuffer.Width)
+                    continue;
+
+                dstPixels[dy * ClassicFramebuffer.Width + dx] = srcPixels[sy * stride + sx];
+            }
+        }
     }
 
     private static Box2i[] DrawControls(

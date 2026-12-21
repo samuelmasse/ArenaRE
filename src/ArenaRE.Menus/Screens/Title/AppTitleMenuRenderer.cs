@@ -50,6 +50,13 @@ public class AppTitleMenuRenderer(AppMenuHost host)
     {
         var screen = host.Screen;
 
+        if (host.Overlay.IsModernUiOwningScreen)
+        {
+            screen.Clear(0);
+            host.Presenter.Present(screen, fade);
+            return;
+        }
+
         if (host.Dissolve.IsActive)
         {
             host.Dissolve.ApplyTo(screen);
@@ -61,8 +68,7 @@ public class AppTitleMenuRenderer(AppMenuHost host)
             return;
         }
 
-        var modernOwns = host.Overlay.IsModernUiOwningScreen;
-        RenderMenuPixels(state, !modernOwns && state.ShowLowDiskWarning, !modernOwns && (!fade.IsFading || fade.IsFadingOut));
+        RenderMenuPixels(state, state.ShowLowDiskWarning, !fade.IsFading || fade.IsFadingOut);
         host.Presenter.Present(screen, fade);
     }
 

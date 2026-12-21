@@ -25,6 +25,9 @@ public class LevelPlayTickActionCoordinator(
     public bool HandlePhysicsPhaseViewportClick(Vec2i clickPos, bool fromKeyboardSpace) =>
         viewportClick.HandlePhysicsPhaseViewportClick(clickPos, fromKeyboardSpace);
 
+    /// <summary>Returns whether a deferred click position hits a rendered sprite, actor, or static flat.</summary>
+    public bool HasDeferredSpriteHit(Vec2i clickPos) => viewportClick.HasDeferredSpriteHit(clickPos);
+
     /// <summary>Processes a deferred actor, corpse, key, or flat click.</summary>
     public bool HandleDeferredActorOrObjectClick(Vec2i clickPos) =>
         viewportClick.HandleDeferredActorOrObjectClick(clickPos);

@@ -1,10 +1,11 @@
 namespace ArenaRE;
 
-/// <summary>Groups the Modern UI Title Menu and Character Creation wizard views for <see cref="AppModernUiHost"/>.</summary>
+/// <summary>Groups the Modern UI Title Menu, Character Creation wizard, and Cutscene subtitle views.</summary>
 [App]
 public class ModernStartupScreenViews(
     ModernTitleView title,
     ModernCharGenView charGen,
+    ModernCutsceneView cutscene,
     AppModernControls modernControls)
 {
     /// <summary>Gets the retro-2D Modern Title Menu view.</summary>
@@ -12,6 +13,9 @@ public class ModernStartupScreenViews(
 
     /// <summary>Gets the retro-2D Modern Character Creation wizard view.</summary>
     public ModernCharGenView CharGen => charGen;
+
+    /// <summary>Gets the crisp serif Modern Cutscene / Vision subtitle view.</summary>
+    public ModernCutsceneView Cutscene => cutscene;
 
     /// <summary>Polls Modern confirm/cancel inputs to advance or skip classic cutscenes cleanly on KBM and gamepad.</summary>
     public void PollCutsceneInput(State current)

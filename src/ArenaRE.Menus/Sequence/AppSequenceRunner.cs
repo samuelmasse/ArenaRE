@@ -18,6 +18,9 @@ public class AppSequenceRunner(
     /// <summary>Gets whether the active sequence (including any exit fade) has completed.</summary>
     public bool IsCompleted => state.IsCompleted;
 
+    /// <summary>Returns and clears accumulated PIT ticks waited across played FLIC movie frames.</summary>
+    public uint ConsumeElapsedFlcPitTicks() => player.ConsumeElapsedFlcPitTicks();
+
     /// <summary>Starts playing <paramref name="steps"/> with background <paramref name="songName"/>.</summary>
     /// <param name="steps">Ordered sequence steps to execute.</param>
     /// <param name="songName">Background XMI track name.</param>
@@ -30,7 +33,7 @@ public class AppSequenceRunner(
         state = new()
         {
             AwaitingMouseRelease = host.Mouse.IsMainDown(),
-            FrameDelayInterval = options.InitialFrameDelay > 0
+            FrameDelayInterval = !host.IsModernUiActive && options.InitialFrameDelay > 0
                 ? options.InitialFrameDelay * WorldClock.SecondsPerPitTick
                 : 0.0,
             StopMusicOnExit = stopMusicOnExit,
@@ -47,7 +50,7 @@ public class AppSequenceRunner(
         if (exitFade.IsFadingOut || state.IsCompleted)
             return;
 
-        player.SkipCurrentStep();
+        player.SkipCurrentStep(host.IsModernUiActive);
 
         if (player.IsFinished)
             Complete();
@@ -58,6 +61,12 @@ public class AppSequenceRunner(
     {
         if (exitFade.IsFadingOut || state.IsCompleted)
             return;
+
+        if (host.IsModernUiActive)
+        {
+            Complete();
+            return;
+        }
 
         if (state.StopMusicOnExit)
             audio.StopMusic();
@@ -78,6 +87,12 @@ public class AppSequenceRunner(
 
         if (!host.IsOverlayCapturingInput && host.Controls.MenuCancel.WasPressed)
         {
+            if (host.IsModernUiActive)
+            {
+                Complete();
+                return;
+            }
+
             if (state.StopMusicOnExit)
                 audio.StopMusic();
 
@@ -94,7 +109,7 @@ public class AppSequenceRunner(
             if (mouseClicked)
                 state.AwaitingMouseRelease = true;
 
-            player.SkipCurrentStep();
+            player.SkipCurrentStep(host.IsModernUiActive);
         }
         else AdvancePlayback(delta);
 

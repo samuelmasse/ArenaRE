@@ -83,7 +83,7 @@ public class WorldCharCreationStatsController(
             if (clicked)
                 runtime.Flow.AwaitingMouseRelease = true;
 
-            wizardLifecycle.CommitCharacter();
+            wizardLifecycle.CommitCharacter(host.IsModernUiActive);
         }
     }
 
@@ -324,7 +324,7 @@ public class WorldCharCreationStatsController(
             if (clicked)
                 runtime.Flow.AwaitingMouseRelease = true;
 
-            wizardLifecycle.CommitCharacter();
+            wizardLifecycle.CommitCharacter(host.IsModernUiActive);
         }
     }
 }

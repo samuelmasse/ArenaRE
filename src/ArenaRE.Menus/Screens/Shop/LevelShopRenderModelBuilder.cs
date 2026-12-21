@@ -42,7 +42,8 @@ public class LevelShopRenderModelBuilder(
             yesNoView,
             previewView,
             smView,
-            nav.ActiveOverlay == ShopOverlayKind.MessageBox ? box.Text : null);
+            nav.ActiveOverlay is ShopOverlayKind.MessageBox or ShopOverlayKind.StripMessage ? box.Text : null,
+            runtime.Flags.LingeringHaggleButtonsImg);
         return new(chrome, nav.ActiveOverlay, payloads, nav.CursorPos);
     }
 
@@ -98,7 +99,17 @@ public class LevelShopRenderModelBuilder(
             return null;
 
         ref readonly var yn = ref runtime.Submodals.YesNo;
-        return new(yn.Title, yn.Body, yn.YesLabel, yn.NoLabel, yn.ThirdLabel);
+        var isMenuScrnStrip = yn.Purpose == ShopYesNoPurpose.ConfirmTempleHeal;
+        var isStackedQuestPrompt = yn.Purpose is ShopYesNoPurpose.AcceptTavernErrand or ShopYesNoPurpose.AcceptPalaceQuest;
+        return new(
+            yn.Title,
+            yn.Body,
+            yn.YesLabel,
+            yn.NoLabel,
+            yn.ThirdLabel,
+            isMenuScrnStrip,
+            isStackedQuestPrompt,
+            nav.StackedMenuOpenCursor);
     }
 
     private ShopSpellmakerView? BuildSpellmakerView(in ShopNavigationState nav)
@@ -110,7 +121,10 @@ public class LevelShopRenderModelBuilder(
         var lists = runtime.Submodals.SpellmakerLists;
         var picker = new ShopSpellmakerPickerView(
             sm.SubOverlay == SpellmakerSubOverlayKind.EffectsActionMenu
-                ? LevelShopMenuListBuilder.BuildSpellmakerEffectsMenuOptions(spellmaker)
+                ? content.Catalog.Tables.Domains.WorldDomain.Spellmaker.Strings.EffectsMenu.Title
+                : null,
+            sm.SubOverlay == SpellmakerSubOverlayKind.EffectsActionMenu
+                ? LevelShopMenuListBuilder.BuildSpellmakerEffectsMenuOptions(content, spellmaker)
                 : null,
             sm.SubOverlay == SpellmakerSubOverlayKind.PickerList ? GetSpellmakerPickerTitle(sm.PickerPurpose) : null,
             sm.SubOverlay == SpellmakerSubOverlayKind.PickerList ? lists.PickerLabels : null,

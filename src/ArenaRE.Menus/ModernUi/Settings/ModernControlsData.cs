@@ -59,7 +59,7 @@ public class ModernControlsData(
     public string GetRowBinding(int slot) => (uint)slot < (uint)rowBindings.Length ? rowBindings[slot] ?? string.Empty : string.Empty;
 
     /// <summary>Initializes active device sub-tab on first open and updates capture/list/controls each frame.</summary>
-    public void Update()
+    public void Update(bool pollInput = true)
     {
         snap.IsGamepadActive = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
 
@@ -76,7 +76,7 @@ public class ModernControlsData(
         RebuildFilteredList();
         RefreshCaptureAndConflictText();
 
-        if (controlsMenu.IsCapturing)
+        if (!pollInput || controlsMenu.IsCapturing)
             return;
 
         PollNavigation();

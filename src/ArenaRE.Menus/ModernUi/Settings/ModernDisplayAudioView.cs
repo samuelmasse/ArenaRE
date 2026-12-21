@@ -16,12 +16,12 @@ public class ModernDisplayAudioView(
 
     private bool isGamepad;
 
-    /// <summary>Polls close controls and updates active input device hint.</summary>
-    public void Update()
+    /// <summary>Updates active input device hint and optionally polls close controls.</summary>
+    public void Update(bool pollInput = true)
     {
         isGamepad = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
 
-        if (modernControls.MenuCancel.WasPressed)
+        if (pollInput && modernControls.MenuCancel.WasPressed)
             overlays.Close();
     }
 

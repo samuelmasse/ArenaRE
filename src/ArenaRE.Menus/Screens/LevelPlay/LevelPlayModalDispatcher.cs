@@ -133,9 +133,13 @@ public class LevelPlayModalDispatcher(
             true,
             render.Input.ActiveCursorRegion,
             HudRenderOptions.OverlaysOnly);
+        if (renderHelper.MenuHost.RenderSettings.IsModern && !renderHelper.MenuHost.IsModernUiActive)
+            runtime.Buffers.WorldHudNoCursorPixels.AsSpan().CopyTo(runtime.Buffers.ModalBackdropPixels);
+
         framebuffer.Pixels.CopyTo(runtime.Buffers.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
         runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
+        runtime.Core.ModernHold.HoldModalOverlayUntilNextTick = true;
         runtime.Core.Selection.Modal = ActivePlayModal.None;
         render.Input.ResetTransientState();
     }

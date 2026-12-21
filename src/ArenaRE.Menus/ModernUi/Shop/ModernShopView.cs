@@ -1,15 +1,15 @@
 namespace ArenaRE;
 
 /// <summary>
-/// Retro-2D Modern Shop, Tavern, Mages Guild, Temple, and Palace UI framed over the live 100%-height 3D interior:
-/// hammered-gold blackletter signboard, gold purse readout, dark-indigo marble service/stock slab,
-/// interactive haggle stepper (-/+ &amp; LT/RT), Guild Spell Preview, and confirmation modals.
+/// Ornate retro-2D Modern Shop, Tavern, Mages Guild, Temple, and Palace UI framed with authentic 1994
+/// Celtic gold filigree over the live 3D interior: hammered-gold signboard, compact service menu,
+/// clean multi-column stock catalog (NAME | SPECS | WEIGHT | PRICE), haggle, and spell preview.
 /// </summary>
 [App]
 public class ModernShopView(ArenaRetroStyle style, ModernShopData data, ModernShopModalOverlayView modalOverlay)
 {
-    /// <summary>Refreshes shop state and processes Modern KBM/Controller controls.</summary>
-    public void Update(ShopServiceState shop) => data.Update(shop);
+    /// <summary>Refreshes shop state and optionally processes Modern KBM/Controller controls.</summary>
+    public void Update(ShopServiceState shop, bool pollInput = true) => data.Update(shop, pollInput);
 
     /// <summary>Clears cached shop references on exit.</summary>
     public void Reset() => data.Reset();
@@ -19,25 +19,14 @@ public class ModernShopView(ArenaRetroStyle style, ModernShopData data, ModernSh
     {
         Node(parent, out var root)
             .SizeRelativeV((1f, 1f))
-            .PaddingV((28f, 18f, 28f, 18f))
-            .InnerLayoutV(InnerLayout.VerticalList)
-            .InnerSizingV(InnerSizing.VerticalWeight)
-            .InnerSpacingV(14f);
+            .InnerSizingV(InnerSizing.None);
         {
             BuildTopSignboardRow(root);
-
-            Node(root, out var mid)
-                .SizeRelativeV((1f, 0f))
-                .SizeWeightV(1f)
-                .InnerLayoutV(InnerLayout.HorizontalList)
-                .InnerSizingV(InnerSizing.HorizontalWeight)
-                .InnerSpacingV(20f);
-            {
-                BuildLeftMenuOrStockSlab(mid);
-                BuildRightMerchantSlab(mid);
-            }
-
-            BuildFooterBar(root);
+            BuildServiceMenuLayout(root);
+            BuildStockCatalogWindow(root);
+            modalOverlay.BuildHaggleWindow(root);
+            modalOverlay.BuildSpellPreviewScroll(root);
+            modalOverlay.BuildFooterBar(root);
             modalOverlay.Build(root);
         }
 
@@ -47,17 +36,19 @@ public class ModernShopView(ArenaRetroStyle style, ModernShopData data, ModernSh
     private void BuildTopSignboardRow(EntMut root)
     {
         Node(root, out var top)
-            .SizeWeightTypeV(SizeWeightType.Self)
-            .SizeRelativeV((1f, 0f))
-            .SizeV((0f, 64f))
+            .IsFloatingV(true)
+            .AlignmentV(Alignment.Top | Alignment.Horizontal)
+            .OffsetV((0f, 14f))
+            .SizeRelativeV((0.94f, 0f))
+            .SizeV((0f, 60f))
             .InnerLayoutV(InnerLayout.HorizontalList)
             .InnerSizingV(InnerSizing.HorizontalWeight)
             .InnerSpacingV(14f);
         {
-            Node(top, out var spacer)
+            Node(top)
                 .SizeWeightTypeV(SizeWeightType.Self)
                 .SizeRelativeV(Vec2.Zero)
-                .SizeV((164f, 64f));
+                .SizeV((164f, 60f));
 
             Node(top, out var board)
                 .SizeRelativeV((0f, 1f))
@@ -68,7 +59,7 @@ public class ModernShopView(ArenaRetroStyle style, ModernShopData data, ModernSh
             Node(top, out var purse)
                 .SizeWeightTypeV(SizeWeightType.Self)
                 .SizeRelativeV(Vec2.Zero)
-                .SizeV((164f, 52f))
+                .SizeV((164f, 48f))
                 .AlignmentV(Alignment.Vertical)
                 .PaddingV((12f, 6f, 12f, 6f));
             style.GranitePanel(purse, addRivets: true);
@@ -86,235 +77,266 @@ public class ModernShopView(ArenaRetroStyle style, ModernShopData data, ModernSh
         }
     }
 
-    private void BuildLeftMenuOrStockSlab(EntMut mid)
+    private void BuildServiceMenuLayout(EntMut root)
     {
-        Node(mid, out var left)
-            .SizeWeightTypeV(SizeWeightType.Self)
-            .SizeRelativeV((0.46f, 1f))
-            .PaddingV((18f, 16f, 18f, 16f))
+        Node(root, out var layer)
+            .IsFloatingV(true)
+            .IsDisabledF(() => data.Overlay != ShopOverlayKind.None)
+            .SizeRelativeV((1f, 1f))
+            .InnerSizingV(InnerSizing.None);
+        {
+            Node(layer, out var menu)
+                .IsFloatingV(true)
+                .AlignmentV(Alignment.Left | Alignment.Bottom)
+                .OffsetV((28f, -64f))
+                .SizeRelativeV(Vec2.Zero)
+                .SizeV((400f, 0f))
+                .SizeInnerSumRelativeV((0f, 1f))
+                .PaddingV((24f, 20f, 24f, 20f))
+                .InnerLayoutV(InnerLayout.VerticalList)
+                .InnerSpacingV(7f);
+            style.OrnateMarbleWindow(menu, tealVariant: false);
+            {
+                Node(menu)
+                    .SizeRelativeV((1f, 0f))
+                    .SizeV((0f, 26f))
+                    .FontV(style.Fonts.Heading)
+                    .FontSizeV(18)
+                    .TextAlignmentV(Alignment.Center)
+                    .TextColorV(ArenaRetroPalette.BrightGold)
+                    .TextShadowOffsetV((2f, 2f))
+                    .TextShadowColorV(ArenaRetroPalette.Black)
+                    .TextF(() => data.LeftHeading);
+
+                Node(menu)
+                    .SizeRelativeV((1f, 0f))
+                    .SizeV((0f, 2f))
+                    .ColorV(ArenaRetroPalette.FiligreeGoldRule);
+
+                for (var i = 0; i < ModernShopData.MaxVisibleRows; i++)
+                {
+                    var slot = i;
+                    Node(menu, out var row)
+                        .IsDisabledF(() => slot >= data.VisibleRowCount)
+                        .SizeRelativeV((1f, 0f))
+                        .SizeV((0f, 38f))
+                        .TextPaddingV((14f, 0f, 14f, 0f))
+                        .TextF(() => data.GetRow(slot).Name)
+                        .OnClickF(() => data.ActivateRow(slot));
+                    style.MarbleRow(row, slot, () => data.SelectedSlot == slot);
+                }
+            }
+
+            Node(layer, out var quote)
+                .IsFloatingV(true)
+                .IsDisabledF(() => data.DialogueText.Length == 0)
+                .AlignmentV(Alignment.Right | Alignment.Bottom)
+                .OffsetV((-28f, -64f))
+                .SizeRelativeV((0.48f, 0f))
+                .SizeV((0f, 152f))
+                .PaddingV((24f, 18f, 24f, 18f));
+            style.OrnateMarbleWindow(quote, tealVariant: false);
+            {
+                Node(quote)
+                    .SizeRelativeV((1f, 1f))
+                    .TextWrapV(true)
+                    .FontV(style.Fonts.Body)
+                    .FontSizeV(19)
+                    .TextAlignmentV(Alignment.Left | Alignment.Top)
+                    .TextColorV(ArenaRetroPalette.ClassicYellow)
+                    .TextShadowOffsetV((2f, 2f))
+                    .TextShadowColorV(ArenaRetroPalette.Black)
+                    .TextF(() => data.DialogueText);
+            }
+        }
+    }
+
+    private void BuildStockCatalogWindow(EntMut root)
+    {
+        Node(root, out var card)
+            .IsFloatingV(true)
+            .IsDisabledF(() => data.Overlay != ShopOverlayKind.List)
+            .AlignmentV(Alignment.Center)
+            .OffsetV((0f, 10f))
+            .SizeRelativeV((0.86f, 0f))
+            .SizeV((0f, 558f))
+            .PaddingV((26f, 22f, 26f, 20f))
             .InnerLayoutV(InnerLayout.VerticalList)
             .InnerSizingV(InnerSizing.VerticalWeight)
-            .InnerSpacingV(10f);
-        style.MarbleSlab(left);
+            .InnerSpacingV(8f);
+        style.OrnateMarbleWindow(card, tealVariant: false);
         {
-            Node(left)
-                .SizeWeightTypeV(SizeWeightType.Self)
+            BuildCatalogHeader(card);
+            BuildCatalogColumnHeaders(card);
+
+            Node(card, out var list)
                 .SizeRelativeV((1f, 0f))
-                .SizeV((0f, 28f))
+                .SizeWeightV(1f)
+                .InnerLayoutV(InnerLayout.VerticalList)
+                .InnerSpacingV(5f);
+            {
+                for (var i = 0; i < ModernShopData.MaxVisibleRows; i++)
+                    BuildCatalogRow(list, i);
+            }
+
+            BuildCatalogBottomBar(card);
+        }
+    }
+
+    private void BuildCatalogHeader(EntMut card)
+    {
+        Node(card, out var row)
+            .SizeWeightTypeV(SizeWeightType.Self)
+            .SizeRelativeV((1f, 0f))
+            .SizeV((0f, 28f))
+            .InnerLayoutV(InnerLayout.HorizontalList)
+            .InnerSizingV(InnerSizing.HorizontalWeight);
+        {
+            Node(row)
+                .SizeRelativeV((0f, 1f))
+                .SizeWeightV(1f)
                 .FontV(style.Fonts.Heading)
-                .FontSizeV(19)
+                .FontSizeV(20)
                 .TextAlignmentV(Alignment.Left | Alignment.Vertical)
                 .TextColorV(ArenaRetroPalette.BrightGold)
                 .TextShadowOffsetV((2f, 2f))
                 .TextShadowColorV(ArenaRetroPalette.Black)
                 .TextF(() => data.LeftHeading);
 
-            Node(left, out var list)
-                .SizeRelativeV((1f, 0f))
-                .SizeWeightV(1f)
-                .InnerLayoutV(InnerLayout.VerticalList)
-                .InnerSpacingV(6f);
-            {
-                for (var i = 0; i < ModernShopData.MaxVisibleRows; i++)
-                {
-                    var slot = i;
-                    Node(list, out var row)
-                        .IsDisabledF(() => slot >= data.VisibleRowCount)
-                        .SizeRelativeV((1f, 0f))
-                        .SizeV((0f, 40f))
-                        .TextPaddingV((14f, 0f, 12f, 0f))
-                        .TextF(() => data.GetRowLabel(slot))
-                        .OnClickF(() => data.ActivateRow(slot));
-                    style.MarbleRow(row, slot, () => data.SelectedSlot == slot);
-                }
-            }
-
-            Node(left, out var backBtn)
+            Node(row)
                 .SizeWeightTypeV(SizeWeightType.Self)
-                .SizeRelativeV((1f, 0f))
-                .SizeV((0f, 42f))
-                .TextF(() => data.Overlay == ShopOverlayKind.None ? "LEAVE [Esc]" : "BACK [Esc]")
-                .OnClickF(data.BackOrLeave);
-            style.StoneButton(backBtn, 3, () => false, isDanger: false);
-        }
-    }
-
-    private void BuildRightMerchantSlab(EntMut mid)
-    {
-        Node(mid, out var right)
-            .SizeRelativeV((0f, 1f))
-            .SizeWeightV(1f)
-            .PaddingV((20f, 16f, 20f, 16f))
-            .InnerLayoutV(InnerLayout.VerticalList)
-            .InnerSizingV(InnerSizing.VerticalWeight)
-            .InnerSpacingV(12f);
-        style.MarbleSlab(right);
-        {
-            Node(right)
-                .SizeRelativeV((1f, 0f))
-                .SizeWeightV(1f)
-                .TextWrapV(true)
+                .SizeRelativeV(Vec2.Zero)
+                .SizeV((220f, 28f))
                 .FontV(style.Fonts.Body)
-                .FontSizeV(20)
-                .TextAlignmentV(Alignment.Left | Alignment.Top)
-                .TextColorV(ArenaRetroPalette.FocusText)
-                .TextShadowOffsetV((2f, 2f))
-                .TextShadowColorV(ArenaRetroPalette.Black)
-                .TextF(() => data.Overlay == ShopOverlayKind.SpellPreview ? data.SpellPreviewBody : data.DialogueText);
-
-            BuildHaggleControls(right);
-            BuildSpellPreviewControls(right);
+                .FontSizeV(16)
+                .TextAlignmentV(Alignment.Right | Alignment.Vertical)
+                .TextColorV(ArenaRetroPalette.MutedGold)
+                .TextF(() => data.ScrollLabel);
         }
     }
 
-    private void BuildHaggleControls(EntMut right)
+    private void BuildCatalogColumnHeaders(EntMut card)
     {
-        Node(right, out var box)
+        Node(card, out var hdr)
             .SizeWeightTypeV(SizeWeightType.Self)
-            .IsDisabledF(() => data.Overlay != ShopOverlayKind.Haggle)
             .SizeRelativeV((1f, 0f))
-            .SizeV((0f, 194f))
-            .PaddingV((16f, 14f, 16f, 14f))
-            .InnerLayoutV(InnerLayout.VerticalList)
-            .InnerSpacingV(10f);
-        style.GranitePanel(box, addRivets: true);
-        {
-            Node(box)
-                .SizeRelativeV((1f, 0f))
-                .SizeV((0f, 26f))
-                .FontV(style.Fonts.Heading)
-                .FontSizeV(18)
-                .TextAlignmentV(Alignment.Center)
-                .TextColorV(ArenaRetroPalette.BrightGold)
-                .TextF(() => $"{data.HaggleTitle}  -  ASKING: {data.HaggleAskText}");
-
-            Node(box, out var stepper)
-                .IsDisabledF(() => !data.HaggleCanCounter)
-                .SizeRelativeV((1f, 0f))
-                .SizeV((0f, 44f))
-                .InnerLayoutV(InnerLayout.HorizontalList)
-                .InnerSizingV(InnerSizing.HorizontalWeight)
-                .InnerSpacingV(10f);
-            {
-                AddStepBtn(stepper, "-", 0, () => data.StepOffer(-1));
-
-                Node(stepper, out var valBox)
-                    .SizeRelativeV((0f, 1f))
-                    .SizeWeightV(1f)
-                    .FontV(style.Fonts.Heading)
-                    .FontSizeV(22)
-                    .TextAlignmentV(Alignment.Center)
-                    .TextColorV(ArenaRetroPalette.ArenaGreen)
-                    .TextF(() => data.HaggleOfferText);
-                style.GoldFramedBox(valBox, () => false);
-
-                AddStepBtn(stepper, "+", 1, () => data.StepOffer(1));
-            }
-
-            Node(box, out var btns)
-                .SizeRelativeV((1f, 0f))
-                .SizeV((0f, 44f))
-                .InnerLayoutV(InnerLayout.HorizontalList)
-                .InnerSizingV(InnerSizing.HorizontalWeight)
-                .InnerSpacingV(10f);
-            {
-                Node(btns, out var offerBtn)
-                    .IsDisabledF(() => !data.HaggleCanCounter)
-                    .SizeRelativeV((0f, 1f))
-                    .SizeWeightV(1f)
-                    .TextV("OFFER [X]")
-                    .OnClickF(data.SubmitHaggleOffer);
-                style.StoneButton(offerBtn, 0, () => false, isDanger: false);
-
-                Node(btns, out var buyBtn)
-                    .SizeRelativeV((0f, 1f))
-                    .SizeWeightV(1f)
-                    .TextV("ACCEPT [Enter]")
-                    .OnClickF(data.AcceptHagglePrice);
-                style.StoneButton(buyBtn, 1, () => true, isDanger: false);
-
-                Node(btns, out var refBtn)
-                    .SizeRelativeV((0f, 1f))
-                    .SizeWeightV(1f)
-                    .TextV("REFUSE")
-                    .OnClickF(data.RefuseHaggle);
-                style.StoneButton(refBtn, 2, () => false, isDanger: true);
-            }
-        }
-    }
-
-    private void BuildSpellPreviewControls(EntMut right)
-    {
-        Node(right, out var row)
-            .SizeWeightTypeV(SizeWeightType.Self)
-            .IsDisabledF(() => data.Overlay != ShopOverlayKind.SpellPreview)
-            .SizeRelativeV((1f, 0f))
-            .SizeV((0f, 46f))
+            .SizeV((0f, 24f))
+            .PaddingV((14f, 0f, 14f, 0f))
             .InnerLayoutV(InnerLayout.HorizontalList)
             .InnerSizingV(InnerSizing.HorizontalWeight)
-            .InnerSpacingV(12f);
+            .InnerSpacingV(10f);
         {
-            Node(row, out var buy)
-                .SizeRelativeV((0f, 1f))
-                .SizeWeightV(1f)
-                .TextV("BUY SPELL [Enter]")
-                .OnClickF(() => data.ResolveSpellPreview(true));
-            style.StoneButton(buy, 0, () => true, isDanger: false);
-
-            Node(row, out var back)
-                .SizeRelativeV((0f, 1f))
-                .SizeWeightV(1f)
-                .TextV("BACK [Esc]")
-                .OnClickF(() => data.ResolveSpellPreview(false));
-            style.StoneButton(back, 1, () => false, isDanger: false);
+            AddColHeader(hdr, "ITEM", 0f, Alignment.Left | Alignment.Vertical, weight: true);
+            AddColHeader(hdr, () => data.Spec1Header, 110f, Alignment.Center);
+            AddColHeader(hdr, () => data.Spec2Header, 110f, Alignment.Center);
+            AddColHeader(hdr, () => data.PriceHeader, 130f, Alignment.Right | Alignment.Vertical);
         }
-    }
 
-    private void AddStepBtn(EntMut parent, string label, int stagger, Action onClick)
-    {
-        Node(parent, out var btn)
-            .SizeWeightTypeV(SizeWeightType.Self)
-            .SizeRelativeV(Vec2.Zero)
-            .SizeV((54f, 44f))
-            .TextV(label)
-            .OnClickF(onClick);
-        style.StoneButton(btn, stagger, () => false, isDanger: false);
-    }
-
-    private void BuildFooterBar(EntMut root)
-    {
-        Node(root, out var footer)
+        Node(card)
             .SizeWeightTypeV(SizeWeightType.Self)
             .SizeRelativeV((1f, 0f))
-            .SizeV((0f, 36f))
-            .PaddingV((14f, 5f, 14f, 5f))
-            .InnerLayoutV(InnerLayout.HorizontalList)
-            .InnerSpacingV(16f);
-        style.GranitePanel(footer, addRivets: false);
-        {
-            Node(footer, out var kbm)
-                .IsDisabledF(() => data.IsGamepadActive)
-                .SizeRelativeV((1f, 1f))
-                .InnerLayoutV(InnerLayout.HorizontalList)
-                .InnerSpacingV(16f);
-            {
-                style.AddKeycapPrompt(kbm, "Enter", "Select / Accept");
-                style.AddKeycapPrompt(kbm, "- / +", "Adjust Offer");
-                style.AddKeycapPrompt(kbm, "X", "Counter-Offer");
-                style.AddKeycapPrompt(kbm, "Esc", "Back / Leave");
-            }
+            .SizeV((0f, 2f))
+            .ColorV(ArenaRetroPalette.FiligreeGoldRule);
+    }
 
-            Node(footer, out var pad)
-                .IsDisabledF(() => !data.IsGamepadActive)
-                .SizeRelativeV((1f, 1f))
-                .InnerLayoutV(InnerLayout.HorizontalList)
-                .InnerSpacingV(16f);
-            {
-                style.AddGamepadPrompt(pad, "A", ArenaRetroPalette.PadAGreen, Vec4.One, "Select / Buy");
-                style.AddGamepadPrompt(pad, "LT/RT", ArenaRetroPalette.PadBumper, ArenaRetroPalette.FocusText, "Offer -/+");
-                style.AddGamepadPrompt(pad, "X", ArenaRetroPalette.PadXBlue, Vec4.One, "Offer");
-                style.AddGamepadPrompt(pad, "B", ArenaRetroPalette.PadBRed, Vec4.One, "Back / Leave");
-            }
+    private void BuildCatalogRow(EntMut list, int slot)
+    {
+        Node(list, out var row)
+            .IsDisabledF(() => slot >= data.VisibleRowCount)
+            .SizeRelativeV((1f, 0f))
+            .SizeV((0f, 36f))
+            .PaddingV((14f, 0f, 14f, 0f))
+            .InnerLayoutV(InnerLayout.HorizontalList)
+            .InnerSizingV(InnerSizing.HorizontalWeight)
+            .InnerSpacingV(10f)
+            .OnClickF(() => data.ActivateRow(slot));
+        style.MarbleRow(row, slot, () => data.SelectedSlot == slot);
+        {
+            Node(row)
+                .SizeRelativeV((0f, 1f))
+                .SizeWeightV(1f)
+                .FontV(style.Fonts.Body)
+                .FontSizeV(18)
+                .TextAlignmentV(Alignment.Left | Alignment.Vertical)
+                .TextColorF(() => data.SelectedSlot == slot ? ArenaRetroPalette.BrightGold : ArenaRetroPalette.FocusText)
+                .TextShadowOffsetV((2f, 2f))
+                .TextShadowColorV(ArenaRetroPalette.Black)
+                .TextF(() => data.GetRow(slot).Name);
+
+            AddRowCell(row, () => data.GetRow(slot).Spec1, 110f, Alignment.Center, ArenaRetroPalette.MutedGold);
+            AddRowCell(row, () => data.GetRow(slot).Spec2, 110f, Alignment.Center, ArenaRetroPalette.MutedGold);
+            AddRowCell(row, () => data.GetRow(slot).Price, 130f, Alignment.Right | Alignment.Vertical, ArenaRetroPalette.BrightGold);
         }
     }
+
+    private void BuildCatalogBottomBar(EntMut card)
+    {
+        Node(card, out var bar)
+            .SizeWeightTypeV(SizeWeightType.Self)
+            .SizeRelativeV((1f, 0f))
+            .SizeV((0f, 40f))
+            .InnerLayoutV(InnerLayout.HorizontalList)
+            .InnerSizingV(InnerSizing.HorizontalWeight)
+            .InnerSpacingV(10f);
+        {
+            Node(bar, out var back)
+                .SizeWeightTypeV(SizeWeightType.Self)
+                .SizeRelativeV(Vec2.Zero)
+                .SizeV((156f, 40f))
+                .TextV("BACK [Esc]")
+                .OnClickF(data.BackOrLeave);
+            style.StoneButton(back, 3, () => false, isDanger: false);
+            back.Mutate().FontSizeV(16);
+
+            Node(bar)
+                .SizeRelativeV((0f, 1f))
+                .SizeWeightV(1f);
+
+            AddScrollBtn(bar, "< PREV", 0, -4);
+            AddScrollBtn(bar, "NEXT >", 1, 4);
+        }
+    }
+
+    private void AddScrollBtn(EntMut bar, string label, int stagger, int delta)
+    {
+        Node(bar, out var btn)
+            .IsDisabledF(() => !data.CanScroll)
+            .SizeWeightTypeV(SizeWeightType.Self)
+            .SizeRelativeV(Vec2.Zero)
+            .SizeV((116f, 40f))
+            .TextV(label)
+            .OnClickF(() => data.ScrollRows(delta));
+        style.StoneButton(btn, stagger, () => false, isDanger: false);
+        btn.Mutate().FontSizeV(15);
+    }
+
+    private void AddColHeader(EntMut parent, string label, float width, Alignment align, bool weight = false) =>
+        AddColHeader(parent, () => label, width, align, weight);
+
+    private void AddColHeader(EntMut parent, Func<string> label, float width, Alignment align, bool weight = false)
+    {
+        var n = Node(parent)
+            .FontV(style.Fonts.Heading)
+            .FontSizeV(14)
+            .TextAlignmentV(align)
+            .TextColorV(ArenaRetroPalette.MutedGold)
+            .TextF(() => label());
+
+        if (weight)
+            n.SizeRelativeV((0f, 1f)).SizeWeightV(1f);
+        else n.SizeWeightTypeV(SizeWeightType.Self).SizeRelativeV(Vec2.Zero).SizeV((width, 24f));
+    }
+
+    private void AddRowCell(EntMut row, Func<string> text, float width, Alignment align, Vec4 color) =>
+        Node(row)
+            .SizeWeightTypeV(SizeWeightType.Self)
+            .SizeRelativeV(Vec2.Zero)
+            .SizeV((width, 38f))
+            .FontV(style.Fonts.Body)
+            .FontSizeV(17)
+            .TextAlignmentV(align)
+            .TextColorV(color)
+            .TextShadowOffsetV((2f, 2f))
+            .TextShadowColorV(ArenaRetroPalette.Black)
+            .TextF(() => text());
 }

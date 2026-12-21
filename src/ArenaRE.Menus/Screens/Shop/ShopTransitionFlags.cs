@@ -20,4 +20,10 @@ public struct ShopTransitionFlags
 
     /// <summary>Whether a pre-flip entry hold snapshot was provided via <see cref="AppScreenHandoffState"/>.</summary>
     public bool HasEntryHoldPixels;
+
+    /// <summary>Whether player vitals or active quest faces changed and require a HUD redraw upon exiting the shop.</summary>
+    public bool HudDirtyOnExit;
+
+    /// <summary>Whether deferred tavern shop-profile rolling still needs to execute after entry talk quests finish.</summary>
+    public bool PendingTavernProfileRoll;
 }

@@ -10,6 +10,10 @@ internal struct ModernShopSnap
     public string SignboardTitle;
     public string GoldText;
     public string LeftHeading;
+    public string Spec1Header;
+    public string Spec2Header;
+    public string PriceHeader;
+    public string ScrollLabel;
     public string DialogueText;
     public string HaggleTitle;
     public string HaggleAskText;
@@ -24,18 +28,24 @@ internal struct ModernShopSnap
     public uint HaggleAskPrice;
     public uint HaggleOffer;
     public uint LastHaggleAsk;
+    public int TotalRowCount;
     public int VisibleRowCount;
     public int SelectedSlot;
     public int ScrollOffset;
     public bool IsGamepadActive;
     public bool HaggleCanCounter;
     public bool HasModal;
+    public bool HasTableColumns;
 
     public static ModernShopSnap CreateEmpty() => new()
     {
         SignboardTitle = string.Empty,
         GoldText = "0 GP",
         LeftHeading = string.Empty,
+        Spec1Header = string.Empty,
+        Spec2Header = string.Empty,
+        PriceHeader = string.Empty,
+        ScrollLabel = string.Empty,
         DialogueText = string.Empty,
         HaggleTitle = string.Empty,
         HaggleAskText = string.Empty,

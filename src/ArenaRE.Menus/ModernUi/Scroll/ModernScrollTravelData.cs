@@ -51,8 +51,8 @@ public class ModernScrollTravelData(
     /// <summary>Gets the display label for row <paramref name="slot"/>.</summary>
     public string GetLabel(int slot) => (uint)slot < (uint)labels.Length ? labels[slot] ?? string.Empty : string.Empty;
 
-    /// <summary>Refreshes travel map data and handles Modern navigation/tab switches.</summary>
-    public void Update(TravelMapState travel, Action<ModernScrollTab> switchTab)
+    /// <summary>Refreshes travel map data and optionally handles Modern navigation/tab switches.</summary>
+    public void Update(TravelMapState travel, Action<ModernScrollTab> switchTab, bool pollInput = true)
     {
         state.Travel = travel;
         travel.ModernDrawPixels();
@@ -68,7 +68,7 @@ public class ModernScrollTravelData(
         BuildRows(rt);
         BuildModal(rt);
 
-        if (travel.IsDissolving || phase == TravelPhase.SearchInput)
+        if (!pollInput || travel.IsDissolving || phase == TravelPhase.SearchInput)
             return;
 
         if (state.HasModal)

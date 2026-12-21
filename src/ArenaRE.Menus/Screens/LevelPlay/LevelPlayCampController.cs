@@ -195,6 +195,7 @@ public class LevelPlayCampController(
 
     private void StartRealTimeFieldRest(int maxHours, bool isCountdown)
     {
+        var dirtyBefore = session.Player.Hud.HudPortraitDirtySerial;
         sim.Ai.ClearAllActorsForRest();
         sim.ClockAndRest.StartFieldRest(maxHours, isCountdown);
         renderHelper.RenderHub.HudRenderer.FreezePortraitRecovery = true;
@@ -213,17 +214,23 @@ public class LevelPlayCampController(
         var bufs = runtime.Buffers;
         bufs.WorldHudNoCursorPixels.AsSpan().CopyTo(framebuffer.Pixels);
 
-        if (session.Player.Vitals.Hp <= session.Player.Vitals.MaxHp / 10)
+        if (session.Player.Hud.HudPortraitDirtySerial != dirtyBefore
+            || session.Player.Vitals.Hp <= session.Player.Vitals.MaxHp / 10)
             renderHelper.RenderHub.HudRenderer.DrawHudPanelAndBars(framebuffer);
 
         ref readonly var mc = ref runtime.Modal.ModalCursor;
 
         if (mc.CampRestOpenCursorPos.Y < LevelClassicHudRenderer.HudTopY)
-            renderHelper.RenderHub.HudRenderer.DrawCursorOverlay(framebuffer, mc.CampRestOpenCursorPos, mc.CampRestOpenCursorRegion);
+            renderHelper.RenderHub.HudRenderer.DrawCursorOverlay(bufs.DrawPage, mc.CampRestOpenCursorPos, mc.CampRestOpenCursorRegion);
 
         var startBanner = sim.ClockAndRest.FormatActiveRestBanner(isCountdown, sim.ClockAndRest.ActiveRestHours);
         runtime.Modal.RestState.ActiveRestBannerText = startBanner;
-        renderHelper.RenderHub.HudRenderer.DrawRestBanner(framebuffer, startBanner);
+        renderHelper.RenderHub.HudRenderer.DrawRestBanner(bufs.DrawPage, startBanner);
+        var camTile = new Vec2i(sim.Motor.CameraPosition.X >> 7, sim.Motor.CameraPosition.Y >> 7);
+        renderHelper.RenderHub.HudRenderer.DrawEffectMessage(bufs.DrawPage, camTile);
+        sim.Motor.Messages.StepTimers(camTile);
+        LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
+        LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, renderHelper.ResolvePresentViewShake());
 
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
@@ -292,6 +299,20 @@ public class LevelPlayCampController(
 
     private void BeginTavernBedroomFade(int restedHours, bool isCountdown)
     {
+        ref var rest = ref runtime.Modal.RestState;
+        rest.PendingTavernRestHours = restedHours;
+        rest.PendingTavernRestIsCountdown = isCountdown;
+
+        if (renderHelper.MenuHost.IsModernUiActive)
+        {
+            sim.ClockAndRest.PlaceDreamSpawn();
+            session.Player.Hud.HudPortraitDirty = true;
+            runtime.Buffers.Fade.Reset();
+            rest.PendingTavernRestStepsRemaining = 1;
+            runtime.Core.Timing.FrameAccumulatorSeconds = LevelSimulation.SecondsPerGameFrame;
+            return;
+        }
+
         var framebuffer = renderHelper.MenuHost.Screen;
         var bufs = runtime.Buffers;
 
@@ -302,9 +323,6 @@ public class LevelPlayCampController(
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
         runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
 
-        ref var rest = ref runtime.Modal.RestState;
-        rest.PendingTavernRestHours = restedHours;
-        rest.PendingTavernRestIsCountdown = isCountdown;
         rest.PendingTavernRestStepsRemaining = 3;
 
         bufs.Fade.StartFadeOut(
@@ -333,6 +351,7 @@ public class LevelPlayCampController(
                 framebuffer.Clear(0);
                 session.Player.Hud.HudPortraitDirty = true;
                 renderHelper.RenderHub.HudRenderer.DrawHudPanelAndBars(framebuffer);
+                renderHelper.RenderHub.SkyRenderer.ResetWeatherDrops();
                 framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
                 runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
             });

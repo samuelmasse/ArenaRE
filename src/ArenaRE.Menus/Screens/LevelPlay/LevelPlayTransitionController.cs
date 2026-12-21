@@ -32,18 +32,25 @@ public class LevelPlayTransitionController(
                 BeginBuildingEntryTransition(req);
                 break;
             case LevelTransitionKind.ExitBuilding:
+                CaptureStaleColumnListActors();
                 renderHelper.FadeTo(lifecycle.ExitInteriorToOutside, ClassicPaletteFade.DefaultFadeInSteps, 0);
                 break;
             case LevelTransitionKind.EnterWilderness:
+                CaptureStaleColumnListActors();
                 FadeToWildernessEntry(req.TriggerTile);
                 break;
             case LevelTransitionKind.EnterCityFromWild:
+                CaptureStaleColumnListActors();
+                ClearViewportForTransitionFade();
                 renderHelper.FadeTo(lifecycle.EnterCityFromWilderness, ClassicPaletteFade.DefaultFadeInSteps, 0);
                 break;
             case LevelTransitionKind.EnterWildDungeon:
+                CaptureStaleColumnListActors();
                 BeginWildDungeonTransition();
                 break;
             case LevelTransitionKind.OpenTravelMap:
+                CaptureStaleColumnListActors();
+                CaptureTravelMapExitCursorHandoff();
                 renderHelper.FadeTo(
                     () => lifecycle.OpenTravelMap(allowIndoorOverride: true),
                     ClassicPaletteFade.DefaultFadeOutSteps,
@@ -104,7 +111,7 @@ public class LevelPlayTransitionController(
     /// <summary>Fades out to the Character Sheet with optional level-up bonus points.</summary>
     public void FadeToCharSheet(int bonusPoints, int steps, int leadHoldRetraces)
     {
-        if (renderHelper.MenuHost.Overlay.IsModernUiOwningScreen)
+        if (renderHelper.MenuHost.IsModernUiActive || renderHelper.MenuHost.Overlay.IsModernUiOwningScreen)
             lifecycle.OpenCharSheet(bonusPoints);
         else renderHelper.FadeTo(() => lifecycle.OpenCharSheet(bonusPoints), steps, leadHoldRetraces);
     }
@@ -112,7 +119,7 @@ public class LevelPlayTransitionController(
     /// <summary>Fades out to the Automap subscreen.</summary>
     public void FadeToAutomap()
     {
-        if (renderHelper.MenuHost.Overlay.IsModernUiOwningScreen)
+        if (renderHelper.MenuHost.IsModernUiActive || renderHelper.MenuHost.Overlay.IsModernUiOwningScreen)
             lifecycle.OpenAutomap();
         else renderHelper.FadeTo(lifecycle.OpenAutomap, ClassicPaletteFade.DefaultFadeInSteps, ClassicPaletteFade.FastFadeRetraces);
     }
@@ -120,7 +127,7 @@ public class LevelPlayTransitionController(
     /// <summary>Fades out to the Quest Logbook subscreen.</summary>
     public void FadeToLogbook()
     {
-        if (renderHelper.MenuHost.Overlay.IsModernUiOwningScreen)
+        if (renderHelper.MenuHost.IsModernUiActive || renderHelper.MenuHost.Overlay.IsModernUiOwningScreen)
             lifecycle.OpenLogbook();
         else renderHelper.FadeTo(lifecycle.OpenLogbook, ClassicPaletteFade.DefaultFadeOutSteps, ClassicPaletteFade.FastFadeRetraces);
     }
@@ -128,9 +135,56 @@ public class LevelPlayTransitionController(
     /// <summary>Fades out to the Travel Map subscreen.</summary>
     public void FadeToTravelMap()
     {
-        if (renderHelper.MenuHost.Overlay.IsModernUiOwningScreen)
+        CaptureStaleColumnListActors();
+
+        if (renderHelper.MenuHost.IsModernUiActive || renderHelper.MenuHost.Overlay.IsModernUiOwningScreen)
             lifecycle.OpenTravelMap();
-        else renderHelper.FadeTo(lifecycle.OpenTravelMap, ClassicPaletteFade.DefaultFadeOutSteps, ClassicPaletteFade.FastFadeRetraces);
+        else
+        {
+            lifecycle.Handoff.PendingTravelCursorHandoff = null;
+            renderHelper.FadeTo(lifecycle.OpenTravelMap, ClassicPaletteFade.DefaultFadeOutSteps, ClassicPaletteFade.FastFadeRetraces);
+        }
+    }
+
+    private void CaptureTravelMapExitCursorHandoff()
+    {
+        if (renderHelper.MenuHost.IsModernUiActive)
+        {
+            lifecycle.Handoff.PendingTravelCursorHandoff = null;
+            return;
+        }
+
+        var cursorPos = renderHelper.RenderHub.Input.CursorPosition;
+
+        if (cursorPos.Y < LevelClassicHudRenderer.HudTopY)
+        {
+            lifecycle.Handoff.PendingTravelCursorHandoff = null;
+            return;
+        }
+
+        var patch = new byte[16 * 16];
+        var src = runtime.Buffers.WorldHudNoCursorPixels;
+
+        for (var py = 0; py < 16; py++)
+        {
+            var sy = cursorPos.Y + py;
+
+            if ((uint)sy >= ClassicFramebuffer.Height)
+                continue;
+
+            for (var px = 0; px < 16; px++)
+            {
+                var sx = cursorPos.X + px;
+
+                if ((uint)sx >= ClassicFramebuffer.Width)
+                    continue;
+
+                patch[py * 16 + px] = src[sy * ClassicFramebuffer.Width + sx];
+            }
+        }
+
+        var arrowMoveY = renderHelper.MenuHost.Controls.MoveForward.Value != 0f ? cursorPos.Y : (int?)null;
+        lifecycle.Handoff.PendingTravelCursorHandoff = new(cursorPos, patch, arrowMoveY, cursorPos);
     }
 
     /// <summary>Fades out back to the Title Menu.</summary>
@@ -144,6 +198,15 @@ public class LevelPlayTransitionController(
     /// <summary>Fades out into a dream, Jagar warning, or palace vision cutscene with optional pre-fade hold.</summary>
     public void StartVisionFade(VisionRequest request, int preHoldRetraces, int fadeSteps, int leadHoldRetraces)
     {
+        if (renderHelper.MenuHost.IsModernUiActive)
+        {
+            runtime.Core.CursorSave.SavedFadeCursorRegion = renderHelper.RenderHub.Input.ActiveCursorRegion;
+            renderHelper.RenderHub.Input.ResetTransientState();
+            runtime.Buffers.Fade.Reset();
+            lifecycle.OpenVision(request);
+            return;
+        }
+
         if (preHoldRetraces > 0)
         {
             runtime.Core.CursorSave.SavedFadeCursorRegion = renderHelper.RenderHub.Input.ActiveCursorRegion;
@@ -162,6 +225,16 @@ public class LevelPlayTransitionController(
         var input = renderHelper.RenderHub.Input;
         runtime.Core.CursorSave.SavedFadeCursorRegion = input.ActiveCursorRegion;
         input.ResetTransientState();
+
+        if (renderHelper.MenuHost.IsModernUiActive)
+        {
+            runtime.Modal.DissolveFlags.ModalHasPreSavedVram = false;
+            runtime.Buffers.Fade.Reset();
+            audio.StopMusic();
+            lifecycle.PlayEnding(isVictory: true);
+            return;
+        }
+
         ref var df = ref runtime.Modal.DissolveFlags;
 
         if (df.ModalHasPreSavedVram)
@@ -185,7 +258,7 @@ public class LevelPlayTransitionController(
             });
     }
 
-    private void BeginBuildingEntryTransition(LevelTransitionRequest req)
+    private void CaptureStaleColumnListActors()
     {
         session.State.Carryover.StaleColumnListActors.Clear();
         var outdoorEnts = loot.ActorBag.Ents;
@@ -197,8 +270,17 @@ public class LevelPlayTransitionController(
             if (!ent.IsAlive || !ent.HasActorSlot)
                 continue;
 
-            session.State.Carryover.StaleColumnListActors.Add((ent.ActorSlot, ent.Position.X >> 7, ent.Position.Y >> 7));
+            var viewSector = ent.HasActorBehavior ? ent.ActorBehavior.ViewSector : 0;
+            var encodedView = LevelTextureBank.EncodeDosActorView(viewSector, false);
+            var colorMask = LevelRenderMath.ComputeTownsfolkColorMask(ent);
+            session.State.Carryover.StaleColumnListActors.Add(new(
+                ent.ActorSlot, ent.Position, encodedView, ent.AnimFrame, ent.CreatureTypeId, colorMask));
         }
+    }
+
+    private void BeginBuildingEntryTransition(LevelTransitionRequest req)
+    {
+        CaptureStaleColumnListActors();
 
         var input = renderHelper.RenderHub.Input;
         runtime.Core.CursorSave.SavedFadeCursorRegion = input.ActiveCursorRegion;
@@ -210,6 +292,20 @@ public class LevelPlayTransitionController(
         var bIdx = req.BuildingIndex;
         var track = req.MusicTrack;
         var breakIn = req.IsBreakIn;
+
+        if (renderHelper.MenuHost.IsModernUiActive)
+        {
+            runtime.Buffers.Fade.Reset();
+            lifecycle.EnterBuildingInterior(mif, bKind, bIdx, track, breakIn);
+            return;
+        }
+
+        if (runtime.Core.CursorFrame.HasRenderedWorldFrame)
+        {
+            runtime.ModalBuffers.PreTickVramPixels.AsSpan().CopyTo(renderHelper.MenuHost.Screen.Pixels);
+            runtime.ModalBuffers.PreTickVramPixels.AsSpan().CopyTo(runtime.Buffers.WorldHudNoCursorPixels);
+        }
+
         var fade = runtime.Buffers.Fade;
         var blackRetraces = ClassicPaletteFade.GetTotalRetraces(
             ClassicPaletteFade.DefaultFadeInSteps,
@@ -227,6 +323,12 @@ public class LevelPlayTransitionController(
     }
 
     private void BeginWildDungeonTransition()
+    {
+        ClearViewportForTransitionFade();
+        renderHelper.FadeTo(lifecycle.EnterWildernessDungeon, ClassicPaletteFade.DefaultFadeInSteps, 0);
+    }
+
+    private void ClearViewportForTransitionFade()
     {
         var viewBytes = LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width;
         var bufs = runtime.Buffers;
@@ -249,8 +351,6 @@ public class LevelPlayTransitionController(
             cf.BarCursorShown = false;
             cf.SuppressCursorUntilNextTick = true;
         }
-
-        renderHelper.FadeTo(lifecycle.EnterWildernessDungeon, ClassicPaletteFade.DefaultFadeInSteps, 0);
     }
 
     private void BeginImperialPalaceTransition()

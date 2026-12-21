@@ -48,9 +48,21 @@ public class LevelShopModalRenderer(AppMenuHost menuHost)
         DrawButton(hits.InputCancelRect, "Cancel [Esc]", cursorPos, 0xE8);
     }
 
-    /// <summary>Renders a centered 2-choice or 3-choice confirmation box.</summary>
+    /// <summary>Renders either the classic <c>MENUSCRN.IMG</c> <c>YESNO.IMG</c> strip or a centered confirmation box.</summary>
     public void DrawYesNoModal(in ShopYesNoView yn, Vec2i cursorPos, ref ShopModalHits hits)
     {
+        if (yn.IsMenuScrnStrip)
+        {
+            DrawMenuScrnYesNoStrip(in yn, ref hits);
+            return;
+        }
+
+        if (yn.IsStackedQuestPrompt)
+        {
+            DrawStackedQuestYesNo(in yn, cursorPos, ref hits);
+            return;
+        }
+
         const int boxX = 30;
         const int boxY = 24;
         const int boxW = 260;
@@ -74,6 +86,66 @@ public class LevelShopModalRenderer(AppMenuHost menuHost)
         }
 
         DrawYesNoButtons(in yn, cursorPos, boxX, boxY + boxH - 20, boxY + boxH - 7, ref hits);
+    }
+
+    /// <summary>Renders a click-to-dismiss message inside the bottom <c>MENUSCRN.IMG</c> strip.</summary>
+    public void DrawStripMessage(string text)
+    {
+        var dosFont = menuHost.Ui.TeenyFont ?? menuHost.Ui.ArenaFont;
+
+        if (dosFont == null || string.IsNullOrEmpty(text))
+            return;
+
+        var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
+        var count = Math.Min(HaggleRules.DialogLinesPerPage, lines.Length);
+
+        for (var i = 0; i < count; i++)
+            menuHost.Screen.DrawText(dosFont, lines[i], new(35, 145 + i * 9), 0xC0);
+    }
+
+    private void DrawMenuScrnYesNoStrip(in ShopYesNoView yn, ref ShopModalHits hits)
+    {
+        var framebuffer = menuHost.Screen;
+        var btnPic = menuHost.Assets.TryGetImage("YESNO.IMG");
+
+        if (btnPic != null)
+            framebuffer.DrawImageAt(btnPic, new(89, 127), true);
+
+        hits.YesRect = new(new(89, 127), new(135, 139));
+        hits.NoRect = new(new(136, 127), new(180, 139));
+        hits.ThirdRect = new(new(181, 127), new(225, 139));
+        var dosFont = menuHost.Ui.TeenyFont ?? menuHost.Ui.ArenaFont;
+
+        if (dosFont == null || string.IsNullOrEmpty(yn.Body))
+            return;
+
+        var wrapped = TextFormattingRules.CollapseTextSpaces(
+            HaggleRules.CleanAndWrapText(yn.Body, HaggleRules.DefaultWrapWidth));
+        var lines = wrapped.Split('\n');
+        var count = Math.Min(HaggleRules.DialogLinesPerPage, lines.Length);
+
+        for (var i = 0; i < count; i++)
+            framebuffer.DrawText(dosFont, lines[i], new(32, 145 + i * 9), 0xC0);
+    }
+
+    private void DrawStackedQuestYesNo(in ShopYesNoView yn, Vec2i cursorPos, ref ShopModalHits hits)
+    {
+        var ui = menuHost.Ui;
+        var rects = ui.DrawStackedMenu(
+            menuHost.Screen,
+            ui.MarbleTiles,
+            ui.ArenaFont,
+            yn.Body,
+            [yn.YesLabel, yn.NoLabel],
+            cursorPos,
+            QuestRules.DefaultQuestTextColor,
+            0xC0,
+            5,
+            ClassicFramebuffer.Height,
+            leftAlignTitle: true);
+        hits.YesRect = rects.Length > 0 ? rects[0] : default;
+        hits.NoRect = rects.Length > 1 ? rects[1] : default;
+        hits.ThirdRect = default;
     }
 
     /// <summary>Draws a simple bordered button with hover highlighting.</summary>

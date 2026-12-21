@@ -59,12 +59,27 @@ public class LevelPlayUiActionController(
                 sim.Combat.TriggerPlayerAttack(renderHelper.RenderHub.Input.LastSwingSector);
                 break;
             case LevelUiAction.UseItem:
-                renderHelper.OpenModal(ActivePlayModal.UseItemPicker);
+                if (HasAnyUsableInventoryItem())
+                    renderHelper.OpenModal(ActivePlayModal.UseItemPicker);
+
                 break;
             default:
                 HandleUtilityUiAction(action);
                 break;
         }
+    }
+
+    private bool HasAnyUsableInventoryItem()
+    {
+        var inv = session.Player.Pack.Inventory;
+
+        for (var i = 0; i < inv.Length; i++)
+        {
+            if (sim.Magic.ItemHasEffect(i))
+                return true;
+        }
+
+        return false;
     }
 
     private void HandleCharacterSheetAction()

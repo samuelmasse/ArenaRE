@@ -228,7 +228,15 @@ public class LevelShopPalaceController(
         var fallback = $"The royal court offers a quest ({prepared.Header.Stage}) paying "
             + $"{prepared.Endpoints.RewardGold} gold. Do you accept?";
         var offerText = textContexts.ExpandTemplateOrFallback(offerId, questCtx, fallback);
-        runtime.BeginYesNo(ShopYesNoPurpose.AcceptPalaceQuest, slotIdx, "ROYAL COMMISSION", offerText, "Yes", "No", null);
+        var offerOpts = textContexts.ShopUi.QuestOfferOptions;
+        runtime.BeginYesNo(
+            ShopYesNoPurpose.AcceptPalaceQuest,
+            slotIdx,
+            "ROYAL COMMISSION",
+            offerText,
+            offerOpts.Length > 0 ? offerOpts[0] : "Yes",
+            offerOpts.Length > 1 ? offerOpts[1] : "No",
+            null);
     }
 
     private void AcceptPreparedPalaceQuest(

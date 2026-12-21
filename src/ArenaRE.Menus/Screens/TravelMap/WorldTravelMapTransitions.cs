@@ -44,6 +44,12 @@ public class WorldTravelMapTransitions(
     /// <summary>Starts the opening world-map black hold and fade-in, or refusal notice fade-in.</summary>
     public void StartOpeningFade(bool travelAllowed)
     {
+        if (host.IsModernUiActive)
+        {
+            WorldTravelMapModernTransitions.ResetOpening(runtime);
+            return;
+        }
+
         if (!travelAllowed)
         {
             runtime.Fade.StartFadeIn(ClassicPaletteFade.WindowFadeSteps, ClassicPaletteFade.FastFadeRetraces);
@@ -65,6 +71,13 @@ public class WorldTravelMapTransitions(
     /// <summary>Fades out the world map and uploads the selected province map directly without fade-in.</summary>
     public void OpenProvinceMap(int provinceIndex, Func<int, ProvinceRecord?> getProvince)
     {
+        if (host.IsModernUiActive)
+        {
+            WorldTravelMapModernTransitions.OpenProvince(
+                runtime, renderer, provinceIndex, () => FinishOpenProvinceMap(getProvince));
+            return;
+        }
+
         runtime.Transition.FadeOutCursorPos = runtime.View.CursorPos;
         runtime.Fade.StartFadeOut(() =>
         {
@@ -89,9 +102,18 @@ public class WorldTravelMapTransitions(
     /// <summary>Fades out the province map and re-opens the Tamriel world map.</summary>
     public void CloseProvinceMap()
     {
+        if (host.IsModernUiActive)
+        {
+            WorldTravelMapModernTransitions.CloseProvince(runtime);
+            return;
+        }
+
         runtime.Transition.FadeOutCursorPos = runtime.View.CursorPos;
         runtime.Fade.StartFadeOut(() =>
         {
+            if (lifecycle.Handoff.PendingTravelCursorHandoff is { } travelHandoff)
+                lifecycle.Handoff.PendingTravelCursorHandoff = travelHandoff with { SavedHudCursorPatch = null };
+
             runtime.View.SelectedProvince = -1;
             runtime.View.Phase = TravelPhase.WorldMap;
             StartOpeningFade(true);
@@ -103,6 +125,12 @@ public class WorldTravelMapTransitions(
     {
         runtime.Modal.NoticeText = noticeText;
         runtime.Modal.NoticeReturnsToLevel = false;
+
+        if (host.IsModernUiActive)
+        {
+            WorldTravelMapModernTransitions.OpenJourneySummary(host, runtime);
+            return;
+        }
 
         if (dissolveFromHoveredIdx.HasValue && dissolveFromHoveredIdx.Value != runtime.View.HoveredLocationIdx)
         {
@@ -138,6 +166,12 @@ public class WorldTravelMapTransitions(
     /// <summary>Begins dissolving the Journey Summary parchment box back out to the province map.</summary>
     public void StartJourneySummaryDismiss()
     {
+        if (host.IsModernUiActive)
+        {
+            WorldTravelMapModernTransitions.DismissJourneySummary(host, runtime);
+            return;
+        }
+
         runtime.Transition.ModalDissolvingOut = true;
         runtime.Transition.AwaitingModalMouseRelease = host.Mouse.IsMainDown() || host.Mouse.IsSecondaryDown();
         host.Dissolve.Start(modalBoxPixels, modalBackdropPixels);
@@ -146,6 +180,12 @@ public class WorldTravelMapTransitions(
     /// <summary>Fades out the province map, uploads the Tamriel travel palette, and invokes <paramref name="executeJourney"/>.</summary>
     public void StartOverlandFadeAndExecute(Action executeJourney)
     {
+        if (host.IsModernUiActive)
+        {
+            WorldTravelMapModernTransitions.ExecuteOverland(runtime, executeJourney);
+            return;
+        }
+
         runtime.Transition.FadeOutCursorPos = runtime.View.CursorPos;
         runtime.Fade.StartFadeOut(() =>
         {
@@ -167,6 +207,12 @@ public class WorldTravelMapTransitions(
         runtime.ClearChosenDestination();
         runtime.Transition.HoldBlackVram = false;
 
+        if (host.IsModernUiActive)
+        {
+            WorldTravelMapModernTransitions.FinishArrival(host, lifecycle, runtime, in arrival);
+            return;
+        }
+
         if (arrival.ShowDungeonSplash)
         {
             StartDungeonSplashReveal(arrival.SplashImageName, arrival.SplashLines);
@@ -183,7 +229,14 @@ public class WorldTravelMapTransitions(
     /// <summary>Fades out a main-quest dungeon splash screen and enters the active destination level.</summary>
     public void ExitDungeonSplashToLevel()
     {
+        if (host.IsModernUiActive)
+        {
+            WorldTravelMapModernTransitions.EnterLevelImmediate(host, lifecycle, runtime);
+            return;
+        }
+
         runtime.Transition.FadeOutCursorPos = runtime.View.CursorPos;
+        lifecycle.Handoff.PendingTravelCursorHandoff = null;
         runtime.Fade.StartFadeOut(() =>
         {
             runtime.Transition.HoldBlackVram = true;
@@ -191,17 +244,25 @@ public class WorldTravelMapTransitions(
         }, ClassicPaletteFade.DefaultFadeOutSteps, ClassicPaletteFade.FastFadeRetraces);
     }
 
-    /// <summary>Draws the active Tamriel or Province map into the classic framebuffer without presenting.</summary>
-    public void ModernDrawPixels() => renderer.RenderActivePhase(runtime.View.CursorPos, false, false);
+    /// <summary>Draws the clean Tamriel or Province map into the classic framebuffer without classic modals or dissolves.</summary>
+    public void ModernDrawPixels() => renderer.RenderCleanMapForModern();
     /// <summary>Fades out back to the currently active level without changing destinations.</summary>
     public void ReturnToCurrentLevel()
     {
-        if (host.Overlay.IsModernUiOwningScreen) lifecycle.ResumeCurrentLevel();
+        lifecycle.Handoff.PendingTravelCursorHandoff = null;
+
+        if (host.IsModernUiActive || host.Overlay.IsModernUiOwningScreen)
+            lifecycle.ResumeCurrentLevel();
         else runtime.Fade.StartFadeOut(lifecycle.ResumeCurrentLevel);
     }
 
     /// <summary>Fades out and enters the newly prepared destination level.</summary>
-    public void EnterDestinationLevel() => runtime.Fade.StartFadeOut(lifecycle.EnterActiveLevel);
+    public void EnterDestinationLevel()
+    {
+        if (host.IsModernUiActive)
+            WorldTravelMapModernTransitions.EnterLevelImmediate(host, lifecycle, runtime);
+        else runtime.Fade.StartFadeOut(lifecycle.EnterActiveLevel);
+    }
 
     /// <summary>Advances fades, mouse-release latching, and modal dissolves; returns true if input is locked.</summary>
     public bool StepFadeAndDissolve(double delta)
@@ -227,6 +288,10 @@ public class WorldTravelMapTransitions(
         if (runtime.Transition.HoldDepartureCursorOnBlack)
         {
             host.Screen.Clear(0);
+
+            if (runtime.Transition.HoldWorldPalette && host.Assets.WorldPalette != null)
+                host.Screen.SetPalette(host.Assets.WorldPalette);
+
             host.Ui.DrawCursor(host.Screen, runtime.Transition.FadeOutCursorPos);
             host.Presenter.Present(host.Screen, runtime.Fade);
             return;
@@ -305,13 +370,30 @@ public class WorldTravelMapTransitions(
         }
 
         var zeroPal = new byte[ArenaPalette.RawByteCount];
+        var travelHandoff = lifecycle.Handoff.PendingTravelCursorHandoff;
         runtime.Fade.StartDirectUpload(
             zeroPal,
             worldPal,
-            () => runtime.Fade.StartFadeOut(
-                lifecycle.EnterActiveLevel,
-                ClassicPaletteFade.DefaultFadeInSteps,
-                ClassicPaletteFade.FastFadeRetraces));
+            () =>
+            {
+                if (!host.IsModernUiActive
+                    && travelHandoff is { ArrowMoveSavedMouseY: int savedY }
+                    && savedY >= LevelClassicHudRenderer.HudTopY)
+                {
+                    var rawCursor = runtime.View.CursorPos;
+                    var restoredPos = new Vec2i(rawCursor.X, savedY);
+                    runtime.Transition.HoldBlackVram = false;
+                    runtime.Transition.HoldDepartureCursorOnBlack = true;
+                    runtime.Transition.FadeOutCursorPos = restoredPos;
+                    lifecycle.Handoff.PendingTravelCursorHandoff = new(restoredPos, null, savedY, rawCursor);
+                }
+                else lifecycle.Handoff.PendingTravelCursorHandoff = null;
+
+                runtime.Fade.StartFadeOut(
+                    lifecycle.EnterActiveLevel,
+                    ClassicPaletteFade.DefaultFadeInSteps,
+                    ClassicPaletteFade.FastFadeRetraces);
+            });
     }
 
     private void StepModalDissolve(double delta)

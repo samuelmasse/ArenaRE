@@ -107,7 +107,6 @@ public class LevelPlayLootInteraction(
             session.Player.Status.Gold += (uint)pile.Gold;
             pile.Gold = 0;
             sounds.Enqueue("CLICKS.VOC", 0.72f);
-            sim.Motor.ShowMessage("Took gold pieces.", 45);
         }
         else
         {
@@ -116,14 +115,13 @@ public class LevelPlayLootInteraction(
             if ((uint)itemIdx < (uint)pile.Items.Count && session.Player.Pack.AddItem(pile.Items[itemIdx]) >= 0)
             {
                 sounds.Enqueue("CLICKS.VOC", 0.72f);
-                sim.Motor.ShowMessage($"Took {ItemNamingRules.GetDisplayName(pile.Items[itemIdx], content.Catalog.Tables)}.", 45);
                 pile.Items.RemoveAt(itemIdx);
             }
         }
 
         if (pile.IsEmpty)
         {
-            RemoveLootPileEnt(runtime.Core.Selection.ActiveLootIndex);
+            loot.LootRegistry.RemovePileEnt(runtime.Core.Selection.ActiveLootIndex);
             runtime.Core.Selection.Modal = ActivePlayModal.None;
         }
     }
@@ -146,9 +144,9 @@ public class LevelPlayLootInteraction(
             if (dist >= bestDist)
                 continue;
 
-            var pile = loot.LootRegistry.TryGet(ent.LootBagIndex);
+            var pile = loot.LootRegistry.TryGetRaw(ent.LootBagIndex);
 
-            if (pile == null || pile.IsEmpty)
+            if (pile == null || (!pile.IsUnrolledMapPile && pile.IsEmpty))
                 continue;
 
             bestDist = dist;
@@ -186,20 +184,5 @@ public class LevelPlayLootInteraction(
         }
 
         return bestCorpse;
-    }
-
-    private void RemoveLootPileEnt(int lootBagIndex)
-    {
-        var pending = new List<EntMutIdx>();
-        var ents = loot.LootBag.Ents;
-
-        for (var i = 0; i < ents.Length; i++)
-        {
-            if (ents[i].LootBagIndex == lootBagIndex)
-                pending.Add(ents[i]);
-        }
-
-        for (var i = 0; i < pending.Count; i++)
-            loot.Arena.TryDispose(pending[i]);
     }
 }

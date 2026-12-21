@@ -1,45 +1,29 @@
 namespace ArenaRE;
 
-/// <summary>Computes and caches live gameplay HUD snapshot values, location/clock text, keys, and dynamic sprites.</summary>
+/// <summary>
+/// Computes and caches live gameplay HUD snapshot values, active toggle/buff states,
+/// quick-menu clock/location, held keys, melee directional pip, and dynamic sprites.
+/// </summary>
 [App]
 public class ModernHudData(
     ArenaRetroDynamicSprites dynamicSprites,
     AppArenaContent content,
+    AppModernControls modernControls,
     RootInputActions inputActions,
     RootUiCursor uiCursor)
 {
-    /// <summary>Ordered classic actions mapped to the 8 left-dock stone buttons.</summary>
-    public static readonly LevelUiAction[] DockActions =
-    [
-        LevelUiAction.ToggleWeapon,
-        LevelUiAction.Automap,
-        LevelUiAction.Pilfer,
-        LevelUiAction.StatusBox,
-        LevelUiAction.CastSpell,
-        LevelUiAction.Logbook,
-        LevelUiAction.UseItem,
-        LevelUiAction.CampRest,
-    ];
-
-    /// <summary>Tooltip descriptions for each of the 8 left-dock stone buttons.</summary>
-    public static readonly string[] DockTooltips =
-    [
-        "Draw / Sheathe Weapon",
-        "Local Automap (Right-click: World Map)",
-        "Pilfer / Lockpick",
-        "Status Summary",
-        "Cast Spell (Right-click: Recast Last)",
-        "Quest Logbook / Journal",
-        "Use Magic Item / Potion",
-        "Camp / Rest",
-    ];
-
     private readonly ModernHudLogTracker logTracker = new();
     private Snapshot snap = new()
     {
-        LocationLabel = string.Empty,
+        LocationName = string.Empty,
+        TimeLabel = string.Empty,
+        DateLabel = string.Empty,
         PlayerName = string.Empty,
         HeldKeyLabel = string.Empty,
+        PilferChipLabel = "PILFER [P]",
+        LastPilferPrompt = "P",
+        SpellModeLabel = string.Empty,
+        BuffLabel = string.Empty,
     };
 
     /// <summary>Gets the active level play state bound to the HUD.</summary>
@@ -48,14 +32,22 @@ public class ModernHudData(
     public Texture2D? CompassTex => snap.CompassTex;
     /// <summary>Gets the live 40x30 player portrait texture.</summary>
     public Texture2D? PortraitTex => snap.PortraitTex;
-    /// <summary>Gets the formatted location and time subtitle shown beneath the compass.</summary>
-    public string LocationLabel => snap.LocationLabel;
+    /// <summary>Gets the current location name displayed inside the on-demand Quick Menu hub.</summary>
+    public string LocationName => snap.LocationName;
+    /// <summary>Gets the current Tamriel 12-hour clock time displayed inside the on-demand Quick Menu hub.</summary>
+    public string TimeLabel => snap.TimeLabel;
+    /// <summary>Gets the current Tamriel calendar date displayed inside the on-demand Quick Menu hub.</summary>
+    public string DateLabel => snap.DateLabel;
     /// <summary>Gets the player's first name shown on the bottom-right nameplate.</summary>
     public string PlayerName => snap.PlayerName;
     /// <summary>Gets the active held dungeon key label, or empty if no keys are held.</summary>
     public string HeldKeyLabel => snap.HeldKeyLabel;
     /// <summary>Gets the gem color for the first held dungeon key.</summary>
     public Vec4 HeldKeyColor => snap.HeldKeyColor;
+    /// <summary>Gets the active targeted spell or wall/floor charge label, or empty if none.</summary>
+    public string SpellModeLabel => snap.SpellModeLabel;
+    /// <summary>Gets the active timed spell buff/condition summary, or empty if none.</summary>
+    public string BuffLabel => snap.BuffLabel;
     /// <summary>Gets the normalized 0..1 Fatigue fill ratio.</summary>
     public float FatigueFrac => snap.FatigueFrac;
     /// <summary>Gets the normalized 0..1 Health fill ratio.</summary>
@@ -66,29 +58,65 @@ public class ModernHudData(
     public bool CanCastSpells => snap.CanCastSpells;
     /// <summary>Gets whether the player's weapon is currently drawn.</summary>
     public bool IsWeaponDrawn => snap.IsWeaponDrawn;
+    /// <summary>Gets whether Thief / Pilfer lockpick mode is currently armed.</summary>
+    public bool IsPilferingArmed => snap.IsPilferingArmed;
+    /// <summary>Gets the active Pilfer toggle chip text including its live cancel shortcut.</summary>
+    public string PilferChipLabel => snap.PilferChipLabel;
+    /// <summary>Gets whether any active state/toggle chip should be displayed above the portrait.</summary>
+    public bool HasAnyStateChip => snap.IsWeaponDrawn
+        || snap.IsPilferingArmed
+        || snap.SpellModeLabel.Length > 0
+        || snap.BuffLabel.Length > 0;
     /// <summary>Gets whether the top compass HUD element is visible.</summary>
     public bool CompassVisible => snap.CompassVisible;
     /// <summary>Gets whether the center crosshair should currently render.</summary>
     public bool ShowCrosshair => snap.ShowCrosshair;
-    /// <summary>Gets whether a gamepad is the active input device.</summary>
+    /// <summary>Gets whether the Mount &amp; Blade directional crosshair pip should currently render.</summary>
+    public bool ShowMeleePip => snap.ShowCrosshair && snap.HasMeleeDirection;
+    /// <summary>Gets the crosshair directional pip pixel offset for the primed melee swing.</summary>
+    public Vec2 MeleeDirectionOffset => snap.MeleeDirectionOffset;
+    /// <summary>Gets whether a gameplay modal, quick menu, or dialogue overlay is currently layered over the HUD.</summary>
+    public bool IsOverlayActive => snap.IsOverlayActive;
+    /// <summary>Gets whether floating HUD text channels are temporarily suppressed.</summary>
+    public bool SuppressMessages => snap.SuppressMessages;
+    /// <summary>Gets whether a gamepad is currently the active input device.</summary>
     public bool IsGamepadActive => snap.IsGamepadActive;
-    /// <summary>Gets the 2-line auto-fading HUD message log tracker.</summary>
+    /// <summary>Gets the live frame-synchronized HUD message channels.</summary>
     public ModernHudLogTracker Log => logTracker;
 
     /// <summary>Refreshes all cached HUD values and dynamic GPU textures from <paramref name="play"/>.</summary>
-    public void Update(LevelPlayState play, AppRenderSettings renderSettings, double delta)
+    public void Update(
+        LevelPlayState play,
+        AppRenderSettings renderSettings,
+        double delta,
+        bool overlayActive = false,
+        bool suppressMessages = false,
+        bool hasMeleeDirection = false,
+        Vec2 meleeDirectionOffset = default)
     {
+        _ = delta;
         snap.Play = play;
-        logTracker.Update(play, renderSettings, delta);
+        snap.IsOverlayActive = overlayActive;
+        snap.SuppressMessages = suppressMessages;
+        snap.HasMeleeDirection = hasMeleeDirection;
+        snap.MeleeDirectionOffset = meleeDirectionOffset;
+
+        if (!suppressMessages)
+            logTracker.Update(play, renderSettings);
 
         var session = play.Session;
         var player = session.Player;
         snap.PlayerName = player.Identity.FirstName;
         snap.CanCastSpells = player.Identity.CanCastSpells;
         snap.IsWeaponDrawn = play.Sim.Motor.IsWeaponDrawn;
+        snap.IsPilferingArmed = play.Sim.Doors.IsPilferingArmed;
         snap.CompassVisible = play.RenderHelper.RenderHub.HudRenderer.CompassVisible;
-        snap.ShowCrosshair = play.CurrentModal == ActivePlayModal.None && !play.IsFieldResting && !play.IsFading;
+        snap.ShowCrosshair = !overlayActive
+            && play.CurrentModal == ActivePlayModal.None
+            && !play.IsFieldResting
+            && !play.IsFading;
         snap.IsGamepadActive = inputActions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
+        UpdatePilferChipLabel();
 
         var maxFat = Math.Max(1, player.Vitals.Derived.Tiers.MaxFatigue);
         snap.FatigueFrac = Math.Clamp(player.Vitals.Fatigue / (float)maxFat, 0f, 1f);
@@ -97,8 +125,9 @@ public class ModernHudData(
 
         snap.CompassTex = dynamicSprites.UpdateCompass(play.Sim.Motor.Heading);
         snap.PortraitTex = dynamicSprites.UpdatePortrait(player);
-        UpdateLocationLabel(session);
+        UpdateLocationAndClock(session);
         UpdateHeldKeyLabel(player);
+        UpdateSpellAndBuffLabels(play, player);
     }
 
     /// <summary>Clears cached HUD references and transient log state when leaving gameplay.</summary>
@@ -108,22 +137,70 @@ public class ModernHudData(
         snap.Play = null;
     }
 
-    private void UpdateLocationLabel(WorldSession session)
+    private void UpdateLocationAndClock(WorldSession session)
     {
         var loc = session.Geography.Location;
         var name = !string.IsNullOrWhiteSpace(loc.LocationName) ? loc.LocationName : "Tamriel";
+        snap.LocationName = !session.Quests.EscapedStartDungeon ? "Imperial Dungeons" : name;
 
-        if (loc.AreaKind == ArenaAreaKind.Dungeon || !session.Quests.EscapedStartDungeon)
+        var clock = session.Clock;
+        var amPm = clock.Hour < 12 ? "AM" : "PM";
+        snap.TimeLabel = $"{clock.Hour12}:{clock.Minute:D2} {amPm}";
+
+        if (content.IsLoaded)
         {
-            snap.LocationLabel = !session.Quests.EscapedStartDungeon ? "Imperial Dungeons" : name;
-            return;
+            var cal = content.Catalog.Calendar;
+            var day = clock.Day + 1;
+            var weekday = cal.WeekdayNames[day % cal.WeekdayNames.Count];
+            var month = cal.MonthNames[Math.Clamp(clock.Month, 0, cal.MonthNames.Count - 1)];
+            var ord = day is >= 11 and <= 13 ? "th" : (day % 10) switch { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" };
+            snap.DateLabel = $"{weekday}, {day}{ord} {month}, 3E {clock.Year}";
         }
+        else
+        {
+            snap.DateLabel = $"Day {clock.Day + 1}, 3E {clock.Year}";
+        }
+    }
 
-        var hour24 = session.Clock.Hour;
-        var minute = session.Clock.MinuteOfDay % WorldClock.MinutesPerHour;
-        var hour12 = hour24 % 12 == 0 ? 12 : hour24 % 12;
-        var amPm = hour24 < 12 ? "AM" : "PM";
-        snap.LocationLabel = $"{name} - {hour12}:{minute:D2} {amPm}";
+    private void UpdatePilferChipLabel()
+    {
+        var fallback = snap.IsGamepadActive ? "L3" : "P";
+        var prompt = modernControls.FormatPrompt(modernControls.Pilfer.Id, snap.IsGamepadActive, fallback);
+
+        if (string.Equals(prompt, snap.LastPilferPrompt, StringComparison.Ordinal))
+            return;
+
+        snap.LastPilferPrompt = prompt;
+        snap.PilferChipLabel = prompt.Length > 0 ? $"PILFER [{prompt}]" : "PILFER";
+    }
+
+    private void UpdateSpellAndBuffLabels(LevelPlayState play, WorldPlayer player)
+    {
+        var magic = play.Sim.Magic;
+
+        if (magic.HasPendingCast)
+            snap.SpellModeLabel = "CAST READY";
+        else if (magic.WallSpellCount > 0)
+            snap.SpellModeLabel = $"WALL +{magic.WallSpellCount}";
+        else if (magic.WallSpellCount < 0)
+            snap.SpellModeLabel = $"PASSWALL {-magic.WallSpellCount}";
+        else if (magic.FloorSpellCount > 0)
+            snap.SpellModeLabel = $"FLOOR +{magic.FloorSpellCount}";
+        else if (magic.FloorSpellCount < 0)
+            snap.SpellModeLabel = $"PIT {-magic.FloorSpellCount}";
+        else snap.SpellModeLabel = string.Empty;
+
+        var timed = player.Status.TimedSpellFlags;
+
+        if ((timed & LevelSoundRules.TimedSpellFlagSilenced) != 0)
+            snap.BuffLabel = "SILENCED";
+        else if ((timed & LevelSoundRules.TimedSpellFlagLevitate) != 0)
+            snap.BuffLabel = "LEVITATE";
+        else if ((timed & LevelSoundRules.TimedSpellFlagInvisible) != 0)
+            snap.BuffLabel = "INVISIBLE";
+        else if ((timed & LevelLightConstants.TimedSpellFlagLight) != 0)
+            snap.BuffLabel = "LIGHT";
+        else snap.BuffLabel = string.Empty;
     }
 
     private void UpdateHeldKeyLabel(WorldPlayer player)
@@ -187,17 +264,28 @@ public class ModernHudData(
         public LevelPlayState? Play;
         public Texture2D? CompassTex;
         public Texture2D? PortraitTex;
-        public string LocationLabel;
+        public string LocationName;
+        public string TimeLabel;
+        public string DateLabel;
         public string PlayerName;
         public string HeldKeyLabel;
+        public string PilferChipLabel;
+        public string LastPilferPrompt;
         public Vec4 HeldKeyColor;
+        public string SpellModeLabel;
+        public string BuffLabel;
         public float FatigueFrac;
         public float HealthFrac;
         public float SpellFrac;
         public bool CanCastSpells;
         public bool IsWeaponDrawn;
+        public bool IsPilferingArmed;
         public bool CompassVisible;
         public bool ShowCrosshair;
+        public bool HasMeleeDirection;
+        public Vec2 MeleeDirectionOffset;
+        public bool IsOverlayActive;
+        public bool SuppressMessages;
         public bool IsGamepadActive;
     }
 }

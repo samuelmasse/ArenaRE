@@ -262,9 +262,9 @@ public class LevelPlayInspector(
             if (!ent.IsAlive)
                 continue;
 
-            var pile = loot.LootRegistry.TryGet(ent.LootBagIndex);
+            var pile = loot.LootRegistry.TryGetRaw(ent.LootBagIndex);
 
-            if (pile == null || pile.IsEmpty)
+            if (pile == null || (!pile.IsUnrolledMapPile && pile.IsEmpty))
                 continue;
 
             var dx = ent.Position.X - origin.X;

@@ -65,6 +65,14 @@ public class WorldCharCreationTransitions(
     /// <summary>Transitions between stages using a palette fade across palette groups or a pixel dissolve within the same group.</summary>
     public void TransitionStage(Action applyMutation, CharCreationStage targetStage, bool skipFadeIn)
     {
+        if (host.IsModernUiActive)
+        {
+            applyMutation();
+            host.Dissolve.Cancel();
+            runtime.Fade.Reset();
+            return;
+        }
+
         if (GetPaletteGroup(runtime.Flow.Stage) != GetPaletteGroup(targetStage))
         {
             runtime.Fade.StartFadeOut(() =>
@@ -89,6 +97,13 @@ public class WorldCharCreationTransitions(
     /// <summary>Cross-dissolves a sub-rectangle across <paramref name="applyMutation"/>.</summary>
     public void TransitionWithDissolve(Action applyMutation, Box2i region)
     {
+        if (host.IsModernUiActive)
+        {
+            applyMutation();
+            host.Dissolve.Cancel();
+            return;
+        }
+
         presenter.RenderCurrentStage(false, false, false);
         host.Screen.Pixels.CopyTo(dissolveFrom);
         applyMutation();
@@ -106,6 +121,14 @@ public class WorldCharCreationTransitions(
     /// <summary>Dissolves the active dialog out to its clean stage backdrop, then invokes <paramref name="afterDissolve"/>.</summary>
     public void DissolveOutToBackdrop(Action afterDissolve, bool keepCursor)
     {
+        if (host.IsModernUiActive)
+        {
+            host.Dissolve.Cancel();
+            runtime.Transitions.PendingAfterDissolve = null;
+            afterDissolve();
+            return;
+        }
+
         presenter.RenderCurrentStage(keepCursor, false, false);
         host.Screen.Pixels.CopyTo(dissolveFrom);
         presenter.RenderCurrentStage(false, true, false);
@@ -117,6 +140,13 @@ public class WorldCharCreationTransitions(
     /// <summary>Applies <paramref name="applyNewOverlay"/> and dissolves it in from the clean stage backdrop.</summary>
     public void DissolveInFromBackdrop(Action applyNewOverlay)
     {
+        if (host.IsModernUiActive)
+        {
+            applyNewOverlay();
+            host.Dissolve.Cancel();
+            return;
+        }
+
         applyNewOverlay();
         presenter.RenderCurrentStage(false, true, false);
         host.Screen.Pixels.CopyTo(dissolveFrom);
@@ -128,6 +158,17 @@ public class WorldCharCreationTransitions(
     /// <summary>Runs the multi-step gender-menu dissolve, fade out, Tamriel palette upload, and province intro dissolve-in.</summary>
     public void BeginProvinceTransition(bool isFemale)
     {
+        if (host.IsModernUiActive)
+        {
+            host.Dissolve.Cancel();
+            runtime.Fade.Reset();
+            runtime.Draft.Identity.IsFemale = isFemale;
+            runtime.Flow.Stage = CharCreationStage.SelectProvince;
+            runtime.Flow.Overlay = CharCreationOverlayKind.None;
+            runtime.ScrollAnim.UnrollStep = CharCreationLayout.ParchmentUnrollSteps - 1;
+            return;
+        }
+
         DissolveOutToBackdrop(() =>
         {
             runtime.Transitions.FadeBackdropOnly = true;

@@ -4,7 +4,7 @@ namespace ArenaRE;
 [Level]
 public class LevelShopContextLoader(
     AppArenaContent content,
-    AppAudio audio,
+    LevelShopTransitions transitions,
     WorldSession session,
     WorldShopServices shops,
     WorldShopQuestBundle quests,
@@ -13,12 +13,78 @@ public class LevelShopContextLoader(
 {
     private ShopUiCatalog ShopUi => content.Catalog.Tables.Domains.UiScreens.ShopUi;
 
-    /// <summary>Populates building context, generates building stock, and resolves entry greetings or quest turn-ins.</summary>
+    /// <summary>Gets the shop transition controller for modal dissolves and level returns.</summary>
+    public LevelShopTransitions Transitions => transitions;
+
+    /// <summary>Populates building context, generates building stock, and resolves entry greetings.</summary>
     public void InitializeForVisit()
     {
         InitializeBuildingContext();
         InitializeBuildingStock();
-        ResolveEntryGreetingsAndTurnIns();
+        ResolveEntryGreetings();
+    }
+
+    /// <summary>Executes classic shop-entry quest talks, turn-ins, and deferred tavern profile rolling after the entry hold.</summary>
+    public void BeginEntryQuestTalkIfPending()
+    {
+        ref readonly var id = ref runtime.Data.BuildingIdentity;
+
+        if ((session.State.Flags.GameFlags & QuestRules.GameFlagDisableTalkQuests) != 0
+            || id.ShopKind == ArenaShopKind.Palace)
+        {
+            FinishEntryTavernProfileRoll();
+            return;
+        }
+
+        var geo = session.Geography;
+        var rawTalkerId = ShopContextSeedRules.ComputeBuildingRawTalkerId(geo, id.BuildingIndex);
+        session.Quests.Slots.QuestQueue.Clear();
+
+        if (id.ShopKind == ArenaShopKind.Tavern)
+            quests.SideQuests.Errands.QueueTavernErrandOffers(rawTalkerId);
+
+        var turnIns = quests.SideQuests.TurnIn.AdvanceActiveQuests(
+            (byte)geo.Location.LocationId,
+            id.BuildingKind,
+            rawTalkerId,
+            session.Clock.TotalMinutes,
+            session.ActiveCityData);
+        MarkHudDirtyForCompletedFaces(turnIns);
+
+        var outcome = quests.SideQuests.TalkQueue.ProcessQueuedQuestTalk(
+            ArenaAreaKind.Interior,
+            id.BuildingKind,
+            (byte)geo.Location.LocationId,
+            id.ShopKind == ArenaShopKind.Tavern,
+            null,
+            out var msgId,
+            out var entry);
+
+        if (outcome == QuestTalkOutcome.ShowedMessage && msgId.HasValue && entry.HasValue)
+        {
+            ShowQueuedQuestMessage(msgId.Value, entry.Value);
+            return;
+        }
+
+        if (outcome == QuestTalkOutcome.OfferAccepted && msgId.HasValue && entry.HasValue && entry.Value.IsErrand)
+        {
+            ShowTavernErrandIntro(entry.Value.SlotIndex, msgId.Value);
+            return;
+        }
+
+        FinishEntryTavernProfileRoll();
+    }
+
+    /// <summary>Runs deferred tavern shop-profile rolling after entry quest dialogue completes.</summary>
+    public void FinishEntryTavernProfileRoll()
+    {
+        if (!runtime.Flags.PendingTavernProfileRoll)
+            return;
+
+        runtime.Flags.PendingTavernProfileRoll = false;
+        runtime.Data.BuildingProfile.ShopProfile = shops.Rolls.RollShopProfile(
+            WorldGeography.BuildingKindTavern,
+            runtime.Data.BuildingIdentity.CityType);
     }
 
     /// <summary>Checks and completes any active radiant or errand quest turn-ins for the current building.</summary>
@@ -41,9 +107,9 @@ public class LevelShopContextLoader(
             return false;
         }
 
+        MarkHudDirtyForCompletedFaces(results);
         var first = results[0];
-        audio.PlaySfx("FANFARE1.VOC", 0.9f, 0f);
-        var ctx = textContexts.BuildShopContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName, null);
+        var ctx = BuildQuestRecordContext(first.IsErrand, first.SlotIndex);
         ctx.Quest.Header.RewardGold = first.Reward.RewardGold;
         ctx.Quest.Header.BonusGold = first.Reward.BonusGold;
 
@@ -156,7 +222,7 @@ public class LevelShopContextLoader(
                 break;
 
             case ArenaShopKind.Tavern:
-                profile.ShopProfile = shops.Rolls.RollShopProfile(WorldGeography.BuildingKindTavern, id.CityType);
+                runtime.Flags.PendingTavernProfileRoll = true;
                 stock.TavernRooms = shops.Tavern.GetRoomOptions();
                 stock.TavernDrinks = shops.Tavern.GetDrinkOptions(id.ShopkeeperSeed);
                 break;
@@ -171,16 +237,9 @@ public class LevelShopContextLoader(
         }
     }
 
-    private void ResolveEntryGreetingsAndTurnIns()
+    private void ResolveEntryGreetings()
     {
         ref var nav = ref runtime.Data.Nav;
-
-        if (TryHandleQuestTurnIn(out var turnInMessage))
-        {
-            nav.StatusMessage = turnInMessage;
-            return;
-        }
-
         ref readonly var id = ref runtime.Data.BuildingIdentity;
         ref readonly var profile = ref runtime.Data.BuildingProfile;
 
@@ -203,10 +262,80 @@ public class LevelShopContextLoader(
             ArenaShopKind.EquipmentStore => string.Empty,
             ArenaShopKind.MagesGuild => string.Empty,
             ArenaShopKind.Tavern => string.Empty,
-            ArenaShopKind.Temple => $"Peace be with you inside {profile.BuildingTitle}. How may the priests serve you?",
+            ArenaShopKind.Temple => string.Empty,
             ArenaShopKind.Palace => $"You stand before the royal court of {session.Geography.Location.LocationName}.",
             _ => $"Welcome to {profile.BuildingTitle}.",
         };
+    }
+
+    private void ShowQueuedQuestMessage(ushort textId, QueuedQuestEntry entry)
+    {
+        var ctx = BuildQuestRecordContext(entry.IsErrand, entry.SlotIndex);
+        var body = textContexts.ExpandWrappedTemplateOrFallback(textId, ctx, "Quest complete!");
+        transitions.DissolveMessageBoxIn(body, QuestRules.DefaultQuestTextColor, false, FinishEntryTavernProfileRoll);
+    }
+
+    private void ShowTavernErrandIntro(int slotIndex, ushort offerTextId)
+    {
+        var ctx = BuildQuestRecordContext(true, slotIndex);
+        var intro = textContexts.ExpandWrappedTemplateOrFallback(
+            QuestRules.TavernOfferIntroTextId,
+            ctx,
+            "Before you reach the bar, someone pulls you aside.");
+        transitions.DissolveMessageBoxIn(
+            intro,
+            QuestRules.DefaultQuestTextColor,
+            false,
+            () => PresentEntryErrandOffer(slotIndex, offerTextId));
+    }
+
+    private void PresentEntryErrandOffer(int slotIndex, ushort offerTextId)
+    {
+        var ctx = BuildQuestRecordContext(true, slotIndex);
+        var offer = textContexts.ExpandWrappedTemplateOrFallback(offerTextId, ctx, "Can you help me?");
+        var offerOpts = ShopUi.QuestOfferOptions;
+        runtime.BeginYesNo(
+            ShopYesNoPurpose.AcceptTavernErrand,
+            slotIndex,
+            string.Empty,
+            offer,
+            offerOpts.Length > 0 ? offerOpts[0] : "Yes",
+            offerOpts.Length > 1 ? offerOpts[1] : "No",
+            null);
+    }
+
+    private TextExpansionContext BuildQuestRecordContext(bool isErrand, int slotIndex)
+    {
+        ref readonly var id = ref runtime.Data.BuildingIdentity;
+        ref readonly var profile = ref runtime.Data.BuildingProfile;
+
+        if ((uint)slotIndex < QuestRules.QuestSlotCount)
+        {
+            if (isErrand)
+            {
+                ref readonly var errand = ref session.Quests.Slots.TavernErrands[slotIndex];
+                return textContexts.BuildErrandContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName, in errand);
+            }
+
+            ref readonly var pq = ref session.Quests.Slots.PalaceQuests[slotIndex];
+            return textContexts.BuildPalaceQuestContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName, in pq);
+        }
+
+        return textContexts.BuildShopContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName, null);
+    }
+
+    private void MarkHudDirtyForCompletedFaces(IReadOnlyList<QuestTurnInResult> turnIns)
+    {
+        for (var i = 0; i < turnIns.Count; i++)
+        {
+            var r = turnIns[i];
+
+            if (!r.MidpointReachedOnly && r.Stage is QuestStage.Escort or QuestStage.Fetch or QuestStage.Rescue)
+            {
+                runtime.Flags.HudDirtyOnExit = true;
+                session.Player.Hud.HudPortraitDirty = true;
+            }
+        }
     }
 
     private string ResolveBuildingTitle(in ShopBuildingIdentityState id)

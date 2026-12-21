@@ -16,7 +16,10 @@ public class LevelShopTransitions(
     public ShopRenderModel BuildModernRenderModel() => modelBuilder.BuildRenderModel();
 
     /// <summary>Captures the frozen 3D interior backdrop and begins the initial 3-retrace palette hold.</summary>
-    public void CaptureBackdropAndStartEntryHold()
+    public void CaptureBackdropAndStartEntryHold() => CaptureBackdropAndStartEntryHold(null);
+
+    /// <summary>Captures the frozen 3D interior backdrop and begins the initial 3-retrace hold with a completion hook.</summary>
+    public void CaptureBackdropAndStartEntryHold(Action? onEntryHoldComplete)
     {
         RestoreWorldPalette();
         var tr = runtime.Transitions;
@@ -33,8 +36,21 @@ public class LevelShopTransitions(
         else flags.HasEntryHoldPixels = false;
 
         menuHost.Dissolve.Cancel();
+
+        if (menuHost.IsModernUiActive)
+        {
+            flags.ShowRawBackdropDuringHold = false;
+            tr.Fade.Reset();
+            onEntryHoldComplete?.Invoke();
+            return;
+        }
+
         flags.ShowRawBackdropDuringHold = true;
-        tr.Fade.StartFullHold(ClassicPaletteFade.FastFadeRetraces, () => runtime.Flags.ShowRawBackdropDuringHold = false);
+        tr.Fade.StartFullHold(ClassicPaletteFade.FastFadeRetraces, () =>
+        {
+            runtime.Flags.ShowRawBackdropDuringHold = false;
+            onEntryHoldComplete?.Invoke();
+        });
     }
 
     /// <summary>Advances active dissolve or palette fade transitions; returns true while input should wait.</summary>
@@ -73,7 +89,13 @@ public class LevelShopTransitions(
         if (menuHost.Overlay.IsModernUiOwningScreen && menuHost.RenderSettings.IsModern && modernRenderer is { CanRender: true })
         {
             RestoreWorldPalette();
-            modernRenderer.RenderModernUiScene(framebuffer.PaletteRgba8, renderer3D.DetailRings, 1f, false, false, false);
+            modernRenderer.RenderModernUiScene(
+                framebuffer.PaletteRgba8,
+                renderer3D.DetailRings,
+                0f,
+                blankViewport: false,
+                drawLiveOverlays: true,
+                drawWeapon: !isFullScreen2D && modernRenderer.IsWeaponDrawn);
             return;
         }
 
@@ -156,8 +178,25 @@ public class LevelShopTransitions(
     }
 
     /// <summary>Dissolves a centered shop marble message box in over the current backdrop or screen.</summary>
-    public void DissolveMessageBoxIn(string text, byte color, bool preserveCurrentVramAsSource)
+    public void DissolveMessageBoxIn(string text, byte color, bool preserveCurrentVramAsSource) =>
+        DissolveMessageBoxIn(text, color, preserveCurrentVramAsSource, null);
+
+    /// <summary>Dissolves a centered shop marble message box in with an optional dismiss completion callback.</summary>
+    public void DissolveMessageBoxIn(string text, byte color, bool preserveCurrentVramAsSource, Action? onDismiss)
     {
+        if (menuHost.IsModernUiActive)
+        {
+            ref var modernBox = ref runtime.Submodals.MessageBox;
+            modernBox.Text = text;
+            modernBox.Color = color;
+            modernBox.OnDismiss = onDismiss;
+            runtime.Data.Nav.StatusMessage = string.Empty;
+            runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.MessageBox;
+            runtime.Transitions.PendingDissolveAction = null;
+            menuHost.Dissolve.Cancel();
+            return;
+        }
+
         RestoreWorldPalette();
         var framebuffer = menuHost.Screen;
         var tr = runtime.Transitions;
@@ -173,6 +212,7 @@ public class LevelShopTransitions(
         ref var box = ref runtime.Submodals.MessageBox;
         box.Text = text;
         box.Color = color;
+        box.OnDismiss = onDismiss;
         runtime.Data.Nav.StatusMessage = string.Empty;
         runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.MessageBox;
 
@@ -195,6 +235,14 @@ public class LevelShopTransitions(
     /// <summary>Dissolves an active shop message box or stacked menu out to the clean <c>MENUSCRN.IMG</c> backdrop.</summary>
     public void DissolveCurrentOverlayOut(Action onComplete)
     {
+        if (menuHost.IsModernUiActive)
+        {
+            menuHost.Dissolve.Cancel();
+            runtime.Transitions.PendingDissolveAction = null;
+            onComplete();
+            return;
+        }
+
         RestoreWorldPalette();
         var framebuffer = menuHost.Screen;
         var tr = runtime.Transitions;
@@ -228,14 +276,25 @@ public class LevelShopTransitions(
     }
 
     /// <summary>Fades out to black and launches a dream or Imperial Palace audience vision sequence.</summary>
-    public void FadeOutToVision(VisionRequest request) =>
+    public void FadeOutToVision(VisionRequest request)
+    {
+        if (menuHost.IsModernUiActive)
+        {
+            runtime.Transitions.Fade.Reset();
+            lifecycle.OpenVision(request);
+            return;
+        }
+
         runtime.Transitions.Fade.StartFadeOut(() => lifecycle.OpenVision(request));
+    }
 
     /// <summary>Returns from the building service screen to active 3D level gameplay.</summary>
     public void ExitShopToLevel()
     {
-        if (runtime.Flags.VisitedSpellmaker)
+        if (runtime.Flags.VisitedSpellmaker && !menuHost.IsModernUiActive)
             handoff.PendingResumeTopOverlayPixels = runtime.Transitions.DissolveToPixels;
+
+        handoff.RedrawHudOnSkipFadeInResume = true;
 
         RestoreWorldPalette();
         lifecycle.ResumeCurrentLevel();

@@ -6,9 +6,12 @@ public class AppScreenHandoffState
 {
     private bool skipHudBarsOnNextResume;
     private int? pendingPostLevelUpFatigueRestore;
+    private int? pendingPostLevelUpSpRestore;
     private byte[]? pendingResumeTopOverlayPixels;
     private byte[]? pendingSaveLoadResumePixels;
     private byte[]? pendingShopEntryHoldPixels;
+    private bool redrawHudOnSkipFadeInResume;
+    private TravelMapCursorHandoff? pendingTravelCursorHandoff;
 
     /// <summary>Gets or sets whether the next gameplay resume skips redrawing HUD bars.</summary>
     public bool SkipHudBarsOnNextResume
@@ -22,6 +25,13 @@ public class AppScreenHandoffState
     {
         get => pendingPostLevelUpFatigueRestore;
         set => pendingPostLevelUpFatigueRestore = value;
+    }
+
+    /// <summary>Gets or sets the saved spell-point value to restore after completing a level-up screen.</summary>
+    public int? PendingPostLevelUpSpRestore
+    {
+        get => pendingPostLevelUpSpRestore;
+        set => pendingPostLevelUpSpRestore = value;
     }
 
     /// <summary>Gets or sets preserved top-viewport pixels returned from spellmaker or shop overlays.</summary>
@@ -43,5 +53,19 @@ public class AppScreenHandoffState
     {
         get => pendingShopEntryHoldPixels;
         set => pendingShopEntryHoldPixels = value;
+    }
+
+    /// <summary>Gets or sets whether a skip-fade gameplay resume must refresh the classic HUD panel and bars.</summary>
+    public bool RedrawHudOnSkipFadeInResume
+    {
+        get => redrawHudOnSkipFadeInResume;
+        set => redrawHudOnSkipFadeInResume = value;
+    }
+
+    /// <summary>Gets or sets optional cursor save-under and Y restoration state across a travel-map transition.</summary>
+    public TravelMapCursorHandoff? PendingTravelCursorHandoff
+    {
+        get => pendingTravelCursorHandoff;
+        set => pendingTravelCursorHandoff = value;
     }
 }

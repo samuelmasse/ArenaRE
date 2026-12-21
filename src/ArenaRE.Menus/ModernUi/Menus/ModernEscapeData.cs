@@ -60,8 +60,8 @@ public class ModernEscapeData(
     /// <summary>Gets the label for Escape menu button <paramref name="index"/>.</summary>
     public static string GetLabel(int index) => (uint)index < (uint)MenuLabels.Length ? MenuLabels[index] : string.Empty;
 
-    /// <summary>Refreshes audio/detail/mode readouts and polls Modern controls.</summary>
-    public void Update(LevelPlayState play)
+    /// <summary>Refreshes audio/detail/mode readouts and optionally polls Modern controls.</summary>
+    public void Update(LevelPlayState play, bool pollInput = true)
     {
         snap.Play = play;
         snap.IsGamepadActive = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
@@ -77,7 +77,8 @@ public class ModernEscapeData(
         snap.UiModeText = renderSettings.IsModernUiActive ? "MODERN [F6]" : "CLASSIC [F6]";
         snap.SynthText = audio.MusicBackend == ArenaMusicBackend.GeneralMidi ? "MIDI [F7]" : "OPL2 [F7]";
 
-        PollControls(play);
+        if (pollInput)
+            PollControls(play);
     }
 
     /// <summary>Executes Escape menu button <paramref name="index"/>.</summary>

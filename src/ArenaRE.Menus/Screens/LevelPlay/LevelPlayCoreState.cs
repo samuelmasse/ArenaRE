@@ -21,6 +21,7 @@ public class LevelPlayCoreState
     private PlayLatchedInputState latchedInput;
     private PlayLoadFlagState loadFlags;
     private PlayModernInputState modernInput;
+    private PlayModernHoldState modernHold;
 
     /// <summary>Gets a mutable reference to the active modal and list selection state.</summary>
     public ref PlayModalSelectionState Selection => ref selection;
@@ -42,4 +43,7 @@ public class LevelPlayCoreState
 
     /// <summary>Gets a mutable reference to the per-frame Modern UI gameplay input override.</summary>
     public ref PlayModernInputState ModernInput => ref modernInput;
+
+    /// <summary>Gets a mutable reference to Modern Classic-UI VRAM hold flags and pre-physics tile state.</summary>
+    public ref PlayModernHoldState ModernHold => ref modernHold;
 }

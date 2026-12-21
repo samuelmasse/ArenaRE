@@ -41,7 +41,7 @@ public class LevelPlayLevelUpController(
             renderHelper.RenderHub.Input.CursorPosition,
             true,
             -1,
-            HudRenderOptions.OverlaysOnly);
+            HudRenderOptions.OverlaysOnlyNoEffectMessage);
 
         df.ModalDrawHudOnDismiss = advancePitOnExit;
         df.ModalSuppressCursorOnDismiss = true;

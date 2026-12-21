@@ -21,7 +21,7 @@ public class LevelPlayPickerModalRenderer(
         if (pile != null)
         {
             if (pile.Gold > 0)
-                rows.Add($"{pile.Gold} Gold Pieces");
+                rows.Add(lootRegistry.FormatGoldLabel(pile.Gold));
 
             for (var i = 0; i < pile.Items.Count; i++)
                 rows.Add(ItemNamingRules.GetDisplayName(pile.Items[i], content.Catalog.Tables));
@@ -37,21 +37,44 @@ public class LevelPlayPickerModalRenderer(
             rows,
             scroll,
             selected,
-            cursorPos);
+            cursorPos,
+            menuHost.Ui.TeenyFont,
+            null);
+    }
+
+    /// <summary>Builds the ASCII-sorted HUD spellbook display names and original known-spell indices.</summary>
+    public static void BuildSortedSpellEntries(WorldSession session, List<string> names, List<int> order)
+    {
+        var known = session.Player.Pack.KnownSpellIds;
+        names.Clear();
+        order.Clear();
+
+        for (var i = 0; i < known.Count; i++)
+        {
+            var sp = session.State.Archive.TryGetSpell(known[i]);
+            names.Add(sp != null ? sp.Value.Name : $"Spell {known[i]}");
+            order.Add(i);
+        }
+
+        for (var outer = 0; outer < names.Count; outer++)
+        {
+            for (var inner = outer + 1; inner < names.Count; inner++)
+            {
+                if (string.CompareOrdinal(names[outer], names[inner]) > 0)
+                {
+                    (names[outer], names[inner]) = (names[inner], names[outer]);
+                    (order[outer], order[inner]) = (order[inner], order[outer]);
+                }
+            }
+        }
     }
 
     /// <summary>Draws the HUD corner known-spells bar-list.</summary>
     public ArenaListWindowLayout DrawSpellBarList(int scroll, int selected, Vec2i cursorPos)
     {
-        var known = session.Player.Pack.KnownSpellIds;
-        var rows = new List<string>(known.Count);
-
-        for (var i = 0; i < known.Count; i++)
-        {
-            var sp = session.State.Archive.TryGetSpell(known[i]);
-            rows.Add(sp != null ? sp.Value.Name : $"Spell {known[i]}");
-        }
-
+        var rows = new List<string>(session.Player.Pack.KnownSpellIds.Count);
+        var order = new List<int>(session.Player.Pack.KnownSpellIds.Count);
+        BuildSortedSpellEntries(session, rows, order);
         return menuHost.Ui.DrawHudBarList(menuHost.Screen, rows, scroll, selected, cursorPos);
     }
 

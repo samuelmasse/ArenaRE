@@ -10,8 +10,8 @@ public class ModernScrollView(
     ModernScrollData data,
     ModernScrollTabsView tabsView)
 {
-    /// <summary>Refreshes scroll data and polls Modern controls for <paramref name="activeState"/>.</summary>
-    public void Update(State activeState, double delta) => data.Update(activeState, delta);
+    /// <summary>Refreshes scroll data and optionally polls Modern controls for <paramref name="activeState"/>.</summary>
+    public void Update(State activeState, double delta, bool pollInput = true) => data.Update(activeState, delta, pollInput);
 
     /// <summary>Clears cached scroll references when leaving Automap/TravelMap/Logbook.</summary>
     public void Reset() => data.Reset();
@@ -121,7 +121,7 @@ public class ModernScrollView(
                 .SizeV((126f, 40f))
                 .TextV("CLOSE [Esc]")
                 .OnClickF(data.CloseActive);
-            style.StoneButton(closeBtn, 4, () => false, isDanger: false);
+            style.Parchment.ParchmentButton(closeBtn, 4, () => false, isDanger: false);
             closeBtn.Mutate().FontSizeV(15);
         }
     }
@@ -134,7 +134,7 @@ public class ModernScrollView(
             .SizeV((154f, 42f))
             .TextV(label)
             .OnClickF(() => data.SwitchTab(tab));
-        style.RetroTab(btn, stagger, () => data.ActiveTab == tab);
+        style.Parchment.ParchmentTab(btn, stagger, () => data.ActiveTab == tab);
     }
 
     private void BuildFooterBar(EntMut sheet)
@@ -146,7 +146,7 @@ public class ModernScrollView(
             .PaddingV((12f, 5f, 12f, 5f))
             .InnerLayoutV(InnerLayout.HorizontalList)
             .InnerSpacingV(16f);
-        style.GranitePanel(footer, addRivets: false);
+        style.Parchment.ParchmentFooterStrip(footer);
         {
             Node(footer, out var kbmRow)
                 .IsDisabledF(() => data.IsGamepadActive)
@@ -154,10 +154,10 @@ public class ModernScrollView(
                 .InnerLayoutV(InnerLayout.HorizontalList)
                 .InnerSpacingV(16f);
             {
-                style.AddKeycapPrompt(kbmRow, "Q / E", "Switch Tab");
-                style.AddKeycapPrompt(kbmRow, "WASD", "Pan / Navigate");
-                style.AddKeycapPrompt(kbmRow, "C / N", "Center / Note");
-                style.AddKeycapPrompt(kbmRow, "Esc", "Return to Game");
+                style.Parchment.AddParchmentKeycapPrompt(kbmRow, "Q / E", "Switch Tab");
+                style.Parchment.AddParchmentKeycapPrompt(kbmRow, "R-Drag", "Pan Map");
+                style.Parchment.AddParchmentKeycapPrompt(kbmRow, "Click", "Place Note");
+                style.Parchment.AddParchmentKeycapPrompt(kbmRow, "Esc", "Return");
             }
 
             Node(footer, out var padRow)
@@ -167,7 +167,7 @@ public class ModernScrollView(
                 .InnerSpacingV(16f);
             {
                 style.AddGamepadPrompt(padRow, "LB/RB", ArenaRetroPalette.PadBumper, ArenaRetroPalette.FocusText, "Tabs");
-                style.AddGamepadPrompt(padRow, "LS", ArenaRetroPalette.PadBumper, ArenaRetroPalette.FocusText, "Pan / Browse");
+                style.AddGamepadPrompt(padRow, "LS", ArenaRetroPalette.PadBumper, ArenaRetroPalette.FocusText, "Pan");
                 style.AddGamepadPrompt(padRow, "X", ArenaRetroPalette.PadXBlue, Vec4.One, "Center / Find");
                 style.AddGamepadPrompt(padRow, "Y", ArenaRetroPalette.PadYGold, ArenaRetroPalette.DarkInk, "Note / Travel");
                 style.AddGamepadPrompt(padRow, "B", ArenaRetroPalette.PadBRed, Vec4.One, "Close");
@@ -188,39 +188,34 @@ public class ModernScrollView(
                 .IsFloatingV(true)
                 .AlignmentV(Alignment.Center)
                 .SizeRelativeV(Vec2.Zero)
-                .SizeV((560f, 290f))
-                .PaddingV((24f, 20f, 24f, 18f))
+                .SizeV((560f, 0f))
+                .SizeInnerSumRelativeV((0f, 1f))
+                .PaddingV((28f, 22f, 28f, 20f))
                 .InnerLayoutV(InnerLayout.VerticalList)
-                .InnerSizingV(InnerSizing.VerticalWeight)
                 .InnerSpacingV(14f);
-            style.MarbleSlab(dialog);
+            style.Parchment.ParchmentFrame(dialog);
             {
                 Node(dialog)
-                    .SizeWeightTypeV(SizeWeightType.Self)
                     .SizeRelativeV((1f, 0f))
-                    .SizeV((0f, 30f))
-                    .FontV(style.Fonts.Heading)
-                    .FontSizeV(21)
+                    .SizeV((0f, 40f))
+                    .TextWrapV(true)
+                    .FontV(style.Fonts.Signboard)
+                    .FontSizeV(26)
                     .TextAlignmentV(Alignment.Center)
-                    .TextColorV(ArenaRetroPalette.BrightGold)
-                    .TextShadowOffsetV((2f, 2f))
-                    .TextShadowColorV(ArenaRetroPalette.Black)
+                    .TextColorV(ArenaRetroPalette.ParchmentHeading)
                     .TextF(() => travel.ModalTitle);
 
                 Node(dialog)
                     .SizeRelativeV((1f, 0f))
-                    .SizeWeightV(1f)
+                    .SizeTextRelativeV((0f, 1f))
                     .TextWrapV(true)
                     .FontV(style.Fonts.Body)
-                    .FontSizeV(19)
+                    .FontSizeV(20)
                     .TextAlignmentV(Alignment.Center)
-                    .TextColorV(ArenaRetroPalette.FocusText)
-                    .TextShadowOffsetV((2f, 2f))
-                    .TextShadowColorV(ArenaRetroPalette.Black)
+                    .TextColorV(ArenaRetroPalette.DarkInk)
                     .TextF(() => travel.ModalBody);
 
                 Node(dialog, out var btnRow)
-                    .SizeWeightTypeV(SizeWeightType.Self)
                     .SizeRelativeV((1f, 0f))
                     .SizeV((0f, 44f))
                     .InnerLayoutV(InnerLayout.HorizontalList)
@@ -233,14 +228,14 @@ public class ModernScrollView(
                         .SizeWeightV(1f)
                         .TextV("CONFIRM [Enter]")
                         .OnClickF(() => travel.TriggerAction(3));
-                    style.StoneButton(okBtn, 0, () => true, isDanger: false);
+                    style.Parchment.ParchmentButton(okBtn, 0, () => true, isDanger: false);
 
                     Node(btnRow, out var backBtn)
                         .SizeRelativeV((0f, 1f))
                         .SizeWeightV(1f)
                         .TextF(() => travel.ModalCanConfirm ? "CANCEL [Esc]" : "CONTINUE [Esc]")
                         .OnClickF(() => travel.TriggerAction(4));
-                    style.StoneButton(backBtn, 1, () => !travel.ModalCanConfirm, isDanger: false);
+                    style.Parchment.ParchmentButton(backBtn, 1, () => !travel.ModalCanConfirm, isDanger: false);
                 }
             }
         }

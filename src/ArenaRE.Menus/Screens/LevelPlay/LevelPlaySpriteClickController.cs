@@ -15,6 +15,16 @@ public class LevelPlaySpriteClickController(
     private const int ObjectClickMaxDist = 0x00E6;
     private const int TalkMaxTileDist = 2;
 
+    /// <summary>Returns whether a deferred click position hits a rendered sprite, actor, or static flat.</summary>
+    public bool HasDeferredSpriteHit(Vec2i clickPos)
+    {
+        var r3d = renderHelper.RenderHub.Renderer3D;
+        var hotClickPos = new Vec2i(clickPos.X + 4, clickPos.Y + 4);
+        return r3d.TryPickSpriteAt(hotClickPos, out _, expandPx: 0)
+            || r3d.TryPickSpriteAt(clickPos, out _, expandPx: 0)
+            || r3d.TryPickSpriteAt(hotClickPos, out _, expandPx: 3);
+    }
+
     /// <summary>Resolves a deferred sprite click queued during the previous frame's physics phase.</summary>
     public bool HandleDeferredActorOrObjectClick(Vec2i clickPos)
     {
@@ -99,13 +109,20 @@ public class LevelPlaySpriteClickController(
             if (tileDist > TalkMaxTileDist)
                 return false;
 
+            if (sim.Doors.IsPilferingArmed)
+            {
+                sim.Doors.DisarmLockpick();
+                sim.Ai.TryPickpocketTownsfolk(ent);
+                return true;
+            }
+
             transitions.OpenNpcTalk(ent);
             return true;
         }
 
         var creatureName = LevelPlayWorldLookup.ResolveCreatureDisplayName(renderHelper.Content, ent.CreatureTypeId);
-        sim.Motor.ShowMessage($"You see a {creatureName}.", 40);
-        return true;
+        sim.Motor.ShowMessage($"You see a {creatureName}...", 15);
+        return false;
     }
 
     private bool HandlePickedStaticFlat(Classic3DPickHit hit, int dist)

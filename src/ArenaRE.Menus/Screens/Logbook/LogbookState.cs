@@ -41,7 +41,11 @@ public class LogbookState(
     {
         cursorPos = new(160, 100);
         pageIndex = 0;
-        fade.StartFadeIn(1, ClassicPaletteFade.FastFadeRetraces);
+
+        if (host.IsModernUiActive)
+            fade.Reset();
+        else fade.StartFadeIn(1, ClassicPaletteFade.FastFadeRetraces);
+
         renderer.BuildLines(session, wrappedLines);
     }
 

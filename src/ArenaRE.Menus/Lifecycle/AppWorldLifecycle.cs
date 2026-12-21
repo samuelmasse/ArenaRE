@@ -5,8 +5,15 @@ namespace ArenaRE;
 public class AppWorldLifecycle(
     Log log,
     AppSaveCatalog saveCatalog,
-    AppScopeMount mount)
+    AppScopeMount mount,
+    AppScreenHandoffState handoff)
 {
+    private bool hasRunTitleGameSetup;
+    private bool pendingTitleLoadGameSetup;
+
+    /// <summary>Gets the shared cross-screen framebuffer and cursor handoff state.</summary>
+    public AppScreenHandoffState Handoff => handoff;
+
     /// <summary>Gets the currently active playthrough <see cref="WorldScope"/>, if one is loaded.</summary>
     public WorldScope? ActiveWorld => mount.ActiveWorld;
 
@@ -38,8 +45,11 @@ public class AppWorldLifecycle(
     }
 
     /// <summary>Opens the Load Game screen from the Title Menu or an active session.</summary>
-    public virtual void OpenLoadScreen(bool returnToTitle) =>
+    public virtual void OpenLoadScreen(bool returnToTitle)
+    {
+        MarkTitleLoadEntered(returnToTitle);
         mount.OpenAppState<LoadSaveState>(screen => screen.Configure(LoadSaveMode.Load, returnToTitle));
+    }
 
     /// <summary>Opens the Save Game screen wired to snapshot the active level and return to it.</summary>
     public virtual void OpenSaveScreen(Func<int, string, bool> saveAction, Action returnAction) =>
@@ -80,6 +90,7 @@ public class AppWorldLifecycle(
         var draft = CharacterCreationDraft.Create("Talos Stormcrown", 16, 2, false, 0);
         generator.RollStats(draft);
         generator.FinalizeCharacter(draft, session.Player);
+        session.Quests.Slots.SetPlayerFace(session.Player.Identity);
         session.Geography.EnterStartDungeon();
         var identity = session.Player.Identity;
         log.Info($"Quick-started '{identity.Name}' (Lv.{identity.Level + 1}) in {session.Geography.Location.ActiveMifName}.");
@@ -124,6 +135,7 @@ public class AppWorldLifecycle(
         if (mount.ActiveWorld == null)
             return;
 
+        mount.ActiveLevel?.Get<LevelFloorReload>().SaveCurrentLevelStates();
         var session = mount.ActiveWorld.Get<WorldSession>();
         session.Geography.Place.CurrentFloorLevel = Math.Max(0, targetFloor);
         var arrivalHeading = (previousHeading + 256) & 0x1FF;
@@ -259,8 +271,11 @@ public class AppWorldLifecycle(
     public virtual void OpenTravelMap() => OpenTravelMap(false);
 
     /// <summary>Opens the Tamriel World and Province Fast-Travel Map with optional indoor fast-travel override.</summary>
-    public virtual void OpenTravelMap(bool allowIndoorOverride) =>
+    public virtual void OpenTravelMap(bool allowIndoorOverride)
+    {
+        mount.ActiveLevel?.Get<LevelFloorReload>().SaveCurrentLevelStates();
         mount.OpenWorldState<TravelMapState>(map => map.AllowIndoorOverride = allowIndoorOverride);
+    }
 
     /// <summary>Opens a City Shop, Tavern, Temple, Mages Guild, or Palace screen.</summary>
     public virtual void OpenShop(ArenaShopKind kind) =>
@@ -300,6 +315,16 @@ public class AppWorldLifecycle(
         uint? preservedRng = mount.ActiveWorld?.Get<WorldSession>().Rng.Seed;
         var world = mount.CreateWorld($"ArenaRE loaded slot {summary.SlotIndex:D2}");
         var session = world.Get<WorldSession>();
+
+        if (preservedRng.HasValue)
+            session.Rng.Seed = preservedRng.Value;
+
+        if (ConsumeTitleLoadGameSetup())
+        {
+            session.Geography.RollDailyWeather(session.Rng, 0);
+            preservedRng = session.Rng.Seed;
+        }
+
         world.Get<WorldSaveReader>().ApplySave(snapshot.Value);
 
         if (preservedRng.HasValue)
@@ -317,6 +342,26 @@ public class AppWorldLifecycle(
 
     /// <summary>Unloads the active level and <see cref="WorldScope"/> cleanly.</summary>
     public void UnloadWorld() => mount.UnloadWorld();
+
+    /// <summary>Records first-time title-menu load entry so initial world setup weather rolls run once.</summary>
+    protected void MarkTitleLoadEntered(bool returnToTitle)
+    {
+        if (!returnToTitle || hasRunTitleGameSetup)
+            return;
+
+        hasRunTitleGameSetup = true;
+        pendingTitleLoadGameSetup = true;
+    }
+
+    /// <summary>Consumes the one-time title-menu load setup flag before applying a loaded save.</summary>
+    protected bool ConsumeTitleLoadGameSetup()
+    {
+        if (!pendingTitleLoadGameSetup)
+            return false;
+
+        pendingTitleLoadGameSetup = false;
+        return true;
+    }
 
     /// <summary>Updates the active interior music track for subclasses managing headless level mounts.</summary>
     protected void SetActiveInteriorMusicTrack(string track) => mount.SetInteriorMusicTrack(track);

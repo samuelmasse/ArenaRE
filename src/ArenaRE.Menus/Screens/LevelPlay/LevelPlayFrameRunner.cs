@@ -38,6 +38,10 @@ public class LevelPlayFrameRunner(
             timing.FrameAccumulatorSeconds + Math.Max(0.0, delta),
             LevelSimulation.SecondsPerGameFrame * 4.0);
 
+        if (hasModernInput && IsInstantModernUiAction(runtime.Core.LatchedInput.PendingUiActionLatched)
+            && timing.FrameAccumulatorSeconds + TickEpsilon < LevelSimulation.SecondsPerGameFrame)
+            timing.FrameAccumulatorSeconds = LevelSimulation.SecondsPerGameFrame;
+
         while (timing.FrameAccumulatorSeconds + TickEpsilon >= LevelSimulation.SecondsPerGameFrame)
         {
             timing.FrameAccumulatorSeconds = Math.Max(0.0, timing.FrameAccumulatorSeconds - LevelSimulation.SecondsPerGameFrame);
@@ -45,13 +49,18 @@ public class LevelPlayFrameRunner(
 
             if (runtime.Core.Selection.Modal != ActivePlayModal.None
                 || renderHelper.MenuHost.Dissolve.IsActive
-                || runtime.Buffers.Fade.IsFadingOut)
+                || runtime.Buffers.Fade.IsFadingOut
+                || runtime.Core.Timing.IsUnloaded)
             {
                 timing.FrameAccumulatorSeconds = 0.0;
                 break;
             }
         }
     }
+
+    private static bool IsInstantModernUiAction(LevelUiAction action) => action is LevelUiAction.OptionsMenu
+        or LevelUiAction.CharacterSheet or LevelUiAction.Automap or LevelUiAction.Logbook or LevelUiAction.WorldMap
+        or LevelUiAction.StatusBox or LevelUiAction.CastSpell or LevelUiAction.UseItem or LevelUiAction.CampRest;
 
     private void PollFieldRestInterruptKeys()
     {
@@ -112,15 +121,25 @@ public class LevelPlayFrameRunner(
         var suppressViewportCursor = sim.Motor.IsFalling || sim.Motor.IsJumping;
         runtime.Core.CursorFrame.LastTickSuppressViewportCursor = suppressViewportCursor;
         runtime.Core.CursorFrame.HasShakenViewportCursorFrame = false;
+        var deferClockForPicker = !isFieldResting
+            && !latched.PendingInteractLatched
+            && session.State.Flags.PendingEntryBoxTextId < 0
+            && runtime.Modal.RestState.PendingTavernRestStepsRemaining <= 0
+            && latched.PendingUiActionLatched is LevelUiAction.CastSpell or LevelUiAction.UseItem;
         StepPostRenderPhysics(
             continuousMovement,
             isFieldResting,
-            latched.PendingInteractLatched && latched.PendingInteractWasMouse,
+            deferClockForPicker,
             latched.PendingJumpLatched,
             latched.PendingRunningJumpLatched);
 
         if (TryHandleEarlyTransitionOrPendingRest(isFieldResting, latched.PendingUiActionLatched))
+        {
+            if (deferClockForPicker)
+                sim.Simulation.StepDeferredClockMinuteTick();
+
             return;
+        }
 
         if (phaseHandler.TryHandlePendingEntryBox()
             || phaseHandler.TryHandlePhysicsInteract(
@@ -131,25 +150,43 @@ public class LevelPlayFrameRunner(
             return;
         }
 
-        if (phaseHandler.TryHandleUiActionPhase(latched.PendingUiActionLatched))
+        if (phaseHandler.TryHandleUiActionPhase(
+                latched.PendingUiActionLatched,
+                deferClockForPicker,
+                StepWeaponAnimationFrame,
+                out var drewPreMenuOverlays))
             return;
 
-        if (renderHelper.RenderHub.Renderer3D.DeferFogOverlayToPostPhysics && renderHelper.RenderHub.LightEngine.IsFogOverlayActive)
-            renderHelper.RenderHub.LightEngine.ApplyFogOverlay(runtime.Buffers.DrawPage, LevelClassic3DRenderer.ViewportHeight - 1);
+        if (deferClockForPicker)
+            sim.Simulation.StepDeferredClockMinuteTick();
 
-        StepWeaponAnimationFrame();
+        phaseHandler.TickTownsfolkReturnPhase();
 
-        if (latched.PendingActorClickPos.HasValue)
+        if (!drewPreMenuOverlays)
         {
-            if (presenter.TryPresentDeferredActorClick(latched.PendingActorClickPos.Value, prePhysicsTile))
+            if (renderHelper.RenderHub.Renderer3D.DeferFogOverlayToPostPhysics && renderHelper.RenderHub.LightEngine.IsFogOverlayActive)
+                renderHelper.RenderHub.LightEngine.ApplyFogOverlay(runtime.Buffers.DrawPage, LevelClassic3DRenderer.ViewportHeight - 1);
+
+            StepWeaponAnimationFrame();
+        }
+
+        if (latched.PendingActorClickPos.HasValue && tickActions.HasDeferredSpriteHit(latched.PendingActorClickPos.Value))
+        {
+            if (presenter.TryPresentDeferredActorClick(
+                latched.PendingActorClickPos.Value,
+                prePhysicsTile,
+                tickStartHudDirtySerial,
+                suppressViewportCursor))
+            {
                 return;
+            }
         }
-        else if (presenter.TryPresentNormalFrame(prePhysicsTile, tickStartHudDirtySerial, suppressViewportCursor))
+        else if (presenter.TryPresentNormalFrame(prePhysicsTile, tickStartHudDirtySerial, suppressViewportCursor, drewPreMenuOverlays))
         {
             return;
         }
 
-        presenter.FinishTickTail(advancePit: true, updateMusic: true, checkPostTick: true);
+        presenter.FinishTickTail(advancePit: !sim.Doors.HasPendingTransition, updateMusic: true, checkPostTick: true);
     }
 
     private PlayLatchedInputState ConsumeLatchedTickInputs()
@@ -163,6 +200,8 @@ public class LevelPlayFrameRunner(
         latched.PendingUiActionLatched = LevelUiAction.None;
         latched.PendingActorClickPos = null;
         runtime.Core.CursorFrame.SuppressCursorUntilNextTick = false;
+        runtime.Core.ModernHold.HoldOpaqueVramUntilNextTick = false;
+        runtime.Core.ModernHold.HoldModalOverlayUntilNextTick = false;
         return snapshot;
     }
 
@@ -176,7 +215,9 @@ public class LevelPlayFrameRunner(
 
         drawPage.SetPaletteRgb6(framebuffer.PaletteRgb6);
         r3d.DosFrameCounter = Math.Max(0, sim.Ai.FrameCounter - 1);
+        r3d.SuppressLiveCreatures = sim.ClockAndRest.IsResting;
         r3d.RenderWorld(drawPage);
+        r3d.SuppressLiveCreatures = false;
 
         if (r3d.DosFrameCounter == 0 && session.State.Carryover.StaleColumnListActors.Count > 0)
             StepStaleColumnListActors(prePhysicsTile, r3d.DetailRings);
@@ -200,8 +241,12 @@ public class LevelPlayFrameRunner(
 
         var carryover = session.State.Carryover;
 
-        foreach (var (staleSlot, staleCol, staleRow) in carryover.StaleColumnListActors)
+        foreach (var stale in carryover.StaleColumnListActors)
         {
+            var staleSlot = stale.Slot;
+            var staleCol = stale.Position.X >> 7;
+            var staleRow = stale.Position.Y >> 7;
+
             if ((uint)staleSlot >= (uint)carryover.ActorSlotFrames.Length)
                 continue;
 
@@ -237,7 +282,7 @@ public class LevelPlayFrameRunner(
     private void StepPostRenderPhysics(
         LevelControlInput continuousMovement,
         bool isFieldResting,
-        bool interactMouse,
+        bool deferClockForPicker,
         bool jump,
         bool runningJump)
     {
@@ -252,11 +297,12 @@ public class LevelPlayFrameRunner(
                     continuousMovement.Turn,
                     hasModern ? (jump ? 1 : -1) : input.ActiveCursorRegion,
                     !hasModern && input.IsLeftMouseDown,
-                    interactMouse,
+                    !hasModern && input.IsLeftMouseReleased,
                     jump,
-                    runningJump),
+                    runningJump,
+                    !hasModern && continuousMovement.Motor.IsCoasting),
                 false);
-        sim.Simulation.StepPostRender(tickMovement, false, isFieldResting);
+        sim.Simulation.StepPostRender(tickMovement, false, isFieldResting || deferClockForPicker);
     }
 
     private bool TryHandleEarlyTransitionOrPendingRest(bool isFieldResting, LevelUiAction uiAction)
@@ -265,7 +311,7 @@ public class LevelPlayFrameRunner(
 
         if (earlyTransition.HasValue && !tickActions.TryPerformInPlaceFloorChange(earlyTransition.Value.Kind))
         {
-            presenter.FinishTickTail(advancePit: true, updateMusic: true, checkPostTick: false);
+            presenter.FinishTickTail(advancePit: false, updateMusic: true, checkPostTick: false);
             tickActions.HandleLevelTransition(earlyTransition.Value);
             return true;
         }

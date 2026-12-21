@@ -8,7 +8,8 @@ public class ModernPlayScreenViews(
     ModernScrollView scroll,
     ModernCharSheetView charSheet,
     ModernNpcTalkView npcTalk,
-    ModernShopView shop)
+    ModernShopView shop,
+    ModernSpellmakerView spellmaker)
 {
     /// <summary>Gets the Modern Gameplay HUD view.</summary>
     public ModernHudView Hud => hud;
@@ -22,4 +23,6 @@ public class ModernPlayScreenViews(
     public ModernNpcTalkView NpcTalk => npcTalk;
     /// <summary>Gets the Modern Shop, Tavern, Mages Guild, Temple, and Palace overlay view.</summary>
     public ModernShopView Shop => shop;
+    /// <summary>Gets the Illuminated Parchment Modern Spellmaker view.</summary>
+    public ModernSpellmakerView Spellmaker => spellmaker;
 }

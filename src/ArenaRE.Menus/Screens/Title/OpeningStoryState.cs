@@ -50,5 +50,13 @@ public class OpeningStoryState(
     {
         log.Info("Opening story complete; launching Character Creation.");
         lifecycle.StartCharacterCreation();
+
+        if (lifecycle.ActiveWorld is { } world)
+        {
+            var elapsedFlcTicks = runner.ConsumeElapsedFlcPitTicks();
+
+            if (elapsedFlcTicks > 0)
+                world.Get<WorldSession>().Clock.AdvanceBiosTicks(elapsedFlcTicks);
+        }
     }
 }

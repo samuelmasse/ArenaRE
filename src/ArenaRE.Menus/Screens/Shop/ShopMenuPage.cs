@@ -14,4 +14,7 @@ public enum ShopMenuPage
 
     /// <summary>Mages Guild Buy submenu (Potions / Spells / Magic Items).</summary>
     GuildBuy = 3,
+
+    /// <summary>Mages Guild Steal submenu (Potions / Magic Items).</summary>
+    GuildSteal = 4,
 }

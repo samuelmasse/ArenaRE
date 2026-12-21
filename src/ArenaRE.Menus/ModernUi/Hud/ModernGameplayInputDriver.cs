@@ -1,51 +1,68 @@
 namespace ArenaRE;
 
 /// <summary>
-/// Drives smooth first-person KBM (WASD + Mouse Look + LMB/RMB) and Controller (dual-stick + triggers + LB wheel)
-/// gameplay input when Modern UI (<c>F6</c>) owns live 3D gameplay, leaving Classic bindings completely separate.
+/// Drives smooth first-person KBM (WASD + free Mouse Look + Mount &amp; Blade directional melee) and Controller
+/// (dual-stick + triggers + hold-B Quick Menu) gameplay input when Modern UI (<c>F6</c>) owns 3D gameplay.
 /// </summary>
 [App]
 public class ModernGameplayInputDriver(
     RootScreen screen,
     RootInput rootInput,
+    RootMouse rootMouse,
     RootUi rootUi,
     RootUiCursor uiCursor,
     AppModernControls modernControls,
     AppOverlayInput overlayInput,
-    ModernHudWheelView wheelView)
+    ModernHudQuickMenuView quickMenuView)
 {
     private const float MouseYawScale = 0.28f;
-    private const float MousePitchScale = 0.0022f;
-    private const float MaxPitchShear = 0.55f;
+    private const float MousePitchScale = 0.0034f;
+    private const float MaxPitchRad = 1.38f;
     private const float StickYawUnitsPerSec = 175f;
-    private const float StickPitchPerSec = 1.15f;
-    private const float SwingStickDeadzone = 0.25f;
+    private const float StickPitchRadPerSec = 1.65f;
 
     private DriverState state;
 
-    /// <summary>Gets whether the hold-<c>LB</c> 8-action HUD wheel is currently open and capturing gameplay.</summary>
-    public bool IsWheelOpen => wheelView.IsOpen;
+    /// <summary>Gets whether the hold-to-open radial Quick Menu (<c>Tab</c> / <c>B</c>) is currently open.</summary>
+    public bool IsQuickMenuOpen => quickMenuView.IsOpen;
+
+    /// <summary>Gets whether a Mount &amp; Blade directional melee swing is currently primed.</summary>
+    public bool HasMeleeDirection => state.Swing.HasPrimedDirection;
+
+    /// <summary>Gets the crosshair directional pip offset in pixels for the primed melee swing direction.</summary>
+    public Vec2 MeleeDirectionOffset => state.Swing.CrosshairPipOffset;
 
     /// <summary>Updates Modern 3D gameplay input and writes the per-frame override onto <paramref name="play"/>.</summary>
     public void Update(LevelPlayState play, double delta)
     {
-        if (!ReferenceEquals(state.ActivePlay, play))
+        if (!ReferenceEquals(state.ActiveGrid, play.Sim.Grid))
         {
-            state.ActivePlay = play;
+            state.ActiveGrid = play.Sim.Grid;
             state.PendingYawUnits = 0f;
-            state.PitchShear = 0f;
+            state.PitchRad = 0f;
+            state.Swing.Reset();
         }
 
+        state.ActivePlay = play;
+        var dt = (float)Math.Clamp(delta, 0.0, 0.1);
         var isResting = play.IsFieldResting;
         var canControl = !isResting && !overlayInput.IsCapturingInput && !play.IsFading && !play.IsFadingOut;
         var isGamepad = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
-        var freeCursor = modernControls.FreeCursor.IsDown;
 
-        var wheelAction = canControl
-            ? wheelView.Update(modernControls.HudWheel.IsDown, modernControls.Move.Value)
-            : CloseWheel();
+        SyncCursorCapture(canControl && !isGamepad);
 
-        SyncCursorCapture(canControl && !freeCursor && !isGamepad && !wheelView.IsOpen);
+        var currentMousePos = rootMouse.Position;
+        var mousePosDelta = state.HasLastMousePos ? currentMousePos - state.LastMousePos : Vec2.Zero;
+        state.LastMousePos = currentMousePos;
+        state.HasLastMousePos = true;
+
+        var isCaptured = state.CursorCaptured && rootMouse.IsCursorCaptured;
+        var mouseDelta = isCaptured ? modernControls.MouseLook.Value : Vec2.Zero;
+        var quickMouseDelta = isCaptured ? modernControls.MouseLook.Value : mousePosDelta;
+        var moveVec = modernControls.Move.Value;
+        var stickLook = modernControls.LookStick.Value;
+        var quickLeftStick = isGamepad ? moveVec : Vec2.Zero;
+        var quickAction = quickMenuView.Update(canControl, quickMouseDelta, quickLeftStick, stickLook);
 
         ref var modern = ref play.Runtime.Core.ModernInput;
         modern.HasOverride = true;
@@ -53,57 +70,76 @@ public class ModernGameplayInputDriver(
         modern.PendingSwingDx = 0;
         modern.PendingSwingDy = 0;
 
-        if (!canControl || wheelView.IsOpen)
+        if (!canControl || quickMenuView.IsOpen || quickAction != LevelUiAction.None)
         {
-            play.RenderHelper.RenderHub.ModernRenderer?.SetLiveCameraLook(null, state.PitchShear);
+            state.Swing.Reset();
+            SyncFrozenLook(play);
             modern.Movement = default;
-            modern.Action = wheelAction;
+            modern.Action = ResolveModernUiAction(play, quickAction);
             return;
         }
 
-        if (wheelAction != LevelUiAction.None)
-        {
-            play.RenderHelper.RenderHub.ModernRenderer?.SetLiveCameraLook(null, state.PitchShear);
-            modern.Movement = default;
-            modern.Action = wheelAction;
-            return;
-        }
+        var allowCombat = state.CursorCaptured || !overlayInput.IsUiMouseHovered;
+        ApplySmoothLook(play, mouseDelta, stickLook, dt);
 
-        var moveVec = modernControls.Move.Value;
         var forward = Math.Clamp(-moveVec.Y, -1f, 1f);
         var strafe = Math.Clamp(moveVec.X, -1f, 1f);
-        var mouseDelta = state.CursorCaptured ? modernControls.MouseLook.Value : Vec2.Zero;
-        var stickLook = modernControls.LookStick.Value;
-
-        ApplySmoothLook(play, mouseDelta, stickLook, (float)Math.Clamp(delta, 0.0, 0.1));
-
         var jumpHeld = modernControls.Jump.IsDown;
         var runningJump = jumpHeld && forward > 0.2f;
         var interactPressed = modernControls.Interact.WasPressed;
         modern.Movement = new(new(forward, strafe, 0f, -1, false, false, jumpHeld, runningJump), interactPressed);
-
-        var action = PollModernActions(play, forward, strafe, mouseDelta, freeCursor, ref modern);
-        modern.Action = action;
+        modern.Action = PollModernActions(play, forward, strafe, mouseDelta, stickLook, allowCombat, dt, ref modern);
     }
 
-    /// <summary>Releases pointer capture, closes the HUD wheel, and clears overrides when leaving 3D gameplay.</summary>
-    public void Release(LevelPlayState? play)
+    /// <summary>Primes Modern gameplay override and camera pose on a same-frame transition back to 3D without polling actions.</summary>
+    public void PrimeWithoutInput(LevelPlayState play)
     {
-        wheelView.Reset();
-        SyncCursorCapture(false);
-        state.PendingYawUnits = 0f;
-
-        if (play != null)
+        if (!ReferenceEquals(state.ActiveGrid, play.Sim.Grid))
         {
-            play.RenderHelper.RenderHub.ModernRenderer?.SetLiveCameraLook(null, 0f);
-            play.Runtime.Core.ModernInput = default;
+            state.ActiveGrid = play.Sim.Grid;
+            state.PendingYawUnits = 0f;
+            state.PitchRad = 0f;
+            state.Swing.Reset();
+        }
+
+        state.ActivePlay = play;
+        state.LastMousePos = rootMouse.Position;
+        state.HasLastMousePos = true;
+        var canControl = !play.IsFieldResting && !overlayInput.IsCapturingInput && !play.IsFading && !play.IsFadingOut;
+        var isGamepad = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
+        SyncCursorCapture(canControl && !isGamepad);
+        SyncFrozenLook(play);
+        play.Runtime.Core.ModernInput = new() { HasOverride = true };
+    }
+
+    /// <summary>Releases pointer capture, closes the Quick Menu, and preserves look pose across in-level subscreens.</summary>
+    public void Release(LevelPlayState? play, bool resetPitch = false)
+    {
+        quickMenuView.Reset();
+        state.Swing.Reset();
+        state.HasLastMousePos = false;
+        SyncCursorCapture(false);
+        var target = play ?? state.ActivePlay;
+
+        if (resetPitch)
+        {
+            state.PitchRad = 0f;
+            state.PendingYawUnits = 0f;
+            state.ActiveGrid = null;
+            state.ActivePlay = null;
+        }
+
+        if (target != null)
+        {
+            SyncFrozenLook(target);
+            target.Runtime.Core.ModernInput = default;
         }
     }
 
-    private LevelUiAction CloseWheel()
+    private void SyncFrozenLook(LevelPlayState play)
     {
-        wheelView.Reset();
-        return LevelUiAction.None;
+        var heading = state.ActiveGrid != null ? play.Sim.Motor.Heading + state.PendingYawUnits : (float?)null;
+        play.RenderHelper.RenderHub.ModernRenderer?.SetLiveCameraLook(heading, state.PitchRad);
     }
 
     private void SyncCursorCapture(bool shouldCapture)
@@ -143,7 +179,7 @@ public class ModernGameplayInputDriver(
         if (held)
         {
             state.PendingYawUnits = 0f;
-            play.RenderHelper.RenderHub.ModernRenderer?.SetLiveCameraLook(null, state.PitchShear);
+            play.RenderHelper.RenderHub.ModernRenderer?.SetLiveCameraLook(null, state.PitchRad);
             return;
         }
 
@@ -160,11 +196,11 @@ public class ModernGameplayInputDriver(
             play.Sim.Motor.Heading = (play.Sim.Motor.Heading + whole) & PlayerMotorRules.HeadingMask;
         }
 
-        var deltaPitch = -mouseDelta.Y * MousePitchScale - padY * StickPitchPerSec * dt;
-        state.PitchShear = Math.Clamp(state.PitchShear + deltaPitch, -MaxPitchShear, MaxPitchShear);
+        var deltaPitch = -mouseDelta.Y * MousePitchScale - padY * StickPitchRadPerSec * dt;
+        state.PitchRad = Math.Clamp(state.PitchRad + deltaPitch, -MaxPitchRad, MaxPitchRad);
         play.RenderHelper.RenderHub.ModernRenderer?.SetLiveCameraLook(
             play.Sim.Motor.Heading + state.PendingYawUnits,
-            state.PitchShear);
+            state.PitchRad);
     }
 
     private LevelUiAction PollModernActions(
@@ -172,7 +208,9 @@ public class ModernGameplayInputDriver(
         float forward,
         float strafe,
         Vec2 mouseDelta,
-        bool freeCursor,
+        Vec2 stickLook,
+        bool allowCombat,
+        float dt,
         ref PlayModernInputState modern)
     {
         if (modernControls.Pause.WasPressed)
@@ -203,7 +241,7 @@ public class ModernGameplayInputDriver(
             return LevelUiAction.CampRest;
 
         if (modernControls.Pilfer.WasPressed)
-            return LevelUiAction.Pilfer;
+            return ResolveModernUiAction(play, LevelUiAction.Pilfer);
 
         if (modernControls.StatusBox.WasPressed)
             return LevelUiAction.StatusBox;
@@ -217,14 +255,23 @@ public class ModernGameplayInputDriver(
             return LevelUiAction.InspectViewport;
         }
 
-        var allowCombatButtons = !freeCursor && (state.CursorCaptured || !overlayInput.IsUiMouseHovered);
-
-        if (allowCombatButtons && modernControls.CastSpell.WasPressed)
+        if (allowCombat && modernControls.CastSpell.WasPressed)
             return ResolveQuickCastAction(play);
 
-        if (allowCombatButtons)
-            return PollAttackAction(play, forward, strafe, mouseDelta, ref modern);
+        if (allowCombat)
+            return PollAttackAction(play, forward, strafe, mouseDelta, stickLook, dt, ref modern);
 
+        state.Swing.Flush(play, dt, ref modern);
+        return LevelUiAction.None;
+    }
+
+    private static LevelUiAction ResolveModernUiAction(LevelPlayState play, LevelUiAction action)
+    {
+        if (action != LevelUiAction.Pilfer || !play.Sim.Doors.IsPilferingArmed)
+            return action;
+
+        play.Sim.Doors.DisarmLockpick();
+        play.Sim.Motor.ShowMessage("Lockpicking cancelled.", 40);
         return LevelUiAction.None;
     }
 
@@ -244,67 +291,42 @@ public class ModernGameplayInputDriver(
         float forward,
         float strafe,
         Vec2 mouseDelta,
+        Vec2 stickLook,
+        float dt,
         ref PlayModernInputState modern)
     {
         var attackPressed = modernControls.Attack.WasPressed;
         var attackDown = modernControls.Attack.IsDown;
 
-        if (!attackPressed && !attackDown)
-            return LevelUiAction.None;
-
-        var motor = play.Sim.Motor;
-
-        if (!motor.IsWeaponDrawn)
-            return attackPressed ? LevelUiAction.ToggleWeapon : LevelUiAction.None;
-
-        var weaponClass = play.Sim.Combat.ActiveWeaponClass;
-
-        if (weaponClass == LevelCombatRules.WeaponClassBow)
+        if (!play.Sim.Motor.IsWeaponDrawn)
         {
+            state.Swing.Reset();
+            return attackPressed ? LevelUiAction.ToggleWeapon : LevelUiAction.None;
+        }
+
+        if (play.Sim.Combat.ActiveWeaponClass == LevelCombatRules.WeaponClassBow)
+        {
+            state.Swing.Reset();
+
             if (attackPressed)
                 play.Sim.Combat.TriggerPlayerAttack(0);
 
             return LevelUiAction.None;
         }
 
-        modern.AttackSwingHeld = true;
-
-        if (!attackPressed && play.Runtime.Core.Timing.IsWeaponSwinging)
-            return LevelUiAction.None;
-
-        var (dx, dy) = ComputeSwingVector(forward, strafe, mouseDelta);
-        modern.PendingSwingDx = dx;
-        modern.PendingSwingDy = dy;
+        state.Swing.Update(play, attackPressed, attackDown, forward, strafe, mouseDelta, stickLook, dt, ref modern);
         return LevelUiAction.None;
-    }
-
-    private (int Dx, int Dy) ComputeSwingVector(float forward, float strafe, Vec2 mouseDelta)
-    {
-        if (MathF.Abs(mouseDelta.X) >= 3f || MathF.Abs(mouseDelta.Y) >= 3f)
-        {
-            var len = MathF.Max(1f, mouseDelta.Length);
-            return ((int)MathF.Round(mouseDelta.X / len * 96f), (int)MathF.Round(mouseDelta.Y / len * 96f));
-        }
-
-        if (MathF.Abs(strafe) >= SwingStickDeadzone)
-            return (strafe > 0f ? 96 : -96, 0);
-
-        if (forward >= SwingStickDeadzone)
-            return (0, -96);
-
-        if (forward <= -SwingStickDeadzone)
-            return (0, 96);
-
-        state.SwingToggle ^= 1;
-        return state.SwingToggle == 0 ? (84, 48) : (-84, 48);
     }
 
     private struct DriverState
     {
+        public LevelVoxelGrid? ActiveGrid;
         public LevelPlayState? ActivePlay;
         public bool CursorCaptured;
+        public bool HasLastMousePos;
+        public Vec2 LastMousePos;
         public float PendingYawUnits;
-        public float PitchShear;
-        public int SwingToggle;
+        public float PitchRad;
+        public ModernMeleeSwingTracker Swing;
     }
 }

@@ -45,10 +45,31 @@ public class LevelShopServiceRenderer(
         backdrop.DrawBanner(model.Chrome.Title);
         var suppressDialogue = LevelShopBackdropRenderer.ShouldSuppressBaseDialogue(in model);
         backdrop.DrawMenuScreenBase(suppressDialogue ? string.Empty : model.Chrome.Dialogue, model.Chrome.ShowGoldLeft);
+
+        if (model.Overlay != ShopOverlayKind.Haggle
+            && !(model.Overlay == ShopOverlayKind.YesNo && model.Payloads.YesNo is { IsMenuScrnStrip: true }))
+        {
+            backdrop.DrawLingeringButtons(model.Payloads.LingeringButtonsImg);
+        }
+
         DrawForegroundOverlay(in model);
 
+        var drawCursorPos = model.CursorPos;
+
+        if (model.Overlay == ShopOverlayKind.YesNo
+            && model.Payloads.YesNo is { IsStackedQuestPrompt: true } stackedYn
+            && hits.Modals.YesRect.Size.X > 0
+            && hits.Modals.NoRect.Size.X > 0)
+        {
+            drawCursorPos = ClassicUiBoxHelper.ClampOrWarpMenuCursor(
+                model.CursorPos,
+                stackedYn.OpenedCursorPos,
+                hits.Modals.YesRect,
+                hits.Modals.NoRect);
+        }
+
         if (!model.Chrome.HideCursor)
-            menuHost.Ui.DrawCursor(menuHost.Screen, model.CursorPos);
+            menuHost.Ui.DrawCursor(menuHost.Screen, drawCursorPos);
     }
 
     private void DrawForegroundOverlay(in ShopRenderModel model)
@@ -73,7 +94,10 @@ public class LevelShopServiceRenderer(
             case ShopOverlayKind.MessageBox when !string.IsNullOrEmpty(model.Payloads.MessageBoxText):
                 ui.DrawMessageBox(
                     framebuffer, ui.MarbleTiles, ui.ArenaFont, model.Payloads.MessageBoxText,
-                    model.Chrome.MessageBoxColor, 5, true, true, 0, 0, 0, ClassicFramebuffer.Height);
+                    model.Chrome.MessageBoxColor, 5, true, true, 0, 0, 0, ClassicFramebuffer.Height, true);
+                break;
+            case ShopOverlayKind.StripMessage when !string.IsNullOrEmpty(model.Payloads.MessageBoxText):
+                modals.DrawStripMessage(model.Payloads.MessageBoxText);
                 break;
             default:
                 var menuTitle = string.IsNullOrWhiteSpace(model.Chrome.MenuTitle) ? "MENU OPTIONS" : model.Chrome.MenuTitle;

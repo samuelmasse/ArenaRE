@@ -10,6 +10,7 @@ public class CharSheetRuntime
     private CharSheetPageState page;
     private CharSheetModalState modal;
     private CharSheetNameEditState nameEdit;
+    private CharSheetAttrDelayState attrDelay;
 
     /// <summary>Gets the VGA palette fade and hold timer.</summary>
     public ClassicPaletteFade Fade => fade;
@@ -35,4 +36,7 @@ public class CharSheetRuntime
 
     /// <summary>Gets mutable reference access to inline name edit state.</summary>
     public ref CharSheetNameEditState NameEdit => ref nameEdit;
+
+    /// <summary>Gets mutable reference access to delayed level-up arrow click state.</summary>
+    public ref CharSheetAttrDelayState AttrDelay => ref attrDelay;
 }

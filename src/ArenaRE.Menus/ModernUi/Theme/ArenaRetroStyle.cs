@@ -12,6 +12,8 @@ public class ArenaRetroStyle(
 {
     private const float PixelScale = 0.5f;
 
+    private readonly ArenaRetroParchmentStyle parchment = new(textures, sprites, fonts);
+
     /// <summary>Gets the shared retro typography service.</summary>
     public ArenaRetroFonts Fonts => fonts;
 
@@ -20,6 +22,19 @@ public class ArenaRetroStyle(
 
     /// <summary>Gets the unpacked classic BSA sprite service.</summary>
     public ArenaRetroSprites Sprites => sprites;
+
+    /// <summary>Gets the illuminated parchment controls and ornate Celtic gold filigree decorator helper.</summary>
+    public ArenaRetroParchmentStyle Parchment => parchment;
+
+    /// <summary>Applies an ornate dark-indigo or teal marble window framed with 1994 Celtic gold filigree and gold corners.</summary>
+    public void OrnateMarbleWindow(EntMut node, bool tealVariant = false)
+    {
+        if (tealVariant)
+            TealPanel(node);
+        else MarbleSlab(node);
+
+        parchment.AddOrnateGoldFiligree(node);
+    }
 
     /// <summary>Applies the OP.IMG dark blue-charcoal granite slab style with hard 2D bevel and optional gold corner rivets.</summary>
     public void GranitePanel(EntMut node, bool addRivets)

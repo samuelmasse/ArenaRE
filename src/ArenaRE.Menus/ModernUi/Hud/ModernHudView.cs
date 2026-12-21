@@ -1,23 +1,29 @@
 namespace ArenaRE;
 
 /// <summary>
-/// Full-screen crisp retro 2D Modern Gameplay HUD mounted over the 100%-height Vulkan 3D scene:
-/// top-center skull compass + location/time, left 2x4 original stone dock, top-right held keys chip,
-/// bottom-left veined dark-indigo marble log, bottom-right riveted granite portrait + flat vertical bars,
-/// and dynamic controller-only prompt badge.
+/// Clean retro-2D Modern Gameplay HUD mounted over the 100%-height Vulkan 3D scene:
+/// compact top-center skull compass, top-right held keys chip, live Classic-timed message channels,
+/// Mount &amp; Blade directional crosshair pip, bottom-right riveted granite portrait + vital bars
+/// with compact active-state chips directly above it, and hold-<c>Tab</c> / <c>B</c> radial Quick Menu.
 /// </summary>
 [App]
 public class ModernHudView(
     ArenaRetroStyle style,
     ModernHudData data,
-    ModernHudWheelView wheelView,
-    RootMouse mouse)
+    ModernHudQuickMenuView quickMenuView)
 {
     private const float BarMaxHeight = 82f;
 
     /// <summary>Refreshes cached HUD snapshot values and dynamic sprites from <paramref name="play"/>.</summary>
-    public void Update(LevelPlayState play, AppRenderSettings renderSettings, double delta) =>
-        data.Update(play, renderSettings, delta);
+    public void Update(
+        LevelPlayState play,
+        AppRenderSettings renderSettings,
+        double delta,
+        bool overlayActive = false,
+        bool suppressMessages = false,
+        bool hasMeleeDirection = false,
+        Vec2 meleeDirectionOffset = default) =>
+        data.Update(play, renderSettings, delta, overlayActive, suppressMessages, hasMeleeDirection, meleeDirectionOffset);
 
     /// <summary>Clears transient HUD state when leaving live gameplay.</summary>
     public void Reset() => data.Reset();
@@ -30,49 +36,27 @@ public class ModernHudView(
             .InnerSizingV(InnerSizing.None);
         {
             BuildTopCompass(hudRoot);
+            BuildMessageOverlays(hudRoot);
             BuildCenterCrosshair(hudRoot);
             BuildTopRightKeyChip(hudRoot);
-            BuildLeftButtonDock(hudRoot);
-            BuildBottomLeftLog(hudRoot);
             BuildControllerHintBadge(hudRoot);
+            ModernHudStatusChips.Build(hudRoot, style, data);
             BuildBottomRightPortraitPlaque(hudRoot);
-            wheelView.Create(hudRoot);
+            quickMenuView.Create(hudRoot);
         }
 
         return hudRoot;
     }
 
-    private void BuildTopCompass(EntMut parent)
-    {
-        Node(parent, out var wrap)
+    private void BuildTopCompass(EntMut parent) =>
+        Node(parent)
             .IsFloatingV(true)
             .IsDisabledF(() => !data.CompassVisible)
             .AlignmentV(Alignment.Top | Alignment.Horizontal)
-            .OffsetV((0f, 8f))
+            .OffsetV((0f, 4f))
             .SizeRelativeV(Vec2.Zero)
-            .SizeV((340f, 108f))
-            .InnerLayoutV(InnerLayout.VerticalList)
-            .InnerSpacingV(2f);
-        {
-            Node(wrap)
-                .SizeWeightTypeV(SizeWeightType.Self)
-                .AlignmentV(Alignment.Horizontal)
-                .SizeRelativeV(Vec2.Zero)
-                .SizeV((152f, 76f))
-                .TextureF(() => data.CompassTex);
-
-            Node(wrap)
-                .SizeRelativeV((1f, 0f))
-                .SizeV((0f, 24f))
-                .FontV(style.Fonts.Body)
-                .FontSizeV(18)
-                .TextAlignmentV(Alignment.Center)
-                .TextColorV(ArenaRetroPalette.FocusText)
-                .TextShadowOffsetV((2f, 2f))
-                .TextShadowColorV(ArenaRetroPalette.Black)
-                .TextF(() => data.LocationLabel);
-        }
-    }
+            .SizeV((112f, 56f))
+            .TextureF(() => data.CompassTex);
 
     private void BuildCenterCrosshair(EntMut parent)
     {
@@ -84,6 +68,16 @@ public class ModernHudView(
             .SizeV((6f, 6f))
             .ColorV(ArenaRetroPalette.FocusText);
         ArenaRetroStyle.AddSolidBorder(dot, ArenaRetroPalette.Black, 1.5f);
+
+        Node(parent, out var dirPip)
+            .IsFloatingV(true)
+            .IsDisabledF(() => !data.ShowMeleePip)
+            .AlignmentV(Alignment.Center)
+            .OffsetF(() => data.MeleeDirectionOffset)
+            .SizeRelativeV(Vec2.Zero)
+            .SizeV((5f, 5f))
+            .ColorV(ArenaRetroPalette.FocusGoldLight);
+        ArenaRetroStyle.AddSolidBorder(dirPip, ArenaRetroPalette.Black, 1.5f);
     }
 
     private void BuildTopRightKeyChip(EntMut parent)
@@ -118,117 +112,67 @@ public class ModernHudView(
                 .FontV(style.Fonts.Body)
                 .FontSizeV(18)
                 .TextAlignmentV(Alignment.Left | Alignment.Vertical)
-                .TextColorV(ArenaRetroPalette.FocusText)
+                .TextColorV(ArenaRetroPalette.ClassicYellow)
                 .TextShadowOffsetV((2f, 2f))
                 .TextShadowColorV(ArenaRetroPalette.Black)
                 .TextF(() => data.HeldKeyLabel);
         }
     }
 
-    private void BuildLeftButtonDock(EntMut parent)
+    private void BuildMessageOverlays(EntMut parent)
     {
-        Node(parent, out var dock)
-            .IsFloatingV(true)
-            .AlignmentV(Alignment.Left | Alignment.Vertical)
-            .OffsetV((16f, -20f))
-            .SizeRelativeV(Vec2.Zero)
-            .SizeV((129f, 223f))
-            .PaddingV((8f, 8f, 8f, 8f))
-            .InnerLayoutV(InnerLayout.VerticalList)
-            .InnerSpacingV(5f);
-        style.GranitePanel(dock, addRivets: false);
-        {
-            for (var row = 0; row < 4; row++)
-            {
-                Node(dock, out var rowNode)
-                    .SizeRelativeV((1f, 0f))
-                    .SizeV((0f, 48f))
-                    .InnerLayoutV(InnerLayout.HorizontalList)
-                    .InnerSpacingV(5f);
-                {
-                    AddDockButton(rowNode, row * 2);
-                    AddDockButton(rowNode, row * 2 + 1);
-                }
-            }
-        }
+        var top = CreateBannerStack(
+            parent, () => data.SuppressMessages || !data.Log.HasTopMessage, Alignment.Top | Alignment.Horizontal, (0f, 68f), 780f);
+        AddBannerText(top, () => data.Log.TopAlertMessage, ArenaRetroPalette.HudAlertRed, 22, null);
+        AddBannerText(top, () => data.Log.TopNoticeMessage, ArenaRetroPalette.ClassicYellow, 20, null);
+
+        var bot = CreateBannerStack(
+            parent, () => data.SuppressMessages || !data.Log.HasBottomMessage, Alignment.Bottom | Alignment.Horizontal, (-38f, -20f), 720f);
+        AddBannerText(bot, () => data.Log.BottomNarrativeMessage, ArenaRetroPalette.NarrativeAmber, 22, null);
+        AddBannerText(
+            bot,
+            () => data.Log.BottomEffectMessage,
+            ArenaRetroPalette.ClassicYellow,
+            20,
+            () => data.Log.BottomNarrativeMessage.Length > 0);
     }
 
-    private void AddDockButton(EntMut rowNode, int index)
+    private static EntMut CreateBannerStack(EntMut parent, Func<bool> hidden, Alignment align, Vec2 offset, float width)
     {
-        var action = ModernHudData.DockActions[index];
-        var rightAction = index == 1
-            ? LevelUiAction.WorldMap
-            : index == 4 ? LevelUiAction.RecastLastSpell : action;
-        Node(rowNode, out var btn)
-            .SizeRelativeV(Vec2.Zero)
-            .SizeV((54f, 48f))
-            .IsSelectableV(true)
-            .CursorF(() => CursorShape.Hand)
-            .TextureF(() => style.Sprites.GetHudButton(index, data.CanCastSpells))
-            .TooltipV(ModernHudData.DockTooltips[index])
-            .OnClickF(() => data.Play?.EnqueueModernUiAction(action))
-            .OnUpdateF(() =>
-            {
-                if (btn.IsHoveredR && mouse.IsSecondaryPressed())
-                    data.Play?.EnqueueModernUiAction(rightAction);
-            });
-
-        ArenaRetroStyle.AddReactiveSolidBorder(
-            btn,
-            () => (index == 0 && data.IsWeaponDrawn) || btn.IsHoveredR
-                ? ArenaRetroPalette.FocusGoldLight
-                : ArenaRetroPalette.Black,
-            2f);
-    }
-
-    private void BuildBottomLeftLog(EntMut parent)
-    {
-        Node(parent, out var logBox)
+        Node(parent, out var wrap)
             .IsFloatingV(true)
-            .IsDisabledF(() => !data.Log.IsVisible)
-            .AlignmentV(Alignment.Bottom | Alignment.Left)
-            .OffsetV((18f, -16f))
+            .IsDisabledF(hidden)
+            .AlignmentV(align)
+            .OffsetV(offset)
             .SizeRelativeV(Vec2.Zero)
-            .SizeV((620f, 0f))
+            .SizeV((width, 0f))
             .SizeInnerSumRelativeV((0f, 1f))
-            .PaddingV((18f, 12f, 18f, 12f))
             .InnerLayoutV(InnerLayout.VerticalList)
             .InnerSpacingV(4f);
-        style.MarbleSlab(logBox);
-        {
-            Node(logBox)
-                .IsDisabledF(() => data.Log.PreviousLine.Length == 0)
-                .SizeRelativeV((1f, 0f))
-                .SizeV((0f, 22f))
-                .FontV(style.Fonts.Body)
-                .FontSizeV(17)
-                .TextAlignmentV(Alignment.Left | Alignment.Vertical)
-                .TextColorV(ArenaRetroPalette.DimLogGold)
-                .TextShadowOffsetV((2f, 2f))
-                .TextShadowColorV(ArenaRetroPalette.Black)
-                .TextF(() => data.Log.PreviousLine);
-
-            Node(logBox)
-                .SizeRelativeV((1f, 0f))
-                .SizeTextRelativeV((0f, 1f))
-                .TextWrapV(true)
-                .FontV(style.Fonts.Body)
-                .FontSizeV(19)
-                .TextAlignmentV(Alignment.Left | Alignment.Top)
-                .TextColorV(ArenaRetroPalette.BrightGold)
-                .TextShadowOffsetV((2f, 2f))
-                .TextShadowColorV(ArenaRetroPalette.Black)
-                .TextF(() => data.Log.CurrentLine);
-        }
+        return wrap;
     }
+
+    private void AddBannerText(EntMut parent, Func<string> text, Vec4 color, int fontSize, Func<bool>? extraHide) =>
+        Node(parent)
+            .IsDisabledF(() => text().Length == 0 || (extraHide != null && extraHide()))
+            .SizeRelativeV((1f, 0f))
+            .SizeTextRelativeV((0f, 1f))
+            .TextWrapV(true)
+            .FontV(style.Fonts.Body)
+            .FontSizeV(fontSize)
+            .TextAlignmentV(Alignment.Center)
+            .TextColorV(color)
+            .TextShadowOffsetV((2f, 2f))
+            .TextShadowColorV(ArenaRetroPalette.Black)
+            .TextF(() => text());
 
     private void BuildControllerHintBadge(EntMut parent)
     {
         Node(parent, out var badge)
             .IsFloatingV(true)
             .IsDisabledF(() => !data.IsGamepadActive || !data.ShowCrosshair)
-            .AlignmentV(Alignment.Bottom | Alignment.Right)
-            .OffsetV((-18f, -180f))
+            .AlignmentV(Alignment.Bottom | Alignment.Left)
+            .OffsetV((18f, -16f))
             .SizeRelativeV(Vec2.Zero)
             .SizeInnerSumRelativeV((1f, 0f))
             .SizeV((0f, 36f))
@@ -237,7 +181,7 @@ public class ModernHudView(
             .InnerSpacingV(12f);
         style.GranitePanel(badge, addRivets: false);
         {
-            style.AddGamepadPrompt(badge, "LB", ArenaRetroPalette.PadBumper, ArenaRetroPalette.FocusText, "Wheel");
+            style.AddGamepadPrompt(badge, "B", ArenaRetroPalette.PadBRed, Vec4.One, "Hold Menu");
             style.AddGamepadPrompt(badge, "X", ArenaRetroPalette.PadXBlue, Vec4.One, "Draw");
         }
     }
@@ -258,18 +202,15 @@ public class ModernHudView(
             Node(plaque, out var nameBox)
                 .SizeRelativeV((1f, 0f))
                 .SizeV((0f, 30f))
-                .IsSelectableV(true)
-                .CursorF(() => CursorShape.Hand)
                 .FontV(style.Fonts.Body)
                 .FontSizeV(19)
                 .TextPaddingV((10f, 0f, 8f, 0f))
                 .TextAlignmentV(Alignment.Left | Alignment.Vertical)
-                .TextColorV(ArenaRetroPalette.FocusText)
+                .TextColorV(ArenaRetroPalette.ClassicYellow)
                 .TextShadowOffsetV((2f, 2f))
                 .TextShadowColorV(ArenaRetroPalette.Black)
-                .TextF(() => data.PlayerName)
-                .OnClickF(() => data.Play?.EnqueueModernUiAction(LevelUiAction.CharacterSheet));
-            style.GoldFramedBox(nameBox, () => nameBox.IsHoveredR);
+                .TextF(() => data.PlayerName);
+            style.GoldFramedBox(nameBox, () => false);
 
             Node(plaque, out var body)
                 .SizeRelativeV((1f, 0f))
@@ -280,11 +221,7 @@ public class ModernHudView(
                 Node(body, out var portFrame)
                     .SizeRelativeV(Vec2.Zero)
                     .SizeV((112f, 92f))
-                    .ColorV(ArenaRetroPalette.Black)
-                    .IsSelectableV(true)
-                    .CursorF(() => CursorShape.Hand)
-                    .TooltipV("Character Sheet & Equipment")
-                    .OnClickF(() => data.Play?.EnqueueModernUiAction(LevelUiAction.CharacterSheet));
+                    .ColorV(ArenaRetroPalette.Black);
                 ArenaRetroStyle.AddSolidBorder(portFrame, ArenaRetroPalette.SlotGoldBorder, 2f);
                 {
                     Node(portFrame)
@@ -299,21 +236,20 @@ public class ModernHudView(
                     .InnerLayoutV(InnerLayout.HorizontalList)
                     .InnerSpacingV(7f);
                 {
-                    AddVerticalVitalBar(bars, () => data.FatigueFrac, ArenaRetroPalette.FatigueGreen, "Fatigue");
-                    AddVerticalVitalBar(bars, () => data.HealthFrac, ArenaRetroPalette.HealthRed, "Health");
-                    AddVerticalVitalBar(bars, () => data.SpellFrac, ArenaRetroPalette.SpellBlue, "Spell Points");
+                    AddVerticalVitalBar(bars, () => data.FatigueFrac, ArenaRetroPalette.FatigueGreen);
+                    AddVerticalVitalBar(bars, () => data.HealthFrac, ArenaRetroPalette.HealthRed);
+                    AddVerticalVitalBar(bars, () => data.SpellFrac, ArenaRetroPalette.SpellBlue);
                 }
             }
         }
     }
 
-    private void AddVerticalVitalBar(EntMut parent, Func<float> fraction, Vec4 fillColor, string tooltip)
+    private static void AddVerticalVitalBar(EntMut parent, Func<float> fraction, Vec4 fillColor)
     {
         Node(parent, out var slot)
             .SizeRelativeV((0f, 1f))
             .SizeV((24f, 0f))
-            .ColorV(ArenaRetroPalette.RecessedBlack)
-            .TooltipV(tooltip);
+            .ColorV(ArenaRetroPalette.RecessedBlack);
         ArenaRetroStyle.AddSolidBorder(slot, ArenaRetroPalette.SlotGoldBorder, 2f);
         {
             Node(slot)

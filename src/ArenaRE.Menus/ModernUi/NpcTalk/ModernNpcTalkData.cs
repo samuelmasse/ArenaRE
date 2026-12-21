@@ -33,8 +33,8 @@ public class ModernNpcTalkData(AppModernControls modernControls, RootUiCursor ui
     public string GetChoiceLabel(int slot) =>
         (uint)slot < (uint)visibleChoices.Length ? visibleChoices[slot] ?? string.Empty : string.Empty;
 
-    /// <summary>Refreshes speaker text, dialogue choices, and processes Modern menu controls.</summary>
-    public void Update(NpcTalkState talk)
+    /// <summary>Refreshes speaker text, dialogue choices, and optionally processes Modern menu controls.</summary>
+    public void Update(NpcTalkState talk, bool pollInput = true)
     {
         snap.Talk = talk;
         snap.IsGamepadActive = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
@@ -63,7 +63,8 @@ public class ModernNpcTalkData(AppModernControls modernControls, RootUiCursor ui
         snap.VisibleCount = count;
         snap.SelectedSlot = Math.Clamp(snap.SelectedSlot, 0, Math.Max(0, count - 1));
 
-        PollControls(talk);
+        if (pollInput)
+            PollControls(talk);
     }
 
     /// <summary>Activates visible choice <paramref name="slot"/>.</summary>

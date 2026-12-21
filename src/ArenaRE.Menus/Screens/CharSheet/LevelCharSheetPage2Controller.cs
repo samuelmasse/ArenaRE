@@ -60,15 +60,24 @@ public class LevelCharSheetPage2Controller(
     public void EnterPage2(CharSheetRuntime runtime)
     {
         runtime.Page.HideCursorDuringHold = false;
-        runtime.Fade.StartFullHold(ClassicPaletteFade.FastFadeRetraces, () =>
+
+        if (host.IsModernUiActive)
         {
-            session.Player.Pack.SortInventory();
-            actions.RebuildQuestLines(runtime.QuestLines);
-            runtime.Page.Page = 1;
-            runtime.Page.SelectedRow = 0;
-            runtime.Page.Scroll = 0;
-            runtime.PanelLines.Clear();
-        });
+            ApplyEnterPage2(runtime);
+            return;
+        }
+
+        runtime.Fade.StartFullHold(ClassicPaletteFade.FastFadeRetraces, () => ApplyEnterPage2(runtime));
+    }
+
+    private void ApplyEnterPage2(CharSheetRuntime runtime)
+    {
+        session.Player.Pack.SortInventory();
+        actions.RebuildQuestLines(runtime.QuestLines);
+        runtime.Page.Page = 1;
+        runtime.Page.SelectedRow = 0;
+        runtime.Page.Scroll = 0;
+        runtime.PanelLines.Clear();
     }
 
     /// <summary>Processes Page 2 clicks, hotkeys, scrolling, item usage, and drop prompts.</summary>

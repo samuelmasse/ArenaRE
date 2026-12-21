@@ -109,7 +109,7 @@ public class WorldCharCreationFramePresenter(
     /// <summary>Draws the clean Modern UI backdrop, province map, or paperdoll into the classic framebuffer without presenting.</summary>
     public void DrawModernBackdropToFramebuffer()
     {
-        if (runtime.Flow.Stage == CharCreationStage.SelectProvince)
+        if (runtime.Flow.Stage is CharCreationStage.SelectProvince or CharCreationStage.RaceBio)
         {
             host.Screen.Clear(0);
             renderer.Assets.DrawProvinceMapBase(runtime.Draft.Identity.RaceIndex);
@@ -119,7 +119,10 @@ public class WorldCharCreationFramePresenter(
 
     private void RenderModernBackdrop()
     {
-        DrawModernBackdropToFramebuffer();
+        if (runtime.Flow.Stage is CharCreationStage.AllocateStats or CharCreationStage.SelectPortrait)
+            host.Screen.Clear(0);
+        else DrawModernBackdropToFramebuffer();
+
         host.Presenter.Present(host.Screen, runtime.Fade);
     }
 }

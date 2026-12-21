@@ -75,6 +75,25 @@ public class ShopServiceState(
     /// <summary>Toggles repair gold vs repair days negotiation mode from Modern UI.</summary>
     public void ModernHaggleToggleRepairDays() => haggleController.ModernToggleRepairDays();
 
+    /// <summary>Dispatches a Modern UI Spellmaker command action.</summary>
+    public void ModernSpellmakerAction(int action) => spellmakerController.ModernInvokeAction(action);
+
+    /// <summary>Opens an existing Spellmaker effect slot or the add-effect picker from Modern UI.</summary>
+    public void ModernSpellmakerClickSlot(int slotIndex) => spellmakerController.ModernClickSlot(slotIndex);
+
+    /// <summary>Selects an item in the Spellmaker Effects action submenu from Modern UI.</summary>
+    public void ModernSpellmakerSelectActionMenu(int index) => spellmakerController.ModernSelectActionMenu(index);
+
+    /// <summary>Selects a row in the Spellmaker picker list from Modern UI.</summary>
+    public void ModernSpellmakerSelectPickerRow(int index) => spellmakerController.ModernSelectPickerRow(index);
+
+    /// <summary>Steps a parameter control on the active Spellmaker Effect Form from Modern UI.</summary>
+    public void ModernSpellmakerStepForm(int controlIndex, int direction) =>
+        spellmakerController.ModernStepFormControl(controlIndex, direction);
+
+    /// <summary>Cancels the active Spellmaker action menu or picker overlay from Modern UI.</summary>
+    public void ModernSpellmakerCancelSubOverlay() => spellmakerController.ModernCancelSubOverlay();
+
     /// <summary>Configures which building service kind to present upon <see cref="Load"/>.</summary>
     public void Configure(ArenaShopKind kind) => runtime.Data.BuildingIdentity.ShopKind = kind;
 
@@ -83,7 +102,7 @@ public class ShopServiceState(
     {
         runtime.ResetForLoad(menuHost.CursorPosition);
         contextLoader.InitializeForVisit();
-        transitions.CaptureBackdropAndStartEntryHold();
+        transitions.CaptureBackdropAndStartEntryHold(contextLoader.BeginEntryQuestTalkIfPending);
     }
 
     /// <inheritdoc />
@@ -101,6 +120,8 @@ public class ShopServiceState(
         {
             if (runtime.Data.Nav.ActiveOverlay == ShopOverlayKind.NumericInput)
                 ShopInputHelper.PollNumericDigits(menuHost.Keyboard, runtime.Data.InputBuffer, runtime.Submodals.Numeric.MaxDigits);
+            else if (runtime.Data.Nav.ActiveOverlay == ShopOverlayKind.Spellmaker && runtime.Submodals.SpellmakerEditor.EditingName)
+                spellmakerController.ModernPollNameEdit();
 
             return;
         }
@@ -129,6 +150,10 @@ public class ShopServiceState(
 
             case ShopOverlayKind.MessageBox:
                 modals.UpdateMessageBoxOverlay();
+                return;
+
+            case ShopOverlayKind.StripMessage:
+                modals.UpdateStripMessageOverlay();
                 return;
 
             case ShopOverlayKind.List:

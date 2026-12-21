@@ -53,7 +53,7 @@ public class TitleMenuState(
             ShowLowDiskWarning = lowSpace,
             LowDiskMessage = lowSpaceText,
             AwaitingMouseRelease = host.Mouse.IsMainDown(),
-            FrameDelayInterval = options.InitialFrameDelay > 0
+            FrameDelayInterval = !host.IsModernUiActive && options.InitialFrameDelay > 0
                 ? options.InitialFrameDelay * WorldClock.SecondsPerPitTick
                 : 0.0,
         };
@@ -61,7 +61,11 @@ public class TitleMenuState(
         renderer.ApplyPalette(menuImg);
         host.Dissolve.Cancel();
         renderer.RenderMenuPixels(runtime.Ui, runtime.Ui.ShowLowDiskWarning, false);
-        runtime.Buffers.Fade.StartFadeIn(1, ClassicPaletteFade.FastFadeRetraces);
+
+        if (host.IsModernUiActive)
+            runtime.Buffers.Fade.Reset();
+        else runtime.Buffers.Fade.StartFadeIn(1, ClassicPaletteFade.FastFadeRetraces);
+
         actions.OnEntered(title.IntroSongName, options.InitialFrameDelay);
     }
 
@@ -187,6 +191,15 @@ public class TitleMenuState(
     private void HandleAction(MainMenuAction action)
     {
         actions.LogSelection(action);
+
+        if (host.IsModernUiActive)
+        {
+            runtime.Buffers.Fade.Reset();
+            runtime.CompletedAction = action;
+            actions.ExecuteAction(action);
+            return;
+        }
+
         runtime.Buffers.Fade.StartFadeOut(() =>
         {
             runtime.CompletedAction = action;

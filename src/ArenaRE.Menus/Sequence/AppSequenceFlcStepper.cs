@@ -7,6 +7,16 @@ public class AppSequenceFlcStepper(AppAssetCache assets, AppFramebuffer appFrame
     private const double RetraceDurationSeconds = 1.0 / ClassicPaletteFade.VgaRetraceHz;
     private const double DefaultFlcFrameSeconds = 0.07;
 
+    private uint elapsedPitTicks;
+
+    /// <summary>Returns and clears the accumulated PIT ticks waited across played FLIC movie frames.</summary>
+    public uint ConsumeElapsedPitTicks()
+    {
+        var count = elapsedPitTicks;
+        elapsedPitTicks = 0;
+        return count;
+    }
+
     /// <summary>Starts decoding <paramref name="assetName"/> into <paramref name="state"/>, returning false if unavailable.</summary>
     public bool TryBegin(string assetName, ref SequencePlaybackState state)
     {
@@ -82,6 +92,7 @@ public class AppSequenceFlcStepper(AppAssetCache assets, AppFramebuffer appFrame
         while (state.Timer + 1e-9 >= state.Flc.FrameDelay)
         {
             state.Timer = Math.Max(0.0, state.Timer - state.Flc.FrameDelay);
+            elapsedPitTicks += (uint)Math.Max(1, state.Flc.FrameDelayTicks);
 
             if (decoder.DecodeNextFrame())
             {

@@ -62,24 +62,24 @@ public class ModernScrollData(
     /// <summary>Gets whether Journal line <paramref name="slot"/> is styled as a section header.</summary>
     public bool IsJournalHeader(int slot) => (uint)slot < (uint)journalHeaders.Length && journalHeaders[slot];
 
-    /// <summary>Updates the scroll model from the active <see cref="State"/> and polls Modern controls.</summary>
-    public void Update(State activeState, double delta)
+    /// <summary>Updates the scroll model from the active <see cref="State"/> and optionally polls Modern controls.</summary>
+    public void Update(State activeState, double delta, bool pollInput = true)
     {
         state.IsGamepadActive = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
         RefreshHeaderMetadata();
 
         if (activeState is AutomapState automap)
-            UpdateAutomap(automap, delta);
+            UpdateAutomap(automap, delta, pollInput);
         else if (activeState is TravelMapState travel)
         {
             state.ActiveTab = ModernScrollTab.Tamriel;
             state.Automap = null;
             state.Logbook = null;
             state.IsEditingNote = false;
-            travelData.Update(travel, SwitchTab);
+            travelData.Update(travel, SwitchTab, pollInput);
         }
         else if (activeState is LogbookState logbook)
-            UpdateLogbook(logbook);
+            UpdateLogbook(logbook, pollInput);
     }
 
     /// <summary>Switches the active scroll tab via <see cref="AppWorldLifecycle"/>.</summary>
@@ -112,6 +112,9 @@ public class ModernScrollData(
     public void CenterAutomap() => state.Automap?.ModernCenter();
     /// <summary>Opens the inline Automap note editor.</summary>
     public void BeginAddNote() => state.Automap?.ModernBeginAddNote();
+
+    /// <summary>Opens or edits an Automap note at classic screen coordinates <paramref name="sx"/>, <paramref name="sy"/>.</summary>
+    public void BeginNoteAtScreenPos(int sx, int sy) => state.Automap?.ModernBeginNoteAtScreenPos(sx, sy);
 
     /// <summary>Opens the inline editor for note slot <paramref name="slot"/>.</summary>
     public void EditNoteSlot(int slot)
@@ -162,7 +165,7 @@ public class ModernScrollData(
         state.DateSubtitle = $"Day {day} - {hour12}:{minute:D2} {amPm}";
     }
 
-    private void UpdateAutomap(AutomapState automap, double delta)
+    private void UpdateAutomap(AutomapState automap, double delta, bool pollInput)
     {
         state.ActiveTab = ModernScrollTab.LocalMap;
         state.Automap = automap;
@@ -194,7 +197,7 @@ public class ModernScrollData(
             AutomapRules.ViewCols * AutomapRules.CellPixels,
             AutomapRules.ViewRows * AutomapRules.CellPixels);
 
-        if (state.IsEditingNote)
+        if (!pollInput || state.IsEditingNote)
             return;
 
         if (modernControls.AutomapClose.WasPressed || modernControls.MenuCancel.WasPressed)
@@ -253,7 +256,7 @@ public class ModernScrollData(
         automap.ModernPan(dx, dy);
     }
 
-    private void UpdateLogbook(LogbookState logbook)
+    private void UpdateLogbook(LogbookState logbook, bool pollInput)
     {
         state.ActiveTab = ModernScrollTab.Journal;
         state.Automap = null;
@@ -284,6 +287,9 @@ public class ModernScrollData(
         }
 
         state.JournalLineCount = count;
+
+        if (!pollInput)
+            return;
 
         if (modernControls.MenuCancel.WasPressed)
         {

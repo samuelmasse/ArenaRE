@@ -77,18 +77,38 @@ public class LevelPlayTickPhaseHandler(
 
         if (tickActions.HandlePhysicsPhaseViewportClick(clickPos, !interactWasMouse))
         {
-            presenter.FinishTickTail(advancePit: true, updateMusic: true, checkPostTick: true);
+            presenter.FinishTickTail(advancePit: !sim.Doors.HasPendingTransition, updateMusic: true, checkPostTick: true);
             return true;
         }
 
         df.ModalHasPreSavedVram = false;
         df.ModalDrawHudOnDismiss = false;
+
+        if (sim.Doors.HasPendingTransition)
+        {
+            bufs.ModalDissolveFromPixels.AsSpan().CopyTo(framebuffer.Pixels);
+            var clickTransition = tickActions.ConsumePendingTransition();
+
+            if (clickTransition.HasValue)
+            {
+                presenter.FinishTickTail(advancePit: false, updateMusic: true, checkPostTick: false);
+                tickActions.HandleLevelTransition(clickTransition.Value);
+                return true;
+            }
+        }
+
         return false;
     }
 
     /// <summary>Handles weapon toggling or snapshots VRAM and dispatches a latched <see cref="LevelUiAction"/>.</summary>
-    public bool TryHandleUiActionPhase(LevelUiAction uiAction)
+    public bool TryHandleUiActionPhase(
+        LevelUiAction uiAction,
+        bool deferClockForPicker,
+        Action stepWeaponAnimation,
+        out bool drewPreMenuOverlays)
     {
+        drewPreMenuOverlays = false;
+
         if (uiAction == LevelUiAction.ToggleWeapon)
         {
             if (!sim.Motor.IsLevitating && !sim.Motor.IsInBoat)
@@ -103,7 +123,7 @@ public class LevelPlayTickPhaseHandler(
         if (uiAction == LevelUiAction.None)
             return false;
 
-        PrepareUiActionSnapshot(uiAction);
+        drewPreMenuOverlays = PrepareUiActionSnapshot(uiAction, stepWeaponAnimation);
         tickActions.HandleUiAction(uiAction);
 
         if (!renderHelper.MenuHost.Dissolve.IsActive)
@@ -124,6 +144,16 @@ public class LevelPlayTickPhaseHandler(
             return false;
         }
 
+        if (deferClockForPicker && runtime.Core.Selection.Modal is ActivePlayModal.SpellPicker or ActivePlayModal.UseItemPicker)
+        {
+            runtime.Core.Selection.PendingPickerClockTick = true;
+            presenter.FinishTickTail(advancePit: false, updateMusic: false, checkPostTick: false);
+            return true;
+        }
+
+        if (deferClockForPicker)
+            sim.Simulation.StepDeferredClockMinuteTick();
+
         if (fade.IsFading || fade.IsFadingOut || runtime.Core.Timing.IsUnloaded)
             runtime.Modal.RestState.PendingSubstatePitTick = true;
         else session.Clock.AdvancePitTicks(LevelSimulation.PitTicksPerGameFrame);
@@ -132,7 +162,17 @@ public class LevelPlayTickPhaseHandler(
         return true;
     }
 
-    private void PrepareUiActionSnapshot(LevelUiAction uiAction)
+    /// <summary>Applies post-trigger townsfolk slot resets and daytime street return spawning.</summary>
+    public void TickTownsfolkReturnPhase()
+    {
+        if (sim.Doors.ConsumeWallTriggerDispatched())
+            sim.Ai.ClearActivePeopleCount();
+
+        if (!sim.Doors.HasPendingTransition)
+            sim.Ai.TickTownsfolkReturn(sim.ClockAndRest.IsResting);
+    }
+
+    private bool PrepareUiActionSnapshot(LevelUiAction uiAction, Action stepWeaponAnimation)
     {
         var framebuffer = renderHelper.MenuHost.Screen;
         var bufs = runtime.Buffers;
@@ -152,8 +192,25 @@ public class LevelPlayTickPhaseHandler(
             LevelPlayWorldLookup.ClearRow146(bufs.SavedSubscreenRestorePixels);
             backup.CopyTo(framebuffer.Pixels);
             runtime.Core.CursorSave.HasSavedSubscreenRestore = true;
-            return;
+            return false;
         }
+
+        var opensInlineModal = uiAction is LevelUiAction.OptionsMenu
+            or LevelUiAction.StatusBox
+            or LevelUiAction.CastSpell
+            or LevelUiAction.CampRest
+            or LevelUiAction.UseItem;
+
+        if (!opensInlineModal)
+            return false;
+
+        var render = renderHelper.RenderHub;
+
+        if (render.Renderer3D.DeferFogOverlayToPostPhysics && render.LightEngine.IsFogOverlayActive)
+            render.LightEngine.ApplyFogOverlay(bufs.DrawPage, LevelClassic3DRenderer.ViewportHeight - 1);
+
+        stepWeaponAnimation();
+        render.HudRenderer.DrawPreMenuOverlays(bufs.DrawPage);
 
         ref var df = ref runtime.Modal.DissolveFlags;
 
@@ -166,12 +223,15 @@ public class LevelPlayTickPhaseHandler(
         df.ModalDrawHudOnDismiss = true;
         df.ModalSuppressCursorOnDismiss = true;
 
-        if (uiAction != LevelUiAction.CastSpell)
+        if (uiAction is not (LevelUiAction.CastSpell or LevelUiAction.CampRest))
             LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
 
-        var shake = uiAction == LevelUiAction.CastSpell ? 0 : renderHelper.ResolvePresentViewShake();
+        var shake = uiAction is LevelUiAction.CastSpell or LevelUiAction.CampRest
+            ? 0
+            : renderHelper.ResolvePresentViewShake();
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, shake);
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
+        return true;
     }
 }

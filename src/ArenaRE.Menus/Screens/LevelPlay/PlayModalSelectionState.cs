@@ -17,4 +17,7 @@ public struct PlayModalSelectionState
 
     /// <summary>Remaining rented tavern room hours captured when opening camp options.</summary>
     public int ActiveCampRoomHours;
+
+    /// <summary>Whether closing an active spell or item picker must flush the deferred minute clock and PIT tick.</summary>
+    public bool PendingPickerClockTick;
 }

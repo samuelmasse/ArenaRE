@@ -57,11 +57,19 @@ public class LevelShopTavernQuestController(
         ref readonly var profile = ref runtime.Data.BuildingProfile;
         ref readonly var errand = ref session.Quests.Slots.TavernErrands[slotIdx];
         var ctx = textContexts.BuildErrandContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName, in errand);
-        var offerTextId = 0x0056 + Math.Clamp((int)errand.Header.Stage, 0, 5);
+        var offerTextId = QuestRules.TextErrandOfferBase + Math.Clamp((int)errand.Header.Stage, 0, 5);
         var fallback = $"A patron offers an errand in {geo.Location.LocationName} paying "
             + $"{errand.Endpoints.RewardGold} gold upon completion. Accept?";
-        var offerBody = textContexts.ExpandTemplateOrFallback(offerTextId, ctx, fallback);
-        runtime.BeginYesNo(ShopYesNoPurpose.AcceptTavernErrand, slotIdx, "TAVERN ERRAND", offerBody, "Yes", "No", null);
+        var offerBody = textContexts.ExpandWrappedTemplateOrFallback(offerTextId, ctx, fallback);
+        var offerOpts = content.Catalog.Tables.Domains.UiScreens.ShopUi.QuestOfferOptions;
+        runtime.BeginYesNo(
+            ShopYesNoPurpose.AcceptTavernErrand,
+            slotIdx,
+            string.Empty,
+            offerBody,
+            offerOpts.Length > 0 ? offerOpts[0] : "Yes",
+            offerOpts.Length > 1 ? offerOpts[1] : "No",
+            null);
     }
 
     /// <summary>Commits the player's Pay / Refuse / Leave choice for a returning artifact informant.</summary>
@@ -123,24 +131,45 @@ public class LevelShopTavernQuestController(
             if (outcome == QuestOfferOutcome.Accepted)
             {
                 ref readonly var errand = ref session.Quests.Slots.TavernErrands[slotIdx];
+
+                if (errand.Header.Stage == QuestStage.Escort)
+                {
+                    session.Player.Hud.HudPortraitDirty = true;
+                    runtime.Flags.HudDirtyOnExit = true;
+                }
+
                 var ctx = textContexts.BuildErrandContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName, in errand);
-                audio.PlaySfx("FANFARE1.VOC", 0.85f, 0f);
-                runtime.Data.Nav.StatusMessage = textContexts.ExpandTemplateOrFallback(
+                var acceptBody = textContexts.ExpandWrappedTemplateOrFallback(
                     acceptTextId,
                     ctx,
                     "Errand accepted! Details recorded in your logbook.");
+                contextLoader.Transitions.DissolveMessageBoxIn(
+                    acceptBody,
+                    QuestRules.DefaultQuestTextColor,
+                    false,
+                    () =>
+                    {
+                        if (logTextId != 0)
+                            textContexts.AppendExpandedLogbookEntry(logTextId, ctx);
 
-                if (logTextId != 0)
-                    textContexts.AppendExpandedLogbookEntry(logTextId, ctx);
+                        contextLoader.FinishEntryTavernProfileRoll();
+                    });
+                return;
             }
-            else runtime.Data.Nav.StatusMessage = "Could not accept errand.";
 
+            contextLoader.FinishEntryTavernProfileRoll();
+            runtime.Data.Nav.StatusMessage = "Could not accept errand.";
             return;
         }
 
         quests.SideQuests.Errands.DeclineTavernErrand(slotIdx, out var refusalTextId);
         var shopCtx = textContexts.BuildShopContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName, null);
-        runtime.Data.Nav.StatusMessage = textContexts.ExpandTemplateOrFallback(refusalTextId, shopCtx, "You decline the errand.");
+        var refusalBody = textContexts.ExpandWrappedTemplateOrFallback(refusalTextId, shopCtx, "You decline the errand.");
+        contextLoader.Transitions.DissolveMessageBoxIn(
+            refusalBody,
+            QuestRules.DefaultQuestTextColor,
+            false,
+            contextLoader.FinishEntryTavernProfileRoll);
     }
 
     private bool TryHandleArtifactInformant()

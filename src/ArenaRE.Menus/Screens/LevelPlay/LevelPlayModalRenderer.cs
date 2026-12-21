@@ -44,8 +44,21 @@ public class LevelPlayModalRenderer(
             or ActivePlayModal.MessageBox
             or ActivePlayModal.RiddlePrompt;
 
+        var drawCursorPos = ctx.CursorPos;
+
+        if (ctx.Modal == ActivePlayModal.MainQuestPrompt
+            && !menuHost.IsModernUiActive
+            && hits.MainQuestYesNoRects.Length >= 2)
+        {
+            drawCursorPos = ClassicUiBoxHelper.ClampOrWarpMenuCursor(
+                ctx.CursorPos,
+                edit.ModalOpenCursorPos,
+                hits.MainQuestYesNoRects[0],
+                hits.MainQuestYesNoRects[^1]);
+        }
+
         if (ctx.DrawCursor && !hideCursor)
-            menuHost.Ui.DrawCursor(menuHost.Screen, ctx.CursorPos);
+            menuHost.Ui.DrawCursor(menuHost.Screen, drawCursorPos);
     }
 
     private void DrawModalBody(in PlayModalRenderContext ctx, in PlayModalEditContext edit)

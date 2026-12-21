@@ -1,8 +1,10 @@
 namespace ArenaRE;
 
 /// <summary>
-/// Retro-2D stone Title Menu mounted over the classic <c>STARTGAM.MNU</c> backdrop when Modern UI is active,
-/// offering Start New Game, Load Saved Game, independent Controls, Display &amp; Audio Settings, and Exit.
+/// Faithful illuminated parchment scroll Title Menu when Modern UI (<c>F6</c>) is active,
+/// rendering directly onto the seamless <c>MENU.IMG</c> parchment scroll with wooden rollers,
+/// ornate ruby-and-vine frame, and botanical flourish while providing Start New Game, Load Saved Game,
+/// Controls, Display &amp; Audio, and Exit.
 /// </summary>
 [App]
 public class ModernTitleView(
@@ -14,15 +16,20 @@ public class ModernTitleView(
 {
     private const int ButtonCount = 5;
 
+    private static readonly Vec4 NightBackdrop = new(0.028f, 0.024f, 0.036f, 1f);
+
     private TitleSnap snap = new() { LowDiskText = string.Empty };
 
-    /// <summary>Polls gamepad/keyboard navigation and synchronizes title state from <paramref name="title"/>.</summary>
-    public void Update(TitleMenuState title)
+    /// <summary>Synchronizes title state from <paramref name="title"/> and optionally polls navigation.</summary>
+    public void Update(TitleMenuState title, bool pollInput = true)
     {
         snap.State = title;
         snap.IsGamepad = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
         snap.ShowLowDisk = title.IsLowDiskWarningShown;
         snap.LowDiskText = title.LowDiskMessage;
+
+        if (!pollInput)
+            return;
 
         if (snap.ShowLowDisk)
         {
@@ -45,75 +52,76 @@ public class ModernTitleView(
             title.ModernExecuteAction(MainMenuAction.ExitGame);
     }
 
-    /// <summary>Mounts the Modern Title Menu under <paramref name="parent"/>.</summary>
+    /// <summary>Mounts the illuminated parchment scroll Title Menu under <paramref name="parent"/>.</summary>
     public EntMut Create(EntMut parent)
     {
-        Node(parent, out var dim)
+        Node(parent, out var root)
             .SizeRelativeV((1f, 1f))
-            .ColorV(ArenaRetroPalette.ModalDim);
+            .ColorV(NightBackdrop);
         {
-            BuildMainSlab(dim);
-            BuildLowDiskModal(dim);
+            BuildParchmentScroll(root);
+            BuildFooter(root);
+            BuildLowDiskModal(root);
         }
 
-        return dim;
+        return root;
     }
 
-    private void BuildMainSlab(EntMut dim)
+    private void BuildParchmentScroll(EntMut root)
     {
-        Node(dim, out var slab)
+        Node(root, out var scroll)
             .IsFloatingV(true)
             .AlignmentV(Alignment.Center)
+            .OffsetV((0f, -12f))
             .SizeRelativeV(Vec2.Zero)
-            .SizeV((580f, 580f))
-            .PaddingV((36f, 22f, 36f, 18f))
+            .SizeV((880f, 648f))
+            .TextureF(() => sprites.MenuBlankScroll)
+            .PaddingV((194f, 124f, 168f, 118f))
             .InnerLayoutV(InnerLayout.VerticalList)
             .InnerSizingV(InnerSizing.VerticalWeight)
-            .InnerSpacingV(12f);
-        style.GranitePanel(slab, addRivets: true);
+            .InnerSpacingV(6f);
         {
-            BuildLogoHeader(slab);
-            BuildMenuButtons(slab);
-            BuildFooter(slab);
+            BuildTitleHeader(scroll);
+            BuildMenuButtons(scroll);
         }
     }
 
-    private void BuildLogoHeader(EntMut slab)
+    private void BuildTitleHeader(EntMut scroll)
     {
-        Node(slab, out var box)
+        Node(scroll, out var box)
             .SizeWeightTypeV(SizeWeightType.Self)
             .SizeRelativeV((1f, 0f))
-            .SizeV((0f, 134f))
+            .SizeV((0f, 100f))
             .InnerLayoutV(InnerLayout.VerticalList)
-            .InnerSpacingV(6f);
+            .InnerSpacingV(4f);
         {
+            Node(box)
+                .SizeRelativeV((1f, 0f))
+                .SizeV((0f, 42f))
+                .FontV(style.Fonts.Signboard)
+                .FontSizeV(34)
+                .TextAlignmentV(Alignment.Center)
+                .TextColorV(ArenaRetroPalette.ParchmentHeading)
+                .TextShadowOffsetV((1f, 1f))
+                .TextShadowColorV(ArenaRetroPalette.ParchmentBevelLight)
+                .TextV("The Elder Scrolls: Arena");
+
             Node(box)
                 .AlignmentV(Alignment.Horizontal)
                 .SizeRelativeV(Vec2.Zero)
-                .SizeV((420f, 98f))
-                .TextureF(() => sprites.ArenaLogo);
-
-            Node(box)
-                .SizeRelativeV((1f, 0f))
-                .SizeV((0f, 24f))
-                .FontV(style.Fonts.Heading)
-                .FontSizeV(17)
-                .TextAlignmentV(Alignment.Center)
-                .TextColorV(ArenaRetroPalette.BrightGold)
-                .TextShadowOffsetV((2f, 2f))
-                .TextShadowColorV(ArenaRetroPalette.Black)
-                .TextV("THE ELDER SCROLLS: ARENA");
+                .SizeV((290f, 54f))
+                .TextureF(() => sprites.ScrollFlourish);
         }
     }
 
-    private void BuildMenuButtons(EntMut slab)
+    private void BuildMenuButtons(EntMut scroll)
     {
-        Node(slab, out var list)
+        Node(scroll, out var list)
             .SizeRelativeV((1f, 0f))
             .SizeWeightV(1f)
-            .PaddingV((24f, 6f, 24f, 4f))
+            .PaddingV((64f, 6f, 64f, 0f))
             .InnerLayoutV(InnerLayout.VerticalList)
-            .InnerSpacingV(10f);
+            .InnerSpacingV(7f);
         {
             AddTitleButton(list, 0, "START NEW GAME", false);
             AddTitleButton(list, 1, "LOAD SAVED GAME", false);
@@ -127,36 +135,47 @@ public class ModernTitleView(
     {
         Node(list, out var btn)
             .SizeRelativeV((1f, 0f))
-            .SizeV((0f, 58f))
+            .SizeV((0f, 44f))
             .TextV(label)
             .OnClickF(() => Activate(index));
-        style.StoneButton(btn, index, () => snap.SelectedIndex == index, isDanger: isDanger);
-        btn.Mutate().FontSizeV(22);
+        style.Parchment.ParchmentButton(btn, index, () => snap.SelectedIndex == index, isDanger: isDanger);
+        btn.Mutate().FontSizeV(19);
     }
 
-    private void BuildFooter(EntMut slab)
+    private void BuildFooter(EntMut root)
     {
-        Node(slab, out var footer)
-            .SizeWeightTypeV(SizeWeightType.Self)
-            .SizeRelativeV((1f, 0f))
-            .SizeV((0f, 36f))
+        Node(root, out var footer)
+            .IsFloatingV(true)
+            .AlignmentV(Alignment.Bottom | Alignment.Horizontal)
+            .OffsetV((0f, -6f))
+            .SizeRelativeV(Vec2.Zero)
+            .SizeInnerSumRelativeV((1f, 0f))
+            .SizeV((0f, 32f))
+            .PaddingV((14f, 3f, 14f, 3f))
             .InnerLayoutV(InnerLayout.HorizontalList)
-            .InnerSpacingV(18f);
+            .InnerSpacingV(14f);
+        style.Parchment.ParchmentFooterStrip(footer);
         {
             Node(footer, out var kbm)
                 .IsDisabledF(() => snap.IsGamepad)
-                .SizeRelativeV((1f, 1f))
+                .SizeWeightTypeV(SizeWeightType.Self)
+                .SizeRelativeV(Vec2.Zero)
+                .SizeInnerSumRelativeV((1f, 0f))
+                .SizeV((0f, 26f))
                 .InnerLayoutV(InnerLayout.HorizontalList)
-                .InnerSpacingV(16f);
+                .InnerSpacingV(14f);
             {
-                style.AddKeycapPrompt(kbm, "F5", "3D Mode");
-                style.AddKeycapPrompt(kbm, "F6", "Classic UI");
-                style.AddKeycapPrompt(kbm, "F10", "Settings");
+                style.Parchment.AddParchmentKeycapPrompt(kbm, "F5", "3D Mode");
+                style.Parchment.AddParchmentKeycapPrompt(kbm, "F6", "Classic UI");
+                style.Parchment.AddParchmentKeycapPrompt(kbm, "F10", "Settings");
             }
 
             Node(footer, out var pad)
                 .IsDisabledF(() => !snap.IsGamepad)
-                .SizeRelativeV((1f, 1f))
+                .SizeWeightTypeV(SizeWeightType.Self)
+                .SizeRelativeV(Vec2.Zero)
+                .SizeInnerSumRelativeV((1f, 0f))
+                .SizeV((0f, 26f))
                 .InnerLayoutV(InnerLayout.HorizontalList)
                 .InnerSpacingV(18f);
             {
@@ -166,19 +185,19 @@ public class ModernTitleView(
         }
     }
 
-    private void BuildLowDiskModal(EntMut dim)
+    private void BuildLowDiskModal(EntMut root)
     {
-        Node(dim, out var box)
+        Node(root, out var box)
             .IsFloatingV(true)
             .IsDisabledF(() => !snap.ShowLowDisk)
             .AlignmentV(Alignment.Center)
             .SizeRelativeV(Vec2.Zero)
             .SizeV((560f, 240f))
-            .PaddingV((24f, 20f, 24f, 18f))
+            .PaddingV((28f, 22f, 28f, 18f))
             .InnerLayoutV(InnerLayout.VerticalList)
             .InnerSizingV(InnerSizing.VerticalWeight)
             .InnerSpacingV(14f);
-        style.GranitePanel(box, addRivets: true);
+        style.Parchment.ParchmentFrame(box);
         {
             Node(box)
                 .SizeWeightTypeV(SizeWeightType.Self)
@@ -187,27 +206,28 @@ public class ModernTitleView(
                 .FontV(style.Fonts.Heading)
                 .FontSizeV(20)
                 .TextAlignmentV(Alignment.Center)
-                .TextColorV(ArenaRetroPalette.BrightGold)
+                .TextColorV(ArenaRetroPalette.ParchmentHeading)
                 .TextV("DISK SPACE NOTICE");
 
             Node(box)
                 .SizeRelativeV((1f, 0f))
                 .SizeWeightV(1f)
+                .TextWrapV(true)
                 .FontV(style.Fonts.Body)
-                .FontSizeV(16)
+                .FontSizeV(18)
                 .TextAlignmentV(Alignment.Center)
-                .TextColorV(ArenaRetroPalette.MutedGold)
+                .TextColorV(ArenaRetroPalette.DarkInk)
                 .TextF(() => snap.LowDiskText);
 
             Node(box, out var ok)
                 .SizeWeightTypeV(SizeWeightType.Self)
                 .AlignmentV(Alignment.Horizontal)
                 .SizeRelativeV(Vec2.Zero)
-                .SizeV((190f, 44f))
+                .SizeV((220f, 46f))
                 .TextV("CONTINUE")
                 .OnClickF(() => snap.State?.ModernDismissLowDiskWarning());
-            style.StoneButton(ok, 1, () => true, isDanger: false);
-            ok.Mutate().FontSizeV(18);
+            style.Parchment.ParchmentButton(ok, 0, () => true, isDanger: false);
+            ok.Mutate().FontSizeV(19);
         }
     }
 
@@ -215,23 +235,16 @@ public class ModernTitleView(
     {
         snap.SelectedIndex = index;
 
+        if (snap.State == null)
+            return;
+
         switch (index)
         {
-            case 0:
-                snap.State?.ModernExecuteAction(MainMenuAction.StartNewGame);
-                break;
-            case 1:
-                snap.State?.ModernExecuteAction(MainMenuAction.LoadGame);
-                break;
-            case 2:
-                overlays.Open(ModernOverlayKind.Controls);
-                break;
-            case 3:
-                overlays.Open(ModernOverlayKind.DisplayAudio);
-                break;
-            case 4:
-                snap.State?.ModernExecuteAction(MainMenuAction.ExitGame);
-                break;
+            case 0: snap.State.ModernExecuteAction(MainMenuAction.StartNewGame); break;
+            case 1: snap.State.ModernExecuteAction(MainMenuAction.LoadGame); break;
+            case 2: overlays.Open(ModernOverlayKind.Controls); break;
+            case 3: overlays.Open(ModernOverlayKind.DisplayAudio); break;
+            case 4: snap.State.ModernExecuteAction(MainMenuAction.ExitGame); break;
         }
     }
 

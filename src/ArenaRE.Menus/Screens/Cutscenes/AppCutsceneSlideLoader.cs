@@ -103,7 +103,7 @@ public class AppCutsceneSlideLoader(Log log, AppMenuHost host, AppCutsceneMediaP
         if (runtime.Flic.Movie != null && runtime.Flic.Decoder != null)
             runtime.Buffers.VramPixels.AsSpan().CopyTo(screen.Pixels);
 
-        if (runtime.Flags.PrePresentStage == 0 && runtime.Flags.HasSubtitles)
+        if (runtime.Flags.PrePresentStage == 0 && runtime.Flags.HasSubtitles && !host.Overlay.IsModernUiOwningScreen)
             media.DrawTextOverlay(runtime.Subtitles, runtime.Lines, runtime.Flic.HasNativePalette);
 
         host.Presenter.Present(screen, runtime.Buffers.Fade);
@@ -159,6 +159,13 @@ public class AppCutsceneSlideLoader(Log log, AppMenuHost host, AppCutsceneMediaP
             screen.SetPalette(host.Assets.WorldPalette);
         else screen.SetPaletteBlack();
 
+        if (host.IsModernUiActive)
+        {
+            runtime.Flags.PrePresentStage = 0;
+            runtime.Buffers.Fade.Reset();
+            return;
+        }
+
         Span<byte> blackPal = stackalloc byte[ArenaPalette.RawByteCount];
         var targetPal = new byte[ArenaPalette.RawByteCount];
         screen.CopyCurrentPaletteRgb6(targetPal);
@@ -187,13 +194,20 @@ public class AppCutsceneSlideLoader(Log log, AppMenuHost host, AppCutsceneMediaP
         {
             runtime.Buffers.VramPixels.AsSpan().CopyTo(screen.Pixels);
 
-            if (runtime.Flags.PrePresentStage == 0 && runtime.Flags.IsVision && runtime.Lines.Count > 0)
+            if (runtime.Flags.PrePresentStage == 0
+                && runtime.Flags.IsVision
+                && runtime.Lines.Count > 0
+                && !host.Overlay.IsModernUiOwningScreen)
+            {
                 media.DrawTextOverlay(runtime.Subtitles, runtime.Lines, runtime.Flic.HasNativePalette);
+            }
         }
         else if (runtime.Image != null && runtime.Flags.PrePresentStage == 0)
         {
             screen.DrawImage(runtime.Image);
-            media.DrawTextOverlay(runtime.Subtitles, runtime.Lines, runtime.Flic.HasNativePalette);
+
+            if (!host.Overlay.IsModernUiOwningScreen)
+                media.DrawTextOverlay(runtime.Subtitles, runtime.Lines, runtime.Flic.HasNativePalette);
         }
 
         host.Presenter.Present(screen, runtime.Buffers.Fade);
@@ -202,6 +216,17 @@ public class AppCutsceneSlideLoader(Log log, AppMenuHost host, AppCutsceneMediaP
     private void StartEndingFlcHold(EndingRuntime runtime, EndingSlide slide, int clipBottom)
     {
         var fade = runtime.Buffers.Fade;
+
+        if (host.IsModernUiActive)
+        {
+            runtime.Flags.PrePresentStage = 0;
+            fade.Reset();
+
+            if (slide.IsVision)
+                media.DecodeAndPresentNextFrame(ref runtime.Flic, runtime.Buffers.VramPixels, clipBottom, true);
+
+            return;
+        }
 
         if (slide.IsVision)
         {

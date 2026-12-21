@@ -26,4 +26,7 @@ public enum ShopOverlayKind
 
     /// <summary>Centered classic marble message box (for example drink served or free room notice).</summary>
     MessageBox = 7,
+
+    /// <summary>Click-to-dismiss bottom <c>MENUSCRN.IMG</c> strip message (for example temple service confirmation).</summary>
+    StripMessage = 8,
 }

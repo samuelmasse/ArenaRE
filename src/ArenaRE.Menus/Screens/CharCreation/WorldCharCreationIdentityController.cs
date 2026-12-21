@@ -69,7 +69,7 @@ public class WorldCharCreationIdentityController(
     {
         if (host.Controls.MenuCancel.WasPressed)
         {
-            wizardLifecycle.CancelToTitle();
+            wizardLifecycle.CancelToTitle(host.IsModernUiActive);
             return;
         }
 

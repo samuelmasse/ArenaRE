@@ -56,7 +56,7 @@ public class CharCreationState(
     }
 
     /// <summary>Cancels character creation back to the Title Menu from Modern UI.</summary>
-    public void ModernCancelToTitle() => wizardLifecycle.CancelToTitle();
+    public void ModernCancelToTitle() => wizardLifecycle.CancelToTitle(host.IsModernUiActive);
 
     /// <summary>Picks option <paramref name="optionIndex"/> (0..2) in the active quiz question.</summary>
     public void ModernPickQuizOption(int optionIndex) => quizController.ModernPickOption(optionIndex);
@@ -75,6 +75,12 @@ public class CharCreationState(
 
     /// <summary>Steps back from identity creation stages in Modern UI.</summary>
     public void ModernBackFromIdentity() => identityController.ModernBackFromIdentityStage();
+
+    /// <summary>Hit-tests a classic 320x200 coordinate against the Tamriel province masks (-1 if none).</summary>
+    public int ModernHitTestProvince(Vec2i classicPt) => provinceController.ModernHitTestProvince(classicPt);
+
+    /// <summary>Highlights homeland province <paramref name="raceIndex"/> on the map without opening confirmation.</summary>
+    public void ModernHoverProvince(int raceIndex) => provinceController.ModernHoverProvince(raceIndex);
 
     /// <summary>Highlights and selects homeland province <paramref name="raceIndex"/> in Modern UI.</summary>
     public void ModernPickProvince(int raceIndex) => provinceController.ModernPickProvince(raceIndex);
@@ -148,7 +154,7 @@ public class CharCreationState(
     public void ModernCommitCharacter()
     {
         if (!runtime.Fade.IsFadingOut)
-            wizardLifecycle.CommitCharacter();
+            wizardLifecycle.CommitCharacter(host.IsModernUiActive);
     }
 
     /// <summary>Sets the line-edit caret visibility explicitly.</summary>
@@ -172,7 +178,7 @@ public class CharCreationState(
     public override void Load()
     {
         transitions.CancelDissolve();
-        wizardLifecycle.BeginWizard(host.Mouse.IsMainDown());
+        wizardLifecycle.BeginWizard(host.Mouse.IsMainDown(), host.IsModernUiActive);
     }
 
     /// <inheritdoc />

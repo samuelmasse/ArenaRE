@@ -15,45 +15,70 @@ public class WorldCharCreationLifecycle(
     private const int InitialBlackHoldRetraces = 27;
 
     /// <summary>Resets wizard state, loads quiz data, starts the initial black-hold fade, and plays creation music.</summary>
-    public void BeginWizard(bool awaitingMouseRelease)
+    public void BeginWizard(bool awaitingMouseRelease, bool skipEntryHold)
     {
         runtime.Reset(awaitingMouseRelease);
         session.Clock.SetTotalMinutes(WorldClock.StartingTotalMinutes);
         quizSession.LoadAssets();
-        runtime.Fade.StartBlackHold(
-            InitialBlackHoldRetraces,
-            () => runtime.Fade.StartFadeIn(
-                1,
-                ClassicPaletteFade.FastFadeRetraces,
-                () => runtime.Transitions.HideInitialMenuDuringFade = false));
+
+        if (skipEntryHold)
+        {
+            runtime.Fade.Reset();
+            runtime.Transitions.HideInitialMenuDuringFade = false;
+        }
+        else
+        {
+            runtime.Fade.StartBlackHold(
+                InitialBlackHoldRetraces,
+                () => runtime.Fade.StartFadeIn(
+                    1,
+                    ClassicPaletteFade.FastFadeRetraces,
+                    () => runtime.Transitions.HideInitialMenuDuringFade = false));
+        }
+
         audio.PlayMusic("SHEET.XMI");
         log.Info("Entered Character Creation wizard.");
     }
 
-    /// <summary>Stops creation music and fades back to the title menu.</summary>
-    public void CancelToTitle()
+    /// <summary>Stops creation music and returns to the title menu immediately or after a classic fade-out.</summary>
+    public void CancelToTitle(bool instant)
     {
         audio.StopMusic();
-        runtime.Fade.StartFadeOut(lifecycle.ReturnToTitleMenu);
+
+        if (instant)
+        {
+            runtime.Fade.Reset();
+            lifecycle.ReturnToTitleMenu();
+        }
+        else runtime.Fade.StartFadeOut(lifecycle.ReturnToTitleMenu);
     }
 
-    /// <summary>Finalizes the created character into the world session and fades into the opening intro vision.</summary>
-    public void CommitCharacter()
+    /// <summary>Finalizes the created character into the world session and enters the opening intro vision.</summary>
+    public void CommitCharacter(bool instant)
     {
         audio.StopMusic();
-        runtime.Fade.StartFadeOut(() =>
+
+        if (instant)
         {
-            generator.FinalizeCharacter(runtime.Draft, session.Player);
-            session.Clock.SetTotalMinutes(WorldClock.StartingTotalMinutes);
-            session.Geography.EnterStartDungeon();
-            var raceName = content.Catalog.Characters.Races[session.Player.Identity.RaceIndex].Name;
-            var className = content.Catalog.Characters.Classes[session.Player.Identity.ClassIndex].Name;
-            log.Info(
-                $"Created '{session.Player.Identity.Name}' ({raceName} {className}, "
-                + $"HP {session.Player.Vitals.MaxHp}, SP {session.Player.Vitals.MaxSp}).");
-            runtime.Flow.Completed = true;
-            lifecycle.EnterIntroVision();
-        });
+            runtime.Fade.Reset();
+            FinalizeAndEnterIntroVision();
+        }
+        else runtime.Fade.StartFadeOut(FinalizeAndEnterIntroVision);
+    }
+
+    private void FinalizeAndEnterIntroVision()
+    {
+        generator.FinalizeCharacter(runtime.Draft, session.Player);
+        session.Quests.Slots.SetPlayerFace(session.Player.Identity);
+        session.Clock.SetTotalMinutes(WorldClock.StartingTotalMinutes);
+        session.Geography.EnterStartDungeon();
+        var raceName = content.Catalog.Characters.Races[session.Player.Identity.RaceIndex].Name;
+        var className = content.Catalog.Characters.Classes[session.Player.Identity.ClassIndex].Name;
+        log.Info(
+            $"Created '{session.Player.Identity.Name}' ({raceName} {className}, "
+            + $"HP {session.Player.Vitals.MaxHp}, SP {session.Player.Vitals.MaxSp}).");
+        runtime.Flow.Completed = true;
+        lifecycle.EnterIntroVision();
     }
 
     /// <summary>Rolls fresh attributes, bonus points, gold, and HP into the active draft.</summary>

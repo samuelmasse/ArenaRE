@@ -144,8 +144,9 @@ public class LevelShopSpellmakerRenderer(
         {
             case SpellmakerSubOverlayKind.EffectsActionMenu when sm.Picker.SubMenuOptions != null:
                 hits.MenuRects = ui.DrawStackedMenu(
-                    framebuffer, ui.SpellPartsTiles ?? ui.MarbleTiles, ui.FontA ?? font,
-                    "EFFECTS", sm.Picker.SubMenuOptions, cursorPos, 0xD6, 0xD8, 5, 122);
+                    framebuffer, ui.SpellPartsTiles ?? ui.MarbleTiles, ui.ArenaFont ?? font,
+                    sm.Picker.SubMenuTitle ?? string.Empty, sm.Picker.SubMenuOptions,
+                    cursorPos, 0xD6, 0xD8, 5, ClassicFramebuffer.Height);
                 break;
             case SpellmakerSubOverlayKind.PickerList when sm.Picker.SubListItems != null:
                 hits.ListLayout = ui.DrawListWindow(

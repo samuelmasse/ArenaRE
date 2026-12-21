@@ -96,7 +96,7 @@ public class LoadSaveState(
         host.Dissolve.Cancel();
         buffers.PendingBannerCompleteAction = null;
 
-        if (ui.ReturnToTitle)
+        if (ui.ReturnToTitle && !host.IsModernUiActive)
             buffers.Fade.StartFadeIn();
         else buffers.Fade.Reset();
 
@@ -255,6 +255,16 @@ public class LoadSaveState(
             return;
         }
 
+        if (host.IsModernUiActive)
+        {
+            handoff.PendingSaveLoadResumePixels = null;
+
+            if (!lifecycle.TryLoadSaveSlot(slot))
+                session.Ui.NoticeText = "Error loading saved game.";
+
+            return;
+        }
+
         if (ui.ReturnToTitle)
         {
             buffers.Fade.StartFadeOut(() =>
@@ -303,13 +313,18 @@ public class LoadSaveState(
             return;
         }
 
-        renderer.StartDiskAccessBannerDissolve(buffers, ui, edit, true, false, () =>
-            buffers.Fade.StartFullHold(ClassicPaletteFade.FastFadeRetraces, () => CompleteSaveCommit(buffers, label)));
+        if (host.IsModernUiActive)
+            CompleteSaveCommit(buffers, label);
+        else
+        {
+            renderer.StartDiskAccessBannerDissolve(buffers, ui, edit, true, false, () =>
+                buffers.Fade.StartFullHold(ClassicPaletteFade.FastFadeRetraces, () => CompleteSaveCommit(buffers, label)));
+        }
     }
 
     private void CompleteSaveCommit(LoadSaveBuffers buffers, string label)
     {
-        handoff.PendingSaveLoadResumePixels = [.. buffers.DissolveToPixels];
+        handoff.PendingSaveLoadResumePixels = host.IsModernUiActive ? null : [.. buffers.DissolveToPixels];
         var saveAction = session.Ui.SaveAction;
 
         if (saveAction != null && saveAction(session.Ui.SelectedIndex, label))
@@ -338,13 +353,21 @@ public class LoadSaveState(
             return;
         }
 
-        buffers.Fade.StartFadeOut(() =>
+        if (host.IsModernUiActive)
         {
-            if (session.Ui.ReturnAction != null)
-                session.Ui.ReturnAction();
-            else if (session.Ui.ReturnToTitle)
-                lifecycle.ReturnToTitleMenu();
-            else lifecycle.EnterActiveLevel();
-        });
+            CompleteTitleExit();
+            return;
+        }
+
+        buffers.Fade.StartFadeOut(CompleteTitleExit);
+    }
+
+    private void CompleteTitleExit()
+    {
+        if (session.Ui.ReturnAction != null)
+            session.Ui.ReturnAction();
+        else if (session.Ui.ReturnToTitle)
+            lifecycle.ReturnToTitleMenu();
+        else lifecycle.EnterActiveLevel();
     }
 }

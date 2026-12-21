@@ -44,6 +44,7 @@ public class LevelPlayRuntime(
         latched.PendingInteractWasMouse = false;
         latched.PendingUiActionLatched = LevelUiAction.None;
         core.ModernInput = default;
+        core.ModernHold = default;
 
         ref var timing = ref core.Timing;
         timing.FrameAccumulatorSeconds = 0.0;

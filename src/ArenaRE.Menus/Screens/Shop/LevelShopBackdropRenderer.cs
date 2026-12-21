@@ -15,13 +15,14 @@ public class LevelShopBackdropRenderer(AppMenuHost menuHost, WorldSession sessio
         DrawBanner(model.Chrome.Title);
         var suppressBaseDialogue = ShouldSuppressBaseDialogue(in model);
         DrawMenuScreenBase(suppressBaseDialogue ? string.Empty : model.Chrome.Dialogue, model.Chrome.ShowGoldLeft);
-        DrawLingeringHaggleButtons(lingeringHaggleButtonsImg);
+        DrawLingeringButtons(lingeringHaggleButtonsImg);
     }
 
     /// <summary>Tests whether the active overlay owns dialogue text inside <c>MENUSCRN.IMG</c>.</summary>
     public static bool ShouldSuppressBaseDialogue(in ShopRenderModel model) =>
-        model.Overlay == ShopOverlayKind.Haggle
-        || (model.Overlay == ShopOverlayKind.NumericInput && model.Payloads.NumericInput is { IsDosMenuScrnPrompt: true });
+        model.Overlay is ShopOverlayKind.Haggle or ShopOverlayKind.StripMessage
+        || (model.Overlay == ShopOverlayKind.NumericInput && model.Payloads.NumericInput is { IsDosMenuScrnPrompt: true })
+        || (model.Overlay == ShopOverlayKind.YesNo && model.Payloads.YesNo is { IsMenuScrnStrip: true });
 
     /// <summary>Draws the top wooden building sign banner centered on the classic screen.</summary>
     public void DrawBanner(string title)
@@ -87,7 +88,8 @@ public class LevelShopBackdropRenderer(AppMenuHost menuHost, WorldSession sessio
             framebuffer.DrawText(font, lines[i], new(32, 145 + i * 9), 0xC0);
     }
 
-    private void DrawLingeringHaggleButtons(string? lingeringHaggleButtonsImg)
+    /// <summary>Draws lingering classic <c>YESNO.IMG</c> or <c>NEGOTBUT.IMG</c> buttons on <c>MENUSCRN.IMG</c>.</summary>
+    public void DrawLingeringButtons(string? lingeringHaggleButtonsImg)
     {
         if (string.IsNullOrEmpty(lingeringHaggleButtonsImg))
             return;

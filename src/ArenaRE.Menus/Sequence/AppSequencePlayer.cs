@@ -35,6 +35,9 @@ public class AppSequencePlayer(
     /// <summary>Gets the PIT tick delay per frame of the active FLIC movie.</summary>
     public int CurrentFlcFrameDelayTicks => Math.Max(1, state.Flc.FrameDelayTicks);
 
+    /// <summary>Returns and clears the accumulated PIT ticks waited across played FLIC movie frames.</summary>
+    public uint ConsumeElapsedFlcPitTicks() => flcStepper.ConsumeElapsedPitTicks();
+
     /// <summary>Starts playing <paramref name="sequenceSteps"/> from step 0.</summary>
     public void Start(IReadOnlyList<SequenceStep> sequenceSteps)
     {
@@ -67,7 +70,10 @@ public class AppSequencePlayer(
     }
 
     /// <summary>Skips the current movie or slide cleanly, preserving final pixels and palette for subsequent dissolves.</summary>
-    public void SkipCurrentStep()
+    public void SkipCurrentStep() => SkipCurrentStep(false);
+
+    /// <summary>Skips the current movie or slide, optionally bypassing classic exit fades.</summary>
+    public void SkipCurrentStep(bool instantSkip)
     {
         if (state.IsFinished)
             return;
@@ -76,7 +82,7 @@ public class AppSequencePlayer(
         {
             flcStepper.SkipToEnd(ref state);
 
-            if (steps[state.StepIndex].FadeOut)
+            if (!instantSkip && steps[state.StepIndex].FadeOut)
             {
                 BeginFadeOut();
                 return;
@@ -96,7 +102,7 @@ public class AppSequencePlayer(
             state.Phase = SequenceStepPhase.Hold;
             return;
         }
-        else if (state.Phase == SequenceStepPhase.Hold && steps[state.StepIndex].FadeOut)
+        else if (state.Phase == SequenceStepPhase.Hold && !instantSkip && steps[state.StepIndex].FadeOut)
         {
             BeginFadeOut();
             return;

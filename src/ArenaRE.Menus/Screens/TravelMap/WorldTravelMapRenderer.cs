@@ -5,6 +5,7 @@ namespace ArenaRE;
 public class WorldTravelMapRenderer(
     AppArenaContent content,
     AppMenuHost host,
+    AppScreenHandoffState handoff,
     AppTravelMapAssets travelAssets,
     WorldSession session,
     WorldTravelMapRuntime runtime,
@@ -43,6 +44,17 @@ public class WorldTravelMapRenderer(
         else if (runtime.View.Phase == TravelPhase.ProvinceMap)
             ApplyProvincePaletteOnly();
         else ApplyWorldMapPaletteOnly();
+    }
+
+    /// <summary>Renders only the clean Tamriel/Province map backdrop (no classic modals or dissolves) for Modern UI.</summary>
+    public void RenderCleanMapForModern()
+    {
+        if (runtime.View.Phase is TravelPhase.ProvinceMap or TravelPhase.SearchInput
+            or TravelPhase.SearchList or TravelPhase.JourneySummary or TravelPhase.UnwellConfirm)
+            RenderProvinceMap(true);
+        else if (runtime.View.Phase is TravelPhase.WorldMap or TravelPhase.RefusalNotice)
+            RenderWorldMap();
+        else RenderActivePhase(runtime.View.CursorPos, false, false);
     }
 
     /// <summary>Renders the active non-dissolve travel phase and cursor into the classic framebuffer.</summary>
@@ -128,8 +140,9 @@ public class WorldTravelMapRenderer(
         if (prov == null)
             return;
 
-        DrawCurrentAndDestinationMarkers(provIdx, drawDestinationBlink);
+        DrawCurrentLocationMarker(provIdx);
         DrawHoveredLocationLabel(prov.Value);
+        DrawDestinationBlinkMarker(provIdx, drawDestinationBlink);
     }
 
     private void RenderWorldMap()
@@ -143,6 +156,7 @@ public class WorldTravelMapRenderer(
                 host.Screen.SetPalette(map.Palette);
 
             host.Screen.DrawImage(map);
+            ApplyPendingSavedHudBorderPatch();
         }
 
         var outProv = host.Assets.TryGetCif(TravelCat.Assets.ProvinceOutlineCifName);
@@ -150,6 +164,38 @@ public class WorldTravelMapRenderer(
 
         if (outProv != null && (uint)currentProv < (uint)outProv.Frames.Count)
             host.Screen.DrawImage(outProv.Frames[currentProv]);
+    }
+
+    private void ApplyPendingSavedHudBorderPatch()
+    {
+        if (host.IsModernUiActive
+            || handoff.PendingTravelCursorHandoff is not { SavedHudCursorPatch: { } patch, SavedHudCursorPos: var pos })
+        {
+            return;
+        }
+
+        var pixels = host.Screen.Pixels;
+
+        for (var py = 0; py < 16; py++)
+        {
+            var dy = pos.Y + py;
+
+            if ((uint)dy >= ClassicFramebuffer.Height)
+                continue;
+
+            for (var px = 0; px < 16; px++)
+            {
+                var dx = pos.X + px;
+
+                if ((uint)dx >= ClassicFramebuffer.Width)
+                    continue;
+
+                var dstIdx = dy * ClassicFramebuffer.Width + dx;
+
+                if (pixels[dstIdx] == 0)
+                    pixels[dstIdx] = patch[py * 16 + px];
+            }
+        }
     }
 
     private void DrawProvinceMapIcons(ProvinceRecord prov, int provIdx)
@@ -190,28 +236,34 @@ public class WorldTravelMapRenderer(
         }
     }
 
-    private void DrawCurrentAndDestinationMarkers(int provIdx, bool drawDestinationBlink)
+    private void DrawCurrentLocationMarker(int provIdx)
     {
         var geo = session.Geography;
+
+        if (provIdx != geo.Location.ProvinceIndex)
+            return;
+
         var outMarker = host.Assets.TryGetCif(TravelCat.Assets.OutMarkerName);
+        var hereCoords = WorldTravelLocationRules.ResolveCurrentLocationCoords(geo, session.ActiveCityData);
+        DrawMapMarker(hereCoords, geo.Location.LocationKind, geo.Location.LocationId, true, outMarker);
+    }
+
+    private void DrawDestinationBlinkMarker(int provIdx, bool drawDestinationBlink)
+    {
+        if (!drawDestinationBlink
+            || !runtime.Destination.Chosen
+            || (runtime.View.BlinkCounter & 3) == 0
+            || provIdx != runtime.Destination.Province)
+        {
+            return;
+        }
+
+        var geo = session.Geography;
         var blinkMarker = host.Assets.TryGetCif(TravelCat.Assets.BlinkMarkerName);
-
-        if (provIdx == geo.Location.ProvinceIndex)
-        {
-            var hereCoords = WorldTravelLocationRules.ResolveCurrentLocationCoords(geo, session.ActiveCityData);
-            DrawMapMarker(hereCoords, geo.Location.LocationKind, geo.Location.LocationId, true, outMarker);
-        }
-
-        if (drawDestinationBlink
-            && runtime.Destination.Chosen
-            && (runtime.View.BlinkCounter & 3) != 0
-            && provIdx == runtime.Destination.Province)
-        {
-            var isHere = runtime.Destination.Province == geo.Location.ProvinceIndex
-                && runtime.Destination.LocationIdx == (geo.Location.LocationId & 0xFF);
-            DrawMapMarker(
-                runtime.Destination.LocalPos, runtime.Destination.Kind, runtime.Destination.LocationIdx, isHere, blinkMarker);
-        }
+        var isHere = runtime.Destination.Province == geo.Location.ProvinceIndex
+            && runtime.Destination.LocationIdx == (geo.Location.LocationId & 0xFF);
+        DrawMapMarker(
+            runtime.Destination.LocalPos, runtime.Destination.Kind, runtime.Destination.LocationIdx, isHere, blinkMarker);
     }
 
     private void DrawMapMarker(Vec2i mapPos, int locationKind, int pickIndex, bool isCurrentLocation, CifGraphic? markerCif)

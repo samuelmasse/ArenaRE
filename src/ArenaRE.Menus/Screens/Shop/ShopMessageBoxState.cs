@@ -14,4 +14,7 @@ public struct ShopMessageBoxState
 
     /// <summary>Prepared view-model for the active standard spell preview screen.</summary>
     public ShopSpellPreviewView PreviewSpellView;
+
+    /// <summary>Optional callback invoked after the active shop message box finishes dissolving out.</summary>
+    public Action? OnDismiss;
 }

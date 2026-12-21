@@ -94,7 +94,10 @@ public class LevelPlayRiddleController(
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, renderHelper.ResolvePresentViewShake());
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
-        render.HudRenderer.DrawCursorOverlay(framebuffer, render.Input.CursorPosition, render.Input.ActiveCursorRegion);
+
+        if (render.Input.CursorPosition.Y < LevelClassicHudRenderer.HudTopY)
+            render.HudRenderer.DrawCursorOverlay(framebuffer, render.Input.CursorPosition, render.Input.ActiveCursorRegion);
+        else runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
 
         session.Clock.AdvancePitTicks(LevelSimulation.PitTicksPerGameFrame);
         audioController.DrainLevelSounds();

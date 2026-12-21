@@ -11,6 +11,7 @@ public class CharSheetState(
     LevelCharSheetPage2Controller page2,
     LevelCharSheetRenderer renderer) : State, ITextEntryScreen
 {
+    private const double AttrArrowDelayRetraces = 20.0;
     private static readonly string[] YesNoOptions = ["Yes", "No"];
 
     private readonly CharSheetRuntime runtime = new();
@@ -20,6 +21,9 @@ public class CharSheetState(
 
     /// <summary>Gets whether the Character Sheet is running a VGA palette upload or fade.</summary>
     public bool IsFading => runtime.Fade.IsFading || runtime.Fade.IsFadingOut;
+
+    /// <summary>Gets whether the Character Sheet is fading or waiting on a delayed attribute arrow click.</summary>
+    public bool IsTransitioning => IsFading || runtime.AttrDelay.PendingTimer > 0.0;
     /// <summary>Gets the mutable character sheet runtime state for Modern UI binding.</summary>
     public CharSheetRuntime Runtime => runtime;
     /// <summary>Gets the active level-up bonus point allocator.</summary>
@@ -68,6 +72,7 @@ public class CharSheetState(
         runtime.Page = new() { IsLoaded = true };
         runtime.CursorPos = new(160, 100);
         runtime.NameEdit = new() { DraftName = string.Empty };
+        runtime.AttrDelay = default;
         var pendingInitial = runtime.Modal.PendingInitialBonusPoints;
         runtime.Modal = new() { PendingDropSlot = -1 };
         runtime.PanelLines.Clear();
@@ -77,7 +82,9 @@ public class CharSheetState(
         if (pendingInitial > 0)
             StartLevelUpAllocation(pendingInitial);
 
-        runtime.Fade.StartFadeIn(1, ClassicPaletteFade.FastFadeRetraces);
+        if (host.IsModernUiActive)
+            runtime.Fade.Reset();
+        else runtime.Fade.StartFadeIn(1, ClassicPaletteFade.FastFadeRetraces);
     }
 
     /// <inheritdoc />
@@ -99,6 +106,9 @@ public class CharSheetState(
         runtime.Fade.Update(delta);
 
         if (wasFading || runtime.Fade.IsFading || runtime.Fade.IsFadingOut)
+            return;
+
+        if (StepPendingAttrClick(delta))
             return;
 
         if (host.IsOverlayCapturingInput)
@@ -268,9 +278,37 @@ public class CharSheetState(
         }
 
         if (AppMenuHost.ContainsInclusive(CharSheetLayout.GetUpArrowRect(page.SelectedAttr), runtime.CursorPos))
-            levelUp.TrySpendPoint(page.SelectedAttr);
+        {
+            runtime.AttrDelay.PendingDelta = 1;
+            runtime.AttrDelay.PendingTimer = AttrArrowDelayRetraces / ClassicPaletteFade.VgaRetraceHz;
+        }
         else if (AppMenuHost.ContainsInclusive(CharSheetLayout.GetDownArrowRect(page.SelectedAttr), runtime.CursorPos))
-            levelUp.TryUndoPoint(page.SelectedAttr);
+        {
+            runtime.AttrDelay.PendingDelta = -1;
+            runtime.AttrDelay.PendingTimer = AttrArrowDelayRetraces / ClassicPaletteFade.VgaRetraceHz;
+        }
+    }
+
+    private bool StepPendingAttrClick(double delta)
+    {
+        if (runtime.AttrDelay.PendingTimer <= 0.0)
+            return false;
+
+        runtime.AttrDelay.PendingTimer -= Math.Max(0.0, delta);
+
+        if (runtime.AttrDelay.PendingTimer <= 1e-9)
+        {
+            runtime.AttrDelay.PendingTimer = 0.0;
+            var clickDelta = runtime.AttrDelay.PendingDelta;
+            runtime.AttrDelay.PendingDelta = 0;
+
+            if (clickDelta > 0)
+                levelUp.TrySpendPoint(runtime.Page.SelectedAttr);
+            else if (clickDelta < 0)
+                levelUp.TryUndoPoint(runtime.Page.SelectedAttr);
+        }
+
+        return true;
     }
 
     private void UpdateNameInlineEdit(bool clicked, bool rightClicked)
@@ -312,10 +350,16 @@ public class CharSheetState(
         if (!VerifyAllBonusPointsSpent())
             return;
 
-        if (host.Overlay.IsModernUiOwningScreen)
+        if (host.IsModernUiActive || host.Overlay.IsModernUiOwningScreen)
         {
-            var restore = levelUp.FinalizeAllocation(levelUp.InLevelUpMode);
-            if (restore.HasValue) handoff.PendingPostLevelUpFatigueRestore = restore.Value;
+            var (deferredFatigue, deferredSp) = levelUp.FinalizeAllocation(levelUp.InLevelUpMode);
+
+            if (deferredFatigue.HasValue)
+                handoff.PendingPostLevelUpFatigueRestore = deferredFatigue.Value;
+
+            if (deferredSp.HasValue)
+                handoff.PendingPostLevelUpSpRestore = deferredSp.Value;
+
             lifecycle.ResumeCurrentLevel();
             return;
         }
@@ -325,10 +369,13 @@ public class CharSheetState(
             Span<byte> blackPal = stackalloc byte[ArenaPalette.RawByteCount];
             runtime.Fade.StartDirectUpload(host.Screen.PaletteRgb6, blackPal, () =>
             {
-                var deferredFatigue = levelUp.FinalizeAllocation(true);
+                var (deferredFatigue, deferredSp) = levelUp.FinalizeAllocation(true);
 
                 if (deferredFatigue.HasValue)
                     handoff.PendingPostLevelUpFatigueRestore = deferredFatigue.Value;
+
+                if (deferredSp.HasValue)
+                    handoff.PendingPostLevelUpSpRestore = deferredSp.Value;
 
                 handoff.SkipHudBarsOnNextResume = true;
                 lifecycle.ResumeCurrentLevel();

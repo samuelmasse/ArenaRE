@@ -27,7 +27,11 @@ public class LevelPlayFramePresenter(
     }
 
     /// <summary>Resolves a deferred sprite click from the previous tick; returns true if the tick ended early.</summary>
-    public bool TryPresentDeferredActorClick(Vec2i deferredActorClick, Vec2i prePhysicsTile)
+    public bool TryPresentDeferredActorClick(
+        Vec2i deferredActorClick,
+        Vec2i prePhysicsTile,
+        int tickStartHudDirtySerial,
+        bool suppressViewportCursor)
     {
         var framebuffer = renderHelper.MenuHost.Screen;
         var bufs = runtime.Buffers;
@@ -44,30 +48,48 @@ public class LevelPlayFramePresenter(
             deferredActorClick,
             true,
             render.Input.ActiveCursorRegion,
-            HudRenderOptions.OverlaysAtTile(prePhysicsTile));
-        sim.Motor.Messages.StepTimers(prePhysicsTile);
+            HudRenderOptions.OverlaysAtTileNoPartyFacesOrEffectMessage(prePhysicsTile));
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, 0);
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
 
+        sim.Motor.Messages.StepPreClickTimers(prePhysicsTile);
+
         if (tickActions.HandleDeferredActorOrObjectClick(deferredActorClick))
         {
+            sim.Motor.Messages.StepEffectMessageTimer();
             CompleteHandledDeferredActorClick(framebuffer, bufs);
             return true;
         }
 
+        render.HudRenderer.DrawEffectMessage(bufs.DrawPage, prePhysicsTile);
+        sim.Motor.Messages.StepEffectMessageTimer();
+
+        var lowHpInterfaceRedraw = sim.Combat.LowHpRedrawSerial != runtime.Core.Timing.LastLowHpRedrawSerial;
+        runtime.Core.Timing.LastLowHpRedrawSerial = sim.Combat.LowHpRedrawSerial;
+        var hudInterfaceRedraw = lowHpInterfaceRedraw || session.Player.Hud.HudPortraitDirtySerial != tickStartHudDirtySerial;
+
         df.ModalHasPreSavedVram = false;
         df.ModalPresentShakenOnDismiss = false;
-        LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
         var deferredShake = renderHelper.ResolvePresentViewShake();
+
+        if (hudInterfaceRedraw)
+            RedrawHudInterface(framebuffer, bufs.DrawPage, lowHpInterfaceRedraw, deferredShake);
+
+        render.HudRenderer.DrawPartyFaces(bufs.DrawPage);
+        LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, deferredShake);
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
-        DrawDeferredClickFallbackCursor(framebuffer, bufs, deferredShake);
+        DrawNormalFrameCursor(framebuffer, bufs, deferredShake, suppressViewportCursor, lowHpInterfaceRedraw, hudInterfaceRedraw);
         return false;
     }
 
     /// <summary>Presents a normal gameplay frame, handling riddles, HUD redraws, town welcome boxes, and software cursors.</summary>
-    public bool TryPresentNormalFrame(Vec2i prePhysicsTile, int tickStartHudDirtySerial, bool suppressViewportCursor)
+    public bool TryPresentNormalFrame(
+        Vec2i prePhysicsTile,
+        int tickStartHudDirtySerial,
+        bool suppressViewportCursor,
+        bool preMenuOverlaysDrawn)
     {
         var render = renderHelper.RenderHub;
         var framebuffer = renderHelper.MenuHost.Screen;
@@ -76,12 +98,21 @@ public class LevelPlayFramePresenter(
         if (TryOpenPendingRiddle(framebuffer, bufs, prePhysicsTile))
             return true;
 
-        render.HudRenderer.RenderHud(
-            bufs.DrawPage,
-            render.Input.CursorPosition,
-            true,
-            render.Input.ActiveCursorRegion,
-            HudRenderOptions.OverlaysAtTile(prePhysicsTile));
+        var willOpenLevelUp = sim.ClockAndRest.HasPendingLevelUp;
+
+        if (preMenuOverlaysDrawn)
+            render.HudRenderer.DrawPostMenuOverlays(bufs.DrawPage, prePhysicsTile, !willOpenLevelUp);
+        else
+        {
+            render.HudRenderer.RenderHud(
+                bufs.DrawPage,
+                render.Input.CursorPosition,
+                true,
+                render.Input.ActiveCursorRegion,
+                willOpenLevelUp
+                    ? HudRenderOptions.OverlaysAtTileNoEffectMessage(prePhysicsTile)
+                    : HudRenderOptions.OverlaysAtTile(prePhysicsTile));
+        }
 
         var willOpenTownWelcome = IsTownWelcomePending();
         var lowHpInterfaceRedraw = sim.Combat.LowHpRedrawSerial != runtime.Core.Timing.LastLowHpRedrawSerial;
@@ -93,7 +124,7 @@ public class LevelPlayFramePresenter(
         sim.Motor.Messages.StepTimers(prePhysicsTile);
         var viewShake = renderHelper.ResolvePresentViewShake();
 
-        if (hudInterfaceRedraw)
+        if (hudInterfaceRedraw && !willOpenLevelUp)
             RedrawHudInterface(framebuffer, bufs.DrawPage, lowHpInterfaceRedraw, viewShake);
 
         if (!willOpenTownWelcome)
@@ -102,6 +133,7 @@ public class LevelPlayFramePresenter(
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, viewShake);
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
+        runtime.Core.ModernHold.LastPrePhysicsTile = prePhysicsTile;
 
         if (TryOpenTownWelcomeBox())
             return true;
@@ -122,6 +154,7 @@ public class LevelPlayFramePresenter(
             session.Player.Hud.HudPortraitDirty = true;
 
         renderHelper.RenderHub.HudRenderer.DrawHudPanelAndBars(framebuffer);
+        renderHelper.RenderHub.SkyRenderer.ResetWeatherDrops();
 
         if (viewShake != 0)
             LevelClassic3DRenderer.PresentViewWithShake(drawPage, framebuffer, 0);
@@ -143,31 +176,17 @@ public class LevelPlayFramePresenter(
             tickActions.HandleLevelTransition(deferredTrans.Value);
         }
 
+        if (!deferredTrans.HasValue || deferredTrans.Value.Kind != LevelTransitionKind.OpenShopService)
+        {
+            renderHelper.RenderHub.HudRenderer.DrawPartyFaces(framebuffer);
+            framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
+        }
+
         if (runtime.Core.Timing.IsUnloaded || bufs.Fade.IsFadingOut)
             runtime.Modal.RestState.PendingSubstatePitTick = true;
         else session.Clock.AdvancePitTicks(LevelSimulation.PitTicksPerGameFrame);
 
         FinishTickTail(advancePit: false, updateMusic: true, checkPostTick: true);
-    }
-
-    private void DrawDeferredClickFallbackCursor(ClassicFramebuffer framebuffer, LevelPlayBuffers bufs, int deferredShake)
-    {
-        var render = renderHelper.RenderHub;
-        var cursorPos = render.Input.CursorPosition;
-
-        if (cursorPos.Y < LevelClassicHudRenderer.HudTopY && deferredShake != 0)
-        {
-            render.HudRenderer.DrawCursorOverlay(bufs.DrawPage, cursorPos, render.Input.ActiveCursorRegion);
-            LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, deferredShake);
-            framebuffer.Pixels.CopyTo(bufs.WorldHudShakenCursorPixels);
-            ref var cf = ref runtime.Core.CursorFrame;
-            cf.HasShakenViewportCursorFrame = true;
-            cf.LastShakenCursorPos = cursorPos;
-            cf.LastShakenCursorRegion = render.Input.ActiveCursorRegion;
-            return;
-        }
-
-        render.HudRenderer.DrawCursorOverlay(framebuffer, cursorPos, render.Input.ActiveCursorRegion);
     }
 
     private bool TryOpenPendingRiddle(ClassicFramebuffer framebuffer, LevelPlayBuffers bufs, Vec2i prePhysicsTile)
@@ -191,6 +210,7 @@ public class LevelPlayFramePresenter(
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, viewShake);
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
+        runtime.Core.ModernHold.LastPrePhysicsTile = prePhysicsTile;
 
         ref var mc = ref runtime.Modal.ModalCursor;
         mc.PendingRiddlePrePhysicsTile = prePhysicsTile;
@@ -242,6 +262,7 @@ public class LevelPlayFramePresenter(
         var render = renderHelper.RenderHub;
         runtime.Core.CursorSave.ActiveClipBottom = ClassicFramebuffer.Height;
         render.HudRenderer.DrawHudPanelAndBars(framebuffer);
+        render.SkyRenderer.ResetWeatherDrops();
         renderHelper.RenderHudOverlaysPreservingWeapon(
             framebuffer,
             render.Input.CursorPosition,

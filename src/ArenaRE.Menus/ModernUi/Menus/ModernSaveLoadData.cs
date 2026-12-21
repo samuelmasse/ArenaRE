@@ -47,7 +47,7 @@ public class ModernSaveLoadData(AppModernControls modernControls, RootUiCursor u
     public bool IsSlotOccupied(int row) => (uint)row < (uint)slotOccupied.Length && slotOccupied[row];
 
     /// <summary>Refreshes save slot list, edit state, and processes Modern KBM/Controller controls.</summary>
-    public void Update(LoadSaveState loadSave)
+    public void Update(LoadSaveState loadSave, bool pollInput = true)
     {
         snap.State = loadSave;
         snap.IsGamepadActive = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
@@ -93,7 +93,7 @@ public class ModernSaveLoadData(AppModernControls modernControls, RootUiCursor u
                 ? "Empty save slot.\n\nPress Save to record your current adventure."
                 : "This slot has no saved game.");
 
-        if (loadSave.IsTransitioning || snap.IsEditingLabel)
+        if (!pollInput || loadSave.IsTransitioning || snap.IsEditingLabel)
             return;
 
         PollControls(loadSave, total);

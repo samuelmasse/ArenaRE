@@ -3,45 +3,54 @@ namespace ArenaRE;
 /// <summary>Handles Temple healing, affliction curing, and donation blessings.</summary>
 [Level]
 public class LevelShopTempleController(
-    AppAudio audio,
+    AppArenaContent content,
     WorldSession session,
     WorldShopServices shops,
     LevelShopRuntime runtime)
 {
+    private ShopUiTempleMessages TempleUi => content.Catalog.Tables.Domains.UiScreens.ShopUi.Temple;
+    private string NoGoldMessage => content.Catalog.Tables.Domains.WorldDomain.Shops.NoGoldMessage;
+
     /// <summary>Executes a chosen Temple stacked menu option.</summary>
     public void ExecuteMenuAction(string label)
     {
         switch (label)
         {
-            case "Heal":
-                BeginHeal();
+            case "Bless":
+            case "Blessing":
+                BeginBlessingPrompt();
                 break;
 
+            case "Cure":
             case "Cure Afflictions":
                 OpenCuresList();
                 break;
 
-            case "Blessing":
-                BeginBlessingPrompt();
+            case "Heal":
+                BeginHeal();
                 break;
         }
     }
 
-    /// <summary>Applies immediate Temple healing and records the result message.</summary>
+    /// <summary>Applies immediate Temple healing and displays the classic temple strip message.</summary>
     public void ExecuteHeal()
     {
-        if (shops.Temple.TryHealAtTemple(out var res))
+        var playerName = session.Player.Identity.Name;
+
+        if (session.Player.Vitals.Hp >= session.Player.Vitals.MaxHp)
         {
-            audio.PlaySfx("FANFARE1.VOC", 0.85f, 0f);
-            runtime.Data.Nav.StatusMessage = res.CostPaid == 0u
-                ? $"On this holy day the temple restores {res.HpRestored} HP freely!"
-                : $"Restored {res.HpRestored} HP for {res.CostPaid} gold.";
+            runtime.ShowStripMessage(FormatSingleArg(TempleUi.FullHealthFormat, playerName));
             return;
         }
 
-        runtime.Data.Nav.StatusMessage = string.IsNullOrWhiteSpace(res.Reason)
-            ? "The temple cannot heal you right now."
-            : res.Reason;
+        if (shops.Temple.TryHealAtTemple(out _))
+        {
+            runtime.Flags.HudDirtyOnExit = true;
+            runtime.ShowStripMessage(FormatSingleArg(TempleUi.HealedFormat, playerName));
+            return;
+        }
+
+        runtime.ShowStripMessage(NoGoldMessage);
     }
 
     /// <summary>Cleanses the selected affliction from the Temple cures list.</summary>
@@ -54,21 +63,13 @@ public class LevelShopTempleController(
 
         var opt = cures[index];
 
-        if (shops.Temple.TryApplyTempleCure(opt.Kind, out var res))
+        if (shops.Temple.TryApplyTempleCure(opt.Kind, out _))
         {
-            audio.PlaySfx("FANFARE1.VOC", 0.85f, 0f);
-            runtime.Data.Nav.StatusMessage = res.CostPaid == 0u
-                ? $"The temple freely cleanses your {opt.Name}!"
-                : $"The priests cleanse your {opt.Name} for {res.CostPaid} gold.";
-        }
-        else
-        {
-            runtime.Data.Nav.StatusMessage = string.IsNullOrWhiteSpace(res.Reason)
-                ? "The temple cannot cure that right now."
-                : res.Reason;
+            runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.None;
+            return;
         }
 
-        runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.None;
+        runtime.ShowStripMessage(NoGoldMessage);
     }
 
     /// <summary>Applies the player's entered donation amount toward a Temple blessing.</summary>
@@ -76,18 +77,23 @@ public class LevelShopTempleController(
     {
         var amount = (ushort)Math.Clamp(parsed, 0u, ushort.MaxValue);
 
-        if (shops.Temple.TryBuyTempleBlessing(amount, out var bless))
-        {
-            audio.PlaySfx("FANFARE1.VOC", 0.85f, 0f);
-            runtime.Data.Nav.StatusMessage = bless.BlessingGranted
-                ? $"Your {bless.GoldDonated}g offering earns a divine blessing! (Combat bonus +{bless.NewBlessingBonus / 10}.)"
-                : $"The temple gratefully accepts your {bless.GoldDonated}g donation.";
+        if (amount == 0)
             return;
+
+        var minCost = (ushort)(shops.Temple.ComputeBlessingCost() & 0xFFFFu);
+
+        if (amount >= minCost)
+        {
+            if (session.Player.Status.Gold < amount)
+            {
+                runtime.ShowStripMessage(NoGoldMessage);
+                return;
+            }
+
+            shops.Temple.TryBuyTempleBlessing(amount, out _);
         }
 
-        runtime.Data.Nav.StatusMessage = string.IsNullOrWhiteSpace(bless.Reason)
-            ? "Your offering is insufficient for a blessing."
-            : bless.Reason;
+        runtime.ShowStripMessage(TempleUi.BlessingReceived);
     }
 
     /// <summary>Commits the paid Temple heal confirmation choice.</summary>
@@ -95,14 +101,13 @@ public class LevelShopTempleController(
     {
         if (choice == 0)
             ExecuteHeal();
-        else runtime.Data.Nav.StatusMessage = "You decline the temple's healing.";
     }
 
     private void BeginHeal()
     {
         if (session.Player.Vitals.Hp >= session.Player.Vitals.MaxHp)
         {
-            runtime.Data.Nav.StatusMessage = "The priest examines you and smiles: 'You are already in full health.'";
+            runtime.ShowStripMessage(FormatSingleArg(TempleUi.FullHealthFormat, session.Player.Identity.Name));
             return;
         }
 
@@ -114,14 +119,16 @@ public class LevelShopTempleController(
             return;
         }
 
+        runtime.Flags.LingeringHaggleButtonsImg = "YESNO.IMG";
+        var prompt = FormatSingleArg(TempleUi.HealCostFormat, healCost.ToString());
         runtime.BeginYesNo(
             ShopYesNoPurpose.ConfirmTempleHeal,
             (int)healCost,
-            "TEMPLE HEALING",
-            $"The priests will mend your wounds for {healCost} gold. Do you accept?",
+            string.Empty,
+            prompt,
             "Yes",
             "No",
-            null);
+            "Cancel");
     }
 
     private void OpenCuresList()
@@ -131,24 +138,28 @@ public class LevelShopTempleController(
 
         if (cures.Count == 0)
         {
-            runtime.Data.Nav.StatusMessage = "You suffer from no disease, poison, curse, or drained attributes.";
+            runtime.ShowStripMessage(FormatSingleArg(TempleUi.CureNoneFormat, session.Player.Identity.Name));
             return;
         }
 
         runtime.OpenList(ShopListPurpose.TempleCures);
     }
 
-    private void BeginBlessingPrompt()
-    {
-        var minCost = shops.Temple.ComputeBlessingCost();
+    private void BeginBlessingPrompt() =>
         runtime.BeginNumericInput(
             ShopNumericPromptPurpose.TempleBlessingDonation,
             0,
-            "TEMPLE DONATION",
-            "How much gold will you donate to the temple?",
-            $"Minimum donation: {minCost} gold",
-            minCost.ToString(),
-            6,
-            false);
-    }
+            string.Empty,
+            TempleUi.DonationPrompt,
+            null,
+            string.Empty,
+            4,
+            true);
+
+    private static string FormatSingleArg(string format, string arg) =>
+        format
+            .Replace("%s", arg, StringComparison.Ordinal)
+            .Replace("%u", arg, StringComparison.Ordinal)
+            .Replace("%d", arg, StringComparison.Ordinal)
+            .Replace("%ld", arg, StringComparison.Ordinal);
 }

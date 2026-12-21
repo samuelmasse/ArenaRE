@@ -76,13 +76,18 @@ public class LevelPlayPickerModalController(
     {
         var outcome = sim.Magic.TryUseInventoryItem(inventorySlot);
         runtime.Core.Selection.Modal = ActivePlayModal.None;
+        FlushPendingPickerClockTick();
 
         if (outcome == MagicUseItemOutcome.OghmaUsed)
             transitions.FadeToCharSheet(50, ClassicPaletteFade.DefaultFadeInSteps, 0);
     }
 
     /// <summary>Closes the active picker or loot modal back to live gameplay.</summary>
-    public void ModernClose() => runtime.Core.Selection.Modal = ActivePlayModal.None;
+    public void ModernClose()
+    {
+        runtime.Core.Selection.Modal = ActivePlayModal.None;
+        FlushPendingPickerClockTick();
+    }
 
     /// <summary>Polls item selection and Escape/right-click closing on the floor Loot Window.</summary>
     public void UpdateLootModal()
@@ -100,6 +105,8 @@ public class LevelPlayPickerModalController(
         if (menuHost.Controls.MenuCancel.WasPressed || (menuHost.CanAcceptRawClick && menuHost.Mouse.IsSecondaryPressed()))
         {
             runtime.Core.Selection.Modal = ActivePlayModal.None;
+            RestorePreLootModalFrame();
+            FlushPendingPickerClockTick();
             return;
         }
 
@@ -107,7 +114,15 @@ public class LevelPlayPickerModalController(
         var chosen = PollListSelection(rowCount, requireDoubleClick: false);
 
         if (chosen >= 0)
+        {
             lootInteraction.CollectLootRow(pile, chosen);
+
+            if (runtime.Core.Selection.Modal == ActivePlayModal.None)
+            {
+                RestorePreLootModalFrame();
+                FlushPendingPickerClockTick();
+            }
+        }
     }
 
     /// <summary>Polls known-spell selection and commits self-cast or armed targeted casts.</summary>
@@ -122,6 +137,7 @@ public class LevelPlayPickerModalController(
             || known.Count == 0)
         {
             runtime.Core.Selection.Modal = ActivePlayModal.None;
+            FlushPendingPickerClockTick();
             return;
         }
 
@@ -130,10 +146,14 @@ public class LevelPlayPickerModalController(
         if ((uint)chosen >= (uint)known.Count)
             return;
 
-        session.Player.Hud.LastCastSpellSlot = chosen;
-        sim.Magic.SelectedSpellId = known[chosen];
+        var sortedNames = new List<string>(known.Count);
+        var sortedOrder = new List<int>(known.Count);
+        LevelPlayPickerModalRenderer.BuildSortedSpellEntries(session, sortedNames, sortedOrder);
+        var knownIdx = sortedOrder[chosen];
+        session.Player.Hud.LastCastSpellSlot = knownIdx;
+        sim.Magic.SelectedSpellId = known[knownIdx];
         runtime.Core.Selection.Modal = ActivePlayModal.None;
-        PresentAfterSpellPickerClose(known[chosen]);
+        PresentAfterSpellPickerClose(known[knownIdx]);
     }
 
     /// <summary>Polls usable potion/enchanted-item selection and triggers Oghma Infinium if used.</summary>
@@ -144,6 +164,7 @@ public class LevelPlayPickerModalController(
         if (menuHost.Controls.MenuCancel.WasPressed || (menuHost.CanAcceptRawClick && menuHost.Mouse.IsSecondaryPressed()))
         {
             runtime.Core.Selection.Modal = ActivePlayModal.None;
+            FlushPendingPickerClockTick();
             return;
         }
 
@@ -163,9 +184,41 @@ public class LevelPlayPickerModalController(
 
         var outcome = sim.Magic.TryUseInventoryItem(slots[chosen]);
         runtime.Core.Selection.Modal = ActivePlayModal.None;
+        FlushPendingPickerClockTick();
 
         if (outcome == MagicUseItemOutcome.OghmaUsed)
             transitions.FadeToCharSheet(50, ClassicPaletteFade.DefaultFadeInSteps, 0);
+    }
+
+    private void RestorePreLootModalFrame()
+    {
+        if (renderHelper.MenuHost.IsModernUiActive || !runtime.Core.CursorFrame.HasRenderedWorldFrame)
+            return;
+
+        var render = renderHelper.RenderHub;
+        var framebuffer = renderHelper.MenuHost.Screen;
+        var bufs = runtime.Buffers;
+        bufs.WorldHudNoCursorPixels.AsSpan().CopyTo(framebuffer.Pixels);
+        ref readonly var mc = ref runtime.Modal.ModalCursor;
+
+        if (!runtime.Core.CursorFrame.LastTickSuppressViewportCursor
+            && mc.ModalOpenCursorPos.Y < LevelClassicHudRenderer.HudTopY)
+        {
+            render.HudRenderer.DrawCursorOverlay(framebuffer, mc.ModalOpenCursorPos, mc.ModalOpenCursorRegion);
+        }
+
+        framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
+        runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
+    }
+
+    private void FlushPendingPickerClockTick()
+    {
+        if (!runtime.Core.Selection.PendingPickerClockTick)
+            return;
+
+        runtime.Core.Selection.PendingPickerClockTick = false;
+        sim.Simulation.StepDeferredClockMinuteTick();
+        session.Clock.AdvancePitTicks(LevelSimulation.PitTicksPerGameFrame);
     }
 
     private void PresentAfterSpellPickerClose(int spellId)
@@ -174,26 +227,35 @@ public class LevelPlayPickerModalController(
         var framebuffer = renderHelper.MenuHost.Screen;
         var bufs = runtime.Buffers;
 
-        render.HudRenderer.RenderHud(
-            bufs.DrawPage,
-            render.Input.CursorPosition,
-            true,
-            render.Input.ActiveCursorRegion,
-            HudRenderOptions.OverlaysOnly);
-        LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
+        var camTile = new Vec2i(sim.Motor.CameraPosition.X >> 7, sim.Motor.CameraPosition.Y >> 7);
+        render.HudRenderer.DrawPostMenuOverlays(bufs.DrawPage, camTile);
+        sim.Motor.Messages.StepTimers(camTile);
 
+        var dirtyBeforeCast = session.Player.Hud.HudPortraitDirtySerial;
         render.HudRenderer.DrawHudPanelAndBars(framebuffer);
+        runtime.Core.CursorFrame.BarCursorShown = false;
         sim.Magic.BeginTargetedPlayerCast(spellId);
+        FlushPendingPickerClockTick();
+
+        var viewShake = renderHelper.ResolvePresentViewShake();
+
+        if (session.Player.Hud.HudPortraitDirtySerial != dirtyBeforeCast)
+        {
+            render.HudRenderer.DrawHudPanelAndBars(framebuffer);
+
+            if (viewShake != 0)
+                LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, 0);
+        }
+
+        LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
 
         ref readonly var mc = ref runtime.Modal.ModalCursor;
 
-        if (mc.ModalOpenCursorPos.Y < LevelClassicHudRenderer.HudTopY)
+        if (!runtime.Core.CursorFrame.LastTickSuppressViewportCursor
+            && mc.ModalOpenCursorPos.Y < LevelClassicHudRenderer.HudTopY)
             render.HudRenderer.DrawCursorOverlay(bufs.DrawPage, mc.ModalOpenCursorPos, mc.ModalOpenCursorRegion);
 
-        LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, renderHelper.ResolvePresentViewShake());
-
-        if (!sim.Magic.HasPendingCast)
-            render.HudRenderer.DrawHudPanelAndBars(framebuffer);
+        LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, viewShake);
 
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;

@@ -18,6 +18,16 @@ public class WorldCharCreationProvinceController(
     public string ModernFormatBioText(int bioStep) =>
         renderer.FormatBioStepText(runtime.Draft, session.TextEngine, bioStep, runtime.Sheet.ProvinceFactText);
 
+    /// <summary>Hit-tests a classic 320x200 coordinate against the Tamriel province masks (-1 if none).</summary>
+    public int ModernHitTestProvince(Vec2i classicPt) => renderer.Assets.HitTestProvince(classicPt);
+
+    /// <summary>Highlights a homeland province/race on the Tamriel map without opening confirmation.</summary>
+    public void ModernHoverProvince(int raceIndex)
+    {
+        if ((uint)raceIndex < (uint)content.Catalog.Characters.Races.Count)
+            runtime.Draft.Identity.RaceIndex = raceIndex;
+    }
+
     /// <summary>Selects a homeland province/race immediately and opens confirmation for Modern UI.</summary>
     public void ModernPickProvince(int raceIndex)
     {

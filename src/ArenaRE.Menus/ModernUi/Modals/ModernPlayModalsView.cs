@@ -1,50 +1,54 @@
 namespace ArenaRE;
 
 /// <summary>
-/// Retro-2D Modern gameplay modal overlays for Spell Picker, Use Item Picker, Loot Window (with Take All),
-/// MessageBox notices, Dungeon Riddle prompts, Palace Main-Quest prompts, and Death Screen.
+/// Compact retro-2D Modern gameplay modal overlays (Spell Picker, Use Item Picker, Loot Window with Take All,
+/// MessageBox notices, Dungeon Riddle prompts, Palace Main-Quest prompts, and Death Screen) layered cleanly
+/// over the persistent Modern HUD without blinking or blocking the live 3D view unnecessarily.
 /// </summary>
 [App]
 public class ModernPlayModalsView(ArenaRetroStyle style, ModernPlayModalsData data)
 {
-    /// <summary>Refreshes gameplay modal snapshot and processes Modern controls.</summary>
-    public void Update(LevelPlayState play) => data.Update(play);
+    /// <summary>Refreshes gameplay modal snapshot and optionally processes Modern controls.</summary>
+    public void Update(LevelPlayState play, bool pollInput = true) => data.Update(play, pollInput);
 
     /// <summary>Clears cached references on unmount.</summary>
     public void Reset() => data.Reset();
 
-    /// <summary>Mounts the Modern gameplay modal root under <paramref name="parent"/>.</summary>
+    /// <summary>Mounts the Modern gameplay modal overlay root under <paramref name="parent"/>.</summary>
     public EntMut Create(EntMut parent)
     {
-        Node(parent, out var dim)
+        Node(parent, out var layer)
+            .IsFloatingV(true)
             .SizeRelativeV((1f, 1f))
-            .ColorV(ArenaRetroPalette.ModalDim);
+            .ColorF(() => data.Modal is ActivePlayModal.DeathScreen or ActivePlayModal.MainQuestPrompt
+                ? ArenaRetroPalette.ModalDim
+                : Vec4.Zero);
         {
-            BuildPickerCard(dim);
-            BuildDialogCard(dim);
+            BuildPickerCard(layer);
+            BuildCompactNoticeCard(layer);
+            BuildDialogCard(layer);
         }
 
-        return dim;
+        return layer;
     }
 
-    private void BuildPickerCard(EntMut dim)
+    private void BuildPickerCard(EntMut layer)
     {
-        Node(dim, out var card)
+        Node(layer, out var card)
             .IsFloatingV(true)
             .IsDisabledF(() => !data.IsPickerLayout)
             .AlignmentV(Alignment.Center)
             .SizeRelativeV(Vec2.Zero)
-            .SizeV((560f, 520f))
-            .PaddingV((22f, 18f, 22f, 16f))
+            .SizeV((480f, 0f))
+            .SizeInnerSumRelativeV((0f, 1f))
+            .PaddingV((22f, 16f, 22f, 16f))
             .InnerLayoutV(InnerLayout.VerticalList)
-            .InnerSizingV(InnerSizing.VerticalWeight)
             .InnerSpacingV(10f);
         style.MarbleSlab(card);
         {
             Node(card)
-                .SizeWeightTypeV(SizeWeightType.Self)
                 .SizeRelativeV((1f, 0f))
-                .SizeV((0f, 30f))
+                .SizeV((0f, 28f))
                 .FontV(style.Fonts.Heading)
                 .FontSizeV(21)
                 .TextAlignmentV(Alignment.Center)
@@ -55,14 +59,14 @@ public class ModernPlayModalsView(ArenaRetroStyle style, ModernPlayModalsData da
 
             Node(card, out var list)
                 .SizeRelativeV((1f, 0f))
-                .SizeWeightV(1f)
+                .SizeInnerSumRelativeV((0f, 1f))
                 .InnerLayoutV(InnerLayout.VerticalList)
                 .InnerSpacingV(5f);
             {
                 Node(list)
                     .IsDisabledF(() => data.VisibleRowCount > 0)
                     .SizeRelativeV((1f, 0f))
-                    .SizeV((0f, 36f))
+                    .SizeV((0f, 34f))
                     .FontV(style.Fonts.Body)
                     .FontSizeV(19)
                     .TextAlignmentV(Alignment.Center)
@@ -75,7 +79,7 @@ public class ModernPlayModalsView(ArenaRetroStyle style, ModernPlayModalsData da
                     Node(list, out var row)
                         .IsDisabledF(() => slot >= data.VisibleRowCount)
                         .SizeRelativeV((1f, 0f))
-                        .SizeV((0f, 40f))
+                        .SizeV((0f, 38f))
                         .TextPaddingV((14f, 0f, 14f, 0f))
                         .TextF(() => data.GetRowLabel(slot))
                         .OnClickF(() => data.ActivatePickerRow(slot));
@@ -84,12 +88,11 @@ public class ModernPlayModalsView(ArenaRetroStyle style, ModernPlayModalsData da
             }
 
             Node(card, out var btns)
-                .SizeWeightTypeV(SizeWeightType.Self)
                 .SizeRelativeV((1f, 0f))
-                .SizeV((0f, 44f))
+                .SizeV((0f, 40f))
                 .InnerLayoutV(InnerLayout.HorizontalList)
                 .InnerSizingV(InnerSizing.HorizontalWeight)
-                .InnerSpacingV(12f);
+                .InnerSpacingV(10f);
             {
                 Node(btns, out var takeAll)
                     .IsDisabledF(() => data.Modal != ActivePlayModal.LootWindow)
@@ -98,6 +101,7 @@ public class ModernPlayModalsView(ArenaRetroStyle style, ModernPlayModalsData da
                     .TextF(() => data.IsGamepadActive ? "TAKE ALL (X)" : "TAKE ALL [X]")
                     .OnClickF(data.TakeAllLoot);
                 style.StoneButton(takeAll, 0, () => true, isDanger: false);
+                takeAll.Mutate().FontSizeV(17);
 
                 Node(btns, out var close)
                     .SizeRelativeV((0f, 1f))
@@ -105,30 +109,68 @@ public class ModernPlayModalsView(ArenaRetroStyle style, ModernPlayModalsData da
                     .TextF(() => data.IsGamepadActive ? "CLOSE (B)" : "CLOSE [Esc]")
                     .OnClickF(data.ClosePicker);
                 style.StoneButton(close, 1, () => false, isDanger: false);
+                close.Mutate().FontSizeV(17);
             }
         }
     }
 
-    private void BuildDialogCard(EntMut dim)
+    private void BuildCompactNoticeCard(EntMut layer)
     {
-        Node(dim, out var card)
+        Node(layer, out var card)
             .IsFloatingV(true)
-            .IsDisabledF(() => data.IsPickerLayout)
+            .IsDisabledF(() => data.Modal is not (ActivePlayModal.MessageBox or ActivePlayModal.DeathScreen))
             .AlignmentV(Alignment.Center)
             .SizeRelativeV(Vec2.Zero)
-            .SizeV((640f, 360f))
-            .PaddingV((26f, 20f, 26f, 18f))
+            .SizeF(() => (data.NoticeCardWidth, 0f))
+            .SizeInnerSumRelativeV((0f, 1f))
+            .PaddingV((26f, 18f, 26f, 16f))
             .InnerLayoutV(InnerLayout.VerticalList)
-            .InnerSizingV(InnerSizing.VerticalWeight)
+            .InnerSpacingV(14f)
+            .OnClickF(() => data.ResolveDialog(true));
+        style.MarbleSlab(card);
+        {
+            Node(card)
+                .SizeRelativeV((1f, 0f))
+                .SizeTextRelativeV((0f, 1f))
+                .TextWrapV(true)
+                .FontV(style.Fonts.Body)
+                .FontSizeV(21)
+                .TextAlignmentF(() => data.NoticeAlignment)
+                .TextColorV(ArenaRetroPalette.ClassicYellow)
+                .TextShadowOffsetV((2f, 2f))
+                .TextShadowColorV(ArenaRetroPalette.Black)
+                .TextF(() => data.BodyText);
+
+            Node(card, out var ok)
+                .AlignmentV(Alignment.Horizontal)
+                .SizeRelativeV(Vec2.Zero)
+                .SizeV((176f, 36f))
+                .TextF(() => data.PrimaryBtn)
+                .OnClickF(() => data.ResolveDialog(true));
+            style.StoneButton(ok, 0, () => true, isDanger: false);
+            ok.Mutate().FontSizeV(16);
+        }
+    }
+
+    private void BuildDialogCard(EntMut layer)
+    {
+        Node(layer, out var card)
+            .IsFloatingV(true)
+            .IsDisabledF(() => data.IsPickerLayout || data.Modal is ActivePlayModal.MessageBox or ActivePlayModal.DeathScreen)
+            .AlignmentV(Alignment.Center)
+            .SizeRelativeV(Vec2.Zero)
+            .SizeF(() => (data.DialogCardWidth, 0f))
+            .SizeInnerSumRelativeV((0f, 1f))
+            .PaddingV((26f, 18f, 26f, 18f))
+            .InnerLayoutV(InnerLayout.VerticalList)
             .InnerSpacingV(14f);
         style.MarbleSlab(card);
         {
             Node(card)
-                .SizeWeightTypeV(SizeWeightType.Self)
                 .SizeRelativeV((1f, 0f))
-                .SizeV((0f, 30f))
+                .SizeV((0f, 28f))
                 .FontV(style.Fonts.Heading)
-                .FontSizeV(22)
+                .FontSizeV(21)
                 .TextAlignmentV(Alignment.Center)
                 .TextColorV(ArenaRetroPalette.BrightGold)
                 .TextShadowOffsetV((2f, 2f))
@@ -137,21 +179,20 @@ public class ModernPlayModalsView(ArenaRetroStyle style, ModernPlayModalsData da
 
             Node(card)
                 .SizeRelativeV((1f, 0f))
-                .SizeWeightV(1f)
+                .SizeTextRelativeV((0f, 1f))
                 .TextWrapV(true)
                 .FontV(style.Fonts.Body)
-                .FontSizeV(20)
-                .TextAlignmentV(Alignment.Center)
-                .TextColorV(ArenaRetroPalette.FocusText)
+                .FontSizeV(21)
+                .TextAlignmentF(() => data.DialogAlignment)
+                .TextColorV(ArenaRetroPalette.ClassicYellow)
                 .TextShadowOffsetV((2f, 2f))
                 .TextShadowColorV(ArenaRetroPalette.Black)
                 .TextF(() => data.BodyText);
 
             Node(card, out var riddleBox)
-                .SizeWeightTypeV(SizeWeightType.Self)
                 .IsDisabledF(() => data.Modal != ActivePlayModal.RiddlePrompt)
                 .SizeRelativeV((1f, 0f))
-                .SizeV((0f, 46f))
+                .SizeV((0f, 44f))
                 .FontV(style.Fonts.Body)
                 .FontSizeV(20)
                 .TextPaddingV((14f, 0f, 14f, 0f))
@@ -161,9 +202,8 @@ public class ModernPlayModalsView(ArenaRetroStyle style, ModernPlayModalsData da
             style.GoldFramedBox(riddleBox, () => true);
 
             Node(card, out var btns)
-                .SizeWeightTypeV(SizeWeightType.Self)
                 .SizeRelativeV((1f, 0f))
-                .SizeV((0f, 44f))
+                .SizeV((0f, 42f))
                 .InnerLayoutV(InnerLayout.HorizontalList)
                 .InnerSizingV(InnerSizing.HorizontalWeight)
                 .InnerSpacingV(12f);
