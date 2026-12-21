@@ -103,6 +103,13 @@ public class PlayerMotorMessages
     /// <summary>Decrements HUD message, level trigger text, and effect message timers.</summary>
     public void StepTimers(Vec2i cameraTile)
     {
+        StepPreClickTimers(cameraTile);
+        StepEffectMessageTimer();
+    }
+
+    /// <summary>Decrements top-banner HUD message and level trigger text timers prior to actor click handling.</summary>
+    public void StepPreClickTimers(Vec2i cameraTile)
+    {
         if (messageTicks > 0)
             messageTicks--;
 
@@ -113,7 +120,11 @@ public class PlayerMotorMessages
             if (levelTextTicks == 0)
                 levelTextFixedStartY = null;
         }
+    }
 
+    /// <summary>Decrements the bottom-viewport status effect message timer when no level trigger text is active.</summary>
+    public void StepEffectMessageTimer()
+    {
         if (levelTextTicks == 0 && effectMessageTicks > 0)
         {
             effectMessageTicks--;

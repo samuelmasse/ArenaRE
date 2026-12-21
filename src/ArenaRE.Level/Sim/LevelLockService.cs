@@ -9,6 +9,8 @@ public class LevelLockService(
     LevelSoundQueue sounds,
     LevelDoorState doorState)
 {
+    private const int LockedMessageTicks = 15;
+    private const int PilferStickyMessageTicks = 0xFFFD;
     private bool pendingGuardAlert;
 
     /// <summary>Gets whether pilfering / lockpicking is currently armed.</summary>
@@ -21,12 +23,18 @@ public class LevelLockService(
         var msg = content.IsLoaded ? content.Catalog.Tables.Domains.LevelSim.Doors.PilferMessage : string.Empty;
 
         if (msg.Length > 0)
-            motor.ShowMessage(msg, 45);
+            motor.ShowMessage(msg, PilferStickyMessageTicks);
     }
 
-    /// <summary>Disarms pilfering/lockpicking mode.</summary>
-    public void DisarmLockpick() =>
+    /// <summary>Disarms pilfering/lockpicking mode and clears the sticky pilfer prompt banner.</summary>
+    public void DisarmLockpick()
+    {
+        if ((session.State.Flags.PendingFlags & LevelDoorRules.PendingLockpickArmedFlag) == 0)
+            return;
+
         session.State.Flags.PendingFlags = (ushort)(session.State.Flags.PendingFlags & ~LevelDoorRules.PendingLockpickArmedFlag);
+        motor.Messages.ClearHudMessage();
+    }
 
     /// <summary>Gets and clears whether a witnessed break-in triggered a city guard alert.</summary>
     public bool ConsumePendingGuardAlert()
@@ -129,7 +137,7 @@ public class LevelLockService(
         if (lockLevel >= LevelDoorRules.MagicLockMinLevel)
         {
             if (lockMsgs.LockedMagicMessage.Length > 0)
-                motor.ShowMessage(lockMsgs.LockedMagicMessage, 45);
+                motor.ShowMessage(lockMsgs.LockedMagicMessage, LockedMessageTicks);
 
             return;
         }
@@ -139,7 +147,7 @@ public class LevelLockService(
         var msg = lockMsgs.LockedSkillMessages[msgIdx];
 
         if (msg.Length > 0)
-            motor.ShowMessage(msg, 45);
+            motor.ShowMessage(msg, LockedMessageTicks);
     }
 
     /// <summary>Formats the key pickup or door-unlock message from catalog tables.</summary>

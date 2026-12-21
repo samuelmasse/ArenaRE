@@ -15,6 +15,9 @@ public class LevelDoorSystem(
     /// <summary>Gets whether pilfering / lockpicking is currently armed.</summary>
     public bool IsPilferingArmed => locks.IsPilferingArmed;
 
+    /// <summary>Gets whether a floor, interior, gate, or shop transition is pending.</summary>
+    public bool HasPendingTransition => doorState.PendingTransition.HasValue;
+
     /// <summary>Gets whether a key-unlocked door is waiting to open once its key modal closes.</summary>
     public bool HasPendingKeyDoorOpen => doorState.PendingKeyDoorOpen.HasValue;
 
@@ -72,6 +75,14 @@ public class LevelDoorSystem(
 
     /// <summary>Gets and clears whether a witnessed break-in triggered a city guard alert.</summary>
     public bool ConsumePendingGuardAlert() => locks.ConsumePendingGuardAlert();
+
+    /// <summary>Gets and clears whether a wall trigger dispatched during the current tick.</summary>
+    public bool ConsumeWallTriggerDispatched()
+    {
+        var dispatched = doorState.WallTriggerDispatched;
+        doorState.WallTriggerDispatched = false;
+        return dispatched;
+    }
 
     /// <summary>Arms pilfering/lockpicking mode.</summary>
     public void ArmPilfering() => locks.ArmPilfering();

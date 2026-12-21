@@ -65,6 +65,15 @@ public class LevelAiSystem(
     /// <summary>Advances the full per-tick actor loop by <paramref name="elapsedMinutes"/> game minutes.</summary>
     public void StepTick(int elapsedMinutes) => tickRunner.StepTick(elapsedMinutes);
 
+    /// <summary>Ticks the scheduled city guard arrival countdown, spawning guards on expiry.</summary>
+    public void TickGuardCountdown() => crime.TickGuardCountdown();
+
+    /// <summary>Spawns daytime street townsfolk when outdoor slots are inactive and no encounter or rest is active.</summary>
+    public void TickTownsfolkReturn(bool isResting) => tickRunner.TickTownsfolkReturn(isResting);
+
+    /// <summary>Clears the active street townsfolk slot count after a building wall trigger completes.</summary>
+    public void ClearActivePeopleCount() => state.Counters.DosPeopleActiveCount = 0;
+
     /// <summary>Spawns <paramref name="count"/> hostile monsters or humanoid opponents near the player.</summary>
     public void SpawnCreaturePack(int creatureId, int count) => encounters.SpawnCreaturePack(creatureId, count);
 
@@ -88,6 +97,9 @@ public class LevelAiSystem(
     /// <summary>Resolves a pickpocket attempt against <paramref name="npc"/>.</summary>
     public bool TryPickpocketNpc(EntMutIdx npc, out string message, out int stolenGold, out bool guardsAlerted) =>
         crime.TryPickpocketNpc(npc, out message, out stolenGold, out guardsAlerted);
+
+    /// <summary>Resolves a world-view pickpocket attempt against <paramref name="npc"/> while preserving session RNG.</summary>
+    public bool TryPickpocketTownsfolk(EntMutIdx npc) => crime.TryPickpocketTownsfolk(npc);
 
     /// <summary>Ends active combat alerts and clears active creature tracking across all live actors.</summary>
     public void CalmEveryone() => pool.CalmEveryone();

@@ -9,6 +9,15 @@ public static class LevelAiRules
     /// <summary>Maximum concurrent street townsfolk slots.</summary>
     public const int MaxTownsfolkSlots = 15;
 
+    /// <summary>Number of street townsfolk spawned in inhabited wilderness quarters.</summary>
+    public const int WildTownsfolkCount = 7;
+
+    /// <summary>Minimum daytime sky-time value permitting outdoor townsfolk return spawning.</summary>
+    public const int TownsfolkReturnDayMin = 0x0110;
+
+    /// <summary>Maximum daytime sky-time value permitting outdoor townsfolk return spawning.</summary>
+    public const int TownsfolkReturnDayMax = 0x02F0;
+
     /// <summary>Maximum total actor occupancy slots.</summary>
     public const int MaxActorSlots = MaxTownsfolkSlots + MaxActiveCreatures;
 

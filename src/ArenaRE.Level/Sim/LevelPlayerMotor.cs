@@ -59,7 +59,11 @@ public class LevelPlayerMotor(
     public Vec3i Position
     {
         get => state.Pose.Position;
-        set => state.Pose.Position = value;
+        set
+        {
+            state.Pose.Position = value;
+            state.Physics.RowTableEyeHeight = 0;
+        }
     }
 
     /// <summary>Gets or sets 0..511 compass heading (0=South +Y, 128=West +X, 256=North -Y, 384=East -X).</summary>
@@ -106,6 +110,9 @@ public class LevelPlayerMotor(
         var inBoat = (session.State.Flags.PendingFlags & PlayerMotorRules.PendingFlagInBoat) != 0;
         var inWater = position.Z < StandingEyeHeight && grid.GetChasmKind(position.X >> 7, position.Y >> 7) >= 2;
         state.ResetForPlacement(position, heading, inBoat, inWater);
+
+        if (grid.Meta.IsLoadedFromSave && (session.State.Save.Meta.SavedLevelFlags & 0x0001) != 0)
+            state.Physics.SetFlag(PlayerPhysicsFlags.LevitateActive, true);
     }
 
     /// <summary>Shows a timed top-banner HUD notification for <paramref name="ticks"/> ticks.</summary>
@@ -137,12 +144,15 @@ public class LevelPlayerMotor(
         return dir;
     }
 
-    /// <summary>Consumes and clears the one-frame pre-clamp climb height used for 3D row table parity.</summary>
-    public int ConsumeStaleClimbRowTableHeight()
+    /// <summary>Resolves the active eye height for 3D floor and ceiling row table construction.</summary>
+    public int ResolveRowTableEyeHeight(int currentEyeHeight)
     {
-        var height = state.Physics.StaleClimbRowTableHeight;
-        state.Physics.StaleClimbRowTableHeight = 0;
-        return height;
+        var physics = state.Physics;
+
+        if (physics.RowTableEyeHeight <= 0 && currentEyeHeight > 0)
+            physics.RowTableEyeHeight = currentEyeHeight;
+
+        return physics.RowTableEyeHeight > 0 ? physics.RowTableEyeHeight : currentEyeHeight;
     }
 
     /// <summary>Computes unit forward vector for current 0..511 heading (+sin, +cos).</summary>
@@ -196,6 +206,9 @@ public class LevelPlayerMotor(
     /// <summary>Updates distance-based walk head-bob and emits footsteps during pre-draw.</summary>
     public void StepWalkBobAndFootsteps() => hazards.UpdateWalkBobAndFootsteps();
 
+    /// <summary>Re-evaluates vertical floor/chasm contact and falling state at the current pose.</summary>
+    public void UpdateVerticalPhysics() => collision.UpdateVerticalPhysics();
+
     /// <summary>Advances movement, turning, jumping, climbing, gravity, hazards, and bobbing using directional inputs.</summary>
     public void StepTick(float forwardInput, float strafeInput, float turnInput) =>
         StepTick(new(forwardInput, strafeInput, turnInput, -1, false, false, false, false), true, true);
@@ -213,11 +226,12 @@ public class LevelPlayerMotor(
             return;
 
         var physics = state.Physics;
+        physics.SetFlag(PlayerPhysicsFlags.LastLeftMouseDown, input.IsLeftMouseDown);
 
         if (physics.ClimbCounter > 0)
             physics.ClimbCounter--;
 
-        if (IsLevitating)
+        if (physics.HasFlag(PlayerPhysicsFlags.LevitateActive))
             hazards.ApplyLevitationBob();
 
         physics.SetFlag(PlayerPhysicsFlags.IsClimbing, false);
@@ -227,14 +241,12 @@ public class LevelPlayerMotor(
             StepAirOrGroundMovement(input, isHeld);
 
         collision.UpdateVerticalPhysics();
-        var hasAnyArrow = MathF.Abs(input.Forward) > 0.01f
-            || MathF.Abs(input.Strafe) > 0.01f
-            || MathF.Abs(input.Turn) > 0.01f;
 
-        if (!hasAnyArrow && !input.IsLeftMouseDown && physics.JumpCounter == 0)
+        if (PlayerMotorRules.ShouldDecayWalkAccel(input, physics.JumpCounter))
             physics.WalkAccel = Math.Max(0, physics.WalkAccel - PlayerMotorRules.WalkAccelStepDown);
 
         hazards.UpdateWaterAreaFlats();
+        physics.SetFlag(PlayerPhysicsFlags.LevitateActive, IsLevitating);
         hazards.TickLavaHazard();
 
         if (stepWalkBob)
@@ -255,8 +267,7 @@ public class LevelPlayerMotor(
     }
 
     private (int BaseWalkSpeed, int TurnSpeed) GetCurrentMovementSpeeds() => PlayerMotorRules.ComputeMovementSpeeds(
-        session.Player.Attributes.Attrs256[(int)PlayerAttribute.Speed],
-        session.Player.Status.EncumbranceByte);
+        session.Player.Attributes.Attrs256[(int)PlayerAttribute.Speed], session.Player.Status.EncumbranceByte);
 
     private bool StepJump(bool isHeld)
     {
@@ -271,6 +282,9 @@ public class LevelPlayerMotor(
         var pose = state.Pose;
         var nextZ = Math.Min(grid.Meta.CeilingHeight, pose.Position.Z + PlayerMotorRules.JumpStepsTable[physics.JumpCounter - 1]);
         pose.Position = new(pose.Position.X, pose.Position.Y, nextZ);
+
+        if (nextZ > 0)
+            physics.RowTableEyeHeight = nextZ;
 
         var strength = session.Player.Attributes.Attrs256[(int)PlayerAttribute.Strength];
         collision.WalkWithAccel(((physics.WalkSpeed & 0xFF) * strength) >> 7, pose.Heading, true, isHeld);
@@ -292,6 +306,10 @@ public class LevelPlayerMotor(
         if (physics.HasFlag(PlayerPhysicsFlags.JumpCooldown))
         {
             physics.SetFlag(PlayerPhysicsFlags.JumpCooldown, false);
+
+            if (state.Pose.Position.Z > 0)
+                physics.RowTableEyeHeight = state.Pose.Position.Z;
+
             return;
         }
 
@@ -302,44 +320,51 @@ public class LevelPlayerMotor(
         }
 
         StepGroundControls(input, isHeld);
+
+        if (state.Pose.Position.Z > 0)
+            physics.RowTableEyeHeight = state.Pose.Position.Z;
     }
 
     private void StepGroundControls(PlayerMotorInput input, bool isHeld)
     {
-        var hasForward = MathF.Abs(input.Forward) > 0.01f;
-        var hasStrafe = MathF.Abs(input.Strafe) > 0.01f;
-        var hasTurn = MathF.Abs(input.Turn) > 0.01f;
+        var isMouseFraction = input.IsLeftMouseDown || input.IsCoasting;
+        var hasForward = MathF.Abs(input.Forward) > 0.001f || (isMouseFraction && input.ViewportCursorRegion is 0 or 1 or 2 or 7);
+        var hasStrafe = MathF.Abs(input.Strafe) > 0.001f || (isMouseFraction && input.ViewportCursorRegion is 6 or 8);
+        var hasTurn = MathF.Abs(input.Turn) > 0.001f;
+        var mouseTurnFirst = input.IsLeftMouseDown && input.ViewportCursorRegion is 0 or 2;
+        var moveHeld = !input.IsCoasting;
         var physics = state.Physics;
+        physics.SetFlag(PlayerPhysicsFlags.LastNonCenterRegion, input.ViewportCursorRegion >= 0 && input.ViewportCursorRegion != 4);
+
+        if (mouseTurnFirst && !isHeld && hasTurn)
+            ApplyTurn(input.Turn, true);
 
         if (hasForward)
         {
-            var (frac, backward, moveHeading) = PlayerMotorRules.ComputeForwardInput(input.Forward, state.Pose.Heading);
+            var (frac, backward, hdg) = PlayerMotorRules.ComputeForwardInput(
+                input.Forward, state.Pose.Heading, isMouseFraction, isMouseFraction && input.ViewportCursorRegion == 7);
             physics.WalkSpeed = ComputeWalkSpeed(frac, backward);
-            collision.WalkWithAccel(physics.WalkSpeed, moveHeading, true, isHeld);
+            collision.WalkWithAccel(physics.WalkSpeed, hdg, moveHeld, isHeld);
         }
 
         if (hasStrafe)
         {
-            var (frac, moveHeading) = PlayerMotorRules.ComputeStrafeInput(input.Strafe, state.Pose.Heading);
+            var (frac, hdg) = PlayerMotorRules.ComputeStrafeInput(
+                input.Strafe, state.Pose.Heading, isMouseFraction, isMouseFraction && input.ViewportCursorRegion == 6);
             physics.WalkSpeed = ComputeWalkSpeed(frac, false);
-            collision.WalkWithAccel(physics.WalkSpeed, moveHeading, true, isHeld);
+            collision.WalkWithAccel(physics.WalkSpeed, hdg, moveHeld, isHeld);
         }
 
-        if (!hasForward && !hasStrafe && !hasTurn)
-            physics.WalkSpeed = 0;
+        if (!mouseTurnFirst && !isHeld && hasTurn)
+            ApplyTurn(input.Turn, input.IsLeftMouseDown);
 
-        if (!isHeld && hasTurn)
-        {
-            var (_, turnSpeed) = GetCurrentMovementSpeeds();
-            state.Pose.Heading += PlayerMotorRules.ComputeTurnDelta(input.Turn, turnSpeed, IsInWater, session.Player.Identity.RaceIndex);
-        }
-
-        if (input.ViewportCursorRegion == 4 && !input.LeftReleasedInViewport)
-            physics.WalkSpeed = 0;
-        else if (input.ViewportCursorRegion >= 0 && input.ViewportCursorRegion != 4 && physics.WalkAccel == 0 && !input.IsLeftMouseDown)
+        if (PlayerMotorRules.ShouldZeroWalkSpeed(input, physics.WalkAccel))
             physics.WalkSpeed = 0;
 
         if (input.JumpRequested && input.ViewportCursorRegion >= 0)
             RequestJump(input.RunningJump);
     }
+
+    private void ApplyTurn(float turnInput, bool isMouseSteering) => state.Pose.Heading += PlayerMotorRules.ComputeTurnDelta(
+        turnInput, GetCurrentMovementSpeeds().TurnSpeed, IsInWater, session.Player.Identity.RaceIndex, isMouseSteering);
 }

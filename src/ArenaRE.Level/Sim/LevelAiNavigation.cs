@@ -178,13 +178,25 @@ public class LevelAiNavigation(
     public bool IsSquareAheadBlocked(EntMutIdx ent)
     {
         var (dx, dy) = LevelAiRules.AheadTileDeltas[(ent.Heading >> 7) & 3];
-        var nx = (ent.Position.X >> 7) + dx;
-        var ny = (ent.Position.Y >> 7) + dy;
+        var packWord = (((ent.Position.Y >> 7) & 0xFF) << 7) | ((ent.Position.X >> 7) & 0x7F);
+        var aheadWord = (packWord + (dy << 7) + dx) & 0x7FFF;
 
-        if (!grid.InBounds(nx, ny))
+        if (pool.IsSquareOccupied(aheadWord))
             return true;
 
-        return pool.IsSquareOccupied((ny << 7) | nx) || IsSquareBlocked(nx, ny);
+        return IsAheadWordBlocked(aheadWord);
+    }
+
+    private bool IsAheadWordBlocked(int wordOffset)
+    {
+        if (wordOffset < 0x4000)
+            return IsSquareBlocked(wordOffset & 0x7F, wordOffset >> 7);
+
+        if (wordOffset < 0x4008)
+            return (wordOffset & 7) is not (0 or 2 or 6 or 7);
+
+        var floorIdx = wordOffset - 0x4008;
+        return grid.InBounds(floorIdx & 0x7F, floorIdx >> 7);
     }
 
     /// <summary>Tests whether tile (<paramref name="tx"/>, <paramref name="ty"/>) has a wall or chasm.</summary>

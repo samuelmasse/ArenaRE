@@ -9,8 +9,12 @@ public class PlayerMotorPhysics
     private int jumpCounter;
     private int climbCounter;
     private int fallSpeed = PlayerMotorRules.InitialFallSpeed;
-    private int staleClimbRowTableHeight;
+    private int rowTableEyeHeight;
     private PlayerPhysicsFlags flags;
+
+    /// <summary>Gets whether active left-mouse viewport steering suppresses nearby townsfolk idle greetings.</summary>
+    public bool SuppressesTownsfolkGreet =>
+        HasFlag(PlayerPhysicsFlags.LastNonCenterRegion) && HasFlag(PlayerPhysicsFlags.LastLeftMouseDown) && walkSpeed != 0;
 
     /// <summary>Gets or sets the active floor target eye height.</summary>
     public int FloorHeight
@@ -54,11 +58,11 @@ public class PlayerMotorPhysics
         set => fallSpeed = value;
     }
 
-    /// <summary>Gets or sets the one-frame pre-clamp climb eye height for 3D row table parity.</summary>
-    public int StaleClimbRowTableHeight
+    /// <summary>Gets or sets the cached eye height last used to rebuild the 3D floor/ceiling row tables.</summary>
+    public int RowTableEyeHeight
     {
-        get => staleClimbRowTableHeight;
-        set => staleClimbRowTableHeight = value;
+        get => rowTableEyeHeight;
+        set => rowTableEyeHeight = value;
     }
 
     /// <summary>Gets or sets combined physics flags.</summary>

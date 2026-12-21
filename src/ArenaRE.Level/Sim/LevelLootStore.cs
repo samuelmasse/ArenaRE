@@ -89,7 +89,7 @@ public class LevelLootStore(
 
             var idx = kv.Key;
 
-            if ((uint)idx < (uint)piles.Count && !piles[idx].IsCorpse)
+            if ((uint)idx < (uint)piles.Count)
                 return true;
         }
 

@@ -65,6 +65,24 @@ public class LevelMagicCreatureRecords(
         rec.Derived = ComputeCreatureDerivedStats(rec.Profile.Attrs256, rec.Profile.ClassByte, lvl, isCreature, false);
     }
 
+    /// <summary>Resolves the display name of a monster or humanoid actor from loaded game tables.</summary>
+    public string ResolveActorDisplayName(EntMutIdx actor)
+    {
+        if ((actor.Flags & LevelEntFlags.Humanoid) != 0)
+        {
+            var classIdx = actor.NpcClassId & LevelCombatRules.ClassIndexMask;
+            var classes = content.Catalog.Characters.Classes;
+            return (uint)classIdx < (uint)classes.Count ? classes[classIdx].Name : "Target";
+        }
+
+        var names = content.Catalog.Tables.Text.CreatureNames;
+
+        if ((uint)actor.CreatureTypeId < (uint)names.Length && names[actor.CreatureTypeId].Length > 0)
+            return names[actor.CreatureTypeId];
+
+        return ArenaCreatureCatalog.GetCreature(actor.CreatureTypeId).Name;
+    }
+
     /// <summary>Synchronizes Silence and Invisibility flags on a creature Ent from its timed spell bitmask.</summary>
     public static void SyncCreatureTimedEntFlags(EntMutIdx actor, ushort timedFlags)
     {
@@ -141,8 +159,9 @@ public class LevelMagicCreatureRecords(
 
     private byte ReadCreatureTierByte(int creatureSegOffset)
     {
-        if (grid.Meta.AreaKind is ArenaAreaKind.Dungeon or ArenaAreaKind.StartDungeon
-            && session.Geography.Place.CurrentFloorLevel == 0)
+        if (grid.Meta.AreaKind == ArenaAreaKind.Wilderness
+            || (grid.Meta.AreaKind is ArenaAreaKind.Dungeon or ArenaAreaKind.StartDungeon
+                && session.Geography.Place.CurrentFloorLevel == 0))
         {
             return 0x70;
         }

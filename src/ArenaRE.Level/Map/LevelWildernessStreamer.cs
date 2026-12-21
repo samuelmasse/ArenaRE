@@ -9,7 +9,8 @@ public class LevelWildernessStreamer(
     LevelPlayerMotor motor,
     WildernessWindowState window,
     LevelCityLocationBuilder locBuilder,
-    LevelWildernessWindowLoader windowLoader)
+    LevelWildernessWindowLoader windowLoader,
+    LevelCityTownsfolkSpawner townsfolkSpawner)
 {
     private const int WildCenterLowBound = 0x1000;
     private const int WildCenterHighBound = 0x3000;
@@ -28,13 +29,14 @@ public class LevelWildernessStreamer(
     {
         var loc = locBuilder.BuildCityLocation(provinceIndex, locationId);
         locBuilder.ApplyLocationToGeography(loc, ArenaAreaKind.Wilderness);
-        session.Geography.ApplyOutdoorWeather(session.Rng, session.Clock.Day);
+        session.Geography.ApplyOutdoorWeather(session.Rng, session.Clock.SkyDay);
 
         var returning = (session.State.Save.Meta.SavedLevelFlags & LevelFlagWildReturn) != 0
             && session.State.Flags.WildSeed != 0;
         windowLoader.PopulateWildernessGrid(returning);
 
-        session.Geography.ApplyOutdoorWeather(session.Rng, session.Clock.Day);
+        session.Geography.ApplyOutdoorWeather(session.Rng, session.Clock.SkyDay);
+        session.Geography.Weather.ConsumePreLevelWeatherDropInitRng(session.Rng);
         var infName = locBuilder.SelectOutdoorInfName(true, loc.Coords.ClimateCode, session.Geography.Weather.ActiveWeatherCode);
         var inf = locBuilder.LoadInfDescriptor(infName);
 
@@ -47,6 +49,7 @@ public class LevelWildernessStreamer(
         spawnPos = AdjustBlockedWildSpawn(spawnPos, nudgedFromGate);
 
         motor.Place(spawnPos, spawnHeading);
+        townsfolkSpawner.SpawnWildernessTownsfolk(window);
         window.LastWildPos = new(motor.Position.X, motor.Position.Y);
         window.HasLastWildPos = true;
         grid.RevealAutomapAround(motor.TileX, motor.TileY);
@@ -101,7 +104,6 @@ public class LevelWildernessStreamer(
 
         windowLoader.ApplyWindowShift(oldOrigin, nextOrigin, shiftX, shiftY, tileDx, tileDy);
         motor.Position = new(px, py, pos.Z);
-        motor.ResetWalkAcceleration();
         grid.RevealAutomapAround(motor.TileX, motor.TileY);
     }
 

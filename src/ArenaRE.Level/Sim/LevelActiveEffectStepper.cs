@@ -8,7 +8,8 @@ public class LevelActiveEffectStepper(
     LevelVoxelGrid grid,
     LevelPlayerMotor motor,
     LevelActorBag actors,
-    LevelSoundQueue sounds)
+    LevelSoundQueue sounds,
+    LevelMagicTimedFlags timedFlags)
 {
     /// <summary>Returns whether the player is currently submerged in unsafe water without boat or levitation.</summary>
     public bool IsPlayerInUnsafeWater() =>
@@ -114,6 +115,9 @@ public class LevelActiveEffectStepper(
             KillPlayer();
     }
 
+    /// <summary>Decrements active timed spell flag durations for the player and active creatures by one minute.</summary>
+    public void TickTimedSpellFlags() => timedFlags.TickSpellFlags();
+
     /// <summary>Steps all active timed spell/disease/poison effect slots by one game minute.</summary>
     public void StepActiveEffectSlots()
     {
@@ -126,6 +130,12 @@ public class LevelActiveEffectStepper(
 
             if (!slot.Identity.IsActive || slot.Identity.Phase == ActiveEffectSlot.FreeSentinel)
                 continue;
+
+            if (slot.Target.Offset != ActiveEffectSlot.PlayerTargetOffset
+                || slot.Target.Segment != ActiveEffectSlot.PlayerTargetSegment)
+            {
+                continue;
+            }
 
             if (slot.Timing.RemainingTicks > 0)
                 StepEffectPhaseA(slot, classDef);

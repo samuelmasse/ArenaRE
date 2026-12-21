@@ -203,58 +203,60 @@ public class LevelAiSlotPool(
         ent.Flags &= ~(LevelEntFlags.Alerted | LevelEntFlags.Paralyzed | LevelEntFlags.Silenced);
 
         var origin = ent.ActorSpawnOrigin;
-        var wasLiveFlatCreature = origin.FlatSourceByte != 0 && (ent.Flags & LevelEntFlags.Dead) == 0;
+        var isLiveFlatCreature = (session.State.Flags.GameFlags & LevelClockRules.GameFlagClearOnEncounter) != 0
+            && (ent.Flags & LevelEntFlags.Dead) == 0;
+
+        if (isLiveFlatCreature)
+        {
+            var flatByte = session.State.Carryover.SavedFlatCreatureByte != 0
+                ? session.State.Carryover.SavedFlatCreatureByte
+                : origin.FlatSourceByte;
+
+            if (flatByte != 0
+                && LevelAiRules.TryFindFreeSquareAround(
+                    grid.WallPlane, grid.Meta.MapSize, ent.Position.X >> 7, ent.Position.Y >> 7, out var freeX, out var freeY))
+            {
+                grid.SetWall(freeX, freeY, (ushort)(0x8200 | flatByte));
+            }
+        }
 
         if (origin.FlatSourceByte != 0)
         {
-            if (LevelAiRules.TryFindFreeSquareAround(
-                    grid.WallPlane, grid.Meta.MapSize, ent.Position.X >> 7, ent.Position.Y >> 7, out var freeX, out var freeY))
-                grid.SetWall(freeX, freeY, (ushort)(0x8200 | origin.FlatSourceByte));
-
             origin.FlatSourceByte = 0;
             ent.ActorSpawnOrigin = origin;
         }
 
+        ClearActorActiveEffects(ent);
         DisposeSteppedActor(ent);
 
-        if (wasLiveFlatCreature)
+        if (isLiveFlatCreature)
             RecountDosActiveCreatures();
     }
 
-    /// <summary>Ends active combat alerts and clears active creature tracking across all live actors.</summary>
+    /// <summary>Ends active combat alerts and clears active creature and townsfolk slots.</summary>
     public void CalmEveryone()
     {
         var list = actors.Ents;
 
-        for (var i = 0; i < list.Length; i++)
+        for (var i = list.Length - 1; i >= 0; i--)
         {
             var ent = list[i];
 
-            if (!ent.IsAlive || (ent.Flags & LevelEntFlags.Dead) != 0)
+            if (!ent.IsAlive || (ent.Flags & (LevelEntFlags.Dead | LevelEntFlags.Shopkeeper)) != 0)
                 continue;
 
-            ent.Flags &= ~(LevelEntFlags.Alerted | LevelEntFlags.Paralyzed | LevelEntFlags.Silenced);
-
-            if (ent.HasActorAttributes)
-            {
-                if (ent.HasActorSlot && (uint)ent.ActorSlot < LevelAiRules.MaxActorSlots)
-                    state.DosSlotLastAnimFrame[ent.ActorSlot] = ent.AnimFrame;
-
-                ent.ActorFlags &= ~(ActorBehaviorFlags.IsActiveSlot
-                    | ActorBehaviorFlags.IsAttacking
-                    | ActorBehaviorFlags.IsBusy);
-            }
+            DisposeSteppedActor(ent);
         }
 
         ResetActiveEncounterTracking();
     }
 
-    /// <summary>Marks street townsfolk fleeing and clears their busy talk state.</summary>
+    /// <summary>Clears active street townsfolk slots while preserving corpses and shopkeepers.</summary>
     public void CalmPeople()
     {
         var list = actors.Ents;
 
-        for (var i = 0; i < list.Length; i++)
+        for (var i = list.Length - 1; i >= 0; i--)
         {
             var ent = list[i];
 
@@ -264,9 +266,10 @@ public class LevelAiSlotPool(
                 continue;
             }
 
-            EnsureActorComponents(ent);
-            ent.ActorFlags = (ent.ActorFlags | ActorBehaviorFlags.IsFleeing) & ~ActorBehaviorFlags.IsBusy;
+            DisposeSteppedActor(ent);
         }
+
+        state.Counters.DosPeopleActiveCount = 0;
     }
 
     /// <summary>Scatters non-shopkeeper townsfolk within active townsfolk radius of <paramref name="cameraPos"/>.</summary>
@@ -312,7 +315,12 @@ public class LevelAiSlotPool(
                 continue;
 
             if (ent.HasActorSlot && (uint)ent.ActorSlot < LevelAiRules.MaxActorSlots)
+            {
                 state.DosSlotLastAnimFrame[ent.ActorSlot] = ent.AnimFrame;
+
+                if (ent.ActorSlot >= LevelAiRules.MaxTownsfolkSlots)
+                    ClearActorActiveEffects(ent);
+            }
 
             arena.TryDispose(ent);
         }
@@ -328,8 +336,36 @@ public class LevelAiSlotPool(
         LevelAiActorHydrator.RestoreActorCombatFlags(ent, content.Catalog, isAttacking, seesPlayer, deathSoundPlayed);
 
     /// <summary>Restores checkpointed wall-plane flat source metadata onto <paramref name="ent"/>.</summary>
-    public void RestoreActorFlatSource(EntMutIdx ent, byte flatSourceByte, int flatSourceTileKey) =>
+    public void RestoreActorFlatSource(EntMutIdx ent, byte flatSourceByte, int flatSourceTileKey)
+    {
         LevelAiActorHydrator.RestoreActorFlatSource(ent, content.Catalog, flatSourceByte, flatSourceTileKey);
+
+        if (flatSourceByte != 0 && session.State.Carryover.SavedFlatCreatureByte == 0)
+            session.State.Carryover.SavedFlatCreatureByte = flatSourceByte;
+    }
+
+    /// <summary>Clears active effect slots targeting <paramref name="ent"/> and marks the HUD portrait dirty.</summary>
+    public void ClearActorActiveEffects(EntMutIdx ent)
+    {
+        if (!ent.IsAlive || !ent.HasActorMagic)
+            return;
+
+        var recordId = ent.ActorMagic.Profile.RecordId;
+        var slots = session.Player.Attributes.ActiveEffects;
+
+        for (var i = 0; i < slots.Length; i++)
+        {
+            var slot = slots[i];
+
+            if (slot.Identity.IsActive
+                && slot.Target.Segment == LevelMagicConstants.CreatureTargetSegment
+                && slot.Target.Offset == recordId)
+            {
+                slot.Clear();
+                session.Player.Hud.HudPortraitDirty = true;
+            }
+        }
+    }
 
     private void ResetActiveEncounterTracking()
     {

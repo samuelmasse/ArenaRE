@@ -29,7 +29,7 @@ public class LevelClockTicker(
                 break;
 
             var adv = session.Clock.AdvanceOneMinute();
-            var tick = StepClockTick(adv, exhaustionDepth, suppressRemainingEncounters, false);
+            var tick = StepClockTick(adv, exhaustionDepth, suppressRemainingEncounters, false, true);
 
             if (!string.IsNullOrEmpty(tick.StatusMessage))
                 statusMsg = tick.StatusMessage;
@@ -56,7 +56,8 @@ public class LevelClockTicker(
         ClockAdvanceResult advance,
         int exhaustionDepth,
         bool suppressEncounters,
-        bool deferLevelUpBonusRoll)
+        bool deferLevelUpBonusRoll,
+        bool tickTimedSpellFlags)
     {
         if (advance.MinutesElapsed <= 0
             && advance.HoursElapsed <= 0
@@ -77,6 +78,7 @@ public class LevelClockTicker(
             exhaustionDepth,
             suppressEncounters,
             deferLevelUpBonusRoll,
+            tickTimedSpellFlags,
             ref triggeredEnc,
             ref statusMsg);
 
@@ -181,6 +183,7 @@ public class LevelClockTicker(
         int exhaustionDepth,
         bool suppressEncounters,
         bool deferLevelUpBonusRoll,
+        bool tickTimedSpellFlags,
         ref RolledEncounterInfo? triggeredEnc,
         ref string? statusMsg)
     {
@@ -192,6 +195,10 @@ public class LevelClockTicker(
                 break;
 
             effects.ApplyCreatureAuras();
+
+            if (tickTimedSpellFlags)
+                effects.TickTimedSpellFlags();
+
             effects.StepActiveEffectSlots();
             effects.CheckAttributeDrainDeath();
             rest.StepDrunkenness(1);

@@ -35,7 +35,9 @@ public class LevelBuildingTransit(
     {
         session.Geography.Place.IsBrokenIn = false;
         var interiorMif = FormatInteriorFilename(buildingKind, variantIndex);
-        var buildingIndex = FindMatchingCityBuildingIndex(buildingKind, triggerTile);
+        var buildingIndex = grid.Meta.AreaKind == ArenaAreaKind.City
+            ? FindMatchingCityBuildingIndex(buildingKind, triggerTile)
+            : -1;
 
         if (!IsBuildingClosed(buildingKind))
         {

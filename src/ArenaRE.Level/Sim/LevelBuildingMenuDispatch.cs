@@ -42,19 +42,22 @@ public class LevelBuildingMenuDispatch(
         var rotated = (ushort)((picked >> 4) | (picked << 12));
         var variantIndex = ((rotated ^ picked) & 0xFF) % 8;
 
+        var dispatched = false;
+
         if (grid.Meta.AreaKind == ArenaAreaKind.Interior)
         {
             transit.ExitInteriorToOutside(triggerTile);
-            return true;
+            dispatched = true;
         }
+        else if (grid.Meta.AreaKind == ArenaAreaKind.City)
+            dispatched = DispatchCityMenuTrigger(matchedIndex, variantIndex, triggerTile);
+        else if (grid.Meta.AreaKind == ArenaAreaKind.Wilderness)
+            dispatched = DispatchWildMenuTrigger(matchedIndex, variantIndex, triggerTile);
 
-        if (grid.Meta.AreaKind == ArenaAreaKind.City)
-            return DispatchCityMenuTrigger(matchedIndex, variantIndex, triggerTile);
+        if (dispatched)
+            doorState.WallTriggerDispatched = true;
 
-        if (grid.Meta.AreaKind == ArenaAreaKind.Wilderness)
-            return DispatchWildMenuTrigger(matchedIndex, variantIndex, triggerTile);
-
-        return false;
+        return dispatched;
     }
 
     /// <summary>Attempts to interact with an interior keeper, palace ruler, or wilderness dungeon mound flat.</summary>

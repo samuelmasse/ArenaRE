@@ -15,6 +15,9 @@ public struct AiTickCounters
     /// <summary>Number of currently active alerted creature slots (0..8).</summary>
     public int ActiveCreatureCount;
 
+    /// <summary>Count of occupied townsfolk actor slots (0..15).</summary>
+    public int DosPeopleActiveCount;
+
     /// <summary>Count of occupied creature actor slots (0..8).</summary>
     public int DosCreaturesActiveCount;
 

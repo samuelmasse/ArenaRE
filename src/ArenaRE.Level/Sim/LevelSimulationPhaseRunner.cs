@@ -16,6 +16,7 @@ public class LevelSimulationPhaseRunner(
     public void StepPreRender()
     {
         ai.StepTick(0);
+        motor.Pose.FrameParity = Math.Max(0, ai.FrameCounter - 1) & 1;
         magic.UpdateProjectiles();
         motor.StepWalkBobAndFootsteps();
         doors.StepPreRender();
@@ -33,6 +34,7 @@ public class LevelSimulationPhaseRunner(
         doors.StepTick(false);
         combat.StepTick();
         magic.StepTick(clockAdvance.MinutesElapsed, false);
+        ai.TickGuardCountdown();
         CheckGuardAlerts();
         return clockAdvance;
     }
@@ -47,6 +49,7 @@ public class LevelSimulationPhaseRunner(
         doors.StepTick();
         combat.StepTick();
         ai.StepTick(minuteSlice);
+        ai.TickGuardCountdown();
         magic.StepTick(minuteSlice, true);
         cityWild.CheckWildernessWindowShift();
         CheckGuardAlerts();

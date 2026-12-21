@@ -24,12 +24,14 @@ public class LevelAiActorCombat(
         }
 
         var attrs = attacker.ActorAttributes;
+        var combatStr = attrs.CombatStrength != 0 ? attrs.CombatStrength : attrs.Strength;
+        var combatAgi = attrs.CombatAgility != 0 ? attrs.CombatAgility : attrs.Agility;
         var id = attacker.ActorIdentity;
         var equip = attacker.ActorEquipment;
         var profile = new HumanoidStrikeProfile(
-            attrs.Agility - 128,
+            combatAgi - 128,
             id.RaceIndex,
-            (attrs.Strength - 128 + 6) / 13,
+            (combatStr - 128 + 6) / 13,
             equip.WeaponType,
             equip.WeaponMinDmg > 0 ? equip.WeaponMinDmg : null,
             equip.WeaponMaxDmg > 0 ? equip.WeaponMaxDmg : null);
@@ -96,17 +98,30 @@ public class LevelAiActorCombat(
             return default;
 
         var rng = session.Rng;
+        var savedSeed = rng.Seed;
+        var power = 1u;
+        var stepCount = 0u;
 
-        for (var tries = 0; tries < 64; tries++)
+        while (true)
         {
             var spellId = spellList[rng.Range(0, spellList.Length)];
             var cost = GetSpellCost(spellId) / levelDivisor;
 
             if (ent.SpellPoints >= cost)
                 return new(true, spellId, cost);
-        }
 
-        return default;
+            stepCount++;
+
+            if (rng.Seed == savedSeed)
+                return default;
+
+            if (stepCount == power)
+            {
+                savedSeed = rng.Seed;
+                power <<= 1;
+                stepCount = 0;
+            }
+        }
     }
 
     /// <summary>Resolves and caches innate spells for monster <paramref name="ent"/>.</summary>

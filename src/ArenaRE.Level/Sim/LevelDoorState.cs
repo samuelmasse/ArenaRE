@@ -12,6 +12,7 @@ public class LevelDoorState
     private int openSpellPower;
     private int lastTriggerTextId = -1;
     private int lastTriggerSoundId = -1;
+    private bool wallTriggerDispatched;
 
     /// <summary>Gets the active opening or closing voxel doors.</summary>
     public List<ActiveDoorEntry> ActiveDoors => activeDoors;
@@ -63,5 +64,12 @@ public class LevelDoorState
     {
         get => lastTriggerSoundId;
         set => lastTriggerSoundId = value;
+    }
+
+    /// <summary>Gets or sets whether a building or wall trigger dispatched during the current tick.</summary>
+    public bool WallTriggerDispatched
+    {
+        get => wallTriggerDispatched;
+        set => wallTriggerDispatched = value;
     }
 }

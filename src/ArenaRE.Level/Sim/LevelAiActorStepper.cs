@@ -27,6 +27,7 @@ public class LevelAiActorStepper(
             && (ent.Flags & LevelEntFlags.Resurrectable) == 0)
         {
             pool.ReleaseActiveSlot(ent);
+            pool.ClearActorActiveEffects(ent);
             pool.DisposeSteppedActor(ent);
             return;
         }

@@ -111,7 +111,7 @@ public class LevelPlayerCollision(
         }
 
         var floorWord = grid.GetFloor(tx, ty);
-        var isWaterWalking = (session.Player.Status.TimedSpellFlags & PlayerMotorRules.TimedSpellFlagLevitate) != 0;
+        var isWaterWalking = physics.HasFlag(PlayerPhysicsFlags.LevitateActive);
 
         if (floorWord < LevelVoxelGrid.ChasmFloorThreshold
             || (isWaterWalking && curHeight <= PlayerMotorRules.WaterWalkMaxHeight))
@@ -160,6 +160,10 @@ public class LevelPlayerCollision(
         }
 
         pose.Position = new(px, py, nextHeight);
+
+        if (nextHeight > 0)
+            physics.RowTableEyeHeight = nextHeight;
+
         return true;
     }
 
@@ -171,6 +175,10 @@ public class LevelPlayerCollision(
         if (pose.Position.Z != targetFloor)
         {
             pose.Position = new(pose.Position.X, pose.Position.Y, targetFloor);
+
+            if (targetFloor > 0)
+                physics.RowTableEyeHeight = targetFloor;
+
             physics.FallSpeed = PlayerMotorRules.InitialFallSpeed;
         }
 
@@ -311,11 +319,11 @@ public class LevelPlayerCollision(
         var nextZ = pose.Position.Z + PlayerMotorRules.ClimbBaseStep + (hasFastClimb ? PlayerMotorRules.ClimbFastExtra : 0);
         pose.Position = new(pose.Position.X, pose.Position.Y, nextZ);
 
+        if (nextZ > 0)
+            physics.RowTableEyeHeight = nextZ;
+
         if (nextZ >= PlayerMotorRules.StandingEyeHeight)
         {
-            if (physics.HasFlag(PlayerPhysicsFlags.IsFalling) && nextZ > PlayerMotorRules.StandingEyeHeight)
-                physics.StaleClimbRowTableHeight = nextZ;
-
             pose.Position = new(pose.Position.X, pose.Position.Y, PlayerMotorRules.StandingEyeHeight);
             physics.ClimbCounter = PlayerMotorRules.ClimbGraceFrames;
             return nextZ == PlayerMotorRules.StandingEyeHeight ? 0 : 2;

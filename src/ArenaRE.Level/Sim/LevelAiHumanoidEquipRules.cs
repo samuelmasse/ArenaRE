@@ -39,15 +39,16 @@ public static class LevelAiHumanoidEquipRules
 
         for (var i = 0; i < Math.Min(4, combat.GuardArmor.Length); i++)
         {
+            rng.Range(0, 3);
+
             if (combat.GuardArmor[i] < 7)
                 armorPieceMask |= (byte)(1 << combat.GuardArmor[i]);
 
-            var mat = ArenaCatalogs.RollMaterial(rng, clampedRank);
-            armorSum += qualityBonus + ArenaCatalogs.GetMaterial(mat).AcBonus;
+            armorSum += qualityBonus;
         }
 
-        var wepMat = ArenaCatalogs.RollMaterial(rng, clampedRank + 2);
-        var dmgBonus = ArenaCatalogs.GetMaterial(wepMat).WeaponDmgBonus;
+        var baseWep = ArenaCatalogs.GetWeapon(LevelAiRules.GuardWeaponType);
+        rng.Range(0, 3);
         var shieldType = (uint)clampedRank < (uint)combat.GuardShields.Length ? combat.GuardShields[clampedRank] : (byte)9;
         var shieldRating = (byte)(shieldType is >= 7 and <= 10
             ? catalog.Tables.Items.ShieldRatings[shieldType - 7]
@@ -55,13 +56,15 @@ public static class LevelAiHumanoidEquipRules
         var equip = new ActorEquipment
         {
             WeaponType = LevelAiRules.GuardWeaponType,
+            WeaponMinDmg = (byte)baseWep.Damage.Min,
+            WeaponMaxDmg = (byte)baseWep.Damage.Max,
             ArmorQuality = (byte)clampedRank,
             ArmorPieceMask = armorPieceMask,
             ArmorPieceRating = armorPieceRating,
             ShieldType = shieldType,
             ShieldRating = shieldRating,
         };
-        return new(Math.Max(0, armorSum / 4) + shieldRating, dmgBonus, equip);
+        return new(Math.Max(0, armorSum / 4) + shieldRating, 0, equip);
     }
 
     private static (int ArmorRating, byte ArmorQuality, byte ArmorPieceMask, byte ArmorPieceRating) RollNpcArmor(

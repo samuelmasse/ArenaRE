@@ -3,7 +3,6 @@ namespace ArenaRE;
 /// <summary>Spawns humanoid class enemy encounters and city guards using rolled templates and equipment.</summary>
 [Level]
 public class LevelAiHumanoidSpawner(
-    AppArenaContent content,
     WorldSession session,
     LevelPlayerMotor motor,
     LevelEntArena arena,
@@ -33,7 +32,7 @@ public class LevelAiHumanoidSpawner(
             ? builder.RollNpcClassByte(rng) & 0x1F
             : Math.Clamp(creatureTypeId, ArenaCreatureCatalog.FirstHumanoidCreatureType,
                 ArenaCreatureCatalog.LastHumanoidCreatureType) - ArenaCreatureCatalog.FirstHumanoidCreatureType;
-        var template = builder.BuildHumanoidTemplate(classIdx, level, rng);
+        var template = builder.BuildHumanoidTemplate(classIdx, level, rng, true);
         var effectiveSex = forceMale ? (byte)0 : template.Stats.Sex;
         var goldPerActor = new int[spawnCount];
         goldPerActor[0] = builder.RollCreatureGold(template.Stats.ClassByte, rng);
@@ -84,51 +83,84 @@ public class LevelAiHumanoidSpawner(
         var rng = session.Rng;
         var rank = builder.RollGuardRank(rng);
         var level = builder.RollGuardLevel(clampedSize, rank, rng);
-        return SpawnCityGuardWithRankAndLevel(clampedSize, rank, level);
+        var template = builder.BuildHumanoidTemplate(LevelAiRules.GuardClassByte & 0x1F, level, rng, false);
+        var equipRoll = builder.EquipGuardStats(rank, rng);
+        var guardAttrs = builder.ReadGuardAttributes(clampedSize, rank);
+
+        if (!placement.TryFindFreeSquareNearPlayer(LevelAiRules.PlacementDefaultSpread, out var placeX, out var placeY))
+            return default;
+
+        return AllocateGuardEnt(in template, in equipRoll, guardAttrs, rank, placeX, placeY);
     }
 
     /// <summary>Rolls 1..3 city guards of shared rank and level and spawns them near the player.</summary>
     public int SpawnGuards()
     {
+        session.State.Flags.GameFlags = (ushort)(session.State.Flags.GameFlags & ~LevelClockRules.GameFlagClearOnEncounter);
         pool.CalmPeople();
+        var wasEmptyBeforeSpawn = state.Counters.DosCreaturesActiveCount == 0;
         var settlementSize = Math.Clamp(session.Geography.Location.LocationKind, 0, 2);
         var rng = session.Rng;
         var rank = builder.RollGuardRank(rng);
         var level = builder.RollGuardLevel(settlementSize, rank, rng);
-        var guardCount = Math.Min(rng.RollExclusive(3) + 1, pool.CountFreeCreatureSlots());
+        var guardCount = rng.RollExclusive(3) + 1;
+        var templates = new HumanoidTemplate[guardCount];
+        var equips = new HumanoidEquipRoll[guardCount];
+
+        for (var i = 0; i < guardCount; i++)
+        {
+            templates[i] = builder.BuildHumanoidTemplate(LevelAiRules.GuardClassByte & 0x1F, level, rng, false);
+            equips[i] = builder.EquipGuardStats(rank, rng);
+        }
+
+        if (wasEmptyBeforeSpawn && guardCount > 0)
+        {
+            state.ActiveFightHumanoidOutfit = new(
+                true,
+                LevelAiRules.GuardClassByte & 0x1F,
+                equips[0].Equipment.WeaponType,
+                equips[0].Equipment.ArmorQuality,
+                equips[0].Equipment.ShieldType,
+                templates[0].Stats.Sex != 0);
+        }
+
+        var guardAttrs = builder.ReadGuardAttributes(settlementSize, rank);
         var spawned = 0;
 
         for (var i = 0; i < guardCount; i++)
         {
-            if (SpawnCityGuardWithRankAndLevel(settlementSize, rank, level).IsAlive)
+            if (pool.CountFreeCreatureSlots() <= 0)
+                break;
+
+            if (!placement.TryFindFreeSquareNearPlayer(LevelAiRules.PlacementDefaultSpread, out var placeX, out var placeY))
+                break;
+
+            if (AllocateGuardEnt(in templates[i], in equips[i], guardAttrs, rank, placeX, placeY).IsAlive)
                 spawned++;
         }
 
         return spawned;
     }
 
-    private EntMutIdx SpawnCityGuardWithRankAndLevel(int settlementSize, int rank, int level)
+    private EntMutIdx AllocateGuardEnt(
+        in HumanoidTemplate template,
+        in HumanoidEquipRoll equipRoll,
+        byte[] guardAttrs,
+        int rank,
+        int placeX,
+        int placeY)
     {
-        if (!placement.TryFindFreeSquareNearPlayer(LevelAiRules.PlacementDefaultSpread, out var placeX, out var placeY))
-            return default;
-
-        var rng = session.Rng;
-        var guardAttrs = builder.ReadGuardAttributes(settlementSize, rank);
-        var hitDie = builder.GetClassHitDie(LevelAiRules.GuardClassByte & 0x1F);
-        var maxHp = LevelAiRules.RollNpcHitPoints(level, hitDie, rng);
-        var equipRoll = builder.EquipGuardStats(rank, rng);
-        var xpValue = LevelAiRules.ComputeNpcXpValue(
-            LevelAiRules.GuardClassByte, level, content.Catalog.Tables.Encounters.NpcXpMultipliers);
-
+        var stats = template.Stats;
         var ent = arena.Alloc();
         ent.Kind = LevelEntKind.Creature;
         ent.Position = new(placeX, placeY, 0);
         ent.Heading = LevelCombatMath.ComputeHeading(placeX, placeY, motor.CameraPosition.X, motor.CameraPosition.Y) & 0x01C0;
         ent.CreatureTypeId = ArenaCreatureCatalog.CityGuardCreatureType;
-        ent.ActorLevel = level;
+        ent.ActorLevel = stats.Level;
         ent.NpcClassId = LevelAiRules.GuardClassByte;
-        ent.Hp = maxHp;
-        ent.MaxHp = maxHp;
+        ent.Hp = stats.MaxHp;
+        ent.MaxHp = stats.MaxHp;
+        ent.SpellPoints = stats.CurrentSp;
         ent.ArmorRating = equipRoll.ArmorRating;
         ent.DamageBonus = equipRoll.DamageBonus;
         ent.AiState = Math.Clamp(rank, 0, 2);
@@ -137,14 +169,18 @@ public class LevelAiHumanoidSpawner(
             | LevelEntFlags.Humanoid
             | LevelEntFlags.Animated
             | LevelEntFlags.Solid
-            | LevelEntFlags.Alerted;
+            | LevelEntFlags.Alerted
+            | (stats.Sex != 0 ? LevelEntFlags.Female : LevelEntFlags.None);
         ent.IsActor = true;
         ent.ActorFlags = ActorBehaviorFlags.IsActiveSlot;
-        ent.ActorAttributes = BuildAttributes(guardAttrs);
+        ent.ActorAttributes = BuildGuardAttributes(guardAttrs, template.Attributes);
         ent.ActorIdentity = new()
         {
             RaceIndex = (byte)Math.Clamp(session.Geography.Location.ProvinceIndex, 0, 7),
-            XpValue = xpValue,
+            PortraitId = stats.PortraitId,
+            FaceIndex = stats.FaceIndex,
+            Sex = stats.Sex,
+            XpValue = template.XpValue,
         };
         ent.ActorEquipment = equipRoll.Equipment;
         ent.ActorBehavior = default;
@@ -154,13 +190,15 @@ public class LevelAiHumanoidSpawner(
         return ent;
     }
 
-    private static ActorAttributes BuildAttributes(byte[] attrs) => new()
+    private static ActorAttributes BuildGuardAttributes(byte[] attrs, ActorAttributes derivedSource) => new()
     {
         Strength = attrs[0],
         Intel = attrs[1],
         Willpower = attrs[2],
         Agility = attrs[3],
         Speed = attrs[4],
+        CombatStrength = derivedSource.Strength,
+        CombatAgility = derivedSource.Agility,
     };
 
     private EntMutIdx AllocateHumanoidEnt(

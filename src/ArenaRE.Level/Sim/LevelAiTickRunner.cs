@@ -5,7 +5,6 @@ namespace ArenaRE;
 public class LevelAiTickRunner(
     LevelActorBag actors,
     LevelAiState state,
-    LevelAiCrimeService crime,
     LevelAiActorCombat actorCombat,
     LevelAiEncounterDirector encounters,
     LevelAiSlotLoop slotLoop,
@@ -20,10 +19,9 @@ public class LevelAiTickRunner(
         if (state.Counters.CalmTimerTicks > 0)
             state.Counters.CalmTimerTicks--;
 
-        crime.TickGuardCountdown();
-
         state.IsHostileClose = false;
         state.Counters.ActiveCreatureCount = 0;
+        state.Counters.DosPeopleActiveCount = 0;
         state.Counters.DosCreaturesActiveCount = 0;
 
         var (nearCreatures, nearPos, nearSound) = slotLoop.StepAllSlots(elapsedMinutes, townsfolk.StepTownsfolk);
@@ -44,4 +42,7 @@ public class LevelAiTickRunner(
 
         state.Counters.AiTick++;
     }
+
+    /// <summary>Spawns daytime street townsfolk when outdoor slots are inactive and no encounter or rest is active.</summary>
+    public void TickTownsfolkReturn(bool isResting) => townsfolk.TickTownsfolkReturn(isResting);
 }

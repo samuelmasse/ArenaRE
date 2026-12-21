@@ -39,8 +39,8 @@ public class LevelSaveCollector(
             out var pileCount,
             out var timerBlock);
 
-        var locks = BuildLockList();
-        var triggers = new List<MifTrigger>(grid.Annotations.Triggers);
+        var locks = grid.Annotations.BuildPersistedLocks();
+        var triggers = grid.Annotations.BuildPersistedTriggers();
         var meta = session.State.Save.Meta;
         levelInput = new(
             wallCopy,
@@ -84,17 +84,11 @@ public class LevelSaveCollector(
             geo.Location.ProvinceIndex,
             geo.Location.LocationId,
             geo.Place.CurrentFloorLevel);
-        DosCompanionCodec.WriteStatesRecord(statesBuf, recIdx, grid.Annotations.Triggers, BuildLockList());
-    }
-
-    private List<MifLock> BuildLockList()
-    {
-        var list = new List<MifLock>(grid.Annotations.Locks.Count);
-
-        foreach (var (tile, level) in grid.Annotations.Locks)
-            list.Add(new(tile.X, tile.Y, level));
-
-        return list;
+        DosCompanionCodec.WriteStatesRecord(
+            statesBuf,
+            recIdx,
+            grid.Annotations.BuildPersistedTriggers(),
+            grid.Annotations.BuildPersistedLocks());
     }
 
     private DosSaveEngineViewData BuildEngineViewData(ReadOnlySpan<ushort> packedLights, int playerLightRadius, int lightReach)

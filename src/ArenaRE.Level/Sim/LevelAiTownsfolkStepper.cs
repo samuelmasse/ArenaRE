@@ -5,6 +5,8 @@ namespace ArenaRE;
 public class LevelAiTownsfolkStepper(
     WorldSession session,
     LevelVoxelGrid grid,
+    LevelEntArena arena,
+    LevelActorSlotIndex actorSlots,
     LevelPlayerMotor motor,
     LevelAiState state,
     LevelAiSlotPool pool,
@@ -60,9 +62,13 @@ public class LevelAiTownsfolkStepper(
             return;
         }
 
-        if (dist < LevelAiRules.IdleGreetRange
+        var playerVisible = (session.Player.Status.TimedSpellFlags & LevelAiRules.PlayerTimedFlagInvisible) == 0;
+        var canGreet = dist < LevelAiRules.IdleGreetRange
+            && !motor.Physics.SuppressesTownsfolkGreet
             && !motor.IsWeaponDrawn
-            && (session.Player.Status.TimedSpellFlags & LevelAiRules.PlayerTimedFlagInvisible) == 0)
+            && playerVisible;
+
+        if (canGreet)
         {
             ent.ActorFlags |= ActorBehaviorFlags.IsBusy;
 
@@ -154,5 +160,83 @@ public class LevelAiTownsfolkStepper(
         var beh = ent.ActorBehavior;
         beh.ViewSector = 0;
         ent.ActorBehavior = beh;
+    }
+
+    /// <summary>Spawns daytime street townsfolk when outdoor slots are inactive and no encounter or rest is active.</summary>
+    public void TickTownsfolkReturn(bool isResting)
+    {
+        if (state.Counters.DosPeopleActiveCount != 0 || state.Counters.DosCreaturesActiveCount != 0 || isResting)
+            return;
+
+        if (grid.Meta.AreaKind is not (ArenaAreaKind.City or ArenaAreaKind.Wilderness))
+            return;
+
+        var skyTime = session.Clock.SkyTime;
+
+        if (skyTime < LevelAiRules.TownsfolkReturnDayMin || skyTime > LevelAiRules.TownsfolkReturnDayMax)
+            return;
+
+        var spawnCount = LevelAiRules.MaxTownsfolkSlots;
+
+        if (grid.Meta.AreaKind == ArenaAreaKind.Wilderness)
+        {
+            if (!nav.IsWildQuarterInhabited())
+                return;
+
+            spawnCount = LevelAiRules.WildTownsfolkCount;
+        }
+
+        RespawnTownsfolkWave(spawnCount);
+    }
+
+    private void RespawnTownsfolkWave(int count)
+    {
+        pool.SyncActorSlots();
+        state.OccupiedSquares.Clear();
+
+        for (var slot = 0; slot < count; slot++)
+        {
+            var ent = actorSlots[slot];
+            var wasAlive = ent.IsAlive;
+
+            if (!wasAlive)
+                ent = AllocTownsfolkSlot(slot);
+
+            if (!nav.RespawnActorNearPlayer(ent))
+            {
+                if (!wasAlive)
+                    arena.TryDispose(ent);
+
+                return;
+            }
+
+            var isFemale = (session.Rng.Next() & 1) != 0;
+            ent.Kind = LevelEntKind.Townsfolk;
+            ent.CreatureTypeId = isFemale
+                ? ArenaCreatureCatalog.TownsfolkFemaleCreatureType
+                : ArenaCreatureCatalog.TownsfolkMaleCreatureType;
+            ent.Flags = LevelEntFlags.Animated | (isFemale ? LevelEntFlags.Female : LevelEntFlags.None);
+            pool.EnsureActorComponents(ent);
+            ent.ActorFlags &= ~(ActorBehaviorFlags.IsBusy | ActorBehaviorFlags.IsFleeing | ActorBehaviorFlags.IsMirror);
+            var beh = ent.ActorBehavior;
+            beh.TalkHoldTicks = 0;
+            ent.ActorBehavior = beh;
+            state.OccupiedSquares.Add(LevelAiRules.PackTileSquare(ent.Position.X, ent.Position.Y));
+        }
+    }
+
+    private EntMutIdx AllocTownsfolkSlot(int slot)
+    {
+        var ent = arena.Alloc();
+        ent.Kind = LevelEntKind.Townsfolk;
+        ent.Position = Vec3i.Zero;
+        ent.Hp = 10;
+        ent.MaxHp = 10;
+        ent.AnimFrame = (uint)slot < (uint)session.State.Carryover.ActorSlotFrames.Length
+            ? session.State.Carryover.ActorSlotFrames[slot]
+            : 0;
+        ent.ActorSlot = slot;
+        ent.IsActor = true;
+        return ent;
     }
 }

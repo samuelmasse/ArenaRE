@@ -138,20 +138,23 @@ public class LevelLootWindowService(
         var tables = content.Catalog.Tables;
 
         if (pile.Gold > 0)
-        {
-            var clampedGold = (ushort)Math.Clamp(pile.Gold, 1, DosFloorPileRecord.NoGoldSentinel - 1);
-            var msgs = tables.Domains.LevelSim.Loot.Messages;
-            var fmt = clampedGold == 1 ? msgs.GoldSingleFormat : msgs.GoldPluralFormat;
-            var label = !string.IsNullOrEmpty(fmt)
-                ? LevelLootRules.FormatSingleUintPrintf(fmt, clampedGold)
-                : clampedGold.ToString(CultureInfo.InvariantCulture);
-            labels.Add(label);
-        }
+            labels.Add(FormatGoldLabel(pile.Gold));
 
         for (var i = 0; i < pile.Items.Count; i++)
             labels.Add(ItemNamingRules.GetDisplayName(pile.Items[i], tables));
 
         return labels;
+    }
+
+    /// <summary>Formats a floor pile gold count using the catalog's singular or plural gold string.</summary>
+    public string FormatGoldLabel(int gold)
+    {
+        var clampedGold = (ushort)Math.Clamp(gold, 1, DosFloorPileRecord.NoGoldSentinel - 1);
+        var msgs = content.Catalog.Tables.Domains.LevelSim.Loot.Messages;
+        var fmt = clampedGold == 1 ? msgs.GoldSingleFormat : msgs.GoldPluralFormat;
+        return !string.IsNullOrEmpty(fmt)
+            ? LevelLootRules.FormatSingleUintPrintf(fmt, clampedGold)
+            : clampedGold.ToString(CultureInfo.InvariantCulture);
     }
 
     private List<string> ListCorpseItems(LootPileData corpsePile)

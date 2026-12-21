@@ -55,7 +55,6 @@ public class LevelAiCrimeService(
         }
 
         state.IsCrimeAlertActive = true;
-        pool.ScatterNearbyTownsfolk(motor.CameraPosition);
         pool.CalmEveryone();
         state.Counters.PendingGuardDelayTicks = LevelAiRules.GuardDelayTicks;
         state.PendingGuardIsMurder = isMurder;
@@ -74,6 +73,21 @@ public class LevelAiCrimeService(
             PlayGuardCallSound(state.PendingGuardIsMurder);
             pool.CalmEveryone();
             humanoidSpawner.SpawnGuards();
+        }
+    }
+
+    /// <summary>Resolves a world-view pickpocket attempt against <paramref name="npc"/> while preserving session RNG.</summary>
+    public bool TryPickpocketTownsfolk(EntMutIdx npc)
+    {
+        var savedSeed = session.Rng.Seed;
+
+        try
+        {
+            return TryPickpocketNpc(npc, out _, out _, out _);
+        }
+        finally
+        {
+            session.Rng.Seed = savedSeed;
         }
     }
 
@@ -116,8 +130,7 @@ public class LevelAiCrimeService(
         {
             guardsAlerted = true;
             ScheduleGuardArrival(false);
-            message = "Stop thief! Guards!";
-            motor.ShowMessage(message, 60);
+            message = string.Empty;
         }
         else
         {
@@ -132,7 +145,7 @@ public class LevelAiCrimeService(
     {
         var player = session.Player;
         var locationKind = Math.Clamp(session.Geography.Location.LocationKind, 0, 3);
-        var lockLevel = Math.Max(1, (4 - locationKind) + Math.Max(0, npc.ActorLevel));
+        var lockLevel = Math.Max(1, 4 - locationKind);
         var denom = (uint)(lockLevel * 100);
         var attrSum = player.Attributes.Attrs256[(int)PlayerAttribute.Agility]
             + player.Attributes.Attrs256[(int)PlayerAttribute.Luck];

@@ -8,5 +8,7 @@ public struct ActorAttributes
     public byte Willpower;
     public byte Agility;
     public byte Speed;
+    public byte CombatStrength;
+    public byte CombatAgility;
     public ushort SpellFlags;
 }

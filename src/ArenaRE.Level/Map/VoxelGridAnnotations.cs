@@ -8,7 +8,7 @@ public class VoxelGridAnnotations
     private readonly HashSet<Vec2i> firedTriggers = [];
     private readonly List<MifLight> staticLights = [];
     private readonly Dictionary<Vec2i, string> automapNotes = [];
-    private readonly List<Vec2i> pendingCreatureOpenedDoors = [];
+    private readonly List<Vec2i>[] doorTrackingLists = [[], []];
     private IReadOnlyList<Vec2i> targets = [];
     private byte[] textPayload = [];
 
@@ -36,7 +36,8 @@ public class VoxelGridAnnotations
         targets = [];
         staticLights.Clear();
         automapNotes.Clear();
-        pendingCreatureOpenedDoors.Clear();
+        doorTrackingLists[0].Clear();
+        doorTrackingLists[1].Clear();
         textPayload = [];
     }
 
@@ -59,16 +60,79 @@ public class VoxelGridAnnotations
         staticLights.AddRange(lights);
     }
 
+    /// <summary>Replaces active locks and triggers with persisted floor-state snapshots while preserving targets and lights.</summary>
+    public void ApplyPersistedStates(IReadOnlyList<MifLock> savedLocks, IReadOnlyList<MifTrigger> savedTriggers)
+    {
+        locks.Clear();
+
+        for (var i = 0; i < savedLocks.Count; i++)
+            locks[new(savedLocks[i].X, savedLocks[i].Y)] = savedLocks[i].LockLevel;
+
+        triggers.Clear();
+        triggers.AddRange(savedTriggers);
+        firedTriggers.Clear();
+    }
+
+    /// <summary>Builds a trigger snapshot where one-shot fired triggers are marked consumed (<c>0xFF, 0xFF</c>).</summary>
+    public List<MifTrigger> BuildPersistedTriggers()
+    {
+        var list = new List<MifTrigger>(triggers.Count);
+
+        for (var i = 0; i < triggers.Count; i++)
+        {
+            var trig = triggers[i];
+
+            if (firedTriggers.Contains(new(trig.X, trig.Y)))
+                list.Add(new(0xFF, 0xFF, trig.TextIndex, trig.SoundIndex));
+            else list.Add(trig);
+        }
+
+        return list;
+    }
+
+    /// <summary>Builds a lock list snapshot from active map locks.</summary>
+    public List<MifLock> BuildPersistedLocks()
+    {
+        var list = new List<MifLock>(locks.Count);
+
+        foreach (var (tile, level) in locks)
+            list.Add(new(tile.X, tile.Y, level));
+
+        return list;
+    }
+
     /// <summary>Records a door tile opened automatically by a creature during collision sampling.</summary>
-    public void AddCreatureOpenedDoor(Vec2i doorTile) => pendingCreatureOpenedDoors.Add(doorTile);
+    public void AddCreatureOpenedDoor(Vec2i doorTile) => doorTrackingLists[0].Add(doorTile);
 
     /// <summary>Drains door tiles opened by creatures so door simulation steps and auto-closes them.</summary>
     public void DrainCreatureOpenedDoors(List<Vec2i> destination)
     {
-        if (pendingCreatureOpenedDoors.Count == 0)
+        var pending = doorTrackingLists[0];
+
+        if (pending.Count == 0)
             return;
 
-        destination.AddRange(pendingCreatureOpenedDoors);
-        pendingCreatureOpenedDoors.Clear();
+        destination.AddRange(pending);
+        pending.Clear();
+    }
+
+    /// <summary>Clears the per-tick list of doors that transitioned from opening step 1 to 0.</summary>
+    public void ClearJustClosedDoors() => doorTrackingLists[1].Clear();
+
+    /// <summary>Records a door tile that just transitioned from opening step 1 to 0 on this tick.</summary>
+    public void AddJustClosedDoor(Vec2i doorTile) => doorTrackingLists[1].Add(doorTile);
+
+    /// <summary>Returns whether a closing door at (<paramref name="col"/>, <paramref name="row"/>) just reached progress 0 this tick.</summary>
+    public bool WasDoorJustClosed(int col, int row)
+    {
+        var closed = doorTrackingLists[1];
+
+        for (var i = 0; i < closed.Count; i++)
+        {
+            if (closed[i].X == col && closed[i].Y == row)
+                return true;
+        }
+
+        return false;
     }
 }

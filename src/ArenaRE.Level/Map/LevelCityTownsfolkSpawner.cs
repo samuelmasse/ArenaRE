@@ -44,6 +44,31 @@ public class LevelCityTownsfolkSpawner(
         }
     }
 
+    /// <summary>Spawns daytime wilderness townsfolk when the player's current quadrant is an inhabited settlement block.</summary>
+    public void SpawnWildernessTownsfolk(WildernessWindowState window)
+    {
+        var quarterIdx = (motor.Position.Y >= LevelAiRules.WildQuarterBoundary ? 2 : 0)
+            + (motor.Position.X >= LevelAiRules.WildQuarterBoundary ? 1 : 0);
+        var loaded = window.LoadedWindowBlocks;
+
+        if ((uint)quarterIdx >= (uint)loaded.Length)
+            return;
+
+        var blockId = loaded[quarterIdx];
+        var inhabited = content.Catalog.Tables.Domains.LevelSim.WorldGen.InhabitedWildBlockList;
+
+        for (var i = 0; i < inhabited.Length; i++)
+        {
+            if (inhabited[i] == blockId)
+            {
+                SpawnCityTownsfolk(
+                    LevelAiRules.WildTownsfolkCount,
+                    new(LevelVoxelGrid.GridDim, LevelVoxelGrid.GridDim));
+                return;
+            }
+        }
+    }
+
     private bool TryPickTownsfolkPlacement(
         ArenaRng rng,
         int maxX,

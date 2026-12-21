@@ -24,7 +24,8 @@ public class LevelCityBuilder(
     {
         var loc = locBuilder.BuildCityLocation(provinceIndex, locationId);
         locBuilder.ApplyLocationToGeography(loc, ArenaAreaKind.City);
-        session.Geography.ApplyOutdoorWeather(session.Rng, session.Clock.Day);
+        session.Geography.ApplyOutdoorWeather(session.Rng, session.Clock.SkyDay);
+        session.Geography.Weather.ConsumePreLevelWeatherDropInitRng(session.Rng);
 
         var infName = CityLocationRules.SelectOutdoorInfName(
             false,
@@ -48,6 +49,7 @@ public class LevelCityBuilder(
             StampProceduralCityBlocks(loc);
 
         directory.PopulateCityInfo(loc, inf);
+        WorldCityQuestGenerator.GeneratePlaceQuests(session, content);
         directory.ExportCityWildernessBlocks(mapSize);
         UpdateSaveMetadata(infName, mapSize);
         PlacePlayerInCity(baseMif);

@@ -5,7 +5,7 @@ namespace ArenaRE;
 public class LevelAiHumanoidBuilder(AppArenaContent content)
 {
     /// <summary>Rolls a full humanoid opponent template (attributes, HP, SP, portrait, XP) from executable tables.</summary>
-    public HumanoidTemplate BuildHumanoidTemplate(int classIndex, int requestedLevel, ArenaRng rng)
+    public HumanoidTemplate BuildHumanoidTemplate(int classIndex, int requestedLevel, ArenaRng rng, bool applyLevelBoost)
     {
         var (classByte, level) = ResolveClassAndLevel(classIndex, requestedLevel, rng);
         var npcSeed = rng.Seed;
@@ -27,14 +27,18 @@ public class LevelAiHumanoidBuilder(AppArenaContent content)
         var hitDie = GetClassHitDie(classByte & 0x1F);
         expandRng.RollCappedDice(hitDie);
         var maxHp = LevelAiRules.RollNpcHitPoints(level, hitDie, expandRng);
-        var boostAdd = ArenaRng.ScalePercentTo256Signed(level + 11);
 
-        for (var i = 0; i < 8; i++)
-            attrs[i] = (byte)Math.Min(255, attrs[i] + boostAdd);
+        if (applyLevelBoost)
+        {
+            var boostAdd = ArenaRng.ScalePercentTo256Signed(level + 11);
+
+            for (var i = 0; i < 8; i++)
+                attrs[i] = (byte)Math.Min(255, attrs[i] + boostAdd);
+        }
 
         var (_, maxSp) = ComputeNpcSpellPoints(classByte, ArenaRng.Scale256ToPercentSigned(attrs[1]));
 
-        if (classByte == LevelAiRules.SorcererClassByte)
+        if (applyLevelBoost && classByte == LevelAiRules.SorcererClassByte)
             curSp = maxSp >> 1;
 
         var xpValue = LevelAiRules.ComputeNpcXpValue(classByte, level, content.Catalog.Tables.Encounters.NpcXpMultipliers);

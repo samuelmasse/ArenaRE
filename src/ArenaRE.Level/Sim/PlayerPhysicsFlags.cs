@@ -2,7 +2,7 @@ namespace ArenaRE;
 
 /// <summary>Boolean state flags for player vertical physics, water/boat status, and jump/climb phase.</summary>
 [Flags]
-public enum PlayerPhysicsFlags : byte
+public enum PlayerPhysicsFlags : ushort
 {
     /// <summary>No physics flags set.</summary>
     None = 0,
@@ -22,4 +22,10 @@ public enum PlayerPhysicsFlags : byte
     JumpCooldown = 1 << 6,
     /// <summary>Physics has stepped at least once since placement (enables camera eye-behind-player offset).</summary>
     HasSteppedPhysics = 1 << 7,
+    /// <summary>Most recent ground-control tick placed the cursor in a non-center 3D steering region.</summary>
+    LastNonCenterRegion = 1 << 8,
+    /// <summary>Primary mouse button was held during the most recent physics tick.</summary>
+    LastLeftMouseDown = 1 << 9,
+    /// <summary>Levitation flag latched at the end of the previous tick for bob and water-walk checks.</summary>
+    LevitateActive = 1 << 10,
 }

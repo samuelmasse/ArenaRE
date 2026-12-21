@@ -124,9 +124,14 @@ public class LevelAiMonsterSpawner(
             spawnedEnt.ActorIdentity = id;
         }
 
+        var savedFlat = session.State.Carryover.FlatCreatureNumber != 0
+            ? session.State.Carryover.FlatCreatureNumber
+            : flatId;
+        session.State.Carryover.SavedFlatCreatureByte = savedFlat;
+
         var origin = spawnedEnt.ActorSpawnOrigin;
         origin.FlatSourceTileKey = LevelAiRules.PackTileSquare(flatWorldX, flatWorldY);
-        origin.FlatSourceByte = flatId;
+        origin.FlatSourceByte = savedFlat;
         spawnedEnt.ActorSpawnOrigin = origin;
         placement.AttachFlatCreatureItem(spawnedEnt, flatWorldX, flatWorldY);
     }

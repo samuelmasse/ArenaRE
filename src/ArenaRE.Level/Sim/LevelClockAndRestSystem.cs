@@ -27,7 +27,7 @@ public class LevelClockAndRestSystem(
 
     /// <summary>Processes world clock events with optional deferred level-up bonus rolling.</summary>
     public ClockTickResult StepClockTick(ClockAdvanceResult advance, bool deferLevelUpBonusRoll) =>
-        ticker.StepClockTick(advance, 0, false, deferLevelUpBonusRoll);
+        ticker.StepClockTick(advance, 0, false, deferLevelUpBonusRoll, false);
 
     /// <summary>Checks pending XP level-up eligibility and applies HP and bonus-point gains.</summary>
     public bool RunLevelUpCheck(out int levelsGained, out int hpGained, out int bonusPoints, bool deferBonusRoll) =>
@@ -39,6 +39,9 @@ public class LevelClockAndRestSystem(
 
     /// <summary>Runs any passive minute fatigue drain deferred across a live-3D level-up screen.</summary>
     public void FlushDeferredPostLevelUpFatigue() => ticker.FlushDeferredPostLevelUpFatigue();
+
+    /// <summary>Gets whether a deferred or rolled level-up notice is waiting to open at the end of this tick.</summary>
+    public bool HasPendingLevelUp => state.PendingDeferredLevelUpCount > 0 || state.PendingLevelUpBonusPoints > 0;
 
     /// <summary>Consumes any pending level-up bonus points rolled during clock ticking.</summary>
     public int ConsumePendingLevelUpBonusPoints()

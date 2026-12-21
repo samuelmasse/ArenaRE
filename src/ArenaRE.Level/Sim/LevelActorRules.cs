@@ -15,7 +15,8 @@ public static class LevelActorRules
         {
             var attrs = ent.ActorAttributes;
             var equip = ent.ActorEquipment;
-            agilityMod = (attrs.Agility > 0 ? attrs.Agility : 128) - 128;
+            var combatAgi = attrs.CombatAgility != 0 ? attrs.CombatAgility : attrs.Agility;
+            agilityMod = (combatAgi > 0 ? combatAgi : 128) - 128;
             var pieceRating = (uint)hitLocation < 7u && (equip.ArmorPieceMask & (1 << hitLocation)) != 0
                 ? equip.ArmorPieceRating
                 : 0;

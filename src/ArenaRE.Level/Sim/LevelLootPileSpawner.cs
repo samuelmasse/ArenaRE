@@ -196,7 +196,7 @@ public class LevelLootPileSpawner(
             return true;
 
         var bldg = session.Geography.Place.BuildingKind;
-        return bldg == WorldGeography.BuildingKindNobleHouse
+        return bldg == WorldGeography.BuildingKindCrypt
             || bldg == WorldGeography.BuildingKindTower
             || session.Geography.Place.IsBrokenIn;
     }

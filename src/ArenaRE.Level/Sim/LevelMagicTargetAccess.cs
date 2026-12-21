@@ -33,7 +33,7 @@ public class LevelMagicTargetAccess(
 
         if (slot.Target.Segment == LevelMagicConstants.CreatureTargetSegment
             && actorMagicIndex.TryGet(slot.Target.Offset, out var ent)
-            && (ent.Flags & LevelEntFlags.Dead) == 0)
+            && ent.IsAlive)
         {
             target = MagicSpellTarget.ForActor(ent);
             return true;
@@ -43,10 +43,11 @@ public class LevelMagicTargetAccess(
         return false;
     }
 
-    /// <summary>Resolves the display name of the creature referenced by <paramref name="slot"/>.</summary>
+    /// <summary>Resolves the display name of the creature or humanoid referenced by <paramref name="slot"/>.</summary>
     public string ResolveSlotTargetName(ActiveEffectSlot slot) =>
-        TryResolveSlotTarget(slot, out var target) && !target.IsPlayer
-            ? ArenaCreatureCatalog.GetCreature(target.Actor.CreatureTypeId).Name
+        slot.Target.Segment == LevelMagicConstants.CreatureTargetSegment
+        && actorMagicIndex.TryGet(slot.Target.Offset, out var actor)
+            ? creatures.ResolveActorDisplayName(actor)
             : "Target";
 
     /// <summary>Clears active effect slot <paramref name="slotIndex"/> and dirties the player portrait.</summary>

@@ -53,9 +53,20 @@ public class LevelAiEncounterDirector(
     /// <summary>Activates a marked dungeon creature flat when within active radius of the player.</summary>
     public bool ActivateFlatCreature(int flatWorldX, int flatWorldY, byte flatId, int creatureTypeId)
     {
+        if (state.Counters.DosCreaturesActiveCount == 0
+            || (session.State.Flags.GameFlags & LevelClockRules.GameFlagClearOnEncounter) == 0)
+        {
+            session.State.Carryover.FlatCreatureNumber = flatId;
+        }
+
         var dist = LevelAiRules.ApproxDist(new(flatWorldX, flatWorldY, 0), motor.CameraPosition);
 
-        if (dist >= LevelAiRules.CreatureActiveRadius || pool.CountFreeCreatureSlots() <= 0)
+        if (dist >= LevelAiRules.CreatureActiveRadius)
+            return false;
+
+        session.State.Flags.GameFlags |= LevelClockRules.GameFlagClearOnEncounter;
+
+        if (pool.CountFreeCreatureSlots() <= 0)
             return false;
 
         var activeType = pool.GetActiveEncounterType();
@@ -199,6 +210,7 @@ public class LevelAiEncounterDirector(
             return false;
 
         var tableRow = odds.TableRow + (state.LastNightFlag ? 7 : 0);
+        session.State.Flags.GameFlags = (ushort)(session.State.Flags.GameFlags & ~LevelClockRules.GameFlagClearOnEncounter);
         return tableRow <= LevelAiRules.MaxEncounterRow && TriggerEncounter(tableRow);
     }
 

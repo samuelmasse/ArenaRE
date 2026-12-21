@@ -35,7 +35,7 @@ public class LevelPlayerMotorState
         physics.WalkAccel = 0;
         physics.WalkSpeed = 0;
         physics.FallSpeed = PlayerMotorRules.InitialFallSpeed;
-        physics.StaleClimbRowTableHeight = 0;
+        physics.RowTableEyeHeight = 0;
 
         var flags = inBoat ? PlayerPhysicsFlags.InBoat : PlayerPhysicsFlags.None;
 

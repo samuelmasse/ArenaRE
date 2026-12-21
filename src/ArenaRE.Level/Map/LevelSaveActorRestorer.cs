@@ -37,11 +37,18 @@ public class LevelSaveActorRestorer(
 
         if (slots != null)
         {
+            var peopleCount = 0;
+
             for (var i = 0; i < DosActorSlotRecord.TownsfolkSlotCount && i < slots.Length; i++)
             {
                 if (slots[i].IsActive)
+                {
                     RestoreTownsfolkSlot(i, slots[i]);
+                    peopleCount++;
+                }
             }
+
+            aiState.Counters.DosPeopleActiveCount = peopleCount;
 
             var creatureCount = 0;
 

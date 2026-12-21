@@ -17,6 +17,9 @@ public class LevelDoorAnimator(
     /// <summary>Interacts with a voxel door, unlocking if locked or opening directly if unlocked.</summary>
     public bool InteractDoor(int tx, int ty, ushort wall)
     {
+        if ((wall & 0x0E00) != 0)
+            return false;
+
         var coord = new Vec2i(tx, ty);
 
         if (grid.Annotations.Locks.TryGetValue(coord, out var lockLevel) && lockLevel > 0)
@@ -87,6 +90,7 @@ public class LevelDoorAnimator(
     /// <summary>Advances opening/closing animation on all active voxel doors and creature-opened doors.</summary>
     public void StepActiveDoors()
     {
+        grid.Annotations.ClearJustClosedDoors();
         DrainCreatureDoorsIntoActive();
         var cam = motor.CameraPosition;
         var playerCol = cam.X >> 7;
@@ -269,6 +273,7 @@ public class LevelDoorAnimator(
 
         if (nextProgress <= 0)
         {
+            grid.Annotations.AddJustClosedDoor(door.Tile);
             EnqueueDoorCloseSound(door.Tile, wall);
             WriteDoorProgress(door.Tile.X, door.Tile.Y, wall, 0, false);
             activeDoors.RemoveAt(index);

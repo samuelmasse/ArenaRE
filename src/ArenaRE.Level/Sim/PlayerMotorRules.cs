@@ -149,7 +149,7 @@ public static class PlayerMotorRules
     }
 
     /// <summary>Computes heading delta from analog or keyboard turn input, applying water turn penalty for non-Argonians.</summary>
-    public static int ComputeTurnDelta(float turnInput, int turnSpeed, bool inWater, int raceIndex)
+    public static int ComputeTurnDelta(float turnInput, int turnSpeed, bool inWater, int raceIndex, bool isMouseSteering)
     {
         var turnRate = inWater && raceIndex != RaceArgonian ? turnSpeed >> 1 : turnSpeed;
 
@@ -159,7 +159,9 @@ public static class PlayerMotorRules
             return -((frac * turnRate) >> 8);
         }
 
-        var rightFrac = turnInput >= 0.999f ? 246 : Math.Clamp((int)MathF.Round(turnInput * 256f), 0, 256);
+        var rightFrac = !isMouseSteering && turnInput >= 0.999f
+            ? 246
+            : Math.Clamp((int)MathF.Round(turnInput * 256f), 0, 256);
         return (rightFrac * turnRate) >> 8;
     }
 
@@ -178,10 +180,14 @@ public static class PlayerMotorRules
     }
 
     /// <summary>Computes 0..256 directional fraction and travel heading for forward/backward movement input.</summary>
-    public static (int Fraction256, bool Backward, int MoveHeading) ComputeForwardInput(float forwardInput, int heading)
+    public static (int Fraction256, bool Backward, int MoveHeading) ComputeForwardInput(
+        float forwardInput,
+        int heading,
+        bool isMouseSteering,
+        bool forceBackward)
     {
-        var backward = forwardInput < 0f;
-        var frac = backward && forwardInput <= -0.999f
+        var backward = forwardInput < 0f || forceBackward;
+        var frac = !isMouseSteering && backward && forwardInput <= -0.999f
             ? 238
             : Math.Clamp((int)MathF.Round(MathF.Abs(forwardInput) * 256f), 0, 256);
         var moveHeading = backward ? (heading + HeadingHalfTurn) & HeadingMask : heading;
@@ -189,15 +195,32 @@ public static class PlayerMotorRules
     }
 
     /// <summary>Computes 0..256 directional fraction and travel heading for strafe movement input.</summary>
-    public static (int Fraction256, int MoveHeading) ComputeStrafeInput(float strafeInput, int heading)
+    public static (int Fraction256, int MoveHeading) ComputeStrafeInput(
+        float strafeInput,
+        int heading,
+        bool isMouseSteering,
+        bool forceLeft)
     {
-        var frac = strafeInput >= 0.999f
+        var frac = !isMouseSteering && strafeInput >= 0.999f
             ? 250
             : Math.Clamp((int)MathF.Round(MathF.Abs(strafeInput) * 256f), 0, 256);
-        var moveHeading = strafeInput < 0f
+        var moveHeading = strafeInput < 0f || forceLeft
             ? (heading - HeadingQuarterTurn) & HeadingMask
             : (heading + HeadingQuarterTurn) & HeadingMask;
         return (frac, moveHeading);
+    }
+
+    /// <summary>Returns whether walk speed should be zeroed at the end of grounded control stepping.</summary>
+    public static bool ShouldZeroWalkSpeed(PlayerMotorInput input, int walkAccel) =>
+        (input.ViewportCursorRegion == 4 && !input.LeftReleasedInViewport)
+        || (input.ViewportCursorRegion >= 0 && input.ViewportCursorRegion != 4 && walkAccel == 0 && !input.IsLeftMouseDown);
+
+    /// <summary>Returns whether grounded walk acceleration should decay on the current tick.</summary>
+    public static bool ShouldDecayWalkAccel(PlayerMotorInput input, int jumpCounter)
+    {
+        var hasMoveAxis = MathF.Abs(input.Forward) > 0.001f || MathF.Abs(input.Strafe) > 0.001f || MathF.Abs(input.Turn) > 0.001f;
+        var hasAnyArrow = !input.IsCoasting && !input.IsLeftMouseDown && hasMoveAxis;
+        return !hasAnyArrow && !input.IsLeftMouseDown && jumpCounter == 0;
     }
 
     /// <summary>Computes the next levitation Z elevation after stepping the 8-step bob table.</summary>

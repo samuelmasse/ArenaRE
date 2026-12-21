@@ -31,7 +31,9 @@ public class LevelAiSlotLoop(
                 continue;
             }
 
-            if (slot >= LevelAiRules.MaxTownsfolkSlots)
+            if (slot < LevelAiRules.MaxTownsfolkSlots)
+                state.Counters.DosPeopleActiveCount++;
+            else
             {
                 state.Counters.DosCreaturesActiveCount++;
                 occupancy.SetActiveSquare(slot - LevelAiRules.MaxTownsfolkSlots, -1);

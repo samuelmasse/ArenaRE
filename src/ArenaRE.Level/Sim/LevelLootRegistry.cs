@@ -26,6 +26,9 @@ public class LevelLootRegistry(
     /// <summary>Retrieves loot container <paramref name="index"/>, lazily rolling map-placed piles on first inspection.</summary>
     public LootPileData? TryGet(int index) => spawner.TryGet(index);
 
+    /// <summary>Retrieves loot container <paramref name="index"/> without triggering lazy map-pile RNG rolling.</summary>
+    public LootPileData? TryGetRaw(int index) => store.TryGetRaw(index);
+
     /// <summary>Spawns a map-placed loot Ent without consuming RNG at level load.</summary>
     public int SpawnUnrolledMapLootPile(int tx, int ty, int itemId, int flatIndex) =>
         spawner.SpawnUnrolledMapLootPile(tx, ty, itemId, flatIndex);
@@ -55,11 +58,17 @@ public class LevelLootRegistry(
     /// <summary>Drops <paramref name="gold"/> pieces onto the floor at <paramref name="worldPos"/>.</summary>
     public int DropGoldToFloor(Vec3i worldPos, int gold) => drops.DropGoldToFloor(worldPos, gold);
 
+    /// <summary>Removes the live loot Ent for <paramref name="pileIndex"/> and clears its map flat when emptied.</summary>
+    public void RemovePileEnt(int pileIndex) => store.RemovePileEnt(pileIndex);
+
     /// <summary>Clears all floor piles and disposes every tracked floor pile Ent.</summary>
     public void ClearFloorPiles() => store.ClearFloorPiles();
 
     /// <summary>Serializes all active floor loot piles into a classic 5600-byte save block.</summary>
     public int SerializeFloorPiles(Span<byte> dst) => store.SerializeFloorPiles(dst);
+
+    /// <summary>Formats a floor pile gold count using the catalog's singular or plural gold string.</summary>
+    public string FormatGoldLabel(int gold) => window.FormatGoldLabel(gold);
 
     /// <summary>Resolves the named dungeon key prefix for 1-based <paramref name="keyId"/>.</summary>
     public string ResolveKeyName(byte keyId) => window.ResolveKeyName(keyId);
