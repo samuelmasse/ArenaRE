@@ -11,6 +11,9 @@ public class LevelRenderFrameSync(
     LevelRenderState state,
     LevelRenderPicker picker)
 {
+    /// <summary>Gets the projected destination height of the most recently drawn billboard sprite surviving viewport culling.</summary>
+    public ushort LastSpriteDstHeight => rasterizer.LastSpriteDstHeight;
+
     /// <summary>Loads rasterizer trig lookup tables from catalog data on first render.</summary>
     public void EnsureTablesLoaded()
     {
@@ -43,6 +46,7 @@ public class LevelRenderFrameSync(
     /// <summary>Advances implicit effect ticks from clock PIT progression when external <see cref="StepEffects"/> is not driving.</summary>
     public void SyncImplicitPitTicks()
     {
+        rasterizer.SetSubscreenRelocatedPlanes(session.State.Carryover.Render.SubscreenRelocatedPlanes);
         var curTicks = session.Clock.PitTicks;
 
         if (state.Sync.LastSyncedPitTicks < 0)

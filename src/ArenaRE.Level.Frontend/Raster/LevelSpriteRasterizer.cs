@@ -2,8 +2,12 @@ namespace ArenaRE;
 
 /// <summary>Rasterizes scaled 8-bit billboard sprites with shading, translucent blending, and puddle reflections.</summary>
 [Level]
-public class LevelSpriteRasterizer(LevelRasterState state)
+public class LevelSpriteRasterizer(LevelRasterState state, LevelVoxelGrid grid)
 {
+    private const int DungeonFloorPlaneWrapBase = 0x17E0;
+    private const int RelocatedFloorPlaneWrapBase = 0x4160;
+    private const int FullFloorPlaneWords = 128 * 128;
+    private const ushort FloorPlaneSegmentBias = 0xE000;
     /// <summary>Draws a scaled 8-bit billboard sprite with viewport clipping, shading, translucency, and puddle reflection.</summary>
     public void DrawScaledSprite(ClassicFramebuffer fb, ReadOnlySpan<byte> srcPixels, in SpriteBlitParams p)
     {
@@ -12,6 +16,14 @@ public class LevelSpriteRasterizer(LevelRasterState state)
 
         if (srcPixels.Length < p.Rect.SrcWidth * p.Rect.SrcHeight)
             return;
+
+        if (p.Rect.ScreenX + p.Rect.DstWidth > state.Viewport.ClipLeft
+            && p.Rect.ScreenX - p.Rect.DstWidth < state.Viewport.ClipRight + 1
+            && p.Rect.ScreenY < state.Viewport.ClipBottom + 1
+            && p.Rect.ScreenY + p.Rect.DstHeight > state.Viewport.ClipTop)
+        {
+            state.Spans.LastSpriteDstHeight = (ushort)p.Rect.DstHeight;
+        }
 
         var stepX88 = (p.Rect.SrcWidth << 8) / p.Rect.DstWidth;
         var stepY88 = (p.Rect.SrcHeight << 8) / p.Rect.DstHeight;
@@ -115,7 +127,16 @@ public class LevelSpriteRasterizer(LevelRasterState state)
         var isZoomedIn = (short)stepX16 < 0x0100;
         var startColOffset = 0;
 
-        if (!state.Spans.LastScalerStackPackedBpp)
+        if (p.Flags.StackSlot == SpriteScalerStackSlot.FloorPlaneFlat)
+            state.Spans.LastScalerStackPackedBpp = p.Flags.Mirror;
+        else if (p.Flags.StackSlot == SpriteScalerStackSlot.WallPlaneFlat && isZoomedIn)
+            state.Spans.LastScalerStackPackedBpp = true;
+
+        var packedBpp = p.Flags.StackSlot == SpriteScalerStackSlot.WallPlaneFlat
+            ? state.Spans.LastMapFlatScalerStackPackedBpp
+            : state.Spans.LastScalerStackPackedBpp;
+
+        if (!packedBpp)
         {
             startColOffset = startFracX >> 8;
 
@@ -123,6 +144,13 @@ public class LevelSpriteRasterizer(LevelRasterState state)
                 startColOffset = p.Rect.SrcWidth - 1 - startColOffset;
         }
 
+        var wrapFloorPlane = grid.Meta.AreaKind is ArenaAreaKind.Dungeon or ArenaAreaKind.Interior
+            && grid.FloorPlane.Length == FullFloorPlaneWords
+            ? grid.FloorPlane
+            : [];
+        var wrapBase = state.Spans.SubscreenRelocatedPlanes
+            ? RelocatedFloorPlaneWrapBase
+            : DungeonFloorPlaneWrapBase;
         var srcY88 = srcYStart88;
 
         for (var dy = startY; dy < endY; dy++)
@@ -132,8 +160,41 @@ public class LevelSpriteRasterizer(LevelRasterState state)
             var dstRowBase = dy * LevelRasterConstants.ScreenStride;
 
             if (isZoomedIn)
-                DrawTranslucentZoomedRow(fbPixels, srcPixels, dstRowBase, startX, endX, srcPos, startFracX, stepX16, lut, lutRows, in p);
-            else DrawTranslucentShrunkRow(fbPixels, srcPixels, dstRowBase, startX, endX, srcPos, startFracX, stepX16, lut, lutRows, in p);
+            {
+                DrawTranslucentZoomedRow(
+                    fbPixels,
+                    srcPixels,
+                    wrapFloorPlane,
+                    wrapBase,
+                    state.Spans.SubscreenRelocatedPlanes,
+                    dstRowBase,
+                    startX,
+                    endX,
+                    srcPos,
+                    startFracX,
+                    stepX16,
+                    lut,
+                    lutRows,
+                    in p);
+            }
+            else
+            {
+                DrawTranslucentShrunkRow(
+                    fbPixels,
+                    srcPixels,
+                    wrapFloorPlane,
+                    wrapBase,
+                    state.Spans.SubscreenRelocatedPlanes,
+                    dstRowBase,
+                    startX,
+                    endX,
+                    srcPos,
+                    startFracX,
+                    stepX16,
+                    lut,
+                    lutRows,
+                    in p);
+            }
 
             srcY88 += stepY88;
         }
@@ -142,6 +203,9 @@ public class LevelSpriteRasterizer(LevelRasterState state)
     private static void DrawTranslucentZoomedRow(
         Span<byte> fbPixels,
         ReadOnlySpan<byte> srcPixels,
+        ReadOnlySpan<ushort> wrapFloorPlane,
+        int wrapBase,
+        bool subscreenRelocatedPlanes,
         int dstRowBase,
         int startX,
         int endX,
@@ -156,7 +220,7 @@ public class LevelSpriteRasterizer(LevelRasterState state)
 
         while (dx < endX)
         {
-            var texel = (uint)srcPos < (uint)srcPixels.Length ? srcPixels[srcPos] : (byte)0;
+            var texel = ReadTranslucentTexel(srcPixels, srcPos, wrapFloorPlane, wrapBase);
             var runLen = 0;
 
             while (dx + runLen < endX)
@@ -172,7 +236,10 @@ public class LevelSpriteRasterizer(LevelRasterState state)
             if (texel != 0)
             {
                 for (var r = 0; r < runLen; r++)
-                    BlendTranslucentTexel(fbPixels, dstRowBase + dx + r, texel, lut, lutRows, p.Shading);
+                {
+                    BlendTranslucentTexel(
+                        fbPixels, dstRowBase + dx + r, texel, lut, lutRows, wrapFloorPlane, subscreenRelocatedPlanes, p.Shading);
+                }
             }
 
             dx += runLen;
@@ -183,6 +250,9 @@ public class LevelSpriteRasterizer(LevelRasterState state)
     private static void DrawTranslucentShrunkRow(
         Span<byte> fbPixels,
         ReadOnlySpan<byte> srcPixels,
+        ReadOnlySpan<ushort> wrapFloorPlane,
+        int wrapBase,
+        bool subscreenRelocatedPlanes,
         int dstRowBase,
         int startX,
         int endX,
@@ -197,10 +267,13 @@ public class LevelSpriteRasterizer(LevelRasterState state)
 
         while (dx < endX)
         {
-            var texel = (uint)srcPos < (uint)srcPixels.Length ? srcPixels[srcPos] : (byte)0;
+            var texel = ReadTranslucentTexel(srcPixels, srcPos, wrapFloorPlane, wrapBase);
 
             if (texel != 0)
-                BlendTranslucentTexel(fbPixels, dstRowBase + dx, texel, lut, lutRows, p.Shading);
+            {
+                BlendTranslucentTexel(
+                    fbPixels, dstRowBase + dx, texel, lut, lutRows, wrapFloorPlane, subscreenRelocatedPlanes, p.Shading);
+            }
 
             dx++;
 
@@ -213,6 +286,29 @@ public class LevelSpriteRasterizer(LevelRasterState state)
             var signedStep = (sbyte)(p.Flags.Mirror ? (byte)(0 - delta) : delta);
             srcPos += signedStep;
         }
+    }
+
+    private static byte ReadTranslucentTexel(
+        ReadOnlySpan<byte> srcPixels,
+        int srcPos,
+        ReadOnlySpan<ushort> wrapFloorPlane,
+        int wrapBase)
+    {
+        if ((uint)srcPos < (uint)srcPixels.Length)
+            return srcPixels[srcPos];
+
+        if (srcPos < 0 && wrapFloorPlane.Length == FullFloorPlaneWords)
+        {
+            var wrapByte = wrapBase + srcPos;
+
+            if ((uint)wrapByte < FullFloorPlaneWords * 2u)
+            {
+                var word = (ushort)(wrapFloorPlane[wrapByte >> 1] + FloorPlaneSegmentBias);
+                return (byte)((wrapByte & 1) != 0 ? (word >> 8) : (word & 0xFF));
+            }
+        }
+
+        return 0;
     }
 
     private void DrawOpaqueSprite(
@@ -230,7 +326,23 @@ public class LevelSpriteRasterizer(LevelRasterState state)
         ReadOnlySpan<byte> lut,
         int lutRows)
     {
-        state.Spans.LastScalerStackPackedBpp = p.Flags.IsPackedDfa;
+        switch (p.Flags.StackSlot)
+        {
+            case SpriteScalerStackSlot.FloorPlaneFlat:
+                state.Spans.LastScalerStackPackedBpp = p.Flags.Mirror;
+                break;
+            case SpriteScalerStackSlot.WallPlaneFlat:
+                state.Spans.LastMapFlatScalerStackPackedBpp = p.Flags.IsPackedDfa;
+
+                if ((short)(ushort)(stepX88 & 0xFFFF) < 0x0100)
+                    state.Spans.LastScalerStackPackedBpp = true;
+
+                break;
+            default:
+                state.Spans.LastScalerStackPackedBpp = p.Flags.IsPackedDfa;
+                state.Spans.LastMapFlatScalerStackPackedBpp = true;
+                break;
+        }
         var shadeRowOff = lutRows > 0 ? Math.Clamp(p.Shading.ShadeRow, 0, lutRows - 1) * LightTable.Columns : 0;
         var fullbright = p.Flags.Fullbright || lutRows == 0;
         var srcY88 = srcYStart88;
@@ -267,6 +379,8 @@ public class LevelSpriteRasterizer(LevelRasterState state)
         byte texel,
         ReadOnlySpan<byte> lut,
         int lutRows,
+        ReadOnlySpan<ushort> wrapFloorPlane,
+        bool subscreenRelocatedPlanes,
         in SpriteBlitShading shading)
     {
         if (texel == 14 && shading.TranslucentRemapPrimary != 0)
@@ -283,7 +397,26 @@ public class LevelSpriteRasterizer(LevelRasterState state)
             return;
         }
 
-        var rowIdx = Math.Clamp((int)texel, 0, lutRows - 1);
-        fbPixels[dstIdx] = lut[rowIdx * LightTable.Columns + fbPixels[dstIdx]];
+        if (texel >= lutRows)
+        {
+            const int FloorFromLightTableDelta = 0x9020;
+
+            if (!subscreenRelocatedPlanes && wrapFloorPlane.Length == FullFloorPlaneWords)
+            {
+                var off = (texel << 8) + fbPixels[dstIdx] - FloorFromLightTableDelta;
+
+                if ((uint)off < FullFloorPlaneWords * 2u)
+                {
+                    var word = (ushort)(wrapFloorPlane[off >> 1] + FloorPlaneSegmentBias);
+                    fbPixels[dstIdx] = (byte)((off & 1) != 0 ? (word >> 8) : (word & 0xFF));
+                    return;
+                }
+            }
+
+            fbPixels[dstIdx] = 0;
+            return;
+        }
+
+        fbPixels[dstIdx] = lut[texel * LightTable.Columns + fbPixels[dstIdx]];
     }
 }

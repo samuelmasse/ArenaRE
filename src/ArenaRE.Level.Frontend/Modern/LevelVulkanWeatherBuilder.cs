@@ -11,6 +11,8 @@ public class LevelVulkanWeatherBuilder(
 {
     private const float WeatherDepth = 64f;
     private const float WeatherPixelScale = WeatherDepth / LevelRenderConstants.ProjScaleX;
+    private const float ClassicWidth = ClassicFramebuffer.Width;
+    private const float ClassicHeight = LevelRenderConstants.ViewportHeight;
     private const float HalfClassicWidth = ClassicFramebuffer.Width * 0.5f;
     private const float HorizonCenterY = LevelRenderConstants.ViewportHeight * 0.5f;
 
@@ -29,7 +31,7 @@ public class LevelVulkanWeatherBuilder(
     }
 
     /// <summary>Emits the active animated thunderstorm horizon lightning bolt quad into <paramref name="skyDst"/>.</summary>
-    public void EmitLightningBolt(GpuSpriteVertexBuffer skyDst, in SkyPlaneContext ctx)
+    public void EmitLightningBolt(GpuSpriteVertexBuffer skyDst, in SkyPlaneContext ctx, float focalX)
     {
         var frame = ResolveActiveLightningFrame();
 
@@ -46,22 +48,18 @@ public class LevelVulkanWeatherBuilder(
         if (bolt == null || frame >= bolt.Frames.Count)
             return;
 
-        if (!LevelVulkanSkyBuilder.TryProjectHorizonX(
-                in ctx, (short)skyEffects.Lightning.BoltWorldX, (short)skyEffects.Lightning.BoltWorldY, out var projX))
-            return;
-
         var w = bolt.Size.X;
         var h = bolt.Size.Y;
         var pixels = bolt.Frames[frame];
         var texId = assets.GetOrUploadKeyedSprite(pixels, pixels, w, h);
         var pyTop = LevelRenderConstants.DefaultHorizonY - h + 1f;
-        LevelVulkanSkyBuilder.EmitScreenQuad(
-            skyDst, in ctx, projX - (w >> 1), pyTop, w, h, texId,
-            GpuSpriteVertex.FlagFullbright | GpuSpriteVertex.FlagNoFogFade);
+        LevelVulkanSkyBuilder.EmitHorizonObject(
+            skyDst, in ctx, focalX, (short)skyEffects.Lightning.BoltWorldX, (short)skyEffects.Lightning.BoltWorldY,
+            pyTop, w, h, texId, GpuSpriteVertex.FlagFullbright | GpuSpriteVertex.FlagNoFogFade, allowUltrawideWiden: false);
     }
 
-    /// <summary>Populates <paramref name="dst"/> with active outdoor rain streaks or snowflakes across the widescreen FOV.</summary>
-    public void EmitPrecipitation(GpuSpriteVertexBuffer dst, in InterpolatedCameraPose camera, float focalX)
+    /// <summary>Populates <paramref name="dst"/> with active outdoor rain streaks or snowflakes across the full FOV.</summary>
+    public void EmitPrecipitation(GpuSpriteVertexBuffer dst, in InterpolatedCameraPose camera, float focalX, float focalY)
     {
         var weather = session.Geography.Weather.ActiveWeatherCode;
 
@@ -73,15 +71,24 @@ public class LevelVulkanWeatherBuilder(
         var sp = MathF.Sin(camera.PitchRad);
         var cp = MathF.Cos(camera.PitchRad);
         var camRight = new Vec2(c, -s);
-        var camFwd = new Vec2(s, c);
         var camFwd3 = new Vec3(cp * s, sp, cp * c);
         var camUp3 = new Vec3(-sp * s, cp, -sp * c);
-        var wideScale = 1f / MathF.Max(0.35f, focalX);
+        var wideScale = 1f / MathF.Max(0.15f, focalX);
+        var vertScale = LevelVulkanSceneMath.BaseFocalY / MathF.Max(0.20f, focalY);
+        var extraCols = wideScale > 1.05f ? (int)MathF.Ceiling((wideScale - 1f) * 0.5f) : 0;
+        var extraRows = vertScale > 1.45f ? (int)MathF.Ceiling((vertScale - 1f) * 0.5f) : 0;
         var basePos = new Vec3(camera.CamX, camera.EyeUp, camera.CamZ) + camFwd3 * WeatherDepth;
+        var layout = new PrecipTileLayout(
+            basePos,
+            camRight,
+            camUp3,
+            new(extraCols == 0 ? wideScale : 1f, extraRows == 0 ? vertScale : 1f),
+            new((HalfClassicWidth * wideScale + 12f) * WeatherPixelScale, (HorizonCenterY * vertScale + 12f) * WeatherPixelScale),
+            new(extraCols, extraRows));
 
         if (weather == WorldGeography.WeatherRain)
-            EmitRainParticles(dst, basePos, camRight, camUp3, wideScale);
-        else EmitSnowParticles(dst, basePos, camRight, camUp3, camFwd, wideScale);
+            EmitRainParticles(dst, in layout);
+        else EmitSnowParticles(dst, in layout);
     }
 
     private int ResolveActiveLightningFrame() =>
@@ -109,92 +116,107 @@ public class LevelVulkanWeatherBuilder(
         return skyState.Celestials.BoltSprites[variant] = CfaGraphic.Parse(raw, compressed: false);
     }
 
-    private void EmitRainParticles(
-        GpuSpriteVertexBuffer dst,
-        Vec3 basePos,
-        Vec2 camRight,
-        Vec3 camUp,
-        float wideScale)
+    private void EmitRainParticles(GpuSpriteVertexBuffer dst, in PrecipTileLayout layout)
     {
         var drops = skyEffects.Weather.RainDrops;
         var flags = GpuSpriteVertex.FlagFullbright
             | GpuSpriteVertex.FlagNoFogFade
             | GpuSpriteVertex.FlagSolidColor
             | ((uint)LevelSkyConstants.RainPixelColor << 16);
-        // Classic rain streaks span 8 pixels from (0, 0) to (-2, +7).
         var dxWorld = -2.0f * WeatherPixelScale;
         var dyWorld = -7.5f * WeatherPixelScale;
         var perpX = -dyWorld;
         var perpY = dxWorld;
         var perpInvLen = (WeatherPixelScale * 0.48f) / MathF.Max(0.0001f, MathF.Sqrt(perpX * perpX + perpY * perpY));
+        var camRight = layout.CamRight;
+        var camUp = layout.CamUp;
         var halfSide = new Vec3(
             camRight.X * (perpX * perpInvLen) + camUp.X * (perpY * perpInvLen),
             camUp.Y * (perpY * perpInvLen),
             camRight.Y * (perpX * perpInvLen) + camUp.Z * (perpY * perpInvLen));
 
-        for (var i = 0; i < drops.Length; i++)
+        for (var tileRow = -layout.ExtraTiles.Y; tileRow <= layout.ExtraTiles.Y; tileRow++)
         {
-            ref readonly var d = ref drops[i];
+            for (var tileCol = -layout.ExtraTiles.X; tileCol <= layout.ExtraTiles.X; tileCol++)
+            {
+                var phaseY = tileCol == 0 && tileRow == 0 ? 0f : (((tileCol * 53 + tileRow * 37) & 0x7F) % ClassicHeight);
 
-            if (!d.HasDrawPosition)
-                continue;
+                for (var i = 0; i < drops.Length; i++)
+                {
+                    ref readonly var d = ref drops[i];
 
-            var lx = ((short)d.DrawX + 0.5f - HalfClassicWidth) * wideScale * WeatherPixelScale;
-            var ly = (HorizonCenterY - ((short)d.DrawY + 0.25f)) * WeatherPixelScale;
-            var topPos = new Vec3(
-                basePos.X + camRight.X * lx + camUp.X * ly,
-                basePos.Y + camUp.Y * ly,
-                basePos.Z + camRight.Y * lx + camUp.Z * ly);
-            var botPos = new Vec3(
-                topPos.X + camRight.X * dxWorld + camUp.X * dyWorld,
-                topPos.Y + camUp.Y * dyWorld,
-                topPos.Z + camRight.Y * dxWorld + camUp.Z * dyWorld);
-            dst.AddSlantedStreak(topPos, botPos, halfSide, LevelVulkanAssets.FallbackTexId, flags);
+                    if (!d.HasDrawPosition)
+                        continue;
+
+                    var rawY = ((short)d.DrawY + 0.25f + phaseY) % ClassicHeight;
+                    var lx = (((short)d.DrawX + 0.5f - HalfClassicWidth) * layout.Scale.X + tileCol * ClassicWidth) * WeatherPixelScale;
+                    var ly = ((HorizonCenterY - rawY) * layout.Scale.Y - tileRow * ClassicHeight) * WeatherPixelScale;
+
+                    if (MathF.Abs(lx) > layout.MaxVis.X || MathF.Abs(ly) > layout.MaxVis.Y)
+                        continue;
+
+                    var topPos = new Vec3(
+                        layout.BasePos.X + camRight.X * lx + camUp.X * ly,
+                        layout.BasePos.Y + camUp.Y * ly,
+                        layout.BasePos.Z + camRight.Y * lx + camUp.Z * ly);
+                    var botPos = new Vec3(
+                        topPos.X + camRight.X * dxWorld + camUp.X * dyWorld,
+                        topPos.Y + camUp.Y * dyWorld,
+                        topPos.Z + camRight.Y * dxWorld + camUp.Z * dyWorld);
+                    dst.AddSlantedStreak(topPos, botPos, halfSide, LevelVulkanAssets.FallbackTexId, flags);
+                }
+            }
         }
     }
 
-    private void EmitSnowParticles(
-        GpuSpriteVertexBuffer dst,
-        Vec3 basePos,
-        Vec2 camRight,
-        Vec3 camUp,
-        Vec2 camFwd,
-        float wideScale)
+    private void EmitSnowParticles(GpuSpriteVertexBuffer dst, in PrecipTileLayout layout)
     {
         var flakes = skyEffects.Weather.SnowFlakes;
+        var camRight = layout.CamRight;
+        var camUp = layout.CamUp;
+        var camRight3 = new Vec3(camRight.X, 0f, camRight.Y);
         var flags = GpuSpriteVertex.FlagFullbright
             | GpuSpriteVertex.FlagNoFogFade
             | GpuSpriteVertex.FlagSolidColor
             | ((uint)LevelSkyConstants.SnowPixelColor << 16);
 
-        for (var i = 0; i < flakes.Length; i++)
+        for (var tileRow = -layout.ExtraTiles.Y; tileRow <= layout.ExtraTiles.Y; tileRow++)
         {
-            ref readonly var f = ref flakes[i];
+            for (var tileCol = -layout.ExtraTiles.X; tileCol <= layout.ExtraTiles.X; tileCol++)
+            {
+                var phaseY = tileCol == 0 && tileRow == 0 ? 0f : (((tileCol * 47 + tileRow * 61) & 0x7F) % ClassicHeight);
 
-            if (!f.HasDrawPosition)
-                continue;
+                for (var i = 0; i < flakes.Length; i++)
+                {
+                    ref readonly var f = ref flakes[i];
 
-            var offset = f.IsLarge ? 1.0f : 0.5f;
-            var lx = ((short)f.DrawX + offset - HalfClassicWidth) * wideScale * WeatherPixelScale;
-            var ly = (HorizonCenterY - ((short)f.DrawY + offset)) * WeatherPixelScale;
-            var r = WeatherPixelScale * offset;
-            var px = basePos.X + camRight.X * lx + camUp.X * ly;
-            var py = basePos.Y + camUp.Y * ly;
-            var pz = basePos.Z + camRight.Y * lx + camUp.Z * ly;
-            dst.AddBillboard(
-                (px, pz),
-                py - r,
-                py + r,
-                r,
-                0f,
-                0f,
-                camRight,
-                camFwd,
-                1f,
-                1f,
-                false,
-                LevelVulkanAssets.FallbackTexId,
-                flags);
+                    if (!f.HasDrawPosition)
+                        continue;
+
+                    var offset = f.IsLarge ? 1.0f : 0.5f;
+                    var rawY = ((short)f.DrawY + offset + phaseY) % ClassicHeight;
+                    var lx = (((short)f.DrawX + offset - HalfClassicWidth) * layout.Scale.X + tileCol * ClassicWidth) * WeatherPixelScale;
+                    var ly = ((HorizonCenterY - rawY) * layout.Scale.Y - tileRow * ClassicHeight) * WeatherPixelScale;
+
+                    if (MathF.Abs(lx) > layout.MaxVis.X || MathF.Abs(ly) > layout.MaxVis.Y)
+                        continue;
+
+                    var r = WeatherPixelScale * offset;
+                    var center = new Vec3(
+                        layout.BasePos.X + camRight.X * lx + camUp.X * ly,
+                        layout.BasePos.Y + camUp.Y * ly,
+                        layout.BasePos.Z + camRight.Y * lx + camUp.Z * ly);
+                    dst.AddCameraQuad(center, camRight3 * r, camUp * r, 1f, 0f, 1f, LevelVulkanAssets.FallbackTexId, flags);
+                }
+            }
         }
     }
+
+    private readonly record struct PrecipTileLayout(
+        Vec3 BasePos,
+        Vec2 CamRight,
+        Vec3 CamUp,
+        Vec2 Scale,
+        Vec2 MaxVis,
+        Vec2i ExtraTiles);
 }

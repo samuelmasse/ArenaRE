@@ -18,8 +18,6 @@ public class LevelNearWallSpanRasterizer(LevelRasterState state, LevelWallColumn
         if (texSteps <= 0)
             return;
 
-        state.Spans.LastScalerStackPackedBpp = true;
-
         if (!BuildNearColumnTable(in span, in camera, texSteps, out var nearStartX, out var spanWidth, out var endCamZ))
             return;
 

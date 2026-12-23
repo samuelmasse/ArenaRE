@@ -61,7 +61,7 @@ public class LevelSkyHorizonRenderer(
 
         ResolveMountainTemplate(out var mountainTemplate, out var mountainDigitOffset, out var mountainVariants);
         var rng = state.Horizon.PlacementRng;
-        rng.Seed = session.Geography.Location.LocationSeed == 0 ? 1u : session.Geography.Location.LocationSeed;
+        rng.Seed = session.Geography.Location.LocationSeed;
         ushort skyBankFreeBytes = 0xFFFF;
         ReserveVolcanoBankBytes(ref skyBankFreeBytes);
         var mountainAttempts = (rng.Next() & 3) + 2;

@@ -13,7 +13,7 @@ public class LevelClassicSkyRenderer(
     LevelSkyHurtRenderer hurt)
 {
     /// <summary>Gets the active slanted-roll screen shake offset applied on presentation.</summary>
-    public short ActiveShakeOffset => effects.Hurt.ViewBobOffset;
+    public short ActiveShakeOffset => session.State.Carryover.Render.HurtViewBobOffset;
 
     /// <summary>Gets whether an active combat hurt-shake table is overriding view shake on the current frame.</summary>
     public bool IsHurtShakeActive => hurt.IsHurtShakeActive;
@@ -128,7 +128,15 @@ public class LevelClassicSkyRenderer(
     public void RenderSkyAndHorizon(ClassicFramebuffer fb, int horizonY) => RenderSkyAndHorizon(fb, horizonY, false);
 
     /// <summary>Renders the outdoor sky and horizon, optionally omitting sky gradient and celestials on stale-fog frame 0.</summary>
-    public void RenderSkyAndHorizon(ClassicFramebuffer fb, int horizonY, bool suppressSkyGradient)
+    public void RenderSkyAndHorizon(ClassicFramebuffer fb, int horizonY, bool suppressSkyGradient) =>
+        RenderSkyAndHorizon(fb, horizonY, suppressSkyGradient, false);
+
+    /// <summary>Renders the outdoor sky and horizon, optionally deferring outdoor light steps after initial load.</summary>
+    public void RenderSkyAndHorizon(
+        ClassicFramebuffer fb,
+        int horizonY,
+        bool suppressSkyGradient,
+        bool deferOutdoorLight)
     {
         palette.EnsureExeTablesLoaded();
         EnsureAreaInitialized(fb);
@@ -137,12 +145,15 @@ public class LevelClassicSkyRenderer(
         if (!palette.IsOutdoorArea)
             return;
 
+        var isInitialSkyFrame = state.Palette.SkyPaletteWindow == 0xFFFF;
         palette.UpdateSkyColors(fb);
-        UpdateOutdoorLight(fb);
+
+        if (!deferOutdoorLight || isInitialSkyFrame)
+            UpdateOutdoorLight(fb);
 
         if (palette.EvaluateFogActive())
         {
-            LevelSkyMath.FillSkyRect(fb, 0, 0, LevelSkyConstants.ScreenWidth, clampedHorizon, LevelSkyConstants.FogFillColor);
+            LevelSkyMath.FillSkyRect(fb, 0, 0, LevelSkyConstants.ScreenWidth, clampedHorizon, palette.FogFillColor);
             return;
         }
 

@@ -153,6 +153,9 @@ public class LevelClassicLightEngine(
     /// <summary>Advances per-frame lighting state and updates <paramref name="fb"/>'s palette.</summary>
     public void UpdateFrame(ClassicFramebuffer? fb) => dayCycle.UpdateFrame(fb);
 
+    /// <summary>Advances pre-render fog and light caches without stepping outdoor daylight/twilight.</summary>
+    public void UpdatePreRenderFrame(ClassicFramebuffer? fb) => dayCycle.UpdatePreRenderFrame(fb);
+
     /// <summary>Clears the sky object rebuild notification flag.</summary>
     public void AcknowledgeSkyObjectRebuild() => state.DayCycle.NeedsSkyObjectRebuild = false;
 
@@ -231,11 +234,29 @@ public class LevelClassicLightEngine(
     /// <summary>Restores the clear-weather shading table and clears fog-built bits.</summary>
     public void ResetLightTableClear(ClassicFramebuffer? fb) => tables.ResetLightTableClear(fb);
 
-    /// <summary>Restores clear light-table dark rows on returning from a subscreen.</summary>
+    /// <summary>Restores the active shading table and dark/fog fill color without modifying fog state flags.</summary>
+    public void RestoreLightTable(byte fillColor, bool preserveZeroPrefix) =>
+        tables.RestoreLightTable(fillColor, preserveZeroPrefix);
+
+    /// <summary>Restores clear light-table dark rows and invalidates water caches on returning from a subscreen.</summary>
     public void RebuildLightTableAfterSubscreen() => tables.RebuildLightTableAfterSubscreen();
+
+    /// <summary>Restores clear light-table dark rows and optionally invalidates water caches on returning from a subscreen.</summary>
+    public void RebuildLightTableAfterSubscreen(bool invalidateWaterCache) =>
+        tables.RebuildLightTableAfterSubscreen(invalidateWaterCache);
 
     /// <summary>Updates outdoor per-frame 24-hour lighting for the active sky clock.</summary>
     public void UpdateOutdoorLight(ClassicFramebuffer? fb) => dayCycle.UpdateOutdoorLight(fb);
+
+    /// <summary>Captures fog and light-table transition state before an initial world preview render.</summary>
+    public FogPreviewSnapshot CaptureFogPreviewState() => dayCycle.CaptureFogPreviewState();
+
+    /// <summary>Restores fog and light-table transition state captured before an initial world preview render.</summary>
+    public void RestoreFogPreviewState(in FogPreviewSnapshot snapshot) => dayCycle.RestoreFogPreviewState(in snapshot);
+
+    /// <summary>Steps active fog state, optionally filling <c>0..horizonY</c> and clamping wall-pass lights.</summary>
+    public bool StepOutdoorFog(ClassicFramebuffer? fb, bool clearHorizonToFog, int horizonY) =>
+        dayCycle.StepOutdoorFog(fb, clearHorizonToFog, horizonY);
 
     /// <summary>Remaps pixel buffer indices through the active light table.</summary>
     public void RemapPixels(Span<byte> pixels, int lightLevel) => tables.RemapPixels(pixels, lightLevel);

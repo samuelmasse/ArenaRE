@@ -33,6 +33,12 @@ public class LevelVulkanWorldBuilder(
     /// <summary>Gets the active chasm backdrop light-table shade row (0..14) or 255 for fullbright lava.</summary>
     public uint ActiveChasmShadeRow => activeChasmShadeRow;
 
+    /// <summary>Gets the virtual world elevation of the water or lava surface aligned to the area's chasm banks.</summary>
+    public float ActiveChasmSurfaceUp =>
+        !grid.Meta.HasCeiling || grid.Meta.IsOutdoorSky || grid.Meta.AreaKind is ArenaAreaKind.City or ArenaAreaKind.Wilderness
+            ? (grid.Meta.AreaKind == ArenaAreaKind.Wilderness ? -30f : -62f)
+            : -46f;
+
     /// <summary>Rebuilds all visible voxel geometry around <paramref name="camera"/> into reusable host vertex buffers.</summary>
     public void Build(in InterpolatedCameraPose camera, int detailRings, float interpAlpha, out float maxDrawDist)
     {
@@ -160,7 +166,7 @@ public class LevelVulkanWorldBuilder(
             }
         }
 
-        if (ctx.HasCeiling && ctx.EyeUp > 0f && ctx.EyeUp < ctx.CeilH)
+        if (ctx.HasCeiling && ctx.EyeUp < ctx.CeilH)
             opaqueVerts.AddHorizontalTile(x0, x1, z0, z1, ctx.CeilH, 0f, 64f, 0f, 64f, swapUvAxes: true, ctx.CeilTexId, 0u);
     }
 
@@ -257,11 +263,12 @@ public class LevelVulkanWorldBuilder(
         if (tempSlot >= 0)
         {
             var tw = renderState.TempWalls.TempWalls[tempSlot];
-            var dissolve = tw.IsCreateWall
-                ? Math.Clamp(LevelRasterConstants.DissolveFrameCount - tw.RemainingTicks, 0, LevelRasterConstants.DissolveFrameCount - 1)
-                : Math.Clamp(tw.RemainingTicks - 1, 0, LevelRasterConstants.DissolveFrameCount - 1);
-            var shade = (uint)Math.Clamp(LevelDoorTextureBuilder.ComputeTempWallShadeRow(tw.RemainingTicks, tw.IsCreateWall), 0, 14);
-            flags = GpuWorldVertex.FlagDissolve | GpuWorldVertex.FlagHasShadeOverride | (shade << 8) | ((uint)dissolve << 16);
+            var shade = (uint)Math.Clamp(tw.ShadeStep, 0, LevelRenderConstants.TempWallMaxFadeStep);
+            var dissolve = (uint)Math.Clamp(
+                LevelRenderConstants.TempWallMaxFadeStep - tw.ShadeStep,
+                0,
+                LevelRasterConstants.DissolveFrameCount - 1);
+            flags = GpuWorldVertex.FlagDissolve | GpuWorldVertex.FlagHasShadeOverride | (shade << 8) | (dissolve << 16);
             dst = maskedVerts;
         }
 
@@ -292,12 +299,14 @@ public class LevelVulkanWorldBuilder(
 
     private int FindTempWallSlot(int cellIdx)
     {
-        var count = renderState.TempWalls.ActiveTempWallCount;
+        if (renderState.TempWalls.ActiveTempWallCount <= 0)
+            return -1;
+
         var arr = renderState.TempWalls.TempWalls;
 
-        for (var i = 0; i < count; i++)
+        for (var i = 0; i < LevelRenderConstants.MaxTempWallAnims; i++)
         {
-            if (arr[i].CellIndex == cellIdx && arr[i].RemainingTicks > 0)
+            if (arr[i].Active && arr[i].CellIndex == cellIdx)
                 return i;
         }
 

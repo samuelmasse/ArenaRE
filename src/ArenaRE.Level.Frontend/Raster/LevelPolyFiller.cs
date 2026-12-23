@@ -18,7 +18,6 @@ public class LevelPolyFiller(LevelRasterState state, LevelPolyProjection project
         if (!vis.Visible)
             return new(true, false, 0, 0, false);
 
-        state.Spans.LastScalerStackPackedBpp = true;
         return DrawDeferredPolygon(fb, eyeQuad, in camera, texture64x64, in options);
     }
 

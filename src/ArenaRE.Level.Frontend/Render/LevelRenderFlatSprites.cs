@@ -32,8 +32,9 @@ public class LevelRenderFlatSprites(
 
         var flatIdx = ent.FlatIndex;
         var wallWord = grid.WallPlane[cellIdx];
+        var isWallPlaneFlat = (wallWord >> 12) == 0x8;
 
-        if ((wallWord >> 12) == 0x8)
+        if (isWallPlaneFlat)
         {
             if (IsWallFlatOccludedByNeighbors(col, row))
                 return;
@@ -42,7 +43,8 @@ public class LevelRenderFlatSprites(
                 flatIdx = wallWord & 0xFF;
         }
 
-        DrawMapFlatSprite(framebuffer, col, row, flatIdx, -ent.Position.Z, wallPass, bagIndex);
+        var stackSlot = isWallPlaneFlat ? SpriteScalerStackSlot.WallPlaneFlat : SpriteScalerStackSlot.FloorPlaneFlat;
+        DrawMapFlatSprite(framebuffer, col, row, flatIdx, -ent.Position.Z, wallPass, bagIndex, stackSlot);
     }
 
     /// <summary>Draws a perched floor-plane prop elevated above solid walls or raised blocks.</summary>
@@ -60,7 +62,7 @@ public class LevelRenderFlatSprites(
             flatIdx = Math.Max(0, flatIdx - 1);
         }
 
-        DrawMapFlatSprite(framebuffer, col, row, flatIdx, -elevation, true, -1);
+        DrawMapFlatSprite(framebuffer, col, row, flatIdx, -elevation, true, -1, SpriteScalerStackSlot.FloorPlaneFlat);
     }
 
     /// <summary>Draws a static map flat sprite and records its screen-space pick region.</summary>
@@ -71,7 +73,8 @@ public class LevelRenderFlatSprites(
         int flatIdx,
         int baseYWorld,
         bool wallPass,
-        int bagIndex)
+        int bagIndex,
+        SpriteScalerStackSlot stackSlot)
     {
         var infFlats = grid.Meta.Inf?.Flats;
 
@@ -105,8 +108,25 @@ public class LevelRenderFlatSprites(
         var projIn = new SpriteProjectionInput(rotX, rotZ, relBaseY, spriteFrame.Size.X, spriteFrame.Size.Y);
 
         if (!LevelSpriteProjectionMath.ComputeFlatProjection(
-                in projIn, in state.Frame.Pose.Camera, def.IsQuarterDepth, def.IsDoubleScale, 0, asset.IsPackedDfa, out var projRect))
+                in projIn,
+                in state.Frame.Pose.Camera,
+                def.IsQuarterDepth,
+                def.IsDoubleScale,
+                0,
+                asset.IsPackedDfa,
+                rasterizer.ClipBottom - 1,
+                out var projRect))
+        {
             return;
+        }
+
+        if (grid.Meta.AreaKind != ArenaAreaKind.City
+            && asset.IsPackedDfa
+            && spriteFrame.Pixels.Length > WorldRenderCarryover.ScratchTierBaseOffset)
+        {
+            session.State.Carryover.Render.CaptureScratchTierWindow(
+                spriteFrame.Pixels, WorldRenderCarryover.ScratchTierBaseOffset);
+        }
 
         var fullbright = def.IsFullbright || state.Frame.Light.IsFullDaylight;
         var shadeRow = fullbright ? 0 : lightEngine.EvaluateLightAt(worldX, worldZ, -1, false);
@@ -116,7 +136,7 @@ public class LevelRenderFlatSprites(
 
         var blit = new SpriteBlitParams(
             new(projRect.ScreenX, projRect.ScreenY, projRect.DstWidth, projRect.DstHeight, spriteFrame.Size.X, spriteFrame.Size.Y),
-            new(false, fullbright, def.IsTranslucent, def.IsReflectPuddle, asset.IsPackedDfa || asset.BitsPerPixel != 8),
+            new(false, fullbright, def.IsTranslucent, def.IsReflectPuddle, !asset.IsPackedDfa && asset.BitsPerPixel != 8, stackSlot),
             new(shadeRow, state.Frame.World.LightTable, 0, 0, 0));
         DrawClippedAboveBottomRow(framebuffer, spriteFrame.Pixels, in blit);
         picker.RecordSpritePickHit(
@@ -155,9 +175,12 @@ public class LevelRenderFlatSprites(
                     LevelRasterConstants.DefaultActorHeightScale,
                     out var projRect))
             {
+                if (grid.Meta.AreaKind != ArenaAreaKind.City && spriteFrame.PackedScratchTierSlice is { Length: > 0 } tierSlice)
+                    session.State.Carryover.Render.CaptureScratchTierWindow(tierSlice, 0);
+
                 var blit = new SpriteBlitParams(
                     new(projRect.ScreenX, projRect.ScreenY, projRect.DstWidth, projRect.DstHeight, spriteFrame.Size.X, spriteFrame.Size.Y),
-                    new(false, true, false, false, asset.IsPackedDfa || asset.BitsPerPixel != 8),
+                    new(false, true, false, false, !asset.IsPackedDfa && asset.BitsPerPixel != 8),
                     new(0, state.Frame.World.LightTable, 0, 0, 0));
                 rasterizer.DrawScaledSprite(framebuffer, spriteFrame.Pixels, in blit);
             }
@@ -210,13 +233,17 @@ public class LevelRenderFlatSprites(
                 def?.IsDoubleScale ?? false,
                 0,
                 asset.IsPackedDfa,
+                rasterizer.ClipBottom - 1,
                 out var projRect))
             return;
 
-        var isPacked = asset.IsPackedDfa || asset.BitsPerPixel != 8;
+        var isPacked = !asset.IsPackedDfa && asset.BitsPerPixel != 8;
+        var stackSlot = ent.LootPile?.IsFloorPlaneFlat == true
+            ? SpriteScalerStackSlot.FloorPlaneFlat
+            : SpriteScalerStackSlot.WallPlaneFlat;
         var blit = new SpriteBlitParams(
             new(projRect.ScreenX, projRect.ScreenY, projRect.DstWidth, projRect.DstHeight, spriteFrame.Size.X, spriteFrame.Size.Y),
-            new(false, fullbright, def?.IsTranslucent ?? false, def?.IsReflectPuddle ?? false, isPacked),
+            new(false, fullbright, def?.IsTranslucent ?? false, def?.IsReflectPuddle ?? false, isPacked, stackSlot),
             new(shadeRow, state.Frame.World.LightTable, 0, 0, 0));
         DrawClippedAboveBottomRow(framebuffer, spriteFrame.Pixels, in blit);
         picker.RecordSpritePickHit(
@@ -243,6 +270,14 @@ public class LevelRenderFlatSprites(
 
     private void DrawEffectFlatEnt(ClassicFramebuffer framebuffer, EntMutIdx ent)
     {
+        if (ent.AnimFrame < 0)
+        {
+            if (config.Options.StepEffectFlatsOnDraw)
+                ent.AnimFrame = 0;
+
+            return;
+        }
+
         var asset = textures.GetEffectFlatSprite(ent.FlatIndex);
 
         if (asset == null || asset.Frames.Count == 0 || (uint)ent.AnimFrame >= (uint)asset.Frames.Count)
@@ -262,12 +297,15 @@ public class LevelRenderFlatSprites(
             if (LevelSpriteProjectionMath.ComputeFramedSpriteProjection(
                     in projIn, in state.Frame.Pose.Camera, false, 0, false, LevelRasterConstants.DefaultActorHeightScale, out var projRect))
             {
-                var isLitHitSplatter = ent.FlatIndex is 0x18 or 0x1A;
+                if (grid.Meta.AreaKind != ArenaAreaKind.City && spriteFrame.PackedScratchTierSlice is { Length: > 0 } tierSlice)
+                    session.State.Carryover.Render.CaptureScratchTierWindow(tierSlice, 0);
+
+                var isLitHitSplatter = ent.FlatIndex is 0x18 or 0x19 or 0x1A;
                 var fullbright = !isLitHitSplatter || state.Frame.Light.IsFullDaylight;
                 var shadeRow = fullbright ? 0 : lightEngine.EvaluateLightAt(worldX, worldZ, -1, false);
                 var blit = new SpriteBlitParams(
                     new(projRect.ScreenX, projRect.ScreenY, projRect.DstWidth, projRect.DstHeight, spriteFrame.Size.X, spriteFrame.Size.Y),
-                    new(false, fullbright, false, false, asset.IsPackedDfa || asset.BitsPerPixel != 8),
+                    new(false, fullbright, false, false, !asset.IsPackedDfa && asset.BitsPerPixel != 8),
                     new(shadeRow, state.Frame.World.LightTable, 0, 0, 0));
                 rasterizer.DrawScaledSprite(framebuffer, spriteFrame.Pixels, in blit);
             }

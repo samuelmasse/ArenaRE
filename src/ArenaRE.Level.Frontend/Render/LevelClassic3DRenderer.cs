@@ -24,6 +24,9 @@ public class LevelClassic3DRenderer(
     /// <summary>Gets the number of active temporary Passwall or Create Wall dissolve animations.</summary>
     public int ActiveTempWallCount => state.TempWalls.ActiveTempWallCount;
 
+    /// <summary>Gets the projected destination height of the most recently drawn billboard sprite surviving viewport culling.</summary>
+    public ushort LastSpriteDstHeight => sync.LastSpriteDstHeight;
+
     /// <summary>Gets or sets the active floor chasm backdrop animation state (0 dry pit, 1 water, 2 lava).</summary>
     public byte FloorAnimState
     {
@@ -50,6 +53,13 @@ public class LevelClassic3DRenderer(
     {
         get => config.Options.DeferFogOverlayToPostPhysics;
         set => config.Options.DeferFogOverlayToPostPhysics = value;
+    }
+
+    /// <summary>Gets or sets whether outdoor daylight/twilight updates are deferred until after 3D rendering.</summary>
+    public bool DeferOutdoorLightToPostRender
+    {
+        get => config.DeferOutdoorLightToPostRender;
+        set => config.DeferOutdoorLightToPostRender = value;
     }
 
     /// <summary>Gets or sets the active frame counter pacing animated map flats (-1 uses clock PIT ticks).</summary>
@@ -109,8 +119,12 @@ public class LevelClassic3DRenderer(
     /// <summary>Clears all active temporary Passwall and Create Wall dissolve animations.</summary>
     public void ClearTempWallAnims() => picker.ClearTempWallAnims();
 
+    /// <summary>Finalizes completed Passwall and Create Wall transitions at the end of a rendered 3D frame.</summary>
+    public void UpdateTempWallsFrame() => picker.UpdateTempWallsFrame();
+
     /// <summary>Renders the full 320x147 3D world view into <paramref name="framebuffer"/> with zero per-frame allocations.</summary>
-    public void RenderWorld(ClassicFramebuffer framebuffer) => pipeline.RenderWorld(framebuffer);
+    public void RenderWorld(ClassicFramebuffer framebuffer) =>
+        pipeline.RenderWorld(framebuffer, config.DeferOutdoorLightToPostRender);
 
     /// <summary>Hit-tests <paramref name="cursorPos"/> against rendered 3D sprites in front-to-back order.</summary>
     public bool TryPickSpriteAt(Vec2i cursorPos, out Classic3DPickHit hit, int expandPx) =>

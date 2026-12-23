@@ -148,6 +148,39 @@ public class LevelCreatureSpriteBank(
         creatureViews.Clear();
     }
 
+    /// <summary>Returns whether a loaded monster directional sprite overflowed into the stale townsfolk slot for <paramref name="viewIdx"/>.</summary>
+    public bool IsStaleTownsfolkSlotClobberedByCreature(bool isFemale, int viewIdx)
+    {
+        var monsterType = session.State.Carryover.Render.LastLoadedMonsterSpriteTypeId;
+
+        if (monsterType == 0 || !content.IsLoaded || (uint)viewIdx >= 5u)
+            return false;
+
+        var slot = (isFemale ? 57 : 52) + viewIdx;
+
+        if (((slot - 52) & 1) == 0)
+            return false;
+
+        var prevMonsterView = (slot - 53) >> 1;
+
+        if ((uint)prevMonsterView >= 5u)
+            return false;
+
+        var template = ResolveCreatureTemplate(monsterType);
+
+        if (string.IsNullOrEmpty(template))
+            return false;
+
+        var fileName = LevelActorViewMath.ExpandViewTemplate(template, prevMonsterView + 1);
+
+        if (!content.Archive.TryReadAllBytes(fileName, out var raw) || raw.Length < 0x8004)
+            return false;
+
+        var overflowWidth = BinaryPrimitives.ReadInt16LittleEndian(raw.AsSpan(0x8000, 2));
+        var overflowHeight = BinaryPrimitives.ReadInt16LittleEndian(raw.AsSpan(0x8002, 2));
+        return overflowWidth <= 0 || overflowHeight <= 0;
+    }
+
     private bool ResolveMonsterViewFrame(
         int creatureTypeId,
         int relativeOctant,
@@ -167,6 +200,7 @@ public class LevelCreatureSpriteBank(
 
             if (deathView != null && deathView.Frames.Count > 0)
             {
+                LevelActorViewMath.ComputeActorViewOctant(relativeOctant, out flipX);
                 frame = deathView.Frames[Math.Clamp(animFrame, 0, deathView.Frames.Count - 1)];
                 return true;
             }
@@ -176,6 +210,17 @@ public class LevelCreatureSpriteBank(
 
         if (isAttacking)
             return ResolveMonsterAttackFrame(views[0], animFrame, out frame);
+
+        if (animFrame == 255)
+        {
+            var front = views[0];
+
+            if (front == null || front.Frames.Count == 0)
+                return false;
+
+            frame = front.Frames[0];
+            return true;
+        }
 
         var viewIdx = LevelActorViewMath.ComputeActorViewOctant(relativeOctant, out flipX);
         var asset = views[viewIdx] ?? views[0];

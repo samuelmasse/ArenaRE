@@ -258,7 +258,7 @@ public class LevelHudFirstPersonRenderer(
         if (!motor.IsWeaponDrawn && state.Weapon.WeaponFrame < LevelClassicHudRenderer.WeaponFrameDrawStart)
             return;
 
-        if (state.Weapon.BowReloadTicks > 0)
+        if (state.Weapon.BowReloadTicks > 0 || state.Display.ExplicitDosWeaponFrame == -1)
             return;
 
         var cif = textures.GetWeaponCif(weaponType);
@@ -267,7 +267,7 @@ public class LevelHudFirstPersonRenderer(
             return;
 
         var frame = cif.Frames[0];
-        var drawPos = new Vec2i(frame.Offset.X, frame.Offset.Y + WeaponRaiseOffset);
+        var drawPos = new Vec2i(frame.Offset.X, frame.Offset.Y);
         LevelHudPortraitRules.BlitViewportClipped(framebuffer, frame.Pixels, frame.Size, drawPos, false);
     }
 

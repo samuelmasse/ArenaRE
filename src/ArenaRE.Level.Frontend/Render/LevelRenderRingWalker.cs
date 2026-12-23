@@ -142,7 +142,7 @@ public class LevelRenderRingWalker(
             && (wallWord & 0x0200) == 0
             && !state.Buckets.CellHasFlatEnt[cellIdx]
             && !flatSprites.IsWallFlatOccludedByNeighbors(col, row))
-            flatSprites.DrawMapFlatSprite(framebuffer, col, row, wallWord & 0xFF, 0, true, -1);
+            flatSprites.DrawMapFlatSprite(framebuffer, col, row, wallWord & 0xFF, 0, true, -1, SpriteScalerStackSlot.WallPlaneFlat);
 
         DrawCellEnts(framebuffer, col, row, cellIdx, true);
     }

@@ -4,10 +4,12 @@ namespace ArenaRE;
 public readonly record struct ModernOverlayFrameInput(
     ClassicFramebuffer SourceFramebuffer,
     Vec2i CursorPos,
+    Vec2i ViewportCursorPos,
     int CursorRegion,
     bool DrawLiveOverlays,
     bool DrawWeapon,
     bool DrawCursor,
+    bool ExtendBoatEdges,
     bool IsModalOpen,
     bool IsFullViewportModal,
     bool IsDissolving,

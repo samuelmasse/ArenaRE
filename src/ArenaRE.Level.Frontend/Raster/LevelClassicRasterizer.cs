@@ -25,6 +25,9 @@ public class LevelClassicRasterizer(
         set => state.Viewport.HorizonY = Math.Clamp(value, 0, ClassicFramebuffer.Height - 1);
     }
 
+    /// <summary>Gets the projected destination height of the most recently drawn billboard sprite surviving viewport culling.</summary>
+    public ushort LastSpriteDstHeight => state.Spans.LastSpriteDstHeight;
+
     /// <summary>Sets the inclusive 3D viewport clip rectangle clamped to the 320x200 framebuffer.</summary>
     public void SetViewport(int left, int top, int right, int bottom)
     {
@@ -33,10 +36,16 @@ public class LevelClassicRasterizer(
         state.Viewport.ClipRight = Math.Clamp(right, state.Viewport.ClipLeft, ClassicFramebuffer.Width - 1);
         state.Viewport.ClipBottom = Math.Clamp(bottom, state.Viewport.ClipTop, ClassicFramebuffer.Height - 1);
         state.Spans.LastScalerStackPackedBpp = true;
+        state.Spans.LastMapFlatScalerStackPackedBpp = true;
     }
 
-    /// <summary>Marks the sprite scaler layout state as clobbered after a wall-face or cap draw.</summary>
-    public void NotifyScalerStackClobbered() => state.Spans.LastScalerStackPackedBpp = true;
+    /// <summary>Retained for compatibility; wall and cap spans do not overwrite the sprite scaler slot.</summary>
+    public void NotifyScalerStackClobbered()
+    {
+    }
+
+    /// <summary>Records whether active indoor map planes have been relocated by a full-screen subscreen.</summary>
+    public void SetSubscreenRelocatedPlanes(bool relocated) => state.Spans.SubscreenRelocatedPlanes = relocated;
 
     /// <summary>Loads the 512-entry Q15 sine and cosine lookup tables from loaded catalog data.</summary>
     public void LoadTrigTables(AppArenaContent content) => projection.LoadTrigTables(content);
@@ -98,7 +107,9 @@ public class LevelClassicRasterizer(
         bool fullDaylight,
         bool isCeiling,
         byte darkFillColor,
-        int nextRowStartShade88) =>
+        int nextRowStartShade88,
+        int seg0StartShadeOverride88,
+        LevelTextureBank? textureBank) =>
         planes.DrawPlaneScanline(
             fb,
             screenY,
@@ -112,7 +123,9 @@ public class LevelClassicRasterizer(
             fullDaylight,
             isCeiling,
             darkFillColor,
-            nextRowStartShade88);
+            nextRowStartShade88,
+            seg0StartShadeOverride88,
+            textureBank);
 
     /// <summary>Draws a scaled 8-bit billboard sprite with viewport clipping, shading, translucency, and puddle reflection.</summary>
     public void DrawScaledSprite(ClassicFramebuffer fb, ReadOnlySpan<byte> srcPixels, in SpriteBlitParams p) =>

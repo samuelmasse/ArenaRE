@@ -38,6 +38,7 @@ public class LevelRasterState
             NearTexColTable = new int[LevelRasterConstants.ViewportWidth + 80],
             NearFirstDepth = 0,
             LastScalerStackPackedBpp = true,
+            LastMapFlatScalerStackPackedBpp = true,
         };
         BuildFallbackTrigTables();
     }

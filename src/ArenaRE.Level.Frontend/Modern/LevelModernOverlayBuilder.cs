@@ -8,19 +8,20 @@ public class LevelModernOverlayBuilder(
 {
     private const int Width = ClassicFramebuffer.Width;
     private const int HudTopY = LevelClassicHudRenderer.HudTopY;
-    private const int CompassMinX = 144;
-    private const int CompassMaxX = 175;
-    private const int CompassMinY = 7;
-    private const int CompassMaxY = 13;
+    private const int CursorSize = (int)AppModernOverlayPresenter.CursorTextureSize;
 
     private readonly ClassicFramebuffer overlayFb = new();
     private readonly uint[] overlayRgba = new uint[ClassicFramebuffer.PixelCount];
+    private readonly uint[] cursorRgba = new uint[CursorSize * CursorSize];
     private readonly uint[] packedPalette = new uint[256];
     private readonly RowSpanBuffers fromSpans = new() { MinX = new short[HudTopY], MaxX = new short[HudTopY], IsSolid = new bool[HudTopY] };
     private readonly RowSpanBuffers toSpans = new() { MinX = new short[HudTopY], MaxX = new short[HudTopY], IsSolid = new bool[HudTopY] };
 
     /// <summary>Gets the packed 320x200 RGBA8 overlay buffer produced by the last build call.</summary>
     public ReadOnlySpan<uint> OverlayRgba => overlayRgba;
+
+    /// <summary>Gets the packed 32x32 RGBA8 floating cursor buffer produced by <see cref="BuildCursorOverlay"/>.</summary>
+    public ReadOnlySpan<uint> CursorRgba => cursorRgba;
 
     /// <summary>Builds the 320x200 RGBA8 overlay and returns the palette-synced stone color for widescreen HUD wings.</summary>
     public Vec4 Build(
@@ -29,14 +30,25 @@ public class LevelModernOverlayBuilder(
         ReadOnlySpan<byte> preModalWorldPixels,
         ReadOnlySpan<byte> dissolveRevealMask,
         ReadOnlySpan<byte> paletteRgba8,
-        int compassHeadingSteps)
+        int compassHeadingSteps) =>
+        Build(in input, modalSourcePixels, preModalWorldPixels, dissolveRevealMask, paletteRgba8, compassHeadingSteps, false);
+
+    /// <summary>Builds the 320x200 RGBA8 overlay with optional cursor suppression when a floating widescreen cursor is used.</summary>
+    public Vec4 Build(
+        in ModernOverlayFrameInput input,
+        ReadOnlySpan<byte> modalSourcePixels,
+        ReadOnlySpan<byte> preModalWorldPixels,
+        ReadOnlySpan<byte> dissolveRevealMask,
+        ReadOnlySpan<byte> paletteRgba8,
+        int compassHeadingSteps,
+        bool suppressBakedCursor)
     {
-        PackPalette(paletteRgba8);
+        ModernOverlayRowCompositor.PackPalette(paletteRgba8, packedPalette);
 
         if (input.PresentOpaqueFramebuffer || (input.IsModalOpen && input.IsFullViewportModal && !input.IsDissolving))
         {
-            PackOpaqueFramebuffer(input.SourceFramebuffer.Pixels);
-            return SampleWingTint(input.SourceFramebuffer.Pixels);
+            ModernOverlayRowCompositor.PackOpaqueFramebuffer(input.SourceFramebuffer.Pixels, packedPalette, overlayRgba);
+            return ModernOverlayRowCompositor.SampleWingTint(input.SourceFramebuffer.Pixels, packedPalette);
         }
 
         var overlayPixels = overlayFb.Pixels;
@@ -46,6 +58,7 @@ public class LevelModernOverlayBuilder(
         var notice = renderSettings.ActiveNoticeText;
         var hasCompassBox = !input.BlankViewport && input.DrawLiveOverlays && !input.HideCompass && hudRenderer.CompassVisible;
         var compassHeading = input.HideCompass ? -1 : compassHeadingSteps;
+        var bakeCursor = input.DrawCursor && !suppressBakedCursor;
 
         if (!input.IsModalOpen && !input.IsDissolving)
         {
@@ -60,12 +73,12 @@ public class LevelModernOverlayBuilder(
             if (!string.IsNullOrEmpty(input.RestBannerText))
                 hudRenderer.DrawRestBanner(overlayFb, input.RestBannerText);
 
-            if (input.DrawCursor)
+            if (bakeCursor)
                 hudRenderer.DrawCursorOverlay(overlayFb, input.CursorPos, input.CursorRegion);
 
-            PackLiveViewport(overlayPixels, HudTopY, hasCompassBox);
-            PackOpaqueBottomPanel(overlayPixels, HudTopY);
-            return SampleWingTint(input.SourceFramebuffer.Pixels);
+            ModernOverlayRowCompositor.PackLiveViewport(overlayPixels, packedPalette, overlayRgba, HudTopY, hasCompassBox);
+            ModernOverlayRowCompositor.PackOpaqueBottomPanel(overlayPixels, packedPalette, overlayRgba, HudTopY);
+            return ModernOverlayRowCompositor.SampleWingTint(input.SourceFramebuffer.Pixels, packedPalette);
         }
 
         BuildModalOrDissolveOverlay(
@@ -76,8 +89,46 @@ public class LevelModernOverlayBuilder(
             overlayPixels,
             compassHeading,
             notice,
-            hasCompassBox);
-        return SampleWingTint(input.SourceFramebuffer.Pixels);
+            hasCompassBox,
+            bakeCursor);
+        return ModernOverlayRowCompositor.SampleWingTint(input.SourceFramebuffer.Pixels, packedPalette);
+    }
+
+    /// <summary>Renders the classic directional or sword cursor into the 32x32 RGBA8 buffer clipped at <paramref name="cursorY"/>.</summary>
+    public bool BuildCursorOverlay(int cursorY, int cursorRegion)
+    {
+        cursorRgba.AsSpan().Clear();
+
+        if ((uint)cursorY >= (uint)ClassicFramebuffer.Height)
+            return false;
+
+        var maxRows = Math.Min(CursorSize, ClassicFramebuffer.Height - cursorY);
+        var overlayPixels = overlayFb.Pixels;
+
+        for (var y = 0; y < maxRows; y++)
+            overlayPixels.Slice((cursorY + y) * Width, CursorSize).Clear();
+
+        hudRenderer.DrawCursorOverlay(overlayFb, new(0, cursorY), cursorRegion);
+        var anyDrawn = false;
+
+        for (var y = 0; y < maxRows; y++)
+        {
+            var srcRow = (cursorY + y) * Width;
+            var dstRow = y * CursorSize;
+
+            for (var x = 0; x < CursorSize; x++)
+            {
+                var idx = overlayPixels[srcRow + x];
+
+                if (idx != 0)
+                {
+                    cursorRgba[dstRow + x] = packedPalette[idx];
+                    anyDrawn = true;
+                }
+            }
+        }
+
+        return anyDrawn;
     }
 
     /// <summary>Builds the 320x200 RGBA8 overlay for level-scoped 3D subscreens (NPC dialogue and building services).</summary>
@@ -91,7 +142,7 @@ public class LevelModernOverlayBuilder(
         int compassHeadingSteps,
         bool drawWeapon)
     {
-        PackPalette(paletteRgba8);
+        ModernOverlayRowCompositor.PackPalette(paletteRgba8, packedPalette);
 
         var topY = Math.Clamp(input.BottomPanelTopY, 0, HudTopY);
         var overlayPixels = overlayFb.Pixels;
@@ -104,15 +155,15 @@ public class LevelModernOverlayBuilder(
         {
             overlayPixels.Slice(0, topY * Width).Clear();
             hudRenderer.DrawModernForegroundOverlay(overlayFb, true, drawWeapon, null, compassHeadingSteps, string.Empty);
-            PackLiveViewport(overlayPixels, topY, hudRenderer.CompassVisible);
+            ModernOverlayRowCompositor.PackLiveViewport(overlayPixels, packedPalette, overlayRgba, topY, hudRenderer.CompassVisible);
         }
 
         if (input.HasForegroundDiff)
             CompositeSubscreenForeground(in input, cleanBackdropPixels, dissolveFromPixels, dissolveToPixels, dissolveRevealMask, topY);
 
-        PackOpaqueBottomPanel(input.SourceFramebuffer.Pixels, topY);
+        ModernOverlayRowCompositor.PackOpaqueBottomPanel(input.SourceFramebuffer.Pixels, packedPalette, overlayRgba, topY);
         BlendNoticeAndCursor(overlayPixels, renderSettings.ActiveNoticeText, input.DrawCursor, input.CursorPos);
-        return SampleWingTint(input.SourceFramebuffer.Pixels);
+        return ModernOverlayRowCompositor.SampleWingTint(input.SourceFramebuffer.Pixels, packedPalette);
     }
 
     /// <summary>Builds a transparent 320x200 RGBA8 overlay containing only the first-person weapon or cast hands.</summary>
@@ -121,7 +172,7 @@ public class LevelModernOverlayBuilder(
         if (!drawWeapon && !hudRenderer.WillDrawSpellCastHandsThisTick && hudRenderer.SpellCastAnimTicks <= 0)
             return false;
 
-        PackPalette(paletteRgba8);
+        ModernOverlayRowCompositor.PackPalette(paletteRgba8, packedPalette);
         var overlayPixels = overlayFb.Pixels;
         overlayPixels.Clear();
         hudRenderer.DrawModernWeaponOnly(overlayFb, drawLiveOverlays);
@@ -158,7 +209,8 @@ public class LevelModernOverlayBuilder(
         Span<byte> overlayPixels,
         int compassHeadingSteps,
         string notice,
-        bool hasCompassBox)
+        bool hasCompassBox,
+        bool bakeCursor)
     {
         if (!input.BlankViewport)
         {
@@ -169,7 +221,7 @@ public class LevelModernOverlayBuilder(
         if (!string.IsNullOrEmpty(input.RestBannerText))
             hudRenderer.DrawRestBanner(overlayFb, input.RestBannerText);
 
-        PackLiveViewport(overlayPixels, HudTopY, hasCompassBox);
+        ModernOverlayRowCompositor.PackLiveViewport(overlayPixels, packedPalette, overlayRgba, HudTopY, hasCompassBox);
         ModernOverlayRowCompositor.ComputePerRowDiffSpans(toSpans.MinX, toSpans.MaxX, toSpans.IsSolid, modalSource, preModalWorld, HudTopY);
         ModernOverlayRowCompositor.CompositeModalRows(
             overlayRgba,
@@ -183,8 +235,8 @@ public class LevelModernOverlayBuilder(
             HudTopY,
             input.IsDissolving,
             input.IsDissolvingOut);
-        PackOpaqueBottomPanel(input.SourceFramebuffer.Pixels, HudTopY);
-        BlendNoticeAndCursor(overlayPixels, notice, input.DrawCursor, input.CursorPos);
+        ModernOverlayRowCompositor.PackOpaqueBottomPanel(input.SourceFramebuffer.Pixels, packedPalette, overlayRgba, HudTopY);
+        BlendNoticeAndCursor(overlayPixels, notice, bakeCursor, input.CursorPos);
     }
 
     private void CompositeSubscreenForeground(
@@ -244,67 +296,6 @@ public class LevelModernOverlayBuilder(
             if (idx != 0)
                 overlayRgba[i] = packedPalette[idx];
         }
-    }
-
-    private void PackLiveViewport(ReadOnlySpan<byte> pixels, int topY, bool hasCompassBox)
-    {
-        var limit = topY * Width;
-
-        for (var i = 0; i < limit; i++)
-        {
-            var idx = pixels[i];
-            overlayRgba[i] = idx != 0 ? packedPalette[idx] : 0u;
-        }
-
-        if (!hasCompassBox)
-            return;
-
-        var maxCompassY = Math.Min(CompassMaxY, topY - 1);
-
-        for (var y = CompassMinY; y <= maxCompassY; y++)
-        {
-            var rowOff = y * Width;
-
-            for (var x = CompassMinX; x <= CompassMaxX; x++)
-                overlayRgba[rowOff + x] = packedPalette[pixels[rowOff + x]];
-        }
-    }
-
-    private void PackOpaqueBottomPanel(ReadOnlySpan<byte> pixels, int topY)
-    {
-        var start = topY * Width;
-
-        for (var i = start; i < ClassicFramebuffer.PixelCount; i++)
-            overlayRgba[i] = packedPalette[pixels[i]];
-    }
-
-    private void PackOpaqueFramebuffer(ReadOnlySpan<byte> pixels)
-    {
-        for (var i = 0; i < ClassicFramebuffer.PixelCount; i++)
-            overlayRgba[i] = packedPalette[pixels[i]];
-    }
-
-    private void PackPalette(ReadOnlySpan<byte> paletteRgba8)
-    {
-        for (var i = 0; i < 256; i++)
-        {
-            var off = i * 4;
-            uint r = paletteRgba8[off];
-            uint g = paletteRgba8[off + 1];
-            uint b = paletteRgba8[off + 2];
-            packedPalette[i] = r | (g << 8) | (b << 16) | 0xFF000000u;
-        }
-    }
-
-    private Vec4 SampleWingTint(ReadOnlySpan<byte> sourcePixels)
-    {
-        var sampleIdx = sourcePixels[164 * Width + 2];
-        var packed = packedPalette[sampleIdx];
-        var r = (packed & 255u) / 255f;
-        var g = ((packed >> 8) & 255u) / 255f;
-        var b = ((packed >> 16) & 255u) / 255f;
-        var scale = MathF.Max(r, MathF.Max(g, b)) < 0.02f ? 0f : 0.72f;
-        return new(r * scale, g * scale, b * scale, 1f);
     }
 
     private struct RowSpanBuffers

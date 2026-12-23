@@ -26,8 +26,11 @@ public class LevelRenderWallPass(
         var nsRow = row >= state.Frame.Pose.PlayerRow ? row - 1 : row + 1;
         var ewSide = col >= state.Frame.Pose.PlayerCol ? 3 : 1;
         var ewCol = col >= state.Frame.Pose.PlayerCol ? col - 1 : col + 1;
+        var nsWallWord = (wallWord >> 12) == 0xB && grid.Annotations.TryGetDoorFirstFaceProgress(col, row, out var firstDoorProg)
+            ? (ushort)((wallWord & 0xF1FF) | ((firstDoorProg & 0x07) << 9))
+            : wallWord;
         var sideResult = DrawMap1Side(
-            framebuffer, col, row, wallWord, tempSlot, col, nsRow, nsSide, out var raisedBottom, out var raisedTop, out var capTexSlot);
+            framebuffer, col, row, nsWallWord, tempSlot, col, nsRow, nsSide, out var raisedBottom, out var raisedTop, out var capTexSlot);
 
         if (sideResult != 1)
         {
@@ -148,7 +151,7 @@ public class LevelRenderWallPass(
         capTexSlot = 0;
         var nbWord = grid.InBounds(nbCol, nbRow) ? grid.WallPlane[(nbRow << 7) | nbCol] : (ushort)0;
 
-        if (tempSlot < 0 && LevelRenderMath.IsNeighborOccluding(nbWord))
+        if (LevelRenderMath.IsNeighborOccluding(nbWord))
             return 0;
 
         var loByte = (byte)(wallWord & 0xFF);
@@ -158,6 +161,9 @@ public class LevelRenderWallPass(
         {
             if (loByte == hiByte)
             {
+                if (tempSlot >= 0)
+                    picker.StepTempWallDrawn(tempSlot);
+
                 var solid = LevelWallFaceBuilder.BuildSolidWall(
                     col,
                     row,

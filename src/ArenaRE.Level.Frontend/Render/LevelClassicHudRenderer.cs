@@ -131,8 +131,22 @@ public class LevelClassicHudRenderer(
     /// <summary>Draws only the vertical HP, Fatigue, and Spell Points status bars onto the bottom HUD panel.</summary>
     public void DrawStatusBars(ClassicFramebuffer framebuffer) => panel.DrawStatusBars(framebuffer);
 
+    /// <summary>Copies the vertical HP, Fatigue, and Spell Points status bar pixels from a rendered world-HUD buffer.</summary>
+    public void CopyStatusBarsFrom(ClassicFramebuffer framebuffer, ReadOnlySpan<byte> sourcePixels) =>
+        panel.CopyStatusBarsFrom(framebuffer, sourcePixels);
+
+    /// <summary>Draws held dungeon keys along the top-left viewport border.</summary>
+    public void DrawHeldKeys(ClassicFramebuffer framebuffer) => banners.DrawHeldKeys(framebuffer);
+
     /// <summary>Draws active escort and quest companion portraits along the classic viewport corners.</summary>
     public void DrawPartyFaces(ClassicFramebuffer framebuffer) => banners.DrawPartyFaces(framebuffer);
+
+    /// <summary>Draws the classic heading compass overlay onto <paramref name="framebuffer"/> when visible.</summary>
+    public void DrawCompassIfVisible(ClassicFramebuffer framebuffer)
+    {
+        if (state.Display.CompassVisible)
+            banners.DrawCompass(framebuffer);
+    }
 
     /// <summary>Draws the sword mouse cursor at <paramref name="cursorPos"/> onto <paramref name="framebuffer"/>.</summary>
     public void DrawCursorOverlay(ClassicFramebuffer framebuffer, Vec2i cursorPos) =>
@@ -164,6 +178,8 @@ public class LevelClassicHudRenderer(
         if (options.DrawPartyFaces)
             banners.DrawPartyFaces(framebuffer);
 
+        banners.DrawLevelText(framebuffer);
+
         if (drawLiveOverlays)
         {
             if (state.Display.CompassVisible && options.DrawCompass)
@@ -175,8 +191,8 @@ public class LevelClassicHudRenderer(
         if (options.DrawPanelAndBars)
             panel.DrawHudPanelAndBars(framebuffer);
 
-        banners.DrawHudMessage(framebuffer);
-        banners.DrawLevelText(framebuffer);
+        if (options.DrawHudMessage)
+            banners.DrawHudMessage(framebuffer);
 
         if (drawLiveOverlays)
         {
@@ -232,6 +248,14 @@ public class LevelClassicHudRenderer(
     /// <summary>Draws only the centered active rest-progress banner onto <paramref name="target"/>.</summary>
     public void DrawRestBanner(ClassicFramebuffer target, string bannerText) =>
         banners.DrawRestBanner(target, bannerText);
+
+    /// <summary>Draws only the top-banner HUD message onto <paramref name="target"/>.</summary>
+    public void DrawHudMessage(ClassicFramebuffer target) =>
+        banners.DrawHudMessage(target);
+
+    /// <summary>Draws only the gold floor-trigger level text onto <paramref name="target"/>.</summary>
+    public void DrawLevelText(ClassicFramebuffer target) =>
+        banners.DrawLevelText(target);
 
     /// <summary>Draws only the bottom-viewport status effect message onto <paramref name="target"/>.</summary>
     public void DrawEffectMessage(ClassicFramebuffer target, Vec2i? prePhysicsCameraTile) =>

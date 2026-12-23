@@ -13,7 +13,6 @@ public class LevelWallSpanRasterizer(LevelRasterState state, LevelWallColumnRast
         bool fullDaylight,
         byte fogFillColor)
     {
-        state.Spans.LastScalerStackPackedBpp = true;
         var minX = Math.Min(span.Screen.ScreenX0, span.Screen.ScreenX1);
         var maxX = Math.Max(span.Screen.ScreenX0, span.Screen.ScreenX1);
 

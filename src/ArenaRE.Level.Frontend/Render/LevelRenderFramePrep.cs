@@ -13,13 +13,16 @@ public class LevelRenderFramePrep(
     LevelRenderCellBucketer bucketer)
 {
     /// <summary>Captures the frame camera, refreshes lighting and projectile lights, resets buffers, and buckets Ents.</summary>
-    public void PrepareFrameState(ClassicFramebuffer framebuffer)
+    public void PrepareFrameState(ClassicFramebuffer framebuffer, bool deferOutdoorLight)
     {
         var heading = motor.Heading & 0x01FF;
         var (camX, camZ) = ComputeOffsetEyePosition(motor.Position.X, motor.Position.Y, heading);
         lightEngine.SetCameraLightPosition(camX, camZ);
         SyncProjectileDynamicLights();
-        lightEngine.UpdateFrame(framebuffer);
+
+        if (deferOutdoorLight)
+            lightEngine.UpdatePreRenderFrame(framebuffer);
+        else lightEngine.UpdateFrame(framebuffer);
 
         if (lightEngine.NeedsSkyObjectRebuild)
         {
@@ -41,11 +44,23 @@ public class LevelRenderFramePrep(
         var playerCol = camX >> 7;
         var playerRow = camZ >> 7;
         motor.Pose.RenderedPlayerTile = new(playerCol, playerRow);
-        StoreFrameContext(camX, camZ, eyeHeight, heading, playerCol, playerRow, horizonY, isOutdoor);
+        StoreFrameContext(
+            motor.Position.X,
+            motor.Position.Y,
+            camX,
+            camZ,
+            eyeHeight,
+            heading,
+            playerCol,
+            playerRow,
+            horizonY,
+            isOutdoor);
         bucketer.BucketCellEnts();
     }
 
     private void StoreFrameContext(
+        int playerX,
+        int playerZ,
         int camX,
         int camZ,
         int eyeHeight,
@@ -57,6 +72,7 @@ public class LevelRenderFramePrep(
     {
         state.Frame = new()
         {
+            PlayerWorldPos = new(playerX, playerZ),
             Pose = new()
             {
                 CamX = camX,

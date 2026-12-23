@@ -11,6 +11,8 @@ public class LevelOutdoorDayCycle(
     LevelLightSourcePool sources,
     LevelLightEvaluator evaluator)
 {
+    private const ushort MapFlagFullDaylight = 0b1000_0000_0000_0000;
+
     private bool IsOutdoor => grid.Meta.IsOutdoorSky || grid.Meta.AreaKind is ArenaAreaKind.City or ArenaAreaKind.Wilderness;
     private bool IsWilderness => grid.Meta.AreaKind == ArenaAreaKind.Wilderness;
 
@@ -19,7 +21,8 @@ public class LevelOutdoorDayCycle(
     {
         tables.EnsureTablesInitialized();
         sources.ClearDynamicLights();
-        evaluator.ResetLightRowLimits();
+        RestoreCarriedLightRowLimits();
+
         ref var day = ref state.DayCycle;
         day.IsDaySwitchActive = false;
         day.IsNightSwitchActive = false;
@@ -31,23 +34,35 @@ public class LevelOutdoorDayCycle(
         state.Range.NearLightCoarseKey = LevelLightState.InvalidKey;
         state.SkyAssets.SkyColorsLoaded = false;
         ref var fogFlags = ref state.FogFlags;
-        fogFlags.FogScrollX = 0;
-        fogFlags.FogScrollY = 0;
+        var renderCarry = session.State.Carryover.Render;
+        fogFlags.FogScrollX = renderCarry.FogScrollX;
+        fogFlags.FogScrollY = renderCarry.FogScrollY;
         fogFlags.SuppressSkyGradientForStaleFog = false;
-        fogFlags.LevelFogFlags = grid.Meta.HasFog ? (byte)0x01 : (byte)0x00;
+
+        if (grid.Meta.Inf is { Metadata.CeilingTextureId: >= 0 })
+            renderCarry.CarriedLevelFogFlags = grid.Meta.HasFog ? (byte)0x01 : (byte)0x00;
+
+        if (grid.Meta.IsLoadedFromSave)
+            renderCarry.CarriedLevelFogFlags = (byte)(renderCarry.CarriedLevelFogFlags & ~LevelLightState.FogBuiltBit);
+
+        fogFlags.LevelFogFlags = grid.Meta.HasFog ? (byte)0x01 : renderCarry.CarriedLevelFogFlags;
+        session.Clock.FixedSkyNoon = fogFlags.LevelFogFlags != 0;
         var hasOutdoorFog = IsOutdoor && session.Geography.Weather.IsOutdoorFog;
         var hasFogOverlay = hasOutdoorFog && (session.Clock.SkyDay & 0x08) != 0;
         fogFlags.OutdoorFogFlags = hasOutdoorFog
             ? (byte)(LevelLightState.OutdoorFogPresentBit | (hasFogOverlay ? LevelLightState.OutdoorFogActiveBit : 0))
             : (byte)0x00;
 
-        if (fogFlags.LevelFogFlags != 0 || fogFlags.OutdoorFogFlags != 0)
-            tables.SetupFogLightTable(fb, preserveZeroPrefix: grid.Meta.IsLoadedFromSave);
-        else tables.ResetLightTableClear(fb);
+        if (hasOutdoorFog)
+            tables.RestoreLightTable(LevelLightConstants.FogFillColorValue, true);
+        else tables.ResetLightTableClear(fb, true);
 
         sources.RebuildFlatLights(flatLightInfOverride);
+
+        if (IsOutdoor)
+            UpdateOutdoorLight(fb);
+
         sources.UpdatePlayerLightRadius();
-        UpdateOutdoorLight(fb);
 
         if (IsStartDungeonColdBoot())
             ApplyStartDungeonColdStartState();
@@ -56,7 +71,12 @@ public class LevelOutdoorDayCycle(
     }
 
     /// <summary>Advances per-frame player light radius, outdoor lighting, fog transitions, and light caches.</summary>
-    public void UpdateFrame(ClassicFramebuffer? fb)
+    public void UpdateFrame(ClassicFramebuffer? fb) => UpdateFrameCore(fb, updateOutdoorLight: true);
+
+    /// <summary>Advances pre-render fog transitions and light caches without stepping outdoor daylight/twilight.</summary>
+    public void UpdatePreRenderFrame(ClassicFramebuffer? fb) => UpdateFrameCore(fb, updateOutdoorLight: false);
+
+    private void UpdateFrameCore(ClassicFramebuffer? fb, bool updateOutdoorLight)
     {
         tables.EnsureTablesInitialized();
 
@@ -71,14 +91,71 @@ public class LevelOutdoorDayCycle(
         if (state.Camera.StartDungeonColdStartActive)
         {
             state.Camera.StartDungeonColdStartActive = false;
-            evaluator.ResetLightRowLimits();
+            ResetLightRowLimitsAndSync();
         }
 
-        sources.UpdatePlayerLightRadius();
-        UpdateOutdoorLight(fb);
-        StepOutdoorFog(fb, false, LevelRasterConstants.ViewportHeight / 2);
+        if (updateOutdoorLight)
+        {
+            UpdateOutdoorLight(fb);
+            sources.UpdatePlayerLightRadius();
+        }
+
+        var renderCarry = session.State.Carryover.Render;
+
+        if (renderCarry.CarriedFogLightRadius)
+        {
+            if (!motor.Physics.HasFlag(PlayerPhysicsFlags.HasSteppedPhysics))
+            {
+                state.Range.PlayerLightRadius = LevelLightConstants.FogPlayerLightRadius;
+                sources.SyncPlayerLightSlot();
+            }
+            else renderCarry.CarriedFogLightRadius = false;
+        }
+
         sources.PackMovingLights();
         sources.RebuildNearLights(false);
+
+        if (IsOutdoor)
+            StepOutdoorFog(fb, false, LevelRasterConstants.ViewportHeight / 2);
+    }
+
+    /// <summary>Captures fog, light-table, and daylight transition state before an initial world preview render.</summary>
+    public FogPreviewSnapshot CaptureFogPreviewState()
+    {
+        var renderCarry = session.State.Carryover.Render;
+        var packed = (uint)renderCarry.CarriedLevelFogFlags
+            | (renderCarry.StaleFogActiveFromPreviousArea ? 0x100u : 0u)
+            | (session.Geography.Weather.IsOutdoorFog ? 0x200u : 0u)
+            | (renderCarry.CarriedFogLightRadius ? 0x400u : 0u)
+            | ((uint)session.Geography.Weather.OutdoorFogWantedFlags << 12);
+        return new(
+            state.FogFlags,
+            state.Range,
+            state.DayCycle,
+            state.Tables.ActiveLightTable,
+            state.SkyAssets.ActiveLampColor,
+            state.Lists.NearLightCount,
+            session.State.Save.Meta.SavedMapFlags,
+            packed);
+    }
+
+    /// <summary>Restores fog, light-table, and daylight transition state captured before an initial world preview render.</summary>
+    public void RestoreFogPreviewState(in FogPreviewSnapshot snapshot)
+    {
+        state.FogFlags = snapshot.FogFlags;
+        state.Range = snapshot.Range;
+        state.DayCycle = snapshot.DayCycle;
+        state.Tables.ActiveLightTable = snapshot.ActiveLightTable;
+        state.SkyAssets.ActiveLampColor = snapshot.ActiveLampColor;
+        state.Lists.NearLightCount = snapshot.NearLightCount;
+        session.State.Save.Meta.SavedMapFlags = snapshot.SavedMapFlags;
+        var renderCarry = session.State.Carryover.Render;
+        renderCarry.CarriedLevelFogFlags = (byte)(snapshot.PackedCarryFlags & 0xFFu);
+        renderCarry.StaleFogActiveFromPreviousArea = (snapshot.PackedCarryFlags & 0x100u) != 0;
+        session.Geography.Weather.IsOutdoorFog = (snapshot.PackedCarryFlags & 0x200u) != 0;
+        renderCarry.CarriedFogLightRadius = (snapshot.PackedCarryFlags & 0x400u) != 0;
+        session.Geography.Weather.OutdoorFogWantedFlags = (byte)((snapshot.PackedCarryFlags >> 12) & 0xFFu);
+        sources.SyncPlayerLightSlot();
     }
 
     /// <summary>Updates the sliding 8-entry outdoor sky palette window and half-day sky dither pattern.</summary>
@@ -164,7 +241,7 @@ public class LevelOutdoorDayCycle(
         if (!IsOutdoor)
         {
             state.DayCycle.IsFullDaylight = false;
-            evaluator.ResetLightRowLimits();
+            ResetLightRowLimitsAndSync();
             return;
         }
 
@@ -194,22 +271,26 @@ public class LevelOutdoorDayCycle(
         var wantOverlay = wantOutdoorFog && (session.Clock.SkyDay & 0x08) != 0;
         ref var fogFlags = ref state.FogFlags;
 
-        if (wantOutdoorFog)
-            fogFlags.OutdoorFogFlags |= LevelLightState.OutdoorFogPresentBit;
-        else fogFlags.OutdoorFogFlags = (byte)(fogFlags.OutdoorFogFlags & ~LevelLightState.OutdoorFogPresentBit);
+        if (fogFlags.LevelFogFlags == 0)
+        {
+            if (wantOutdoorFog)
+                fogFlags.OutdoorFogFlags |= LevelLightState.OutdoorFogPresentBit;
+            else fogFlags.OutdoorFogFlags = (byte)(fogFlags.OutdoorFogFlags & ~LevelLightState.OutdoorFogPresentBit);
 
-        if (wantOverlay)
-            fogFlags.OutdoorFogFlags |= LevelLightState.OutdoorFogActiveBit;
-        else fogFlags.OutdoorFogFlags = (byte)(fogFlags.OutdoorFogFlags & ~LevelLightState.OutdoorFogActiveBit);
+            if (wantOverlay)
+                fogFlags.OutdoorFogFlags |= LevelLightState.OutdoorFogActiveBit;
+            else fogFlags.OutdoorFogFlags = (byte)(fogFlags.OutdoorFogFlags & ~LevelLightState.OutdoorFogActiveBit);
+        }
 
-        var activeFog = grid.Meta.HasFog || wantOutdoorFog;
+        var activeFog = fogFlags.LevelFogFlags != 0 || wantOutdoorFog;
         var renderCarry = session.State.Carryover.Render;
 
         if (activeFog)
         {
             fogFlags.SuppressSkyGradientForStaleFog = false;
             renderCarry.StaleFogActiveFromPreviousArea = true;
-            evaluator.ResetLightRowLimits();
+            renderCarry.CarriedFogLightRadius = true;
+            ResetLightRowLimitsAndSync();
             tables.SetupFogLightTable(fb);
 
             if (clearHorizonToFog && fb != null)
@@ -218,7 +299,7 @@ public class LevelOutdoorDayCycle(
             state.Range.PlayerLightRadius = LevelLightConstants.FogPlayerLightRadius;
             state.Lists.NearLightCount = 1;
             sources.SyncPlayerLightSlot();
-            state.DayCycle.IsFullDaylight = false;
+            SetFullDaylight(false);
             return true;
         }
 
@@ -226,8 +307,6 @@ public class LevelOutdoorDayCycle(
             && !motor.Physics.HasFlag(PlayerPhysicsFlags.HasSteppedPhysics))
         {
             fogFlags.SuppressSkyGradientForStaleFog = IsOutdoor;
-            state.Range.PlayerLightRadius = LevelLightConstants.FogPlayerLightRadius;
-            sources.SyncPlayerLightSlot();
             return false;
         }
 
@@ -263,8 +342,8 @@ public class LevelOutdoorDayCycle(
     private void ApplyNightLight(ClassicFramebuffer? fb)
     {
         ref var day = ref state.DayCycle;
-        day.IsFullDaylight = false;
-        evaluator.ResetLightRowLimits();
+        SetFullDaylight(false);
+        ResetLightRowLimitsAndSync();
         NightSwitch(fb);
 
         if (day.SkyLightLevel == LevelLightConstants.NightSkyLightLevel)
@@ -281,7 +360,7 @@ public class LevelOutdoorDayCycle(
     {
         ref var day = ref state.DayCycle;
         var isDusk = skyTime > LevelLightConstants.DayEndTime;
-        day.IsFullDaylight = false;
+        SetFullDaylight(false);
         NightSwitch(fb);
         var stepIndex = Math.Clamp(
             isDusk ? LevelLightConstants.SunsetEndTime - skyTime : skyTime - LevelLightConstants.SunriseStartTime,
@@ -303,6 +382,28 @@ public class LevelOutdoorDayCycle(
         range.LightRowLimit = halfMinusOne + row;
         range.LightRowDark = Math.Max(0, range.LightRowLimit - 1);
         range.LightRowFar = range.LightRowDark + 2;
+        SyncLightRowLimitsToCarryover();
+    }
+
+    private void ResetLightRowLimitsAndSync()
+    {
+        evaluator.ResetLightRowLimits();
+        SyncLightRowLimitsToCarryover();
+    }
+
+    private void RestoreCarriedLightRowLimits()
+    {
+        var (limit, dark, far) = session.State.Carryover.Render.CarriedLightRowLimits;
+        ref var range = ref state.Range;
+        range.LightRowLimit = limit;
+        range.LightRowDark = dark;
+        range.LightRowFar = far;
+    }
+
+    private void SyncLightRowLimitsToCarryover()
+    {
+        ref readonly var range = ref state.Range;
+        session.State.Carryover.Render.SetCarriedLightRowLimits(range.LightRowLimit, range.LightRowDark, range.LightRowFar);
     }
 
     private void ApplyFullDaylight(ClassicFramebuffer? fb)
@@ -325,8 +426,17 @@ public class LevelOutdoorDayCycle(
             return;
         }
 
-        day.IsFullDaylight = true;
+        SetFullDaylight(true);
         tables.ApplyLampColorToPalette(LevelLightConstants.DayLampColor, fb);
+    }
+
+    private void SetFullDaylight(bool enabled)
+    {
+        state.DayCycle.IsFullDaylight = enabled;
+        var flags = session.State.Save.Meta.SavedMapFlags;
+        session.State.Save.Meta.SavedMapFlags = enabled
+            ? (ushort)(flags | MapFlagFullDaylight)
+            : (ushort)(flags & ~MapFlagFullDaylight);
     }
 
     private void UpdateWaterRelightCarryover(int shadeRow)

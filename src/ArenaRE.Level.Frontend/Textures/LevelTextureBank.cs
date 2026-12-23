@@ -119,6 +119,9 @@ public class LevelTextureBank(
     /// <summary>Returns the 64x64 indexed pixel buffer for 1-based texture ID <paramref name="textureId"/>.</summary>
     public byte[]? GetTexture64(int textureId) => world.GetTexture64(textureId);
 
+    /// <summary>Reads one byte from the packed column-major layout of the first 15 64x64 world texture slots.</summary>
+    public byte ReadFirstBankTextureByte(int bankOffset) => world.ReadFirstBankTextureByte(bankOffset);
+
     /// <summary>Returns the 64x64 <c>*BOXCAP</c> cap texture for raised-block slot <paramref name="boxCapSlot"/>.</summary>
     public byte[]? GetBoxCapTexture64(int boxCapSlot) => world.GetBoxCapTexture64(boxCapSlot);
 
@@ -207,6 +210,10 @@ public class LevelTextureBank(
     public bool GetTownsfolkSprite(
         bool isFemale, int relativeOctant, int animFrame, out LevelSpriteFrame frame, out bool flipX) =>
         townsfolk.GetTownsfolkSprite(isFemale, relativeOctant, animFrame, null, null, out frame, out flipX);
+
+    /// <summary>Returns whether a loaded monster sprite overflowed into the stale townsfolk sprite slot for <paramref name="viewIdx"/>.</summary>
+    public bool IsStaleTownsfolkSlotClobberedByCreature(bool isFemale, int viewIdx) =>
+        creatures.IsStaleTownsfolkSlotClobberedByCreature(isFemale, viewIdx);
 
     /// <summary>Builds a 256-byte townsfolk clothing and province skin-tone palette remap LUT.</summary>
     public void BuildPersonPaletteRemap(

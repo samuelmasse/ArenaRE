@@ -20,10 +20,7 @@ public static class LevelWallFaceBuilder
         if (tempSlot >= 0)
         {
             var tw = tempWalls[tempSlot];
-            dissolveFrame = tw.IsCreateWall
-                ? Math.Clamp(LevelRasterConstants.DissolveFrameCount - tw.RemainingTicks, 0, LevelRasterConstants.DissolveFrameCount - 1)
-                : Math.Clamp(tw.RemainingTicks - 1, 0, LevelRasterConstants.DissolveFrameCount - 1);
-            tempShade = LevelDoorTextureBuilder.ComputeTempWallShadeRow(tw.RemainingTicks, tw.IsCreateWall);
+            tempShade = Math.Clamp(tw.ShadeStep, 0, LevelRenderConstants.TempWallMaxFadeStep);
         }
 
         return new(

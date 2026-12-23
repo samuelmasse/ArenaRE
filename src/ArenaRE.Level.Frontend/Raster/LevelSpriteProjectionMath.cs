@@ -11,6 +11,26 @@ public static class LevelSpriteProjectionMath
         bool isDoubleScale,
         int heightScale,
         bool isPackedDfa,
+        out ProjectedSpriteRect rect) =>
+        ComputeFlatProjection(
+            in input,
+            in camera,
+            isQuarterDepth,
+            isDoubleScale,
+            heightScale,
+            isPackedDfa,
+            LevelRasterConstants.ViewportHeight - 1,
+            out rect);
+
+    /// <summary>Computes screen-space position and scaled dimensions for a flat sprite with an explicit bottom clip row.</summary>
+    public static bool ComputeFlatProjection(
+        in SpriteProjectionInput input,
+        in CameraView3D camera,
+        bool isQuarterDepth,
+        bool isDoubleScale,
+        int heightScale,
+        bool isPackedDfa,
+        int clipBottom,
         out ProjectedSpriteRect rect)
     {
         rect = default;
@@ -21,7 +41,6 @@ public static class LevelSpriteProjectionMath
         var centerX = camera.ViewCenterX + ((input.CamX * camera.ProjScaleX) / input.CamZ);
         var baseY = camera.ViewCenterY + ((input.WorldBaseY * camera.ProjScaleY) / input.CamZ);
         const int clipRight = LevelRasterConstants.ViewportWidth - 1;
-        const int clipBottom = LevelRasterConstants.ViewportHeight - 1;
 
         if (isPackedDfa && centerX >= clipRight)
             return false;

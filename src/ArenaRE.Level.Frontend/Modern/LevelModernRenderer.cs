@@ -45,14 +45,36 @@ public unsafe class LevelModernRenderer(
         int detailRings,
         float interpAlpha)
     {
+        var isOpaqueFullScreen = overlayInput.PresentOpaqueFramebuffer
+            || (overlayInput.IsModalOpen && overlayInput.IsFullViewportModal && !overlayInput.IsDissolving);
+        var effectiveBlank = overlayInput.BlankViewport || isOpaqueFullScreen;
+
         if (!TryRenderScenePass(
-            paletteRgba8, detailRings, interpAlpha, overlayInput.BlankViewport, out var swapExtent, out var compassHeading))
+            paletteRgba8, detailRings, interpAlpha, effectiveBlank, out var swapExtent, out var compassHeading))
             return;
 
-        var wingTint = overlayBuilder.Build(
-            in overlayInput, modalSourcePixels, preModalWorldPixels, dissolveRevealMask, paletteRgba8, compassHeading);
         var isWidescreen = swapExtent.Width * 3u > swapExtent.Height * 4u + 4u;
-        overlayPresenter.CompositeOverlay(overlayBuilder.OverlayRgba, wingTint, isWidescreen);
+        var useFloatingCursor = isWidescreen && overlayInput.DrawCursor && !isOpaqueFullScreen;
+        var wingTint = overlayBuilder.Build(
+            in overlayInput, modalSourcePixels, preModalWorldPixels, dissolveRevealMask, paletteRgba8,
+            compassHeading, useFloatingCursor);
+        var flags = (isWidescreen && !isOpaqueFullScreen ? AppModernOverlayPresenter.FlagWidescreenWings : 0u)
+            | (isWidescreen && !effectiveBlank && overlayInput.ExtendBoatEdges && overlayInput.DrawWeapon && !overlayInput.IsModalOpen
+                ? AppModernOverlayPresenter.FlagExtendBoatEdges
+                : 0u);
+        var destRect = AppVulkanPresenter.ComputeClassicDestRect(swapExtent);
+        var hudTopFrac = LevelClassicHudRenderer.HudTopY / (float)ClassicFramebuffer.Height;
+        ReadOnlySpan<uint> cursorRgba = [];
+        var cursorDestRect = Vec4.Zero;
+
+        if (useFloatingCursor && overlayBuilder.BuildCursorOverlay(overlayInput.ViewportCursorPos.Y, overlayInput.CursorRegion))
+        {
+            cursorRgba = overlayBuilder.CursorRgba;
+            cursorDestRect = AppModernOverlayPresenter.ComputeCursorDestRect(swapExtent, overlayInput.ViewportCursorPos);
+        }
+
+        overlayPresenter.CompositeOverlay(
+            overlayBuilder.OverlayRgba, destRect, wingTint, flags, hudTopFrac, cursorRgba, cursorDestRect);
     }
 
     /// <summary>Renders the frozen Modern 3D scene and composites a level-scoped subscreen overlay (NPC talk or shop).</summary>
@@ -89,13 +111,29 @@ public unsafe class LevelModernRenderer(
         float interpAlpha,
         bool blankViewport,
         bool drawLiveOverlays,
-        bool drawWeapon)
+        bool drawWeapon) =>
+        RenderModernUiScene(paletteRgba8, detailRings, interpAlpha, blankViewport, drawLiveOverlays, drawWeapon, false);
+
+    /// <summary>Renders the full 100%-height widescreen 3D scene for Modern UI with bottom-anchored weapon or boat overlay.</summary>
+    public void RenderModernUiScene(
+        ReadOnlySpan<byte> paletteRgba8,
+        int detailRings,
+        float interpAlpha,
+        bool blankViewport,
+        bool drawLiveOverlays,
+        bool drawWeapon,
+        bool extendBoatEdges)
     {
-        if (!TryRenderScenePass(paletteRgba8, detailRings, interpAlpha, blankViewport, true, out _, out _))
+        if (!TryRenderScenePass(paletteRgba8, detailRings, interpAlpha, blankViewport, true, out var swapExtent, out _))
             return;
 
         if (!blankViewport && overlayBuilder.BuildWeaponOnly(paletteRgba8, drawLiveOverlays, drawWeapon))
-            overlayPresenter.CompositeOverlay(overlayBuilder.OverlayRgba, Vec4.Zero, false, 1f);
+        {
+            var isWidescreen = swapExtent.Width * 3u > swapExtent.Height * 4u + 4u;
+            var destRect = AppModernOverlayPresenter.ComputeBottomAnchoredDestRect(swapExtent);
+            var flags = isWidescreen && extendBoatEdges ? AppModernOverlayPresenter.FlagExtendBoatEdges : 0u;
+            overlayPresenter.CompositeOverlay(overlayBuilder.OverlayRgba, destRect, Vec4.Zero, flags, 1f, [], Vec4.Zero);
+        }
     }
 
     private bool TryRenderScenePass(
@@ -144,7 +182,8 @@ public unsafe class LevelModernRenderer(
         worldBuilder.Build(in camera, detailRings, interpAlpha, out var maxDrawDist);
         spriteBuilder.Build(in camera, maxDrawDist, interpAlpha);
         var skyPush = skyBuilder.Build(
-            in camera, focalX, focalY, hurtTint, worldBuilder.ActiveChasmTexId, worldBuilder.ActiveChasmShadeRow);
+            in camera, focalX, focalY, hurtTint,
+            worldBuilder.ActiveChasmTexId, worldBuilder.ActiveChasmShadeRow, worldBuilder.ActiveChasmSurfaceUp);
         var worldPush = LevelVulkanSceneMath.BuildWorldPushConstants(
             lightEngine, assets, in camera, viewProj, lightCount, maxDrawDist, hurtTint, interpAlpha);
 
@@ -175,7 +214,7 @@ public unsafe class LevelModernRenderer(
             SpriteOpaque = new(vk, 4096),
             SpriteTranslucent = new(vk, 1024),
             SkySprites = new(vk, 2048),
-            WeatherSprites = new(vk, 1024),
+            WeatherSprites = new(vk, 4096),
             Initialized = true,
         };
     }

@@ -6,6 +6,9 @@ public readonly record struct SpriteBuildContext(
     Vec2 CamRightXZ,
     Vec2 CamFwdXZ,
     Vec2i PlayerTile,
+    float EyeUp,
+    float SinPitch,
+    float CosPitch,
     int CeilH,
     int DrawRings,
     float InterpAlpha,
@@ -16,9 +19,20 @@ public readonly record struct SpriteBuildContext(
     {
         var dx = wx - CamXZ.X;
         var dz = wz - CamXZ.Y;
+        var horizDepth = dx * CamFwdXZ.X + dz * CamFwdXZ.Y;
 
-        if (dx * CamFwdXZ.X + dz * CamFwdXZ.Y <= LevelRasterConstants.SpriteMinDepth)
-            return false;
+        if (MathF.Abs(SinPitch) <= 0.0001f)
+        {
+            if (horizDepth <= LevelRasterConstants.SpriteMinDepth)
+                return false;
+        }
+        else
+        {
+            var vertSpan = SinPitch >= 0f ? MathF.Max(CeilH, EyeUp + 128f) - EyeUp : MathF.Min(-98f, EyeUp - 128f) - EyeUp;
+
+            if (horizDepth * CosPitch + vertSpan * SinPitch <= LevelRasterConstants.SpriteMinDepth * CosPitch)
+                return false;
+        }
 
         var col = (int)MathF.Floor(wx / LevelVoxelGrid.TileUnits);
         var row = (int)MathF.Floor(wz / LevelVoxelGrid.TileUnits);
@@ -279,7 +293,8 @@ public class LevelVulkanActorSpriteEmitter(
 
     private static int ResolveRelativeOctant(in SpriteBuildContext ctx, EntMutIdx ent, float wx, float wz)
     {
-        if (ent.Kind == LevelEntKind.Townsfolk && (ent.Flags & LevelEntFlags.Busy) != 0)
+        if ((ent.Flags & LevelEntFlags.Dead) != 0
+            || (ent.Kind == LevelEntKind.Townsfolk && (ent.Flags & LevelEntFlags.Busy) != 0))
             return LevelTextureBank.EncodeDosActorView(0, (ent.Flags & LevelEntFlags.Mirror) != 0);
 
         var headingToPlayer = LevelSkyMath.ComputeHeading((ushort)wx, (ushort)wz, (ushort)ctx.CamXZ.X, (ushort)ctx.CamXZ.Y);

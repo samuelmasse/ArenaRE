@@ -67,10 +67,20 @@ public class LevelSpriteLoader(AppArenaContent content)
             var cfa = CfaGraphic.Parse(raw);
             var posX = raw.Length >= 10 ? BinaryPrimitives.ReadInt16LittleEndian(raw.AsSpan(6, 2)) : 0;
             var posY = raw.Length >= 10 ? BinaryPrimitives.ReadInt16LittleEndian(raw.AsSpan(8, 2)) : 0;
+            CfaGraphic.TryExtractPackedFrameSlices(
+                raw,
+                WorldRenderCarryover.ScratchTierBaseOffset,
+                WorldRenderCarryover.ScratchTierWindowBytes,
+                out var packedSlices);
             var list = new List<LevelSpriteFrame>(cfa.Frames.Count);
 
+            var isPackedBpp = cfa.BitsPerPixel != 8;
+
             for (var f = 0; f < cfa.Frames.Count; f++)
-                list.Add(new(cfa.Size, cfa.Frames[f]));
+            {
+                var tierSlice = (uint)f < (uint)packedSlices.Length ? packedSlices[f] : null;
+                list.Add(new(cfa.Size, cfa.Frames[f], tierSlice, isPackedBpp));
+            }
 
             return list.Count > 0 ? new(list, new(posX, posY), cfa.BitsPerPixel) : null;
         }

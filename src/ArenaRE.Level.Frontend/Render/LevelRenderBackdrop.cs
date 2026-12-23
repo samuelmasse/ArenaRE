@@ -14,6 +14,14 @@ public class LevelRenderBackdrop(
     /// <summary>Draws the lower chasm or fog backdrop and the upper outdoor sky or submerged indoor fog fill.</summary>
     public void RenderUpperAndLowerBackdrop(ClassicFramebuffer framebuffer)
     {
+        if (!state.Frame.World.IsOutdoor && state.TexCache.FloorAnimState != 1)
+        {
+            var renderCarry = session.State.Carryover.Render;
+            renderCarry.CachedWaterShadeRow = 0;
+            renderCarry.WaterBackdropCached = false;
+            renderCarry.WaterFrame0OverflowOverlay = null;
+        }
+
         var horizonY = state.Frame.Pose.HorizonY;
         var lowerHeight = LevelRenderConstants.ViewportHeight - horizonY;
 
@@ -38,7 +46,11 @@ public class LevelRenderBackdrop(
             if (config.Options.DosFrameCounter >= 0)
                 skyRenderer.SetVolcanoFrameCounter((uint)config.Options.DosFrameCounter);
 
-            skyRenderer.RenderSkyAndHorizon(framebuffer, horizonY, lightEngine.SuppressSkyGradientForStaleFog);
+            skyRenderer.RenderSkyAndHorizon(
+                framebuffer,
+                horizonY,
+                lightEngine.SuppressSkyGradientForStaleFog,
+                config.DeferOutdoorLightToPostRender);
         }
         else if (state.Frame.Pose.EyeHeight < 0)
         {

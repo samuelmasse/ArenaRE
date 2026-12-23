@@ -20,9 +20,6 @@ public class LevelLightSourcePool(
             radius = Math.Max(radius, (strength << 8) + LevelLightConstants.SpellLightBaseRadius);
         }
 
-        if (state.IsFogActive)
-            radius = LevelLightConstants.FogPlayerLightRadius;
-
         range.PlayerLightRadius = Math.Clamp(radius, 0, ushort.MaxValue);
         SyncPlayerLightSlot();
         return range.PlayerLightRadius;
@@ -91,13 +88,6 @@ public class LevelLightSourcePool(
             return;
 
         ref var lists = ref state.Lists;
-
-        if (state.IsFogActive)
-        {
-            lists.NearLightCount = 1;
-            return;
-        }
-
         var px = state.Camera.HasCameraLightPosOverride ? state.Camera.CameraLightX : (ushort)motor.Position.X;
         var py = state.Camera.HasCameraLightPosOverride ? state.Camera.CameraLightY : (ushort)motor.Position.Y;
         var coarseKey = (ushort)((px >> 9) + (py >> 9));

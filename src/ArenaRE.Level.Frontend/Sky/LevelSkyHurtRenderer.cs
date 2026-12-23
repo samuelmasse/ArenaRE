@@ -4,6 +4,7 @@ namespace ArenaRE;
 [Level]
 public class LevelSkyHurtRenderer(
     AppArenaContent content,
+    WorldSession session,
     LevelPlayerMotor motor,
     LevelSkyState state,
     LevelSkyEffectState effects)
@@ -11,7 +12,8 @@ public class LevelSkyHurtRenderer(
     private readonly byte[] shakeScratch = new byte[ClassicFramebuffer.PixelCount];
 
     /// <summary>Gets whether a combat hurt-shake sequence is actively overriding view shake.</summary>
-    public bool IsHurtShakeActive => effects.Hurt.HurtTableKind != 0 && effects.Hurt.HurtFlashStep != 0;
+    public bool IsHurtShakeActive =>
+        session.State.Carryover.Render.HurtTableKind != 0 && session.State.Carryover.Render.HurtFlashStep != 0;
 
     /// <summary>Returns the catalog F3 hurt-display mode label for <paramref name="mode"/>.</summary>
     public string GetHurtDisplayModeName(int mode)
@@ -41,11 +43,13 @@ public class LevelSkyHurtRenderer(
     /// <summary>Arms the 16-step hurt roll shake or single-frame cross-hatch flash when no sequence is already active.</summary>
     public void TriggerHurtFlash(bool isHeavy)
     {
-        if (effects.Hurt.HurtTableKind != 0)
+        var renderCarry = session.State.Carryover.Render;
+
+        if (renderCarry.HurtTableKind != 0)
             return;
 
-        effects.Hurt.HurtTableKind = isHeavy ? (byte)2 : (byte)1;
-        effects.Hurt.HurtFlashStep = 0;
+        renderCarry.HurtTableKind = isHeavy ? (byte)2 : (byte)1;
+        renderCarry.HurtFlashStep = 0;
 
         if (effects.Hurt.HurtDisplayMode == LevelSkyConstants.HurtModeCrossHatch)
             effects.Hurt.PendingCrossHatch = true;
@@ -68,36 +72,41 @@ public class LevelSkyHurtRenderer(
     /// <summary>Advances the 16-step hurt shake or cross-hatch state by one PIT tick.</summary>
     public void StepHurtFlashTick()
     {
-        if (!motor.IsInWater)
-            effects.Hurt.ViewBobOffset = 0;
+        var renderCarry = session.State.Carryover.Render;
 
-        if (effects.Hurt.HurtTableKind == 0)
+        if (!motor.IsInWater)
+            renderCarry.HurtViewBobOffset = 0;
+
+        if (renderCarry.HurtTableKind == 0)
             return;
 
         if (effects.Hurt.HurtDisplayMode == LevelSkyConstants.HurtModeCrossHatch)
         {
-            effects.Hurt.HurtTableKind = 0;
-            effects.Hurt.HurtFlashStep = 0;
+            renderCarry.HurtTableKind = 0;
+            renderCarry.HurtFlashStep = 0;
             effects.Hurt.PendingCrossHatch = true;
-            effects.Hurt.ViewBobOffset = 0;
+            renderCarry.HurtViewBobOffset = 0;
             return;
         }
 
-        var nextStep = (effects.Hurt.HurtFlashStep + 1) & 0x0F;
-        effects.Hurt.HurtFlashStep = nextStep;
+        var nextStep = (renderCarry.HurtFlashStep + 1) & 0x0F;
+        renderCarry.HurtFlashStep = nextStep;
 
         if (nextStep == 0)
         {
-            effects.Hurt.HurtTableKind = 0;
+            renderCarry.HurtTableKind = 0;
             return;
         }
 
-        effects.Hurt.ViewBobOffset = ResolveShakeStepOffset(nextStep);
+        renderCarry.HurtViewBobOffset = ResolveShakeStepOffset(nextStep);
     }
 
     /// <summary>Applies pending cross-hatch hurt flash and optional in-place slanted viewport shake.</summary>
     public void ApplyHurtAndShake(ClassicFramebuffer fb, bool applyShake)
     {
+        if (effects.Lightning.SuppressDynamicStep)
+            return;
+
         SyncMotorHurtFlash();
 
         if (!effects.Hurt.HurtSteppedThisWeatherTick)
@@ -115,7 +124,7 @@ public class LevelSkyHurtRenderer(
             return;
 
         var shake = IsHurtShakeActive
-            ? effects.Hurt.ViewBobOffset
+            ? session.State.Carryover.Render.HurtViewBobOffset
             : (motor.IsInWater && !motor.IsLevitating ? (short)motor.Bob.WaterBobOffset : (short)0);
 
         if (shake != 0)
@@ -155,7 +164,7 @@ public class LevelSkyHurtRenderer(
             return 0;
 
         var motion = content.Catalog.Tables.Domains.Media.Renderer.SkyMotion;
-        var bob = effects.Hurt.HurtTableKind == 2 ? motion.HurtShakeHeavy[nextStep] : motion.HurtShakeLight[nextStep];
+        var bob = session.State.Carryover.Render.HurtTableKind == 2 ? motion.HurtShakeHeavy[nextStep] : motion.HurtShakeLight[nextStep];
 
         if (effects.Hurt.HurtDisplayMode == LevelSkyConstants.HurtModeSevereRoll)
         {

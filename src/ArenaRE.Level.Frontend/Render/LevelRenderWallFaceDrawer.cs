@@ -25,7 +25,7 @@ public class LevelRenderWallFaceDrawer(
         if (p.Placement.TextureId > 0)
             state.TexCache.LastMappedTexBank = (p.Placement.TextureId - 1) / LevelRenderConstants.TexturesPerEmsBank;
 
-        if (!TryComputeWallShadeRows(wx0, wz0, wx1, wz1, in p, out var startRow, out var endRow))
+        if (!TryComputeWallShadeRows(wx0, wz0, wx1, wz1, in p, out var startRow, out var endRow, out var usedTempShade))
             return;
 
         var minX = Math.Min(proj.Screen.ScreenX0, proj.Screen.ScreenX1);
@@ -38,7 +38,7 @@ public class LevelRenderWallFaceDrawer(
             return;
 
         var lighting = new WallSpanLighting(startRow << 8, endRow - startRow, p.Geometry.TransparentZero, p.Effects.DissolveFrame);
-        DispatchWallSpan(framebuffer, activeTex, in p, in proj, in lighting);
+        DispatchWallSpan(framebuffer, activeTex, in p, in proj, in lighting, usedTempShade);
         RecordDepthAndPick(in p, in proj);
     }
 
@@ -186,17 +186,26 @@ public class LevelRenderWallFaceDrawer(
         int wz1,
         in WallFaceDrawParams p,
         out int startRow,
-        out int endRow)
+        out int endRow,
+        out bool usedTempShade)
     {
         startRow = 0;
         endRow = 0;
+        int? effectiveTempShade = p.Effects.TempShadeOverride;
 
-        if (state.Frame.Light.IsFullDaylight && !p.Effects.TempShadeOverride.HasValue)
+        if (state.TempWalls.HasPendingTempWallShade)
+        {
+            effectiveTempShade ??= state.TempWalls.PendingTempWallShade;
+            state.TempWalls.HasPendingTempWallShade = false;
+        }
+
+        usedTempShade = effectiveTempShade.HasValue;
+
+        if (state.Frame.Light.IsFullDaylight && !usedTempShade)
             return true;
 
-        rasterizer.NotifyScalerStackClobbered();
         var faceLight = lightEngine.ComputeFaceLighting(
-            wx0, wz0, wx1, wz1, p.Placement.FaceSide, p.Geometry.IsDiagonal, p.Effects.TempShadeOverride);
+            wx0, wz0, wx1, wz1, p.Placement.FaceSide, p.Geometry.IsDiagonal, effectiveTempShade);
 
         if (faceLight.Aborted)
         {
@@ -246,12 +255,13 @@ public class LevelRenderWallFaceDrawer(
         ReadOnlySpan<byte> activeTex,
         in WallFaceDrawParams p,
         in ProjectedWallFace proj,
-        in WallSpanLighting lighting)
+        in WallSpanLighting lighting,
+        bool usedTempShade)
     {
         var cam = proj.Camera;
         var screen = proj.Screen;
         var nearStartZ = screen.ScreenX0 > screen.ScreenX1 ? cam.CamZ1 : cam.CamZ0;
-        var fullDay = state.Frame.Light.IsFullDaylight && !p.Effects.TempShadeOverride.HasValue;
+        var fullDay = state.Frame.Light.IsFullDaylight && !usedTempShade;
 
         if ((ushort)nearStartZ <= LevelRenderConstants.NearSpanDepthThreshold)
         {

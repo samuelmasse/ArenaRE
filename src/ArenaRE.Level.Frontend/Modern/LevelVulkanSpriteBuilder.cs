@@ -31,6 +31,8 @@ public class LevelVulkanSpriteBuilder(
 
         var s = MathF.Sin(camera.HeadingRad);
         var c = MathF.Cos(camera.HeadingRad);
+        var sp = MathF.Sin(camera.PitchRad);
+        var cp = MathF.Cos(camera.PitchRad);
         var drawRings = Math.Clamp(
             (int)MathF.Round(maxDrawDist / LevelVoxelGrid.TileUnits),
             LevelRenderConstants.MinDetailRings,
@@ -40,6 +42,9 @@ public class LevelVulkanSpriteBuilder(
             (c, -s),
             (s, c),
             ((int)MathF.Floor(camera.CamX / LevelVoxelGrid.TileUnits), (int)MathF.Floor(camera.CamZ / LevelVoxelGrid.TileUnits)),
+            camera.EyeUp,
+            sp,
+            cp,
             Math.Max(64, grid.Meta.CeilingHeight),
             drawRings,
             interpAlpha,

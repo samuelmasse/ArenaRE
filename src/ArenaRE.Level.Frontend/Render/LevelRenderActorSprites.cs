@@ -43,6 +43,11 @@ public class LevelRenderActorSprites(
             && shadeRow >= state.Frame.Light.LightRowLimit)
             return;
 
+        var staleViewIdx = LevelActorViewMath.ComputeActorViewOctant(stale.EncodedView, out _);
+
+        if (textures.IsStaleTownsfolkSlotClobberedByCreature(stale.CreatureTypeId == 101, staleViewIdx))
+            return;
+
         if (!textures.GetTownsfolkSprite(
                 stale.CreatureTypeId == 101, stale.EncodedView, stale.AnimFrame, out var rawFrame, out var flipX))
         {
@@ -74,12 +79,15 @@ public class LevelRenderActorSprites(
 
         var relativeOctant = ResolveRelativeOctant(ent, worldX, worldZ);
         var isDead = (ent.Flags & LevelEntFlags.Dead) != 0;
+        var isHumanoid = (ent.Flags & LevelEntFlags.Humanoid) != 0;
+        var isVisuallyDead = isDead && (!isHumanoid || ent.AnimFrame == 255);
 
-        if (config.SuppressLiveCreatures && !isDead && ent.Kind == LevelEntKind.Creature)
+        if (config.SuppressLiveCreatures && !isVisuallyDead && ent.Kind == LevelEntKind.Creature)
             return;
 
-        var isHumanoid = (ent.Flags & LevelEntFlags.Humanoid) != 0;
-        var isAttacking = isHumanoid ? ent.AnimFrame >= 6 && ent.AnimFrame != 255 : !isDead && ent.AnimFrame >= 8;
+        var isAttacking = isHumanoid
+            ? ent.AnimFrame >= 6 && ent.AnimFrame != 255
+            : !isDead && ent.AnimFrame >= 8 && ent.AnimFrame != 255;
         var creatureId = ent.CreatureTypeId;
         var shadeRow = state.Frame.Light.IsFullDaylight ? 0 : lightEngine.EvaluateLightAt(worldX, worldZ, -1, false);
 
@@ -87,7 +95,7 @@ public class LevelRenderActorSprites(
             && shadeRow >= state.Frame.Light.LightRowLimit)
             return;
 
-        var isTranslucent = creatureId is 12 or 15 || (!isDead && (ent.Flags & LevelEntFlags.Invisible) != 0);
+        var isTranslucent = creatureId is 12 or 15 || (!isVisuallyDead && (ent.Flags & LevelEntFlags.Invisible) != 0);
 
         if (!isDead && (ent.Kind == LevelEntKind.Townsfolk || creatureId is 100 or 101))
         {
@@ -122,7 +130,9 @@ public class LevelRenderActorSprites(
 
     private int ResolveRelativeOctant(EntMutIdx ent, int worldX, int worldZ)
     {
-        if (ent.Kind == LevelEntKind.Townsfolk && (ent.Flags & LevelEntFlags.Busy) != 0)
+        if (((ent.Flags & LevelEntFlags.Dead) != 0
+                && ((ent.Flags & LevelEntFlags.Humanoid) == 0 || ent.AnimFrame == 255))
+            || (ent.Kind == LevelEntKind.Townsfolk && (ent.Flags & LevelEntFlags.Busy) != 0))
             return LevelTextureBank.EncodeDosActorView(0, (ent.Flags & LevelEntFlags.Mirror) != 0);
 
         var headingToPlayer = LevelSkyMath.ComputeHeading(
@@ -176,12 +186,19 @@ public class LevelRenderActorSprites(
         }
 
         var renderCarry = session.State.Carryover.Render;
+
+        if (session.Geography.Location.AreaKind != ArenaAreaKind.City
+            && spriteFrame.PackedScratchTierSlice is { Length: > 0 } tierSlice)
+        {
+            renderCarry.CaptureScratchTierWindow(tierSlice, 0);
+        }
+
         var remapPrimary = isTranslucent ? renderCarry.ActiveLightTableRemapPrimary : (byte)0;
         var remapSecondary = isTranslucent ? renderCarry.ActiveLightTableRemapSecondary : (byte)0;
         var row15Odd = isTranslucent ? renderCarry.ActiveLightTableRow15OddByte : (byte)0;
         var blit = new SpriteBlitParams(
             new(projRect.ScreenX, projRect.ScreenY, projRect.DstWidth, projRect.DstHeight, spriteFrame.Size.X, spriteFrame.Size.Y),
-            new(flipX, state.Frame.Light.IsFullDaylight, isTranslucent, false, false),
+            new(flipX, state.Frame.Light.IsFullDaylight, isTranslucent, false, spriteFrame.IsPackedBpp),
             new(shadeRow, state.Frame.World.LightTable, remapPrimary, remapSecondary, row15Odd));
         rasterizer.DrawScaledSprite(framebuffer, spriteFrame.Pixels, in blit);
         picker.RecordSpritePickHit(
@@ -247,7 +264,7 @@ public class LevelRenderActorSprites(
 
         var blit = new SpriteBlitParams(
             new(projRect.ScreenX, projRect.ScreenY, projRect.DstWidth, projRect.DstHeight, rawFrame.Size.X, rawFrame.Size.Y),
-            new(flipX, true, isTranslucent, false, false),
+            new(flipX, true, isTranslucent, false, rawFrame.IsPackedBpp),
             new(0, state.Frame.World.LightTable, 0, 0, 0));
         rasterizer.DrawScaledSprite(framebuffer, dstScratch.AsSpan(0, pixelCount), in blit);
     }
@@ -283,9 +300,15 @@ public class LevelRenderActorSprites(
                     in projIn, in state.Frame.Pose.Camera, false, 0, true, config.Options.SpriteHeightScale, out var projRect))
                 continue;
 
+            if (session.Geography.Location.AreaKind != ArenaAreaKind.City
+                && layerFrame.PackedScratchTierSlice is { Length: > 0 } layerSlice)
+            {
+                session.State.Carryover.Render.CaptureScratchTierWindow(layerSlice, 0);
+            }
+
             var blit = new SpriteBlitParams(
                 new(projRect.ScreenX, projRect.ScreenY, projRect.DstWidth, projRect.DstHeight, layerFrame.Size.X, layerFrame.Size.Y),
-                new(layer.FlipX, state.Frame.Light.IsFullDaylight, isTranslucent, false, false),
+                new(layer.FlipX, state.Frame.Light.IsFullDaylight, isTranslucent, false, layerFrame.IsPackedBpp),
                 new(shadeRow, state.Frame.World.LightTable, 0, 0, 0));
             rasterizer.DrawScaledSprite(framebuffer, layerFrame.Pixels, in blit);
 

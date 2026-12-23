@@ -27,6 +27,8 @@ public class LevelRenderState
             FloorRowTable = new RowSpanEntry[LevelRenderConstants.ViewportHeight + 8],
             CeilRowTable = new RowSpanEntry[LevelRenderConstants.ViewportHeight + 8],
             RowLightsScratch = new int[9],
+            LastCeilingTopRowLights = new int[9],
+            LastFloorRowEndShade88 = -1,
         };
         Buckets = new()
         {

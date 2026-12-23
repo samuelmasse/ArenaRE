@@ -8,13 +8,17 @@ public class LevelSkyPaletteController(
     WorldSession session,
     LevelVoxelGrid grid,
     LevelSkyState state,
-    LevelSkyEffectState effects)
+    LevelSkyEffectState effects,
+    LevelLightState lightState)
 {
     /// <summary>Gets whether the active area is outdoors with sky rendering enabled.</summary>
     public bool IsOutdoorArea =>
         grid.Meta.IsOutdoorSky
         || !grid.Meta.HasCeiling
         || session.Geography.Location.AreaKind is ArenaAreaKind.City or ArenaAreaKind.Wilderness;
+
+    /// <summary>Gets the active dark or fog horizon fill palette index.</summary>
+    public byte FogFillColor => lightState.FogFlags.FogFillColor;
 
     /// <summary>Gets the active shading row for horizon mountains and clouds (-1 in full daylight, 0..10 otherwise).</summary>
     public int ActiveSkyShadeRow =>
@@ -47,7 +51,7 @@ public class LevelSkyPaletteController(
     /// <summary>Returns whether outdoor or level fog currently suppresses the sky gradient and horizon backdrops.</summary>
     public bool EvaluateFogActive()
     {
-        if (grid.Meta.HasFog)
+        if (grid.Meta.HasFog || session.State.Carryover.Render.CarriedLevelFogFlags != 0)
             return true;
 
         if (!IsOutdoorArea)
@@ -74,6 +78,15 @@ public class LevelSkyPaletteController(
 
         if (pal != null)
             fb.SetPalette(pal);
+
+        if (lightState.IsFogActive && lightState.FogFlags.FogFillColor == LevelLightConstants.FogFillColorValue)
+        {
+            fb.SetPaletteEntryRgb6(
+                LevelLightConstants.LampPaletteIndex,
+                LevelLightConstants.FogLampColor.R,
+                LevelLightConstants.FogLampColor.G,
+                LevelLightConstants.FogLampColor.B);
+        }
     }
 
     /// <summary>Invalidates sky palette, dither, and light caches and reloads the active sky color table.</summary>
@@ -84,6 +97,7 @@ public class LevelSkyPaletteController(
         state.Palette.SkyDitherLoadedMode = -1;
         state.Palette.SkyPaletteWindow = 0xFFFF;
         state.Palette.SkyLightLevel = LevelSkyConstants.FullDayLightLevel;
+        state.Palette.IsFullDaylight = false;
         UpdateSkyColors(fb);
     }
 
@@ -163,15 +177,16 @@ public class LevelSkyPaletteController(
 
         state.Palette.SkyLightLevel = LevelSkyConstants.FullDayLightLevel;
 
-        if (session.Geography.Weather.IsOutdoorFog || grid.Meta.HasFog)
+        if (!state.Palette.IsFullDaylight)
         {
-            state.Palette.IsFullDaylight = false;
-            fb?.SetPaletteEntryRgb6(LevelSkyConstants.StreetLampPaletteIndex, 0x22, 0x22, 0x25);
-            return;
+            state.Palette.IsFullDaylight = true;
+            var isFog = session.Geography.Weather.IsOutdoorFog;
+            fb?.SetPaletteEntryRgb6(
+                LevelSkyConstants.StreetLampPaletteIndex,
+                isFog ? (byte)0x22 : (byte)0x00,
+                isFog ? (byte)0x22 : (byte)0x00,
+                isFog ? (byte)0x25 : (byte)0x00);
         }
-
-        state.Palette.IsFullDaylight = true;
-        fb?.SetPaletteEntryRgb6(LevelSkyConstants.StreetLampPaletteIndex, 0x00, 0x00, 0x00);
     }
 
     /// <summary>Tiles the active 8x100 vertical band dither pattern across the sky region above <paramref name="horizonY"/>.</summary>
@@ -272,7 +287,12 @@ public class LevelSkyPaletteController(
             return;
 
         var lighting = content.Catalog.Tables.Domains.Media.Renderer.Lighting;
-        state.Palette.SkyLightLevel = lighting.TwilightLightLevels[stepIndex];
+        var level = lighting.TwilightLightLevels[stepIndex];
+
+        if (level == state.Palette.SkyLightLevel)
+            return;
+
+        state.Palette.SkyLightLevel = level;
         var rgbOff = stepIndex * 3;
         fb?.SetPaletteEntryRgb6(
             LevelSkyConstants.StreetLampPaletteIndex,

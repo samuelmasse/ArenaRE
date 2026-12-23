@@ -32,13 +32,14 @@ public class LevelRenderCellBucketer(
         BucketLootPiles();
     }
 
-    /// <summary>Buckets frame-0 stale outdoor actors whose slots are unoccupied into the spatial cell chains.</summary>
+    /// <summary>Buckets frame-0 carryover column-list entries into the spatial cell chains.</summary>
     public void BucketStaleCarryoverActors(IReadOnlyList<StaleColumnListActor> staleActors)
     {
         if (staleActors.Count == 0)
             return;
 
-        uint occupiedSlots = 0;
+        Span<int> slotToBag = stackalloc int[32];
+        slotToBag.Fill(-1);
         var actorList = actors.Ents;
 
         for (var i = 0; i < actorList.Length; i++)
@@ -46,21 +47,31 @@ public class LevelRenderCellBucketer(
             var cur = actorList[i];
 
             if (cur.IsAlive && cur.HasActorSlot && (uint)cur.ActorSlot < 32u)
-                occupiedSlots |= 1u << cur.ActorSlot;
+                slotToBag[cur.ActorSlot] = i;
         }
 
         for (var i = 0; i < staleActors.Count; i++)
         {
             var stale = staleActors[i];
-
-            if ((uint)stale.Slot < 32u && (occupiedSlots & (1u << stale.Slot)) != 0)
-                continue;
-
             var col = stale.Position.X >> 7;
             var row = stale.Position.Y >> 7;
 
-            if (grid.InBounds(col, row))
-                AddCellNode((row << 7) | col, CellEntKind.StaleCarryoverActor, i);
+            if (!grid.InBounds(col, row))
+                continue;
+
+            var liveBagIndex = (uint)stale.Slot < 32u ? slotToBag[stale.Slot] : -1;
+
+            if (liveBagIndex >= 0)
+            {
+                var livePos = actorList[liveBagIndex].Position;
+
+                if ((livePos.X >> 7) != col || (livePos.Y >> 7) != row)
+                    AddCellNode((row << 7) | col, CellEntKind.Actor, liveBagIndex);
+
+                continue;
+            }
+
+            AddCellNode((row << 7) | col, CellEntKind.StaleCarryoverActor, i);
         }
     }
 
@@ -235,6 +246,7 @@ public class LevelRenderCellBucketer(
     private int GetCellEntDrawOrder(in CellEntNode node) => node.Kind switch
     {
         CellEntKind.StaticFlat => (flats.Ents[node.BagIndex].Flags & LevelEntFlags.EffectFlat) != 0 ? 200 : 0,
+        CellEntKind.LootPile => 50,
         CellEntKind.ProjectilePreLaunch => 100 + GetLaunchCasterSlotOrder(projectiles.Ents[node.BagIndex]) * 2 - 1,
         CellEntKind.Actor => GetActorCellDrawOrder(actors.Ents[node.BagIndex]),
         CellEntKind.StaleCarryoverActor => 100 + (node.BagIndex + 1) * 2,

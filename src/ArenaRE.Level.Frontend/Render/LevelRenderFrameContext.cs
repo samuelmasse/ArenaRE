@@ -9,4 +9,6 @@ public struct LevelRenderFrameContext
     public FrameWorldContext World;
     /// <summary>Daylight flag, shade row bounds, and sky light level.</summary>
     public FrameLightContext Light;
+    /// <summary>Un-offset player world XZ position prior to eye-behind camera offset.</summary>
+    public Vec2i PlayerWorldPos;
 }

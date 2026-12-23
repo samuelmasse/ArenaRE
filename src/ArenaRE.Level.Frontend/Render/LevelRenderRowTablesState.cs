@@ -13,4 +13,8 @@ public struct LevelRenderRowTablesState
     public int ActiveCeilRowCount;
     /// <summary>Reusable 9-point horizontal scanline shade-row scratch array.</summary>
     public int[] RowLightsScratch;
+    /// <summary>Cached 9-point shade rows from the most recent top ceiling scanline pass.</summary>
+    public int[] LastCeilingTopRowLights;
+    /// <summary>Rightmost 8.8 shade sample from the final shaded floor row, or -1 if unpopulated.</summary>
+    public int LastFloorRowEndShade88;
 }

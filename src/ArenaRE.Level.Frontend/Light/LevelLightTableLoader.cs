@@ -13,6 +13,9 @@ public class LevelLightTableLoader(
 
     private bool IsOutdoor => grid.Meta.IsOutdoorSky || grid.Meta.AreaKind is ArenaAreaKind.City or ArenaAreaKind.Wilderness;
 
+    /// <summary>Gets the world-scoped persistent renderer carryover state.</summary>
+    internal WorldRenderCarryover RenderCarryover => session.State.Carryover.Render;
+
     /// <summary>Gets the active expanded 15-row light table, initializing tables on first access.</summary>
     public LightTable ActiveLightTable
     {
@@ -68,6 +71,19 @@ public class LevelLightTableLoader(
             return false;
 
         flagSlot |= LevelLightState.FogBuiltBit;
+
+        if (fogFlags.LevelFogFlags != 0)
+        {
+            session.State.Carryover.Render.CarriedLevelFogFlags = fogFlags.LevelFogFlags;
+            var weather = session.Geography.Weather;
+            fogFlags.OutdoorFogFlags = weather.OutdoorFogWantedFlags != 0
+                ? weather.OutdoorFogWantedFlags
+                : (weather.IsOutdoorFog
+                    ? (byte)(LevelLightState.OutdoorFogPresentBit
+                        | ((session.Clock.SkyDay & 0x08) != 0 ? LevelLightState.OutdoorFogActiveBit : 0))
+                    : (byte)0);
+        }
+
         fogFlags.FogFillColor = LevelLightConstants.FogFillColorValue;
         state.Tables.ActiveLightTable = preserveZeroPrefix
             ? state.Tables.FogLightTable!
@@ -77,14 +93,27 @@ public class LevelLightTableLoader(
     }
 
     /// <summary>Restores the clear-weather shading table and clears fog-built state flags.</summary>
-    public void ResetLightTableClear(ClassicFramebuffer? fb)
+    public void ResetLightTableClear(ClassicFramebuffer? fb) => ResetLightTableClear(fb, false);
+
+    /// <summary>Restores the clear-weather shading table, optionally preserving zeroed dark-row low indices.</summary>
+    public void ResetLightTableClear(ClassicFramebuffer? fb, bool preserveZeroPrefix)
     {
         EnsureTablesInitialized();
         ref var fogFlags = ref state.FogFlags;
-        fogFlags.OutdoorFogFlags = (byte)(fogFlags.OutdoorFogFlags & ~LevelLightState.FogBuiltBit);
-        fogFlags.LevelFogFlags = (byte)(fogFlags.LevelFogFlags & ~LevelLightState.FogBuiltBit);
+
+        if (!preserveZeroPrefix)
+        {
+            fogFlags.OutdoorFogFlags = 0;
+            session.Geography.Weather.IsOutdoorFog = false;
+            session.Geography.Weather.OutdoorFogWantedFlags = 0;
+            state.DayCycle.SkyPaletteWindow = LevelLightState.InvalidKey;
+        }
+        else fogFlags.OutdoorFogFlags = (byte)(fogFlags.OutdoorFogFlags & ~LevelLightState.FogBuiltBit);
+
         fogFlags.FogFillColor = LevelLightConstants.ClearFillColor;
-        state.Tables.ActiveLightTable = state.Tables.NormalLightTable!.WithFullDarkRows(LevelLightConstants.ClearFillColor);
+        state.Tables.ActiveLightTable = preserveZeroPrefix
+            ? state.Tables.NormalLightTable!
+            : state.Tables.NormalLightTable!.WithFullDarkRows(LevelLightConstants.ClearFillColor);
         var renderCarry = session.State.Carryover.Render;
         renderCarry.ActiveLightTableRemapPrimary = 0;
         renderCarry.ActiveLightTableRemapSecondary = 0;
@@ -94,18 +123,39 @@ public class LevelLightTableLoader(
             ApplyLampColorToPalette(LevelLightConstants.DayLampColor, fb);
     }
 
+    /// <summary>Restores the active shading table and dark/fog fill color without modifying fog state flags.</summary>
+    public void RestoreLightTable(byte fillColor, bool preserveZeroPrefix)
+    {
+        EnsureTablesInitialized();
+        ref var fogFlags = ref state.FogFlags;
+        fogFlags.FogFillColor = fillColor;
+        var baseTable = fillColor == LevelLightConstants.FogFillColorValue
+            ? state.Tables.FogLightTable!
+            : state.Tables.NormalLightTable!;
+        state.Tables.ActiveLightTable = preserveZeroPrefix ? baseTable : baseTable.WithFullDarkRows(fillColor);
+    }
+
     /// <summary>Restores clear light-table dark rows and invalidates water caches when returning from a subscreen.</summary>
-    public void RebuildLightTableAfterSubscreen()
+    public void RebuildLightTableAfterSubscreen() => RebuildLightTableAfterSubscreen(true);
+
+    /// <summary>Restores clear light-table dark rows and optionally invalidates water caches when returning from a subscreen.</summary>
+    public void RebuildLightTableAfterSubscreen(bool invalidateWaterCache)
     {
         EnsureTablesInitialized();
 
         if (!state.IsFogActive && state.Tables.NormalLightTable != null)
             state.Tables.ActiveLightTable = state.Tables.NormalLightTable;
+        else if (state.IsFogActive && state.Tables.FogLightTable != null)
+            state.Tables.ActiveLightTable = state.Tables.FogLightTable;
 
         var renderCarry = session.State.Carryover.Render;
         renderCarry.ActiveLightTableRemapPrimary = 0;
         renderCarry.ActiveLightTableRemapSecondary = 0;
         renderCarry.ActiveLightTableRow15OddByte = !IsOutdoor ? (byte)0xE0 : (byte)0;
+
+        if (!invalidateWaterCache)
+            return;
+
         renderCarry.WaterBackdropCached = false;
         renderCarry.WaterFrame0OverflowOverlay = null;
         renderCarry.CachedWaterShadeRow = 0;

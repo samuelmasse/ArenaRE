@@ -43,6 +43,24 @@ public class LevelWorldTextureBank(
     public byte[]? GetTexture64(int textureId) =>
         (uint)textureId < MaxTextureSlots ? textures64[textureId] : null;
 
+    /// <summary>Reads one byte from the packed column-major layout of the first 15 64x64 world texture slots.</summary>
+    public byte ReadFirstBankTextureByte(int bankOffset)
+    {
+        var texId = (bankOffset >> 12) + 1;
+
+        if ((uint)texId >= MaxTextureSlots)
+            return 0;
+
+        var tex = textures64[texId];
+
+        if (tex == null || tex.Length < TextureSet.TileBytes)
+            return 0;
+
+        var tileOff = bankOffset & 0x0FFF;
+        var transposedIdx = ((tileOff & 63) << 6) | (tileOff >> 6);
+        return tex[transposedIdx];
+    }
+
     /// <summary>Returns the 64x64 <c>*BOXCAP</c> cap texture for raised-block slot <paramref name="boxCapSlot"/>.</summary>
     public byte[]? GetBoxCapTexture64(int boxCapSlot)
     {

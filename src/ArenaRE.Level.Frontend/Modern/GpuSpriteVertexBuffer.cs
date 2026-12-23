@@ -99,6 +99,38 @@ public class GpuSpriteVertexBuffer
         WriteQuad(in tl, in tr, in br, in bl);
     }
 
+    /// <summary>Emits a camera-plane quad centered at <paramref name="center"/> using camera right and up half-extents.</summary>
+    public void AddCameraQuad(
+        Vec3 center,
+        Vec3 rightHalf,
+        Vec3 upHalf,
+        float texW,
+        float vTop,
+        float vBot,
+        uint texId,
+        uint flags)
+    {
+        EnsureCapacity(6);
+        var centerXZ = new Vec2(center.X, center.Z);
+        var tl = new GpuSpriteVertex
+        {
+            WorldPos = center - rightHalf + upHalf, TexCoord = (0f, vTop), WorldCenterXZ = centerXZ, TexId = texId, Flags = flags,
+        };
+        var tr = new GpuSpriteVertex
+        {
+            WorldPos = center + rightHalf + upHalf, TexCoord = (texW, vTop), WorldCenterXZ = centerXZ, TexId = texId, Flags = flags,
+        };
+        var br = new GpuSpriteVertex
+        {
+            WorldPos = center + rightHalf - upHalf, TexCoord = (texW, vBot), WorldCenterXZ = centerXZ, TexId = texId, Flags = flags,
+        };
+        var bl = new GpuSpriteVertex
+        {
+            WorldPos = center - rightHalf - upHalf, TexCoord = (0f, vBot), WorldCenterXZ = centerXZ, TexId = texId, Flags = flags,
+        };
+        WriteQuad(in tl, in tr, in br, in bl);
+    }
+
     private void WriteQuad(in GpuSpriteVertex v0, in GpuSpriteVertex v1, in GpuSpriteVertex v2, in GpuSpriteVertex v3)
     {
         var i = count;

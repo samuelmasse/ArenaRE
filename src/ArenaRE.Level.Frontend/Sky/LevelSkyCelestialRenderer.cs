@@ -55,7 +55,12 @@ public class LevelSkyCelestialRenderer(
         var normalLgt = renderer.Lighting.NormalLightTableName;
 
         if (!string.IsNullOrEmpty(celestials.Sun))
+        {
             state.Celestials.SunImage = assets.TryGetImage(celestials.Sun);
+
+            if (content.Archive.TryReadAllBytes(celestials.Sun, out var sunRaw))
+                session.State.Carryover.Render.CaptureSkyPageCelestialBytes(0, sunRaw);
+        }
 
         if (!string.IsNullOrEmpty(normalLgt))
             state.Palette.NormalLightTable = assets.TryGetLightTable(normalLgt);
@@ -207,14 +212,45 @@ public class LevelSkyCelestialRenderer(
             var celestials = content.Catalog.Tables.Domains.Media.Renderer.SkyAssets.Celestials;
 
             if (!string.IsNullOrEmpty(celestials.Moon1))
+            {
                 LoadAndUnpackMoonPhase(celestials.Moon1, state.Celestials.Moon1Dfa, moon1Frame, ref state.Moons.Moon1);
+
+                if (state.Moons.Moon1.FramePixels.Length > 0)
+                {
+                    session.State.Carryover.Render.CaptureSkyPageCelestialBytes(
+                        WorldRenderCarryover.Moon1SkyPageOffset, state.Moons.Moon1.FramePixels);
+                }
+            }
 
             if (!state.Celestials.SimulateDosMoon2PhaseBug && !string.IsNullOrEmpty(celestials.Moon2))
                 LoadAndUnpackMoonPhase(celestials.Moon2, state.Celestials.Moon2Dfa, moon2Frame, ref state.Moons.Moon2);
+
+            if (session.Geography.Location.AreaKind != ArenaAreaKind.City
+                && !string.IsNullOrEmpty(celestials.Moon2)
+                && content.Archive.TryReadAllBytes(celestials.Moon2, out var moon2Raw))
+            {
+                session.State.Carryover.Render.CaptureScratchTierWindow(
+                    moon2Raw, WorldRenderCarryover.ScratchTierBaseOffset);
+            }
         }
 
         if (state.Celestials.SimulateDosMoon2PhaseBug)
-            state.Moons.Moon2.FramePixels.AsSpan().Clear();
+        {
+            var residue = session.State.Carryover.Render.Moon2SkyResidue;
+
+            if (residue.Length > 0)
+            {
+                var area = Math.Max(state.Moons.Moon2.Width * state.Moons.Moon2.Height, WorldRenderCarryover.Moon2SkyResidueBytes);
+
+                if (state.Moons.Moon2.FramePixels.Length < area)
+                    state.Moons.Moon2.FramePixels = new byte[area];
+
+                state.Moons.Moon2.FramePixels.AsSpan().Clear();
+                var copyLen = Math.Min(residue.Length, state.Moons.Moon2.FramePixels.Length);
+                residue[..copyLen].CopyTo(state.Moons.Moon2.FramePixels);
+            }
+            else state.Moons.Moon2.FramePixels.AsSpan().Clear();
+        }
     }
 
     private void LoadAndUnpackMoonPhase(string assetName, DfaGraphic? cached, ushort frameIndex, ref LevelSkyMoonBody body)

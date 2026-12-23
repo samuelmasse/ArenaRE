@@ -12,12 +12,16 @@ public class LevelRenderPipeline(
     LevelRenderRingWalker ringWalker)
 {
     /// <summary>Renders the full 320x147 3D world view into <paramref name="framebuffer"/> with zero per-frame allocations.</summary>
-    public void RenderWorld(ClassicFramebuffer framebuffer)
+    public void RenderWorld(ClassicFramebuffer framebuffer) => RenderWorld(framebuffer, false);
+
+    /// <summary>Renders the 320x147 3D world view, optionally deferring outdoor daylight updates until post-render.</summary>
+    public void RenderWorld(ClassicFramebuffer framebuffer, bool deferOutdoorLight)
     {
         sync.EnsureTablesLoaded();
         sync.SyncLevelChangeState();
         sync.SyncImplicitPitTicks();
-        prep.PrepareFrameState(framebuffer);
+        state.TempWalls.SteppedThisFrame = false;
+        prep.PrepareFrameState(framebuffer, deferOutdoorLight);
         planes.BuildRowTables();
         state.TempWalls.PendingEffectRemovalCount = 0;
         state.TexCache.LastMappedTexBank = 0;

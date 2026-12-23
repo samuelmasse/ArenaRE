@@ -3,10 +3,12 @@ namespace ArenaRE;
 /// <summary>Camera projection, viewport sizing, and world push-constant packing for the Modern Vulkan 3D renderer.</summary>
 public static class LevelVulkanSceneMath
 {
+    /// <summary>Classic 320x147 vertical perspective focal length corresponding to <c>ProjScaleY = 160</c>.</summary>
+    public const float BaseFocalY = LevelRenderConstants.ProjScaleY / (LevelClassicHudRenderer.HudTopY * 0.5f);
+
     private const float NearPlane = 2f;
     private const float FarPlane = 131072f;
     private const float HudHeightFraction = LevelClassicHudRenderer.HudTopY / (float)ClassicFramebuffer.Height;
-    private const float BaseFocalY = LevelRenderConstants.ProjScaleY / (LevelClassicHudRenderer.HudTopY * 0.5f);
 
     /// <summary>Computes the active viewport rectangle and focal lengths for classic-HUD or full-height views.</summary>
     public static (Box2 VpRect, float FocalX, float FocalY) ComputeViewport(VkExtent2D extent, bool fullHeight)
@@ -18,8 +20,11 @@ public static class LevelVulkanSceneMath
 
         if (fullHeight)
         {
-            var focalX = aspect >= targetAspect ? targetAspect / aspect : 1f;
-            return (new(Vec2.Zero, (w, h)), focalX, BaseFocalY * HudHeightFraction);
+            if (aspect >= targetAspect)
+                return (new(Vec2.Zero, (w, h)), targetAspect / aspect, BaseFocalY * HudHeightFraction);
+
+            var vertFocalY = BaseFocalY * HudHeightFraction * (aspect / targetAspect);
+            return (new(Vec2.Zero, (w, h)), 1f, vertFocalY);
         }
 
         if (aspect >= targetAspect)

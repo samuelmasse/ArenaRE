@@ -14,18 +14,17 @@ public class LevelRenderPicker(LevelVoxelGrid grid, LevelRenderState state)
             return false;
 
         var hits = state.Picks.SpritePickHits;
-        var zBuffer = state.Picks.ZBuffer;
 
         for (var i = state.Picks.SpritePickCount - 1; i >= 0; i--)
         {
             var candidate = hits[i];
             var rect = candidate.ScreenRect;
+            var minX = expandPx == 0 ? rect.Min.X + 1 : rect.Min.X - expandPx;
+            var maxX = rect.Max.X + expandPx;
+            var minY = expandPx == 0 ? rect.Min.Y + 1 : rect.Min.Y - expandPx;
+            var maxY = rect.Max.Y + expandPx;
 
-            if (cursorPos.X < rect.Min.X - expandPx || cursorPos.X > rect.Max.X + expandPx
-                || cursorPos.Y < rect.Min.Y - expandPx || cursorPos.Y > rect.Max.Y + expandPx)
-                continue;
-
-            if (zBuffer[cursorPos.X] < int.MaxValue - 16 && candidate.Depth > zBuffer[cursorPos.X] + 16)
+            if (cursorPos.X < minX || cursorPos.X > maxX || cursorPos.Y < minY || cursorPos.Y > maxY)
                 continue;
 
             hit = candidate;
@@ -72,7 +71,12 @@ public class LevelRenderPicker(LevelVoxelGrid grid, LevelRenderState state)
 
             if (candidate.Kind == Classic3DPickKind.LootPile && candidate.Tile == tile)
             {
-                screenRect = candidate.ScreenRect;
+                var rect = candidate.ScreenRect;
+                var minX = Math.Clamp(rect.Min.X, 0, LevelRenderConstants.ViewportWidth - 1);
+                var minY = Math.Clamp(rect.Min.Y, 0, LevelRenderConstants.ViewportHeight - 1);
+                var maxX = Math.Clamp(rect.Max.X, 0, LevelRenderConstants.ViewportWidth - 1);
+                var maxY = Math.Clamp(rect.Max.Y, 0, LevelRenderConstants.ViewportHeight - 1);
+                screenRect = new(new(minX, minY), new(maxX, maxY));
                 return true;
             }
         }
@@ -170,12 +174,18 @@ public class LevelRenderPicker(LevelVoxelGrid grid, LevelRenderState state)
         if (state.Picks.SpritePickCount >= LevelRenderConstants.MaxSpritePickHits)
             return;
 
-        var minX = Math.Clamp(rect.ScreenX, 0, LevelRenderConstants.ViewportWidth - 1);
-        var minY = Math.Clamp(rect.ScreenY, 0, LevelRenderConstants.ViewportHeight - 1);
-        var maxX = Math.Clamp(rect.ScreenX + rect.DstWidth - 1, 0, LevelRenderConstants.ViewportWidth - 1);
-        var maxY = Math.Clamp(rect.ScreenY + rect.DstHeight - 1, 0, LevelRenderConstants.ViewportHeight - 1);
+        if (rect.DstWidth <= 0 || rect.DstHeight <= 0)
+            return;
 
-        if (minX > maxX || minY > maxY)
+        var rawMinX = rect.ScreenX;
+        var rawMinY = rect.ScreenY;
+        var rawMaxX = rect.ScreenX + rect.DstWidth - 1;
+        var rawMaxY = rect.ScreenY + rect.DstHeight - 1;
+
+        if (rawMaxX < 0 || rawMinX >= LevelRenderConstants.ViewportWidth)
+            return;
+
+        if (rawMaxY < 0 || rawMinY >= LevelRenderConstants.ViewportHeight)
             return;
 
         state.Picks.SpritePickHits[state.Picks.SpritePickCount++] = new(
@@ -185,7 +195,7 @@ public class LevelRenderPicker(LevelVoxelGrid grid, LevelRenderState state)
             flatIndex,
             worldPos,
             depth,
-            new(new(minX, minY), new(maxX, maxY)),
+            new(new(rawMinX, rawMinY), new(rawMaxX, rawMaxY)),
             false);
     }
 
@@ -259,8 +269,42 @@ public class LevelRenderPicker(LevelVoxelGrid grid, LevelRenderState state)
         return -1;
     }
 
-    /// <summary>Advances all active temporary wall dissolve timers by one PIT tick.</summary>
-    public void AdvanceOneEffectTick()
+    /// <summary>Resets the per-frame temporary wall step guard before rendering a new 3D frame.</summary>
+    public void BeginTempWallFrame()
+    {
+        state.TempWalls.SteppedThisFrame = false;
+        state.TempWalls.HasPendingTempWallShade = false;
+    }
+
+    /// <summary>Advances a drawn temporary wall's fade step at most once per rendered 3D frame.</summary>
+    public void StepTempWallDrawn(int slotIndex)
+    {
+        if ((uint)slotIndex >= 16u)
+            return;
+
+        ref var entry = ref state.TempWalls.TempWalls[slotIndex];
+
+        if (!entry.Active)
+            return;
+
+        if (!state.TempWalls.SteppedThisFrame)
+        {
+            if (entry.IsCreateWall)
+                entry.ShadeStep = Math.Max(0, entry.ShadeStep - 1);
+            else entry.ShadeStep = Math.Min(LevelRenderConstants.TempWallMaxFadeStep, entry.ShadeStep + 1);
+
+            entry.RemainingTicks = entry.IsCreateWall
+                ? entry.ShadeStep
+                : Math.Max(0, LevelRenderConstants.TempWallMaxFadeStep - entry.ShadeStep);
+            state.TempWalls.SteppedThisFrame = true;
+        }
+
+        state.TempWalls.HasPendingTempWallShade = true;
+        state.TempWalls.PendingTempWallShade = entry.ShadeStep;
+    }
+
+    /// <summary>Finalizes completed Passwall and Create Wall transitions at frame end.</summary>
+    public void UpdateTempWallsFrame()
     {
         if (state.TempWalls.ActiveTempWallCount <= 0)
             return;
@@ -274,17 +318,22 @@ public class LevelRenderPicker(LevelVoxelGrid grid, LevelRenderState state)
             if (!entry.Active)
                 continue;
 
-            entry.RemainingTicks--;
-
-            if (entry.IsCreateWall)
-                entry.ShadeStep = Math.Max(0, entry.ShadeStep - 1);
-            else entry.ShadeStep = Math.Min(LevelRenderConstants.TempWallMaxFadeStep, entry.ShadeStep + 1);
-
-            if (entry.RemainingTicks <= 0)
+            if (!entry.IsCreateWall && entry.ShadeStep >= LevelRenderConstants.TempWallMaxFadeStep)
+            {
+                grid.SetWall(entry.CellIndex & 0x7F, entry.CellIndex >> 7, 0);
+                entry.Active = false;
+                state.TempWalls.ActiveTempWallCount--;
+            }
+            else if (entry.IsCreateWall && entry.ShadeStep <= 0)
             {
                 entry.Active = false;
                 state.TempWalls.ActiveTempWallCount--;
             }
         }
+    }
+
+    /// <summary>Retained for compatibility; temporary walls now step once per rendered frame when drawn.</summary>
+    public void AdvanceOneEffectTick()
+    {
     }
 }

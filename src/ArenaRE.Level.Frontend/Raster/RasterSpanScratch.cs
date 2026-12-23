@@ -9,4 +9,10 @@ public struct RasterSpanScratch
     public short NearFirstDepth;
     /// <summary>Tracks whether the previous scaler call used packed sprite layout or was clobbered by deeper draws.</summary>
     public bool LastScalerStackPackedBpp;
+    /// <summary>Tracks whether the previous map-flat scaler call used packed sprite layout or was clobbered.</summary>
+    public bool LastMapFlatScalerStackPackedBpp;
+    /// <summary>Tracks whether an active full-screen subscreen relocated the indoor map plane blocks.</summary>
+    public bool SubscreenRelocatedPlanes;
+    /// <summary>Projected destination height of the most recently drawn billboard sprite surviving viewport culling.</summary>
+    public ushort LastSpriteDstHeight;
 }

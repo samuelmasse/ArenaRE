@@ -20,6 +20,9 @@ public class LevelFogOverlayRenderer(
         ref var fogFlags = ref state.FogFlags;
         fogFlags.FogScrollX = (ushort)(fogFlags.FogScrollX + 4);
         fogFlags.FogScrollY = (ushort)(fogFlags.FogScrollY + 4);
+        var renderCarry = tables.RenderCarryover;
+        renderCarry.FogScrollX = fogFlags.FogScrollX;
+        renderCarry.FogScrollY = fogFlags.FogScrollY;
         return ApplyFogOverlayUnconditional(fb, fogFlags.FogScrollX, fogFlags.FogScrollY, clipBottom);
     }
 
@@ -29,6 +32,9 @@ public class LevelFogOverlayRenderer(
         ref var fogFlags = ref state.FogFlags;
         fogFlags.FogScrollX = (ushort)scrollX;
         fogFlags.FogScrollY = (ushort)scrollY;
+        var renderCarry = tables.RenderCarryover;
+        renderCarry.FogScrollX = fogFlags.FogScrollX;
+        renderCarry.FogScrollY = fogFlags.FogScrollY;
         return ApplyFogOverlayUnconditional(fb, fogFlags.FogScrollX, fogFlags.FogScrollY, clipBottom);
     }
 

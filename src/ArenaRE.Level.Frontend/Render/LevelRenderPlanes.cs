@@ -10,6 +10,8 @@ public class LevelRenderPlanes(
     LevelRenderState state,
     LevelRenderRowTableBuilder rowTables)
 {
+    private const int CeilingSkipLightEyeHeight = 50;
+
     /// <summary>Builds row tables for the current camera pose.</summary>
     public void BuildRowTables() => rowTables.BuildRowTables();
 
@@ -36,6 +38,15 @@ public class LevelRenderPlanes(
 
         RenderFloorPlaneRows(framebuffer);
 
+        if (!lightEngine.IsOutdoor && lightEngine.LevelFogFlags != 0)
+        {
+            lightEngine.StepOutdoorFog(framebuffer, true, state.Frame.Pose.HorizonY);
+            state.Frame.World.LightTable = lightEngine.ActiveLightTable;
+            state.Frame.World.FogFillColor = lightEngine.FogFillColor;
+            state.Frame.Light.IsFullDaylight = lightEngine.IsFullDaylight;
+            return;
+        }
+
         if (grid.Meta.HasCeiling)
             RenderCeilingPlaneRows(framebuffer);
     }
@@ -57,6 +68,7 @@ public class LevelRenderPlanes(
         var lightTable = state.Frame.World.LightTable;
         var useLighting = !state.Frame.Light.IsFullDaylight && lightTable != null;
         var floorRowTable = state.Rows.FloorRowTable;
+        state.Rows.LastFloorRowEndShade88 = -1;
 
         for (var y = startY; y < endY; y++)
         {
@@ -88,6 +100,10 @@ public class LevelRenderPlanes(
                 span.RightU,
                 span.RightV,
                 state.Rows.RowLightsScratch);
+
+            if (tableIdx == state.Rows.ActiveFloorRowCount - 1)
+                state.Rows.LastFloorRowEndShade88 = state.Rows.RowLightsScratch[8];
+
             DrawShadedFloorRow(pixels, dst, startU, startV, stepU2, stepV2, lightTable!);
         }
     }
@@ -201,13 +217,6 @@ public class LevelRenderPlanes(
             if ((uint)tableIdx >= (uint)ceilRowTable.Length)
                 break;
 
-            if (tableIdx >= state.Rows.ActiveCeilRowCount && !state.Frame.Light.IsFullDaylight)
-            {
-                framebuffer.Pixels.Slice(y * LevelRenderConstants.ViewportWidth, LevelRenderConstants.ViewportWidth)
-                    .Fill(LightTable.DefaultDarkFillColor);
-                continue;
-            }
-
             DrawCeilingRow(framebuffer, ceilTex, ceilRowTable, y, tableIdx, originU, originV);
         }
     }
@@ -229,24 +238,66 @@ public class LevelRenderPlanes(
         var stepU = (int)((uint)(ushort)deltaU << 16) / LevelRenderConstants.ViewportWidth;
         var stepV = (int)((uint)(ushort)deltaV << 16) / LevelRenderConstants.ViewportWidth;
         var nextRowStartShade88 = -1;
+        var seg0StartShadeOverride88 = -1;
 
         if (!state.Frame.Light.IsFullDaylight)
         {
-            lightEngine.ComputeRowLightsDos(
-                state.Frame.Pose.CamX,
-                state.Frame.Pose.CamZ,
-                span.LeftU,
-                span.LeftV,
-                span.RightU,
-                span.RightV,
-                state.Rows.RowLightsScratch);
             var nextIdx = tableIdx + 1;
 
-            if (y > 0 && nextIdx < state.Rows.ActiveCeilRowCount && nextIdx < ceilRowTable.Length)
+            if (state.Frame.Pose.EyeHeight == CeilingSkipLightEyeHeight)
             {
-                var nextSpan = ceilRowTable[nextIdx];
-                nextRowStartShade88 = lightEngine.ComputeRowStartLightDos(
-                    state.Frame.Pose.CamX, state.Frame.Pose.CamZ, nextSpan.LeftU, nextSpan.LeftV);
+                if (tableIdx < state.Rows.ActiveFloorRowCount)
+                {
+                    var lightSpan = state.Rows.FloorRowTable[tableIdx];
+                    lightEngine.ComputeRowLightsDos(
+                        state.Frame.Pose.CamX,
+                        state.Frame.Pose.CamZ,
+                        lightSpan.LeftU,
+                        lightSpan.LeftV,
+                        lightSpan.RightU,
+                        lightSpan.RightV,
+                        state.Rows.RowLightsScratch);
+                }
+                else
+                {
+                    state.Rows.LastCeilingTopRowLights.AsSpan().CopyTo(state.Rows.RowLightsScratch);
+
+                    if (tableIdx == state.Rows.ActiveFloorRowCount && state.Rows.LastFloorRowEndShade88 >= 0)
+                        seg0StartShadeOverride88 = state.Rows.LastFloorRowEndShade88;
+                }
+
+                if (y > 0)
+                {
+                    if (nextIdx < state.Rows.ActiveFloorRowCount)
+                    {
+                        var nextSpan = state.Rows.FloorRowTable[nextIdx];
+                        nextRowStartShade88 = lightEngine.ComputeRowStartLightDos(
+                            state.Frame.Pose.CamX, state.Frame.Pose.CamZ, nextSpan.LeftU, nextSpan.LeftV);
+                    }
+                    else if (nextIdx == state.Rows.ActiveFloorRowCount && state.Rows.LastFloorRowEndShade88 >= 0)
+                        nextRowStartShade88 = state.Rows.LastFloorRowEndShade88;
+                    else nextRowStartShade88 = state.Rows.LastCeilingTopRowLights[0];
+                }
+            }
+            else
+            {
+                lightEngine.ComputeRowLightsDos(
+                    state.Frame.Pose.CamX,
+                    state.Frame.Pose.CamZ,
+                    span.LeftU,
+                    span.LeftV,
+                    span.RightU,
+                    span.RightV,
+                    state.Rows.RowLightsScratch);
+
+                if (y == 0)
+                    state.Rows.RowLightsScratch.AsSpan().CopyTo(state.Rows.LastCeilingTopRowLights);
+                else if (nextIdx < ceilRowTable.Length)
+                {
+                    var nextSpan = ceilRowTable[nextIdx];
+                    nextRowStartShade88 = lightEngine.ComputeRowStartLightDos(
+                        state.Frame.Pose.CamX, state.Frame.Pose.CamZ, nextSpan.LeftU, nextSpan.LeftV);
+                }
             }
         }
 
@@ -263,6 +314,8 @@ public class LevelRenderPlanes(
             state.Frame.Light.IsFullDaylight,
             true,
             state.Frame.World.FogFillColor,
-            nextRowStartShade88);
+            nextRowStartShade88,
+            seg0StartShadeOverride88,
+            textures);
     }
 }

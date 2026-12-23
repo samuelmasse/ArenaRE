@@ -118,7 +118,7 @@ internal static class ModernOverlayRowCompositor
         }
     }
 
-    /// <summary>Composites a two-buffer pixel dissolve (overlay-to-overlay or overlay-to-backdrop) onto <paramref name="overlayRgba"/>.</summary>
+    /// <summary>Composites a two-buffer pixel dissolve onto <paramref name="overlayRgba"/>.</summary>
     public static void CompositeTwoBufferDissolveRows(
         Span<uint> overlayRgba,
         ReadOnlySpan<uint> packedPalette,
@@ -224,5 +224,75 @@ internal static class ModernOverlayRowCompositor
         maxX[y] = (short)bestEnd;
         var spanWidth = bestEnd - bestStart + 1;
         isSolid[y] = spanWidth >= 16 && bestDiffs * 4 >= spanWidth * 3;
+    }
+
+    /// <summary>Packs 256 RGBA8 palette bytes into little-endian opaque <see cref="uint"/> entries.</summary>
+    public static void PackPalette(ReadOnlySpan<byte> paletteRgba8, Span<uint> packedPalette)
+    {
+        for (var i = 0; i < 256; i++)
+        {
+            var off = i * 4;
+            uint r = paletteRgba8[off];
+            uint g = paletteRgba8[off + 1];
+            uint b = paletteRgba8[off + 2];
+            packedPalette[i] = r | (g << 8) | (b << 16) | 0xFF000000u;
+        }
+    }
+
+    /// <summary>Packs transparent live viewport pixels (preserving opaque compass box when active).</summary>
+    public static void PackLiveViewport(
+        ReadOnlySpan<byte> pixels,
+        ReadOnlySpan<uint> packedPalette,
+        Span<uint> overlayRgba,
+        int topY,
+        bool hasCompassBox)
+    {
+        var limit = topY * Width;
+
+        for (var i = 0; i < limit; i++)
+        {
+            var idx = pixels[i];
+            overlayRgba[i] = idx != 0 ? packedPalette[idx] : 0u;
+        }
+
+        if (!hasCompassBox)
+            return;
+
+        var maxCompassY = Math.Min(13, topY - 1);
+
+        for (var y = 7; y <= maxCompassY; y++)
+        {
+            var rowOff = y * Width;
+
+            for (var x = 144; x <= 175; x++)
+                overlayRgba[rowOff + x] = packedPalette[pixels[rowOff + x]];
+        }
+    }
+
+    /// <summary>Packs an opaque bottom panel starting at row <paramref name="topY"/>.</summary>
+    public static void PackOpaqueBottomPanel(
+        ReadOnlySpan<byte> pixels, ReadOnlySpan<uint> packedPalette, Span<uint> overlayRgba, int topY)
+    {
+        for (var i = topY * Width; i < ClassicFramebuffer.PixelCount; i++)
+            overlayRgba[i] = packedPalette[pixels[i]];
+    }
+
+    /// <summary>Packs an entire 320x200 indexed framebuffer as opaque RGBA8.</summary>
+    public static void PackOpaqueFramebuffer(
+        ReadOnlySpan<byte> pixels, ReadOnlySpan<uint> packedPalette, Span<uint> overlayRgba)
+    {
+        for (var i = 0; i < ClassicFramebuffer.PixelCount; i++)
+            overlayRgba[i] = packedPalette[pixels[i]];
+    }
+
+    /// <summary>Samples the palette-synced stone color from the left HUD panel edge for widescreen side wings.</summary>
+    public static Vec4 SampleWingTint(ReadOnlySpan<byte> sourcePixels, ReadOnlySpan<uint> packedPalette)
+    {
+        var packed = packedPalette[sourcePixels[164 * Width + 2]];
+        var r = (packed & 255u) / 255f;
+        var g = ((packed >> 8) & 255u) / 255f;
+        var b = ((packed >> 16) & 255u) / 255f;
+        var scale = MathF.Max(r, MathF.Max(g, b)) < 0.02f ? 0f : 0.72f;
+        return new(r * scale, g * scale, b * scale, 1f);
     }
 }

@@ -33,22 +33,20 @@ public enum LevelUiAction
     Pilfer = 13,
     /// <summary>Immediately recast the last cast spell slot.</summary>
     RecastLastSpell = 14,
-    /// <summary>Cycle 3D detail rings and display player tile coordinates.</summary>
-    DetailCycle = 15,
-    /// <summary>Decrease 3D detail ring radius.</summary>
-    DetailDecrease = 16,
-    /// <summary>Increase 3D detail ring radius.</summary>
-    DetailIncrease = 17,
+    /// <summary>Display current player tile coordinates on the HUD banner.</summary>
+    ShowCoords = 15,
+    /// <summary>Increase classic frame delay (slower game speed).</summary>
+    FrameDelaySlower = 16,
+    /// <summary>Decrease classic frame delay (faster game speed).</summary>
+    FrameDelayFaster = 17,
     /// <summary>Cycle F3 hurt-display mode.</summary>
     CycleHurtMode = 18,
     /// <summary>Toggle F4 pixel detail flag.</summary>
     ToggleF4Mode = 19,
-    /// <summary>Initiate dialogue with a nearby townsfolk NPC.</summary>
-    Talk = 20,
-    /// <summary>Display brief stat or button summary for a right-clicked HUD button.</summary>
-    HudRightClickInfo = 21,
-    /// <summary>Inspect the tile, doorway, loot pile, or actor under a 3D viewport right-click.</summary>
-    InspectViewport = 22,
+    /// <summary>Cancel armed spell/pilfer mode and inspect outdoor building sign under a classic viewport right-click.</summary>
+    InspectViewport = 20,
+    /// <summary>Inspect the actor, loot pile, building, door, or flat under the Modern UI center crosshair.</summary>
+    ModernInspect = 21,
     /// <summary>Draw or sheathe the equipped weapon.</summary>
-    ToggleWeapon = 23,
+    ToggleWeapon = 22,
 }

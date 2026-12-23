@@ -22,6 +22,16 @@ public class LevelRenderRowTableBuilder(
         var floorNumerator = (uint)rowEyeHeight * (uint)LevelRenderConstants.ProjScaleY;
         FillRowTableEntries(state.Rows.FloorRowTable, floorNumerator, state.Rows.ActiveFloorRowCount);
 
+        if ((uint)state.Rows.ActiveFloorRowCount < (uint)state.Rows.FloorRowTable.Length)
+        {
+            var (leftU, leftV, rightU, rightV) = grid.Meta.AreaKind is ArenaAreaKind.Interior
+                or ArenaAreaKind.Dungeon
+                or ArenaAreaKind.StartDungeon
+                ? session.State.Carryover.Render.UnpopulatedFloorRowSpan
+                : default;
+            state.Rows.FloorRowTable[state.Rows.ActiveFloorRowCount] = new(leftU, leftV, rightU, rightV);
+        }
+
         if (!grid.Meta.HasCeiling)
             return;
 
@@ -48,7 +58,10 @@ public class LevelRenderRowTableBuilder(
     private int ResolveRowCeilingHeight()
     {
         if (motor.Physics.HasFlag(PlayerPhysicsFlags.HasSteppedPhysics))
+        {
+            session.State.Carryover.PreviousAreaCeilingHeight = state.Frame.World.CeilingHeight;
             return state.Frame.World.CeilingHeight;
+        }
 
         if (grid.Meta.AreaKind == ArenaAreaKind.Dungeon && session.State.Carryover.PreviousAreaCeilingHeight > 0)
             return session.State.Carryover.PreviousAreaCeilingHeight;
