@@ -38,6 +38,55 @@ public class CfaGraphic(
     public static bool TryParse(ReadOnlySpan<byte> data, bool compressed, out CfaGraphic? graphic) =>
         TryParse(data, compressed, out graphic, out _);
 
+    /// <summary>Extracts packed-bit frame slices past <paramref name="startOffset"/> for oversized compressed .CFA frames.</summary>
+    public static bool TryExtractPackedFrameSlices(
+        ReadOnlySpan<byte> data,
+        int startOffset,
+        int sliceLength,
+        out byte[]?[] slices)
+    {
+        slices = [];
+
+        if (data.Length < HeaderBytes || startOffset < 0 || sliceLength <= 0)
+            return false;
+
+        var width = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(0, 2));
+        var height = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(2, 2));
+        var rowStride = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(4, 2));
+        int bpp = data[10];
+        int frameCount = data[11];
+
+        if (width == 0 || height == 0 || frameCount == 0 || bpp == 0 || bpp > 8 || rowStride == 0)
+            return false;
+
+        var packedLen = rowStride * height;
+
+        if (packedLen <= startOffset)
+            return false;
+
+        var frameOffsets = ReadFrameOffsets(data, frameCount);
+        var packedBuf = new byte[packedLen];
+        var copyLen = Math.Min(sliceLength, packedLen - startOffset);
+        slices = new byte[]?[frameOffsets.Length];
+
+        for (var i = 0; i < frameOffsets.Length; i++)
+        {
+            var start = frameOffsets[i];
+
+            if (start < HeaderBytes || start >= data.Length)
+                continue;
+
+            var end = i + 1 < frameOffsets.Length && frameOffsets[i + 1] > start && frameOffsets[i + 1] <= data.Length
+                ? frameOffsets[i + 1]
+                : data.Length;
+            packedBuf.AsSpan().Clear();
+            RleCodec.DecompressType1(data[start..end], packedBuf);
+            slices[i] = packedBuf.AsSpan(startOffset, copyLen).ToArray();
+        }
+
+        return true;
+    }
+
     private static bool TryParse(ReadOnlySpan<byte> data, bool compressed, out CfaGraphic? graphic, out string error)
     {
         graphic = null;

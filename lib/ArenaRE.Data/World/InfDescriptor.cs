@@ -34,6 +34,29 @@ public class InfDescriptor
     /// <summary>Gets parsed *KEYWORD directives (*CEILING, *CHASM, *LEVELUP/DOWN, *BOXSIDE/CAP, *MENU).</summary>
     public InfMetadata Metadata => metadata;
 
+    /// <summary>Builds the null-terminated packed ASCII text buffer matching classic level text page layout.</summary>
+    public byte[] BuildPackedTextBytes()
+    {
+        if (maps.RawTextEntries.Count == 0)
+            return [];
+
+        var totalBytes = 0;
+
+        foreach (var text in maps.RawTextEntries.Values)
+            totalBytes += text.Length + 1;
+
+        var buf = new byte[totalBytes];
+        var pos = 0;
+
+        foreach (var text in maps.RawTextEntries.Values)
+        {
+            pos += Encoding.ASCII.GetBytes(text, buf.AsSpan(pos));
+            buf[pos++] = 0;
+        }
+
+        return buf;
+    }
+
     /// <summary>Initializes an <see cref="InfDescriptor"/> with pre-parsed collections.</summary>
     public InfDescriptor(
         IReadOnlyList<string> floorTextures,

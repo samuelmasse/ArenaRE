@@ -4,8 +4,8 @@ namespace ArenaRE;
 public readonly record struct PlayHudMessages(
     string DebugCoordsFormat,
     string F4ToggleMessage,
-    string DetailDownMessage,
-    string DetailUpMessage,
+    string GameSpeedFasterMessage,
+    string GameSpeedSlowerMessage,
     string LevelNoticeText,
     string LookMagesGuildName,
     string RestNoNeedMessage,

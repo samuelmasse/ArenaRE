@@ -34,6 +34,11 @@ public class ExeUiDialogueTravelExtractor
     private const ushort DgroupProvinceWindowRec = 0x6C7C;
     private const ushort DgroupQuestOfferEntries = 0x6D71;
     private const ushort DgroupMagesGuildName = 0x6F11;
+    private const ushort DgroupGuildAlreadyIdentifiedMsg = 0x6F5C;
+    private const ushort DgroupGuildDetectCostFmt = 0x6F7B;
+    private const ushort DgroupGuildIdentifiedMsg = 0x714F;
+    private const ushort DgroupGuildPotionQtyPromptFmt = 0x71BF;
+    private const ushort DgroupGuildDetectFreeMsg = 0x7210;
     private const ushort DgroupRoomsAvailableTitle = 0x7351;
     private const ushort DgroupTavernStayDaysPrompt = 0x739E;
     private const ushort DgroupTavernDrinkFinishFmt = 0x74AF;
@@ -129,8 +134,8 @@ public class ExeUiDialogueTravelExtractor
             ReadShopMenu(image, 0x6EAE, [0x6ED1, 0x6EDA, 0x6EEC, 0x6EFC, 0x6F07]),
             ReadShopMenu(image, 0x6EAE, [0x6F2C, 0x6F35, 0x6F47, 0x6F52]),
             ReadShopMenu(image, 0x6FCD, [0x6FE7, 0x6FF4, 0x7005]),
-            ReadShopMenu(image, 0x6FCD, [0x7014, 0x7021]),
-            ReadShopMenu(image, 0x6FCD, [0x7116, 0x7122]),
+            ReadShopMenu(image, 0x6FCD, [0x701A, 0x7027]),
+            ReadShopMenu(image, 0x6FCD, [0x711C, 0x7128]),
             ReadShopMenu(image, 0x723C, [0x72C4, 0x72D4, 0x72E0]));
         var messages = new ShopUiMessages(
             ReadShopMenu(image, 0x723C, [0x725F, 0x726F, 0x727F, 0x7296, 0x72A2]),
@@ -142,7 +147,12 @@ public class ExeUiDialogueTravelExtractor
             image.ReadCString(dg, DgroupTavernStayDaysPrompt),
             image.ReadCString(dg, DgroupTavernDrinkFinishFmt),
             image.ReadCString(dg, DgroupStealFailedMsg),
-            image.ReadCString(dg, DgroupStolenItemFmt));
+            image.ReadCString(dg, DgroupStolenItemFmt),
+            image.ReadCString(dg, DgroupGuildPotionQtyPromptFmt),
+            image.ReadCString(dg, DgroupGuildAlreadyIdentifiedMsg),
+            image.ReadCString(dg, DgroupGuildDetectCostFmt),
+            image.ReadCString(dg, DgroupGuildIdentifiedMsg),
+            image.ReadCString(dg, DgroupGuildDetectFreeMsg));
         var templeEntries = image.ReadNearPtrStrings(dg, DgroupTempleMenuEntries, 4);
 
         for (var i = 0; i < templeEntries.Length; i++)

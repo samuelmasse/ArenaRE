@@ -83,8 +83,8 @@ public class ExeUiScreenExtractor
     private const ushort DgroupConfirmNo = 0x8268;
     private const ushort DgroupDebugCoordsFmt = 0x8703;
     private const ushort DgroupF4ToggleMsg = 0x8911;
-    private const ushort DgroupDetailDownMsg = 0x8925;
-    private const ushort DgroupDetailUpMsg = 0x8938;
+    private const ushort DgroupGameSpeedFasterMsg = 0x8925;
+    private const ushort DgroupGameSpeedSlowerMsg = 0x8938;
 
     /// <summary>Extracts <see cref="UiScreenCatalog"/> from <paramref name="image"/>.</summary>
     public UiScreenCatalog Extract(AcdImage image)
@@ -212,8 +212,8 @@ public class ExeUiScreenExtractor
         var hud = new PlayHudMessages(
             image.ReadCString(dg, DgroupDebugCoordsFmt),
             image.ReadCString(dg, DgroupF4ToggleMsg),
-            image.ReadCString(dg, DgroupDetailDownMsg),
-            image.ReadCString(dg, DgroupDetailUpMsg),
+            image.ReadCString(dg, DgroupGameSpeedFasterMsg),
+            image.ReadCString(dg, DgroupGameSpeedSlowerMsg),
             image.ReadCString(dg, DgroupLevelNoticeText),
             image.ReadCString(dg, DgroupLookMagesGuildName),
             image.ReadCString(dg, DgroupRestNoNeedMsg),

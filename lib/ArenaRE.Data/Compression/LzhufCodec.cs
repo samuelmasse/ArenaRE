@@ -57,7 +57,10 @@ public static class LzhufCodec
     ];
 
     /// <summary>Decompresses a length-prefixed LZHUF stream (2-byte LE expected output size + bitstream).</summary>
-    public static byte[] Decompress(ReadOnlySpan<byte> compressed)
+    public static byte[] Decompress(ReadOnlySpan<byte> compressed) => Decompress(compressed, []);
+
+    /// <summary>Decompresses a length-prefixed LZHUF stream and optionally copies the trailing tree window bytes.</summary>
+    public static byte[] Decompress(ReadOnlySpan<byte> compressed, Span<byte> outTreeTailWindow)
     {
         if (compressed.Length < 2)
             return [];
@@ -67,11 +70,15 @@ public static class LzhufCodec
         if (expectedSize == 0)
             return [];
 
-        return DecompressPayload(compressed[2..], expectedSize);
+        return DecompressPayload(compressed[2..], expectedSize, outTreeTailWindow);
     }
 
     /// <summary>Decompresses an LZHUF bitstream without its leading size word into <paramref name="expectedSize"/> bytes.</summary>
-    public static byte[] DecompressPayload(ReadOnlySpan<byte> payload, int expectedSize)
+    public static byte[] DecompressPayload(ReadOnlySpan<byte> payload, int expectedSize) =>
+        DecompressPayload(payload, expectedSize, []);
+
+    /// <summary>Decompresses an LZHUF bitstream without its leading size word and optionally copies the trailing tree window.</summary>
+    public static byte[] DecompressPayload(ReadOnlySpan<byte> payload, int expectedSize, Span<byte> outTreeTailWindow)
     {
         if (expectedSize <= 0)
             return [];
@@ -111,6 +118,14 @@ public static class LzhufCodec
                     ringPos = (ringPos + 1) & RingMask;
                 }
             }
+        }
+
+        if (outTreeTailWindow.Length >= 16 && tree.Son != null)
+        {
+            const int TailStartNode = 591;
+
+            for (var i = 0; i < 8; i++)
+                BinaryPrimitives.WriteUInt16LittleEndian(outTreeTailWindow.Slice(i * 2, 2), tree.Son[TailStartNode + i]);
         }
 
         return [.. output];

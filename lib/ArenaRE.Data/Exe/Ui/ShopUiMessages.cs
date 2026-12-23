@@ -11,4 +11,9 @@ public readonly record struct ShopUiMessages(
     string TavernStayDaysPrompt,
     string TavernDrinkFinishFormat,
     string StealFailedMessage,
-    string StolenItemFormat);
+    string StolenItemFormat,
+    string GuildPotionQuantityPromptFormat,
+    string GuildAlreadyIdentified,
+    string GuildDetectCostFormat,
+    string GuildIdentifiedMessage,
+    string GuildDetectFreeMessage);

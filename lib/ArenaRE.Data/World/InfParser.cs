@@ -20,6 +20,7 @@ internal class InfParser(Func<string, int>? resolveFileByteLength)
     };
     private ParseCursor cursor = new()
     {
+        Section = SectionKind.Floors,
         NextTexId = 1,
         ActiveTextId = -1,
         CeilingHeight = 100,

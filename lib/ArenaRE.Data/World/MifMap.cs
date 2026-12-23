@@ -5,8 +5,18 @@ public class MifMap(
     Vec2i gridSize,
     int startingLevelIndex,
     IReadOnlyList<Vec2i> startPoints,
-    IReadOnlyList<MifLevel> levels)
+    IReadOnlyList<MifLevel> levels,
+    byte[] lastLzhufTreeTail)
 {
+    /// <summary>Initializes a decoded .MIF map with empty decompression tree tail metadata.</summary>
+    public MifMap(
+        Vec2i gridSize,
+        int startingLevelIndex,
+        IReadOnlyList<Vec2i> startPoints,
+        IReadOnlyList<MifLevel> levels)
+        : this(gridSize, startingLevelIndex, startPoints, levels, [])
+    {
+    }
     private const uint TagMhdr = 0x5244484D;
     private const uint TagLevl = 0x4C56454C;
     private const uint TagName = 0x454D414E;
@@ -29,6 +39,8 @@ public class MifMap(
     public IReadOnlyList<Vec2i> StartPoints => startPoints;
     /// <summary>Gets all levels parsed from this .MIF file.</summary>
     public IReadOnlyList<MifLevel> Levels => levels;
+    /// <summary>Gets the trailing 16-byte LZHUF tree window left by the final decompressed map plane.</summary>
+    public ReadOnlySpan<byte> LastLzhufTreeTail => lastLzhufTreeTail;
 
     /// <summary>Parses a .MIF file from <paramref name="data"/>.</summary>
     public static MifMap Parse(ReadOnlySpan<byte> data)
@@ -47,8 +59,10 @@ public class MifMap(
         var mapWidth = header.Length >= 0x17 ? BinaryPrimitives.ReadUInt16LittleEndian(header.Slice(0x15, 2)) : 0;
         var mapDepth = header.Length >= 0x19 ? BinaryPrimitives.ReadUInt16LittleEndian(header.Slice(0x17, 2)) : 0;
         var starts = ParseStartPoints(header);
-        var levels = ParseLevels(data[(6 + headerLen)..]);
-        return new(new(mapWidth, mapDepth), startLevel, starts, levels);
+        var treeTail = new byte[16];
+        var hasTreeTail = false;
+        var levels = ParseLevels(data[(6 + headerLen)..], treeTail, ref hasTreeTail);
+        return new(new(mapWidth, mapDepth), startLevel, starts, levels, hasTreeTail ? treeTail : []);
     }
 
     private static List<Vec2i> ParseStartPoints(ReadOnlySpan<byte> header)
@@ -68,7 +82,7 @@ public class MifMap(
         return points;
     }
 
-    private static List<MifLevel> ParseLevels(ReadOnlySpan<byte> body)
+    private static List<MifLevel> ParseLevels(ReadOnlySpan<byte> body, Span<byte> outTreeTail, ref bool hasTreeTail)
     {
         var levels = new List<MifLevel>();
         var cursor = 0;
@@ -95,7 +109,7 @@ public class MifMap(
             var payload = body.Slice(cursor, chunkLen);
             cursor += chunkLen;
             current ??= new();
-            ApplyChunk(current, tag, payload);
+            ApplyChunk(current, tag, payload, outTreeTail, ref hasTreeTail);
         }
 
         if (current != null)
@@ -104,7 +118,8 @@ public class MifMap(
         return levels;
     }
 
-    private static void ApplyChunk(MifLevelBuilder level, uint tag, ReadOnlySpan<byte> payload)
+    private static void ApplyChunk(
+        MifLevelBuilder level, uint tag, ReadOnlySpan<byte> payload, Span<byte> outTreeTail, ref bool hasTreeTail)
     {
         switch (tag)
         {
@@ -121,15 +136,15 @@ public class MifMap(
                 break;
 
             case TagFlor:
-                level.Floor = DecompressPlane(payload);
+                level.Floor = DecompressLevelPlane(level, payload, outTreeTail, ref hasTreeTail);
                 break;
 
             case TagMap1:
-                level.Walls = DecompressPlane(payload);
+                level.Walls = DecompressLevelPlane(level, payload, outTreeTail, ref hasTreeTail);
                 break;
 
             case TagMap2:
-                level.Ceiling = DecompressPlane(payload);
+                level.Ceiling = DecompressLevelPlane(level, payload, outTreeTail, ref hasTreeTail);
                 break;
 
             case TagLock:
@@ -203,9 +218,18 @@ public class MifMap(
         return arr;
     }
 
-    private static ushort[] DecompressPlane(ReadOnlySpan<byte> payload)
+    private static ushort[] DecompressLevelPlane(
+        MifLevelBuilder level, ReadOnlySpan<byte> payload, Span<byte> outTreeTail, ref bool hasTreeTail)
     {
-        var raw = LzhufCodec.Decompress(payload);
+        var raw = LzhufCodec.Decompress(payload, level.TreeTail);
+
+        if (raw.Length > 0)
+        {
+            level.HasTreeTail = true;
+            level.TreeTail.CopyTo(outTreeTail);
+            hasTreeTail = true;
+        }
+
         var count = raw.Length / 2;
         var tiles = new ushort[count];
 
@@ -235,8 +259,22 @@ public class MifMap(
         public MifLight[] Lights = [];
         public byte[] TextPayload = [];
         public int NumFloors;
+        public byte[] TreeTail = new byte[16];
+        public bool HasTreeTail;
 
         public MifLevel Build() =>
-            new(Name, InfoFileName, Floor, Walls, Ceiling, Locks, Triggers, Targets, Lights, TextPayload, NumFloors);
+            new(
+                Name,
+                InfoFileName,
+                Floor,
+                Walls,
+                Ceiling,
+                Locks,
+                Triggers,
+                Targets,
+                Lights,
+                TextPayload,
+                NumFloors,
+                HasTreeTail ? [.. TreeTail] : []);
     }
 }
