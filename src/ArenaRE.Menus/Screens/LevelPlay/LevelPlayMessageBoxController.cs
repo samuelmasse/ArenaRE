@@ -252,6 +252,9 @@ public class LevelPlayMessageBoxController(
 
         if (drawHud)
         {
+            var backdropBlank = !menuHost.IsModernUiActive
+                && bufs.ModalBackdropPixels.AsSpan(0, LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width)
+                    .IndexOfAnyExcept((byte)0) < 0;
             renderHelper.RenderHudOverlaysPreservingWeapon(
                 framebuffer,
                 render.Input.CursorPosition,
@@ -260,6 +263,9 @@ public class LevelPlayMessageBoxController(
                 HudRenderOptions.OverlaysOnly);
             LevelPlayWorldLookup.ClearRow146(framebuffer);
             framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
+
+            if (backdropBlank)
+                runtime.Core.ModernHold.HoldBlankViewportWithOverlaysUntilNextTick = true;
         }
 
         if (suppressCursor)

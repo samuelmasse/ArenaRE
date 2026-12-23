@@ -45,6 +45,41 @@ public class WorldCharCreationFramePresenter(
         host.Presenter.Present(host.Screen, runtime.Fade);
     }
 
+    /// <summary>Clears any active stacked-menu cursor warp override after an explicit pointer move.</summary>
+    public void ClearPendingCursorOverride() => runtime.Transitions.CursorWarp.HasOverride = false;
+
+    /// <summary>Resolves the effective 320x200 classic cursor coordinate, honoring stacked-menu warps and bounds.</summary>
+    public Vec2i ResolveCursorPos()
+    {
+        var rawPos = host.CursorPosition;
+
+        if (host.IsModernUiActive)
+        {
+            runtime.Transitions.CursorWarp = default;
+            return rawPos;
+        }
+
+        ref var warp = ref runtime.Transitions.CursorWarp;
+        var effective = rawPos;
+
+        if (warp.HasOverride)
+        {
+            if (rawPos == warp.RawPosAtOverride)
+                effective = warp.OverridePos;
+            else warp.HasOverride = false;
+        }
+
+        var menuKey = GetActiveStackedMenuKey();
+
+        if (menuKey != 0 && warp.ActiveMenuKey == menuKey && renderer.LastMenuRects.Length >= 2)
+        {
+            var rects = renderer.LastMenuRects;
+            return ClassicUiBoxHelper.ClampOrWarpMenuCursor(effective, warp.ActiveMenuOpenedRawPos, rects[0], rects[^1]);
+        }
+
+        return effective;
+    }
+
     /// <summary>Renders the active stage directly into the classic framebuffer with explicit cursor and backdrop flags.</summary>
     public void RenderCurrentStage(bool drawCursor, bool backdropOnly, bool? caretVisibleOverride)
     {
@@ -86,7 +121,70 @@ public class WorldCharCreationFramePresenter(
                 BackdropOnly = backdropOnly,
             },
         };
-        renderer.Render(in frame);
+
+        if (!renderer.RenderStage(in frame))
+            return;
+
+        var drawCursorPos = runtime.Flow.CursorPos;
+
+        if (drawCursor && !host.IsModernUiActive)
+        {
+            drawCursorPos = ApplyStackedMenuCursorBounds();
+            runtime.Flow.CursorPos = drawCursorPos;
+        }
+
+        renderer.DrawStageCursor(in frame, drawCursorPos);
+    }
+
+    private Vec2i ApplyStackedMenuCursorBounds()
+    {
+        ref var warp = ref runtime.Transitions.CursorWarp;
+        var menuKey = GetActiveStackedMenuKey();
+        var rects = renderer.LastMenuRects;
+
+        if (menuKey == 0 || rects.Length < 2)
+        {
+            warp.ActiveMenuKey = 0;
+            return ResolveCursorPos();
+        }
+
+        var rawPos = host.CursorPosition;
+        var current = ResolveCursorPos();
+
+        if (warp.ActiveMenuKey != menuKey)
+        {
+            warp.ActiveMenuKey = menuKey;
+            warp.ActiveMenuOpenedRawPos = current;
+            var bounded = ClassicUiBoxHelper.ClampOrWarpMenuCursor(current, current, rects[0], rects[^1]);
+
+            if (bounded != current)
+            {
+                warp.HasOverride = true;
+                warp.OverridePos = bounded;
+                warp.RawPosAtOverride = rawPos;
+            }
+
+            return bounded;
+        }
+
+        return ClassicUiBoxHelper.ClampOrWarpMenuCursor(current, warp.ActiveMenuOpenedRawPos, rects[0], rects[^1]);
+    }
+
+    private int GetActiveStackedMenuKey()
+    {
+        if (runtime.ScrollAnim.IsPlayingGenericScroll)
+            return 0;
+
+        return (runtime.Flow.Stage, runtime.Flow.Overlay) switch
+        {
+            (CharCreationStage.ChooseMode, CharCreationOverlayKind.None) => 1,
+            (CharCreationStage.SelectGender, CharCreationOverlayKind.None) => 2,
+            (CharCreationStage.SelectProvince, CharCreationOverlayKind.ProvinceConfirm) => 3,
+            (CharCreationStage.AllocateStats, CharCreationOverlayKind.StatsConfirmReroll) => 4,
+            (CharCreationStage.SelectPortrait, CharCreationOverlayKind.PortraitConfirmFinal) => 5,
+            (CharCreationStage.Quiz, CharCreationOverlayKind.QuizConfirmClass) => 6,
+            _ => 0,
+        };
     }
 
     private void RenderBlackHold()

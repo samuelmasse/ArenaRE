@@ -10,6 +10,7 @@ public class ShopSpellmakerListsState
     private int listSelected;
     private string messageBoxText = string.Empty;
     private bool pendingBuyCommit;
+    private bool nameEditExitHideCursor;
 
     /// <summary>Gets the integer value payload mapped to each row of <see cref="PickerLabels"/>.</summary>
     public List<int> PickerValueMap => pickerValueMap;
@@ -52,6 +53,13 @@ public class ShopSpellmakerListsState
         set => pendingBuyCommit = value;
     }
 
+    /// <summary>Gets or sets whether classic Spellmaker holds cursor display until the next canvas poll after name entry.</summary>
+    public bool NameEditExitHideCursor
+    {
+        get => nameEditExitHideCursor;
+        set => nameEditExitHideCursor = value;
+    }
+
     /// <summary>Resets all picker lists and message state for a fresh load or Spellmaker entry.</summary>
     public void Reset()
     {
@@ -62,5 +70,6 @@ public class ShopSpellmakerListsState
         listSelected = 0;
         messageBoxText = string.Empty;
         pendingBuyCommit = false;
+        nameEditExitHideCursor = false;
     }
 }

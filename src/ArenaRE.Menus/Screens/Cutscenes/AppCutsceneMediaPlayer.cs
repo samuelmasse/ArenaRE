@@ -275,6 +275,7 @@ public class AppCutsceneMediaPlayer(AppAudio audio, AppMenuHost host)
             flic.Decoder.DecodeNextFrame();
 
         BlitCurrentFrame(in flic, vramPixels, clipBottom, transparentZero);
+        flic.FrameTimer = 0.0;
         flic.PendingPostLoopFrame1ShortHold = flic.Movie!.FrameCount > 1;
         host.Screen.SetPaletteRgb6(flic.Decoder.PaletteRgb6);
     }

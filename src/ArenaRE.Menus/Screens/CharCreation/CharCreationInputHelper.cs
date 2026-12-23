@@ -5,12 +5,25 @@ internal static class CharCreationInputHelper
 {
     public const int MaxCharacterNameLength = 18;
     private const double CaretBlinkHalfPeriodSeconds = 0.28;
+    private const double CaretBlinkPollSeconds = CaretBlinkHalfPeriodSeconds / 8.0;
 
     /// <summary>Applies cursor navigation, deletion, and printable ASCII typing to <paramref name="value"/>.</summary>
-    public static bool ApplyLineEditInput(RootKeyboard keyboard, ref string value, ref int caret, int maxLength)
+    public static bool ApplyLineEditInput(RootKeyboard keyboard, ref string value, ref int caret, int maxLength) =>
+        ApplyLineEditInput(keyboard, ref value, ref caret, maxLength, out _);
+
+    /// <summary>
+    /// Applies cursor navigation, deletion, and printable ASCII typing to <paramref name="value"/>,
+    /// reporting whether an arrow key moved the caret (resetting the classic blink counter).
+    /// </summary>
+    public static bool ApplyLineEditInput(
+        RootKeyboard keyboard,
+        ref string value,
+        ref int caret,
+        int maxLength,
+        out bool movedByArrow)
     {
         caret = Math.Clamp(caret, 0, value.Length);
-        var changed = ApplyCaretNavigation(keyboard, value.Length, ref caret);
+        var changed = ApplyCaretNavigation(keyboard, value.Length, ref caret, out movedByArrow);
 
         if (keyboard.IsKeyPressedRepeated(Keys.Backspace) && caret > 0)
         {
@@ -39,16 +52,36 @@ internal static class CharCreationInputHelper
         return changed;
     }
 
-    /// <summary>Advances the blinking text caret timer.</summary>
+    /// <summary>Advances the blinking text caret timer using the classic 8-poll XOR toggle cadence.</summary>
     public static void UpdateCaretBlink(ref CharCreationEditState edit, double delta)
     {
-        edit.CaretBlinkTimer += Math.Max(0.0, delta);
+        if (delta <= 0.0)
+            return;
 
-        if (edit.CaretBlinkTimer >= CaretBlinkHalfPeriodSeconds)
+        edit.CaretBlinkTimer += delta;
+
+        while (edit.CaretBlinkTimer >= CaretBlinkPollSeconds)
         {
-            edit.CaretBlinkTimer -= CaretBlinkHalfPeriodSeconds;
-            edit.CaretVisible = !edit.CaretVisible;
+            edit.CaretBlinkTimer -= CaretBlinkPollSeconds;
+            StepClassicCaretPoll(ref edit);
         }
+    }
+
+    /// <summary>Advances the classic 8-poll XOR block caret state machine by one poll.</summary>
+    public static void StepClassicCaretPoll(ref CharCreationEditState edit)
+    {
+        if ((edit.CaretBlinkCounter & 7) == 0)
+            edit.CaretVisible = !edit.CaretVisible;
+
+        edit.CaretBlinkCounter = (edit.CaretBlinkCounter + 1) & 0xFFFF;
+    }
+
+    /// <summary>Prepares classic line-edit entry with the XOR caret initially erased and poll counter at 0.</summary>
+    public static void PrepareClassicLineEdit(ref CharCreationEditState edit)
+    {
+        edit.CaretVisible = false;
+        edit.CaretBlinkTimer = 0.0;
+        edit.CaretBlinkCounter = 0;
     }
 
     /// <summary>Resets the blinking text caret to visible immediately after editing.</summary>
@@ -56,6 +89,7 @@ internal static class CharCreationInputHelper
     {
         edit.CaretVisible = true;
         edit.CaretBlinkTimer = 0.0;
+        edit.CaretBlinkCounter = 1;
     }
 
     /// <summary>Tests whether the ASCII letter key corresponding to <paramref name="hotkey"/> was pressed this frame.</summary>
@@ -69,17 +103,21 @@ internal static class CharCreationInputHelper
         return keyboard.IsKeyPressed(Keys.A + (upper - 'A'));
     }
 
-    private static bool ApplyCaretNavigation(RootKeyboard keyboard, int length, ref int caret)
+    private static bool ApplyCaretNavigation(RootKeyboard keyboard, int length, ref int caret, out bool movedByArrow)
     {
+        movedByArrow = false;
+
         if (keyboard.IsKeyPressedRepeated(Keys.Left) && caret > 0)
         {
             caret--;
+            movedByArrow = true;
             return true;
         }
 
         if (keyboard.IsKeyPressedRepeated(Keys.Right) && caret < length)
         {
             caret++;
+            movedByArrow = true;
             return true;
         }
 

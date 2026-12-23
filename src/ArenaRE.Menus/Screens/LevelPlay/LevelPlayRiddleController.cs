@@ -92,6 +92,7 @@ public class LevelPlayRiddleController(
         sim.Motor.Messages.StepTimers(prePhysicsTile);
 
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, renderHelper.ResolvePresentViewShake());
+        render.ModernRenderer?.CommitPresentedSnapshot();
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
 

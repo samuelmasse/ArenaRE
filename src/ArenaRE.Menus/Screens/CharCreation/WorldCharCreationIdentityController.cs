@@ -142,10 +142,23 @@ public class WorldCharCreationIdentityController(
         var currentName = runtime.Draft.Identity.Name;
 
         if (CharCreationInputHelper.ApplyLineEditInput(
-            host.Keyboard, ref currentName, ref runtime.Edit.NameCaret, CharCreationInputHelper.MaxCharacterNameLength))
+            host.Keyboard,
+            ref currentName,
+            ref runtime.Edit.NameCaret,
+            CharCreationInputHelper.MaxCharacterNameLength,
+            out var movedByArrow))
         {
             runtime.Draft.Identity.Name = currentName;
-            CharCreationInputHelper.ResetCaretBlink(ref runtime.Edit);
+
+            if (host.IsModernUiActive)
+                CharCreationInputHelper.ResetCaretBlink(ref runtime.Edit);
+            else
+            {
+                runtime.Edit.CaretVisible = false;
+
+                if (movedByArrow)
+                    runtime.Edit.CaretBlinkCounter = 0;
+            }
         }
 
         if (host.Keyboard.IsKeyPressed(Keys.Enter) || host.Keyboard.IsKeyPressed(Keys.KeypadEnter))
@@ -162,7 +175,7 @@ public class WorldCharCreationIdentityController(
                 runtime.Flow.Stage = CharCreationStage.EnterName;
                 runtime.Flow.Overlay = CharCreationOverlayKind.None;
                 runtime.Edit.NameCaret = runtime.Draft.Identity.Name.Length;
-                CharCreationInputHelper.ResetCaretBlink(ref runtime.Edit);
+                CharCreationInputHelper.PrepareClassicLineEdit(ref runtime.Edit);
             }, CharCreationStage.EnterName, false);
             return;
         }
@@ -194,13 +207,16 @@ public class WorldCharCreationIdentityController(
     {
         if (quizSession.HasFullQuiz)
         {
-            transitions.TransitionStage(() =>
+            transitions.DissolveOutToBackdrop(() =>
             {
-                quizSession.RollNewSession();
-                runtime.Quiz = default;
-                runtime.Flow.Stage = CharCreationStage.Quiz;
-                runtime.Flow.Overlay = CharCreationOverlayKind.QuizIntro;
-            }, CharCreationStage.Quiz, false);
+                transitions.DissolveInFromBackdrop(() =>
+                {
+                    quizSession.BeginIncrementalSession();
+                    runtime.Quiz = default;
+                    runtime.Flow.Stage = CharCreationStage.Quiz;
+                    runtime.Flow.Overlay = CharCreationOverlayKind.QuizIntro;
+                });
+            }, true);
         }
         else
         {
@@ -317,7 +333,7 @@ public class WorldCharCreationIdentityController(
             runtime.Flow.Stage = CharCreationStage.EnterName;
             runtime.Flow.Overlay = CharCreationOverlayKind.None;
             runtime.Edit.NameCaret = runtime.Draft.Identity.Name.Length;
-            CharCreationInputHelper.ResetCaretBlink(ref runtime.Edit);
+            CharCreationInputHelper.PrepareClassicLineEdit(ref runtime.Edit);
         });
     }
 
@@ -325,7 +341,10 @@ public class WorldCharCreationIdentityController(
     {
         if (string.IsNullOrWhiteSpace(runtime.Draft.Identity.Name))
         {
-            CharCreationInputHelper.ResetCaretBlink(ref runtime.Edit);
+            if (host.IsModernUiActive)
+                CharCreationInputHelper.ResetCaretBlink(ref runtime.Edit);
+            else runtime.Edit.CaretVisible = false;
+
             return;
         }
 

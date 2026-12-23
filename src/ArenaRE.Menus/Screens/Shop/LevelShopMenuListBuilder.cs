@@ -256,10 +256,10 @@ public class LevelShopMenuListBuilder(
                 for (var i = 0; i < stock.GuildStock.Items.Count; i++)
                 {
                     var m = stock.GuildStock.Items[i];
-                    items.Add($"{ItemNamingRules.GetDisplayName(m.Item, tables)} - {m.AskingPrice}g");
+                    items.Add($"\t031{ItemNamingRules.GetDisplayName(m.Item, tables)}\n\t235{m.AskingPrice} gp");
                 }
 
-                return ("MAGIC ITEMS", ArenaListKind.GuildMagic, items);
+                return (string.Empty, ArenaListKind.GuildMagic, items);
 
             case ShopListPurpose.GuildIdentifyInventory:
                 for (var i = 0; i < stock.InventorySlotMap.Count; i++)

@@ -14,20 +14,64 @@ public class WorldTravelMapOverlayRenderer(
     /// <summary>Draws the Find-location parchment input box.</summary>
     public void RenderSearchInputModal()
     {
-        var text = $"{TravelCat.GuardMessages.SearchPrompt}\r\r{runtime.Modal.SearchQuery}_";
+        var text = $"{TravelCat.GuardMessages.SearchPrompt}\r{new string(' ', 37)}\r";
         host.Ui.DrawMessageBox(
             host.Screen,
             host.Ui.ParchTiles,
-            host.Ui.FontA,
+            host.Ui.ArenaFont,
             text,
             WorldTravelMapRenderer.MapDefaultTextColor,
-            8,
+            10,
             true,
             true,
             0,
             0,
-            240,
+            0,
             ClassicFramebuffer.Height);
+    }
+
+    /// <summary>Draws the live Find-location typed text and classic XOR blinking block caret over the parchment box.</summary>
+    public void DrawSearchInputEdit(ClassicLineEdit edit, bool includeCaret)
+    {
+        var font = host.Ui.ArenaFont;
+
+        if (font == null)
+            return;
+
+        const int editX = 0x55;
+        const int editY = 0x64;
+        const byte textColor = WorldTravelMapRenderer.MapDefaultTextColor;
+        var text = edit.Text;
+
+        if (text.Length > 0)
+            host.Screen.DrawText(font, text, new(editX, editY), textColor);
+
+        if (!includeCaret || !edit.IsCursorVisible)
+            return;
+
+        var caretX = editX + edit.MeasurePrefixWidth(font, edit.CursorIndex);
+        var chUnder = edit.CursorIndex < text.Length ? text[edit.CursorIndex] : ' ';
+        var caretW = chUnder > ' ' ? font.GetGlyphWidth(chUnder) : font.SpaceWidth;
+        var caretH = Math.Max(1, font.Height - 1);
+        var pixels = host.Screen.Pixels;
+
+        for (var row = 0; row < caretH; row++)
+        {
+            var py = editY + row;
+
+            if ((uint)py >= ClassicFramebuffer.Height)
+                continue;
+
+            var rowOff = py * ClassicFramebuffer.Width;
+
+            for (var col = 0; col < caretW; col++)
+            {
+                var px = caretX + col;
+
+                if ((uint)px < ClassicFramebuffer.Width)
+                    pixels[rowOff + px] ^= textColor;
+            }
+        }
     }
 
     /// <summary>Draws the fallback visible-location picker list window.</summary>

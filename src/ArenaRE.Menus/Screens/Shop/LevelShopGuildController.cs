@@ -131,6 +131,11 @@ public class LevelShopGuildController(
         ref readonly var profile = ref runtime.Data.BuildingProfile;
         var ctx = textContexts.BuildShopContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName, pot.Name);
         var personality = session.Player.Attributes.Attrs256[(int)PlayerAttribute.Personality];
+        runtime.Data.BuildingProfile.ShopProfile = profile.ShopProfile with
+        {
+            ShopQuality = HaggleRules.GuildBug11Quality,
+            PriceFactor = HaggleRules.GuildBug11Mood,
+        };
         haggleController.BeginHaggle(
             ShopHagglePurpose.GuildBuyPotion,
             targetIndex,
@@ -139,7 +144,7 @@ public class LevelShopGuildController(
                 HaggleMode.BuyGuild,
                 total,
                 new(HaggleRules.GuildBug11Quality, HaggleRules.GuildBug11Mood, personality, 0, WorldGeography.BuildingKindMagesGuild),
-                new(profile.MerchantName, $"{qty}x {pot.Name}", 2, null, 0, ctx),
+                new(profile.MerchantName, pot.Name, 2, null, 0, ctx),
                 false,
                 false),
             $"Buy {qty}x {pot.Name}");
@@ -166,7 +171,7 @@ public class LevelShopGuildController(
             new(
                 HaggleMode.BuyGuild,
                 entry.AskingPrice,
-                new(guildStock.Profile.ShopQuality, guildStock.Profile.PriceFactor, personality, 0, WorldGeography.BuildingKindMagesGuild),
+                new(profile.ShopProfile.ShopQuality, profile.ShopProfile.PriceFactor, personality, 0, WorldGeography.BuildingKindMagesGuild),
                 new(profile.MerchantName, itemName, 2, null, 0, ctx),
                 false,
                 false),

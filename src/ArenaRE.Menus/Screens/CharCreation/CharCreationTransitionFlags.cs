@@ -17,4 +17,6 @@ public struct CharCreationTransitionFlags
     public Action? PendingAfterDissolve;
     /// <summary>Callback invoked immediately after <see cref="SecondPaletteWaitTimer"/> expires.</summary>
     public Action? PendingAfterSecondPaletteWait;
+    /// <summary>Classic stacked-menu cursor clamp and post-warp persistence state.</summary>
+    public CharCreationCursorWarpState CursorWarp;
 }

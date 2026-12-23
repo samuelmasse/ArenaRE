@@ -38,18 +38,21 @@ public class LevelPlayStatusModalRenderer(
             lines.Add(FormatConditionLine(modals.ConditionNames, 0));
 
         if ((p.Status.StatusFlags & WorldPlayer.StatusFlagFortified) != 0)
-            AppendFortifiedAttributeLines(lines, p, tables.Items.AttributeNames);
+            AppendFortifiedAttributeLines(lines, p, tables.Items.AttributeNames, !menuHost.IsModernUiActive);
 
         return string.Join('\n', lines);
     }
 
     /// <summary>Draws the status detail marble message box clipped above the classic HUD strip.</summary>
-    public void DrawStatusDetail()
+    public void DrawStatusDetail() => DrawStatusDetail(menuHost.Screen);
+
+    /// <summary>Draws the status detail marble message box onto <paramref name="target"/> clipped above the classic HUD strip.</summary>
+    public void DrawStatusDetail(ClassicFramebuffer target)
     {
         var ui = menuHost.Ui;
         var body = BuildStatusSummaryText().Replace('\n', '\r') + '\r';
         var font = ui.ArenaFont ?? ui.TeenyFont;
-        ui.DrawMessageBox(menuHost.Screen, ui.MarbleTiles, font, body, 0xFC, 5, true, true, 0, 0, 0, LevelClassicHudRenderer.HudTopY);
+        ui.DrawMessageBox(target, ui.MarbleTiles, font, body, 0xFC, 5, true, true, 0, 0, 0, LevelClassicHudRenderer.HudTopY);
     }
 
     private static bool AppendAfflictionLines(List<string> lines, WorldPlayer p, PlayModalStrings modals)
@@ -170,31 +173,35 @@ public class LevelPlayStatusModalRenderer(
     private static string FormatConditionLine(string[] conditionNames, int conditionIndex) =>
         $"You are {conditionNames[conditionIndex]}.";
 
-    private static void AppendFortifiedAttributeLines(List<string> lines, WorldPlayer player, string[] attributeNames)
+    private static void AppendFortifiedAttributeLines(
+        List<string> lines,
+        WorldPlayer player,
+        string[] attributeNames,
+        bool stopAfterFirstSlot)
     {
         var slots = player.Attributes.ActiveEffects;
-        var fortified = new List<string>();
+        var printedAny = false;
 
         for (var i = 0; i < slots.Length; i++)
         {
+            if (printedAny && stopAfterFirstSlot)
+                break;
+
             var slot = slots[i];
 
-            if (!slot.Identity.IsActive || slot.Identity.EffectKind != ActiveEffectSlot.DrainKind)
+            if (!slot.Identity.IsActive
+                || slot.Target.Offset != ActiveEffectSlot.PlayerTargetOffset
+                || slot.Identity.EffectKind != ActiveEffectSlot.DrainKind)
                 continue;
 
             for (var a = 0; a < WorldPlayer.AttributeCount; a++)
             {
-                if (slot.PhaseA.AttrDeltas[a] <= 0)
-                    continue;
-
-                var attrName = attributeNames[a];
-
-                if (!fortified.Contains(attrName))
-                    fortified.Add(attrName);
+                if (slot.PhaseA.AttrDeltas[a] != 0)
+                {
+                    printedAny = true;
+                    lines.Add($"Your {attributeNames[a]} is fortified.");
+                }
             }
         }
-
-        if (fortified.Count > 0)
-            lines.Add($"Fortified: {string.Join(", ", fortified)}.");
     }
 }

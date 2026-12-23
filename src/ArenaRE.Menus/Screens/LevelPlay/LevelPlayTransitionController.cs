@@ -137,8 +137,14 @@ public class LevelPlayTransitionController(
         lifecycle.OpenLoadSaveScreen(mode, onSave, lifecycle.ResumeCurrentLevel);
 
     /// <summary>Fades out to the Character Sheet with optional level-up bonus points.</summary>
-    public void FadeToCharSheet(int bonusPoints, int steps, int leadHoldRetraces)
+    public void FadeToCharSheet(int bonusPoints, int steps, int leadHoldRetraces) =>
+        FadeToCharSheet(bonusPoints, steps, leadHoldRetraces, false);
+
+    /// <summary>Fades out to the Character Sheet, optionally preserving the active clip bottom across HUD-bar returns.</summary>
+    public void FadeToCharSheet(int bonusPoints, int steps, int leadHoldRetraces, bool preserveClipBottomOnResume)
     {
+        runtime.Core.CursorSave.PreserveClipBottomOnResume = preserveClipBottomOnResume;
+
         if (renderHelper.MenuHost.IsModernUiActive || renderHelper.MenuHost.Overlay.IsModernUiOwningScreen)
             lifecycle.OpenCharSheet(bonusPoints);
         else renderHelper.FadeTo(() => lifecycle.OpenCharSheet(bonusPoints), steps, leadHoldRetraces);
@@ -277,16 +283,39 @@ public class LevelPlayTransitionController(
             return;
         }
 
+        void StartFadeWithMusic()
+        {
+            runtime.Core.CursorSave.SavedFadeCursorRegion = renderHelper.RenderHub.Input.ActiveCursorRegion;
+            renderHelper.RenderHub.Input.ResetTransientState();
+
+            void LaunchFadeOut()
+            {
+                if (!request.Flags.KeepCurrentSong && !string.IsNullOrWhiteSpace(request.Assets.SongName))
+                {
+                    audio.SavePreVisionSong();
+                    audio.StopMusic();
+                    audio.PlayMusic(request.Assets.SongName);
+                }
+
+                runtime.Buffers.Fade.StartFadeOut(
+                    () => lifecycle.OpenVision(request),
+                    fadeSteps,
+                    ClassicPaletteFade.FastFadeRetraces);
+            }
+
+            if (leadHoldRetraces > 0)
+                runtime.Buffers.Fade.StartFullHold(leadHoldRetraces, LaunchFadeOut);
+            else LaunchFadeOut();
+        }
+
         if (preHoldRetraces > 0)
         {
             runtime.Core.CursorSave.SavedFadeCursorRegion = renderHelper.RenderHub.Input.ActiveCursorRegion;
-            runtime.Buffers.Fade.StartFullHold(
-                preHoldRetraces,
-                () => renderHelper.FadeTo(() => lifecycle.OpenVision(request), fadeSteps, leadHoldRetraces));
+            runtime.Buffers.Fade.StartFullHold(preHoldRetraces, StartFadeWithMusic);
             return;
         }
 
-        renderHelper.FadeTo(() => lifecycle.OpenVision(request), fadeSteps, leadHoldRetraces);
+        StartFadeWithMusic();
     }
 
     /// <summary>Runs the Jewel of Fire victory cutscene palette hold, music stop, and fade-out.</summary>
@@ -433,11 +462,29 @@ public class LevelPlayTransitionController(
         session.Player.Pack.HeldKeys.Fill(0xC5);
         session.Geography.Outdoor.Position = sim.Motor.Position;
         session.Geography.Outdoor.Heading = sim.Motor.Heading;
-        audio.StopMusic();
         var audienceReq = VisionRequest.CreateEmperorAudience(false);
-        renderHelper.FadeTo(
-            () => lifecycle.OpenVision(audienceReq),
-            ClassicPaletteFade.DefaultFadeOutSteps,
-            ClassicPaletteFade.FastFadeRetraces);
+
+        if (renderHelper.MenuHost.IsModernUiActive)
+        {
+            audio.StopMusic();
+            renderHelper.FadeTo(
+                () => lifecycle.OpenVision(audienceReq),
+                ClassicPaletteFade.DefaultFadeOutSteps,
+                ClassicPaletteFade.FastFadeRetraces);
+            return;
+        }
+
+        runtime.Core.CursorSave.SavedFadeCursorRegion = renderHelper.RenderHub.Input.ActiveCursorRegion;
+        renderHelper.RenderHub.Input.ResetTransientState();
+        runtime.Buffers.Fade.StartFullHold(
+            ClassicPaletteFade.FastFadeRetraces,
+            () =>
+            {
+                audio.StopMusic();
+                runtime.Buffers.Fade.StartFadeOut(
+                    () => lifecycle.OpenVision(audienceReq),
+                    ClassicPaletteFade.DefaultFadeOutSteps,
+                    ClassicPaletteFade.FastFadeRetraces);
+            });
     }
 }

@@ -6,6 +6,7 @@ public class LevelShopTavernServiceController(
     WorldSession session,
     WorldShopServices shops,
     WorldShopTextContexts textContexts,
+    LevelPlayerMotor motor,
     LevelShopRuntime runtime,
     LevelShopTransitions transitions,
     LevelShopHaggleController haggleController,
@@ -122,8 +123,11 @@ public class LevelShopTavernServiceController(
 
         var drink = drinks[index];
 
-        if (shops.Tavern.TryBuyDrink(drinks, index, out _))
+        if (shops.Tavern.TryBuyDrink(drinks, index, out var drinkResult))
         {
+            if (drinkResult.BecameDrunk)
+                motor.Messages.ShowEffectMessage(shops.Tavern.FormatDrunkEffectMessage(), 15);
+
             var fmt = textContexts.ShopUi.Messages.TavernDrinkFinishFormat;
             transitions.DissolveMessageBoxIn(fmt.Replace("%s", drink.Name, StringComparison.Ordinal), 0x60, false);
             return;

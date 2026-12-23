@@ -29,6 +29,16 @@ public class AppSequencePlayer(
     /// <summary>Gets whether the active slide has finished fading or dissolving in and is holding on screen.</summary>
     public bool IsHolding => state.Phase == SequenceStepPhase.Hold;
 
+    /// <summary>Gets whether the sequence is currently running a palette fade or pixel dissolve transition.</summary>
+    public bool IsTransitioning =>
+        state.Phase is SequenceStepPhase.FadeIn or SequenceStepPhase.FadeOut or SequenceStepPhase.DissolveIn;
+
+    /// <summary>Gets whether the final step in the sequence is currently fading out to black.</summary>
+    public bool IsFadingOutFinalStep => state.Phase == SequenceStepPhase.FadeOut && state.StepIndex >= steps.Count - 1;
+
+    /// <summary>Gets whether the active step is an FLIC movie waiting for its initial retrace presentation or playing frames.</summary>
+    public bool IsActiveFlc => state.Phase is SequenceStepPhase.FlcFirstPresentWait or SequenceStepPhase.FlcPlaying;
+
     /// <summary>Gets whether an FLIC movie is actively stepping PIT-paced frames.</summary>
     public bool IsPlayingFlcFrames => state.Phase == SequenceStepPhase.FlcPlaying;
 
@@ -39,14 +49,22 @@ public class AppSequencePlayer(
     public uint ConsumeElapsedFlcPitTicks() => flcStepper.ConsumeElapsedPitTicks();
 
     /// <summary>Starts playing <paramref name="sequenceSteps"/> from step 0.</summary>
-    public void Start(IReadOnlyList<SequenceStep> sequenceSteps)
+    public void Start(IReadOnlyList<SequenceStep> sequenceSteps) => Start(sequenceSteps, false);
+
+    /// <summary>Starts playing <paramref name="sequenceSteps"/> from step 0 with optional FLIC backdrop preservation.</summary>
+    public void Start(IReadOnlyList<SequenceStep> sequenceSteps, bool preserveFlcBackdrop)
     {
         steps = sequenceSteps;
-        state = new() { StepIndex = -1 };
+        state = new() { StepIndex = -1, PreserveFlcBackdrop = preserveFlcBackdrop };
         dissolve.Cancel();
         var screen = appFramebuffer.Screen;
-        screen.Clear(0);
-        screen.SetPaletteBlack();
+
+        if (!preserveFlcBackdrop || steps.Count == 0 || steps[0].Kind != SequenceStepKind.FlcMovie)
+        {
+            screen.Clear(0);
+            screen.SetPaletteBlack();
+        }
+
         AdvanceStep();
     }
 
@@ -80,13 +98,13 @@ public class AppSequencePlayer(
 
         if ((state.Phase is SequenceStepPhase.FlcFirstPresentWait or SequenceStepPhase.FlcPlaying) && state.Flc.Decoder != null)
         {
-            flcStepper.SkipToEnd(ref state);
-
             if (!instantSkip && steps[state.StepIndex].FadeOut)
             {
                 BeginFadeOut();
                 return;
             }
+
+            flcStepper.SkipToEnd(ref state);
         }
         else if (state.Phase == SequenceStepPhase.DissolveIn)
         {

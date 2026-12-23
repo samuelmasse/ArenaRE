@@ -28,7 +28,7 @@ public class LevelPlayUiActionController(
                 renderHelper.OpenModal(ActivePlayModal.Options);
                 break;
             case LevelUiAction.CharacterSheet:
-                HandleCharacterSheetAction();
+                HandleCharacterSheetAction(fromHudBar);
                 break;
             case LevelUiAction.Automap:
                 transitions.FadeToAutomap();
@@ -81,11 +81,11 @@ public class LevelPlayUiActionController(
         return false;
     }
 
-    private void HandleCharacterSheetAction()
+    private void HandleCharacterSheetAction(bool fromHudBar)
     {
         if (sim.Magic.HasPendingCast)
             sim.Magic.ResolvePendingCast(MagicSpellTarget.Player, renderHelper.RenderHub.Input.CursorPosition.X);
-        else transitions.FadeToCharSheet(0, ClassicPaletteFade.DefaultFadeOutSteps, ClassicPaletteFade.FastFadeRetraces);
+        else transitions.FadeToCharSheet(0, ClassicPaletteFade.DefaultFadeOutSteps, ClassicPaletteFade.FastFadeRetraces, fromHudBar);
     }
 
     private void HandleCastSpell()

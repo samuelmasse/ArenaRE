@@ -7,7 +7,8 @@ public class TravelMapState(
     WorldTravelMapRuntime runtime,
     WorldTravelMapTransitions transitions,
     WorldTravelMapController controller,
-    WorldTravelMapSearchController searchController) : State, ITextEntryScreen
+    WorldTravelMapSearchController searchController,
+    WorldTravelMapOverlayRenderer overlays) : State, ITextEntryScreen
 {
     private const double BlinkTickIntervalSeconds = 1.0 / 12.0;
 
@@ -105,18 +106,21 @@ public class TravelMapState(
         if (host.IsOverlayCapturingInput)
             return;
 
-        runtime.View.BlinkTimer += delta;
-
-        while (runtime.View.BlinkTimer >= BlinkTickIntervalSeconds)
+        if (runtime.View.Phase == TravelPhase.ProvinceMap)
         {
-            runtime.View.BlinkTimer -= BlinkTickIntervalSeconds;
-            runtime.View.BlinkCounter++;
+            runtime.View.BlinkTimer += delta;
+
+            while (runtime.View.BlinkTimer >= BlinkTickIntervalSeconds)
+            {
+                runtime.View.BlinkTimer -= BlinkTickIntervalSeconds;
+                runtime.View.BlinkCounter++;
+            }
         }
 
         if (host.Overlay.IsModernUiOwningScreen)
         {
-            if (runtime.View.Phase == TravelPhase.SearchInput && searchController.UpdateSearchInput() is var matched and >= 0)
-                controller.SelectProvinceDestinationByIndex(matched);
+            if (runtime.View.Phase == TravelPhase.SearchInput)
+                searchController.UpdateSearchInput(controller.SelectProvinceDestinationByIndex);
 
             return;
         }
@@ -126,7 +130,8 @@ public class TravelMapState(
     }
 
     /// <inheritdoc />
-    public override void Render() => transitions.RenderFrame();
+    public override void Render() =>
+        transitions.RenderFrame(() => overlays.DrawSearchInputEdit(searchController.SearchEdit, true));
 
     private void DispatchPhaseUpdate(bool clicked)
     {
@@ -143,12 +148,11 @@ public class TravelMapState(
                     searchController.BeginSearchPrompt();
                 break;
             case TravelPhase.SearchInput:
-                if (searchController.UpdateSearchInput() is var matched and >= 0)
-                    controller.SelectProvinceDestinationByIndex(matched);
+                searchController.UpdateSearchInput(controller.SelectProvinceDestinationFromSearch);
                 break;
             case TravelPhase.SearchList:
                 if (searchController.UpdateSearchList(clicked) is var picked and >= 0)
-                    controller.SelectProvinceDestinationByIndex(picked);
+                    controller.SelectProvinceDestinationFromSearch(picked);
                 break;
             case TravelPhase.JourneySummary:
                 controller.UpdateJourneySummary(clicked);

@@ -64,7 +64,7 @@ public class LevelShopServiceRenderer(
                 model.CursorPos, model.StackedMenuOpenCursor, hits.MenuRects[0], hits.MenuRects[^1]);
         }
 
-        var isStackedQuestYn = model.Overlay == ShopOverlayKind.YesNo && model.Payloads.YesNo is { IsStackedQuestPrompt: true };
+        var isStackedQuestYn = model.Overlay == ShopOverlayKind.YesNo && model.Payloads.YesNo is { IsStackedPrompt: true };
         var hasYnRects = hits.Modals.YesRect.Size.X > 0 && hits.Modals.NoRect.Size.X > 0;
 
         if (isStackedQuestYn && hasYnRects && model.Payloads.YesNo is { } stackedYn)
@@ -78,7 +78,8 @@ public class LevelShopServiceRenderer(
 
     private Vec2i ResolveSpellmakerCursorDrawPos(in ShopRenderModel model, in ShopSpellmakerView sm)
     {
-        var isActionMenu = !menuHost.IsModernUiActive && sm.SubOverlay == SpellmakerSubOverlayKind.EffectsActionMenu;
+        var isActionMenu = !menuHost.IsModernUiActive
+            && sm.SubOverlay is SpellmakerSubOverlayKind.EffectsActionMenu or SpellmakerSubOverlayKind.ClearConfirmMenu;
 
         if (isActionMenu && hits.MenuRects.Length > 0)
         {
@@ -108,13 +109,13 @@ public class LevelShopServiceRenderer(
             case ShopOverlayKind.YesNo when model.Payloads.YesNo is { } yn:
                 modals.DrawYesNoModal(in yn, model.CursorPos, ref hits.Modals);
                 break;
-            case ShopOverlayKind.MessageBox when !string.IsNullOrEmpty(model.Payloads.MessageBoxText):
+            case ShopOverlayKind.MessageBox when model.Payloads.MessageBox is { } msgBox && !string.IsNullOrEmpty(msgBox.Text):
                 ui.DrawMessageBox(
-                    framebuffer, ui.MarbleTiles, ui.ArenaFont, model.Payloads.MessageBoxText,
-                    model.Chrome.MessageBoxColor, 5, true, true, 0, 0, 0, ClassicFramebuffer.Height, true);
+                    framebuffer, ui.MarbleTiles, msgBox.UseFontA ? ui.FontA : ui.ArenaFont, msgBox.Text,
+                    msgBox.Color, 5, true, true, 0, 0, 0, ClassicFramebuffer.Height, true);
                 break;
-            case ShopOverlayKind.StripMessage when !string.IsNullOrEmpty(model.Payloads.MessageBoxText):
-                modals.DrawStripMessage(model.Payloads.MessageBoxText);
+            case ShopOverlayKind.StripMessage when model.Payloads.MessageBox is { } stripBox && !string.IsNullOrEmpty(stripBox.Text):
+                modals.DrawStripMessage(stripBox.Text, stripBox.StripTextX);
                 break;
             default:
                 var menuTitle = string.IsNullOrWhiteSpace(model.Chrome.MenuTitle) ? "MENU OPTIONS" : model.Chrome.MenuTitle;

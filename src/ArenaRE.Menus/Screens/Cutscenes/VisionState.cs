@@ -91,14 +91,29 @@ public class VisionState(
             ReturnToActiveLevel = req.Flags.ReturnToActiveLevel,
         };
 
-        if (!req.Flags.KeepCurrentSong && !string.IsNullOrWhiteSpace(req.Assets.SongName))
+        var deferIntroMusicAndSpeech = !host.IsModernUiActive
+            && !req.Flags.ReturnToActiveLevel
+            && req.TextId == VisionCatalog.IntroVisionTemplateId;
+
+        if (!deferIntroMusicAndSpeech && !req.Flags.KeepCurrentSong && !string.IsNullOrWhiteSpace(req.Assets.SongName))
         {
-            audio.PlayMusic(req.Assets.SongName);
+            var expectedKey = AppAudioSelector.NormalizeTrackKey(req.Assets.SongName);
+
+            if (!req.Flags.ReturnToActiveLevel
+                || host.IsModernUiActive
+                || !string.Equals(audio.ActiveSongName, expectedKey, StringComparison.OrdinalIgnoreCase))
+            {
+                if (req.Flags.ReturnToActiveLevel)
+                    audio.SavePreVisionSong();
+
+                audio.PlayMusic(req.Assets.SongName);
+            }
+
             runtime.Flags.StartedOwnMusic = true;
         }
 
         var preMovieCancelled = slideLoader.TryCancelHeldPreMovie(runtime);
-        StartNextSegmentImmediate(preMovieCancelled);
+        StartNextSegmentImmediate(preMovieCancelled || deferIntroMusicAndSpeech);
 
         if (runtime.Flags.SegmentIndex < runtime.Segments.Count)
             StartEntryPrePresentHold(req, preMovieCancelled);
@@ -107,6 +122,7 @@ public class VisionState(
     /// <inheritdoc />
     public override void Unload()
     {
+        runtime.Flags.IsCompleted = true;
         audio.StopSpeech();
 
         if (runtime.Flags.StartedOwnMusic)
@@ -121,7 +137,7 @@ public class VisionState(
         var fade = runtime.Buffers.Fade;
         fade.Update(delta);
 
-        if (fade.IsFading || fade.IsFadingOut)
+        if (fade.IsFading || fade.IsFadingOut || runtime.Flags.IsCompleted)
             return;
 
         var controls = host.Controls;
@@ -210,13 +226,28 @@ public class VisionState(
             return;
         }
 
+        if (!preMovieCancelled
+            && req.TextId == VisionCatalog.IntroVisionTemplateId
+            && !req.Flags.ReturnToActiveLevel)
+        {
+            runtime.Flags.PrePresentStage = 2;
+            runtime.Buffers.Fade.StartBlackHold(30, () =>
+            {
+                StartVisionMusicIfOwned(req);
+                runtime.Buffers.Fade.StartBlackHold(27, () =>
+                {
+                    media.StartSegmentSpeech(ref runtime.Subtitles);
+                    StartFrame1BlackHold();
+                });
+            });
+            return;
+        }
+
         var preBlackRetraces = preMovieCancelled
             ? 33
-            : req.TextId == VisionCatalog.IntroVisionTemplateId && !req.Flags.ReturnToActiveLevel
-                ? 57
-                : req.Flags.ReturnToActiveLevel
-                    ? 0
-                    : 3;
+            : req.Flags.ReturnToActiveLevel
+                ? 0
+                : 3;
 
         if (preBlackRetraces > 0)
         {
@@ -311,14 +342,30 @@ public class VisionState(
         }
         else if (fadeBetween)
         {
+            if (runtime.Flags.StartedOwnMusic)
+            {
+                audio.StopMusic();
+
+                if (runtime.Flags.ReturnToActiveLevel)
+                    ResumePreVisionMusic(audio.SavedPreVisionSong);
+            }
+
             runtime.Buffers.Fade.StartFadeOut(() =>
             {
-                StartNextSegmentImmediate(false);
+                StartNextSegmentImmediate(true);
 
                 if (runtime.Flags.SegmentIndex < runtime.Segments.Count)
                 {
                     runtime.Flags.PrePresentStage = 2;
-                    runtime.Buffers.Fade.StartBlackHold(30, StartFrame1BlackHold);
+                    runtime.Buffers.Fade.StartBlackHold(3, () =>
+                    {
+                        StartVisionMusicIfOwned(runtime.ConfiguredRequest);
+                        runtime.Buffers.Fade.StartBlackHold(27, () =>
+                        {
+                            media.StartSegmentSpeech(ref runtime.Subtitles);
+                            StartFrame1BlackHold();
+                        });
+                    });
                 }
             });
         }
@@ -339,6 +386,13 @@ public class VisionState(
 
         if (runtime.Flags.ReturnToActiveLevel)
         {
+            if (runtime.Flags.StartedOwnMusic)
+            {
+                audio.StopMusic();
+                runtime.Flags.StartedOwnMusic = false;
+                ResumePreVisionMusic(audio.ConsumePreVisionSong());
+            }
+
             Span<byte> blackPal = stackalloc byte[ArenaPalette.RawByteCount];
             fade.StartDirectUpload(host.Screen.PaletteRgb6, blackPal, CompleteVisionImmediate);
             return;
@@ -350,8 +404,52 @@ public class VisionState(
             return;
         }
 
+        if (runtime.Flags.StartedOwnMusic)
+        {
+            audio.StopMusic();
+            runtime.Flags.StartedOwnMusic = false;
+        }
+
         fade.StartFadeOut(CompleteVisionImmediate);
     }
+
+    private void StartVisionMusicIfOwned(VisionRequest req)
+    {
+        if (req.Flags.KeepCurrentSong || string.IsNullOrWhiteSpace(req.Assets.SongName))
+            return;
+
+        audio.StopMusic();
+        audio.PlayMusic(req.Assets.SongName);
+        runtime.Flags.StartedOwnMusic = true;
+    }
+
+    private void ResumePreVisionMusic(string? savedSong)
+    {
+        var areaKind = session.Geography.Location.AreaKind;
+
+        if (areaKind == ArenaAreaKind.Interior && !string.IsNullOrWhiteSpace(lifecycle.ActiveInteriorMusicTrack))
+        {
+            audio.PlayMusic(lifecycle.ActiveInteriorMusicTrack);
+            return;
+        }
+
+        if (areaKind is ArenaAreaKind.StartDungeon or ArenaAreaKind.Dungeon
+            && IsDungeonMusicTrack(savedSong)
+            && !string.IsNullOrWhiteSpace(lifecycle.ActiveDungeonMusicTrack))
+        {
+            audio.PlayMusic(lifecycle.ActiveDungeonMusicTrack);
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(savedSong))
+            audio.PlayMusic(savedSong);
+    }
+
+    private static bool IsDungeonMusicTrack(string? trackName) =>
+        trackName is { Length: 12 }
+        && trackName.StartsWith("DUNGEON", StringComparison.OrdinalIgnoreCase)
+        && trackName[7] is >= '1' and <= '5'
+        && trackName.EndsWith(".XMI", StringComparison.OrdinalIgnoreCase);
 
     private void StartEmperorAudienceExitFade(ClassicPaletteFade fade) => fade.StartFadeOut(() =>
     {
@@ -375,6 +473,7 @@ public class VisionState(
 
     private void CompleteVisionImmediate()
     {
+        runtime.Flags.IsCompleted = true;
         RecordPendingLogbookEntries();
         audio.StopSpeech();
 
@@ -392,13 +491,11 @@ public class VisionState(
         else if (runtime.ConfiguredRequest.TextId == VisionCatalog.EmperorAudienceTemplateId)
         {
             transitions.ApplyEmperorAudienceCompletion();
-            runtime.Flags.IsCompleted = true;
             lifecycle.EnterActiveLevel();
         }
         else
         {
             transitions.ApplyIntroVisionCompletion();
-            runtime.Flags.IsCompleted = true;
             lifecycle.EnterActiveLevel();
         }
     }

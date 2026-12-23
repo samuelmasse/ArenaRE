@@ -5,8 +5,7 @@ namespace ArenaRE;
 public class LevelCharSheetPage2Renderer(
     AppArenaContent content,
     AppMenuHost host,
-    WorldSession session,
-    LevelMagicSystem magic)
+    WorldSession session)
 {
     /// <summary>Draws the Page 2 backdrop, header, scrollable list, and lower-left info panel.</summary>
     public void Draw(in CharSheetRenderContext ctx)
@@ -17,7 +16,7 @@ public class LevelCharSheetPage2Renderer(
         if (equipImg != null)
             screen.DrawImage(equipImg);
 
-        if (ctx.Page.ShowSpells)
+        if (ctx.Page.ShowSpells && !ctx.Page.ReturnedFromSpellbook)
         {
             var spellBk = host.Assets.TryGetImage("SPELLBK.IMG");
 
@@ -36,7 +35,8 @@ public class LevelCharSheetPage2Renderer(
         if (font == null || listFont == null)
             return;
 
-        DrawHeader(screen, font);
+        if (!ctx.Page.ReturnedFromSpellbook)
+            DrawHeader(screen, font);
 
         if (ctx.Page.ShowSpells)
             DrawSpellRows(screen, listFont, font, in ctx);
@@ -122,7 +122,6 @@ public class LevelCharSheetPage2Renderer(
     private void DrawSpellRows(ClassicFramebuffer screen, ArenaFont listFont, ArenaFont infoFont, in CharSheetRenderContext ctx)
     {
         var list = session.Player.Pack.KnownSpellIds;
-        SpellDefinition? selectedSpell = null;
 
         for (var r = 0; r < CharSheetLayout.VisibleListRows && ctx.Page.Scroll + r < list.Count; r++)
         {
@@ -135,26 +134,13 @@ public class LevelCharSheetPage2Renderer(
             var y = 50 + r * 11;
 
             if (idx == ctx.Page.SelectedRow)
-            {
                 screen.DrawRect(new(new(12, y - 2), new(158, y + 10)), CharSheetLayout.SheetTextAlert);
-                selectedSpell = spell.Value;
-            }
 
             screen.DrawText(listFont, spell.Value.Name, new(14, y), CharSheetLayout.SpellListColor);
         }
 
         if (ctx.Overlays.PanelLines is { Count: > 0 })
-        {
             DrawEquipPanelLines(screen, infoFont, listFont, ctx.Overlays);
-            return;
-        }
-
-        if (selectedSpell != null)
-        {
-            var sp = selectedSpell.Value;
-            screen.DrawTextCentered(infoFont, sp.Name, 85, 150, CharSheetLayout.ItemEquippedColor);
-            screen.DrawTextCentered(infoFont, $"Cost: {magic.GetCastingCost(sp)} SP", 85, 163, CharSheetLayout.SheetTextBright);
-        }
     }
 
     private static void DrawEquipPanelLines(
@@ -166,14 +152,13 @@ public class LevelCharSheetPage2Renderer(
         var lines = overlays.PanelLines!;
         var count = Math.Min(lines.Count, 4);
         var startY = count >= 4 ? 144 : count == 1 ? 160 : 149;
-        var step = count >= 4 ? 10 : 11;
 
         for (var i = 0; i < count; i++)
         {
             var text = lines[i];
-            var font = infoFont.MeasureText(text) <= 156 ? infoFont : listFont;
+            var font = infoFont.MeasureText(text) <= 168 ? infoFont : listFont;
             var color = i == 0 ? overlays.PanelFirstLineColor : overlays.PanelBodyColor;
-            screen.DrawTextCentered(font, text, 85, startY + i * step, color);
+            screen.DrawTextCentered(font, text, 85, startY + i * 11, color);
         }
     }
 

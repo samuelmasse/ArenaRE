@@ -186,14 +186,14 @@ public class LevelShopStandardHaggleFlow(
 
         if (hitYes)
         {
-            runtime.Flags.LingeringHaggleButtonsImg = flow.CanCounterOffer ? "YESNO+NEGOTBUT" : "YESNO.IMG";
+            runtime.Flags.LingeringHaggleButtonsImg = "YESNO+NEGOTBUT";
             committer.CommitHaggleAccepted(flow.PendingConfirmStep);
             return;
         }
 
         if (hitNo || hitCancel)
         {
-            runtime.Flags.LingeringHaggleButtonsImg = flow.CanCounterOffer ? "YESNO+NEGOTBUT" : "YESNO.IMG";
+            runtime.Flags.LingeringHaggleButtonsImg = "YESNO+NEGOTBUT";
             ref var nav = ref runtime.Data.Nav;
             nav.ActiveOverlay = ShopOverlayKind.None;
             nav.ActiveMenuPage = ShopMenuPage.Root;
@@ -214,8 +214,7 @@ public class LevelShopStandardHaggleFlow(
 
         if (flow.PressKeyExits)
         {
-            if (HaggleRules.IsInformantMode(haggle.Status.Mode))
-                runtime.Flags.LingeringHaggleButtonsImg = "NEGOTBUT.IMG";
+            SetLingeringButtons(!flow.CanCounterOffer);
 
             ref var nav = ref runtime.Data.Nav;
             nav.ActiveOverlay = ShopOverlayKind.None;
@@ -266,14 +265,23 @@ public class LevelShopStandardHaggleFlow(
             return;
         }
 
-        if (isInformant)
-            runtime.Flags.LingeringHaggleButtonsImg = "NEGOTBUT.IMG";
+        SetLingeringButtons(!runtime.Data.HaggleFlow.CanCounterOffer);
 
         ref var nav = ref runtime.Data.Nav;
         nav.ActiveOverlay = ShopOverlayKind.None;
         nav.ActiveMenuPage = ShopMenuPage.Root;
         nav.StatusMessage = string.Empty;
         committer.FinalizeCancelledInformantIfNeeded(step.Pricing.FinalPrice);
+    }
+
+    private void SetLingeringButtons(bool usedYesNo)
+    {
+        var current = runtime.Flags.LingeringHaggleButtonsImg;
+        var drawn = usedYesNo ? "YESNO.IMG" : "NEGOTBUT.IMG";
+
+        if (string.IsNullOrEmpty(current) || current == drawn)
+            runtime.Flags.LingeringHaggleButtonsImg = drawn;
+        else runtime.Flags.LingeringHaggleButtonsImg = "YESNO+NEGOTBUT";
     }
 
     private void SetDialogue(string text, IReadOnlyList<string> pages)

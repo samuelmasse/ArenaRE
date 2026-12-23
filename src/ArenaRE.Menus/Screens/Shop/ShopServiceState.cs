@@ -31,6 +31,16 @@ public class ShopServiceState(
     /// <summary>Gets the mutable shop runtime state.</summary>
     public LevelShopRuntime Runtime => runtime;
 
+    /// <summary>Returns whether <paramref name="pos"/> lies on the active shop list's scroll controls.</summary>
+    public bool IsPointOnListScrollControl(Vec2i pos) => modals.IsPointOnListScrollControl(pos);
+
+    /// <summary>Clears any pending stacked-menu cursor warp so an explicit click uses the true cursor position.</summary>
+    public void ClearPendingCursorOverride()
+    {
+        runtime.Data.Nav.StackedMenuOpenCursor = new(-1, -1);
+        runtime.ClearMenuExitCursor();
+    }
+
     /// <inheritdoc />
     public bool IsTextEntryActive
     {
@@ -136,7 +146,7 @@ public class ShopServiceState(
         if (menuHost.IsOverlayCapturingInput)
             return;
 
-        runtime.Data.Nav.CursorPos = menuHost.CursorPosition;
+        runtime.Data.Nav.CursorPos = runtime.ResolveCursorPosition(menuHost.CursorPosition, menuHost.IsModernUiActive);
 
         if (transitions.StepTransitions(delta))
         {

@@ -46,7 +46,13 @@ public class LevelPlayPostTickController(
 
         if (session.Player.IsDead)
         {
-            renderHelper.OpenModal(ActivePlayModal.DeathScreen);
+            if (renderHelper.MenuHost.IsModernUiActive)
+            {
+                renderHelper.OpenModal(ActivePlayModal.DeathScreen);
+                return true;
+            }
+
+            transitions.FadeToEnding(false, ClassicPaletteFade.DefaultFadeInSteps, 0);
             return true;
         }
 

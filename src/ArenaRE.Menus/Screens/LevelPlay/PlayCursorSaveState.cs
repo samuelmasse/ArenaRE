@@ -24,7 +24,7 @@ public struct PlayCursorSaveState
     /// <summary>Whether a live 3D level-up return requires redrawing the HUD interface bars.</summary>
     public bool PendingLiveLevelUpInterfaceRedraw;
 
-    /// <summary>Bitmask of per-tick cursor suppression and bar-overdraw flags (bit 0: until-next-tick, bit 1: viewport, bit 2: bars over bar cursor).</summary>
+    /// <summary>Bitmask of per-tick cursor suppression, bar-overdraw, and clip-preserve flags.</summary>
     public byte PrevTickCursorSuppressMask;
 
     /// <summary>Gets or sets whether status bars were redrawn on top of the persistent HUD bar cursor on the last tick.</summary>
@@ -34,5 +34,14 @@ public struct PlayCursorSaveState
         set => PrevTickCursorSuppressMask = value
             ? (byte)(PrevTickCursorSuppressMask | 4)
             : (byte)(PrevTickCursorSuppressMask & ~4);
+    }
+
+    /// <summary>Gets or sets whether the next subscreen return preserves <see cref="ActiveClipBottom"/> (HUD-bar click).</summary>
+    public bool PreserveClipBottomOnResume
+    {
+        readonly get => (PrevTickCursorSuppressMask & 8) != 0;
+        set => PrevTickCursorSuppressMask = value
+            ? (byte)(PrevTickCursorSuppressMask | 8)
+            : (byte)(PrevTickCursorSuppressMask & ~8);
     }
 }

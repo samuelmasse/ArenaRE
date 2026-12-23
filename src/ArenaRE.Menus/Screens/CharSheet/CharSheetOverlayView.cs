@@ -6,6 +6,8 @@ public readonly record struct CharSheetOverlayView(
     byte PanelFirstLineColor,
     byte PanelBodyColor,
     string? ModalMessage,
+    byte ModalTextColor,
     string? ConfirmPrompt,
     IReadOnlyList<string>? ConfirmOptions,
+    Vec2i ConfirmOpenedCursorPos,
     IReadOnlyList<CharSheetQuestLine>? QuestLines);

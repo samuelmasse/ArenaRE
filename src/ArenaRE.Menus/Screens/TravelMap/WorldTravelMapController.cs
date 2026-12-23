@@ -27,6 +27,10 @@ public class WorldTravelMapController(
     public void SelectProvinceDestinationByIndex(int locationIndex) =>
         destinations.SelectProvinceDestinationByIndex(locationIndex);
 
+    /// <summary>Selects a province location matched via Find and opens Journey Summary over the Find backdrop.</summary>
+    public void SelectProvinceDestinationFromSearch(int locationIndex) =>
+        destinations.SelectProvinceDestinationFromSearch(locationIndex);
+
     /// <summary>Opens province map <paramref name="provinceIndex"/> from Modern UI.</summary>
     public void OpenProvince(int provinceIndex) => transitions.OpenProvinceMap(provinceIndex, GetProvinceData);
 
@@ -121,7 +125,9 @@ public class WorldTravelMapController(
 
         if (runtime.Modal.NoticeReturnsToLevel)
             transitions.ReturnToCurrentLevel();
-        else runtime.View.Phase = runtime.View.SelectedProvince < 0 ? TravelPhase.WorldMap : TravelPhase.ProvinceMap;
+        else if (runtime.View.SelectedProvince >= 0)
+            transitions.StartJourneySummaryDismiss();
+        else runtime.View.Phase = TravelPhase.WorldMap;
     }
 
     /// <summary>Handles Tamriel world map hover, province selection, and Exit back to the level.</summary>
@@ -159,16 +165,23 @@ public class WorldTravelMapController(
     {
         var controls = host.Controls;
         var btnHit = travelAssets.HitTestProvinceButton(runtime.View.CursorPos);
+        var prov = GetProvinceData(runtime.View.SelectedProvince);
+        var prevHoveredLocationIdx = runtime.View.HoveredLocationIdx;
 
         if (controls.MenuCancel.WasPressed
             || (host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed())
             || (clicked && btnHit == 2))
         {
+            if (prov != null && runtime.View.SelectedProvince != WorldTravelLocationRules.ImperialProvinceIndex)
+            {
+                var exitNearest = WorldTravelLocationRules.FindNearestVisibleLocation(
+                    prov.Value, runtime.View.SelectedProvince, runtime.View.CursorPos.X, runtime.View.CursorPos.Y);
+                runtime.View.HoveredLocationIdx = exitNearest.LocationIndex;
+            }
+
             transitions.CloseProvinceMap();
             return false;
         }
-
-        var prov = GetProvinceData(runtime.View.SelectedProvince);
 
         if (prov == null)
             return false;
@@ -182,9 +195,9 @@ public class WorldTravelMapController(
             return false;
         }
 
-        var prevHoveredLocationIdx = runtime.View.HoveredLocationIdx;
+        var isImperial = runtime.View.SelectedProvince == WorldTravelLocationRules.ImperialProvinceIndex;
 
-        if (btnHit < 0)
+        if (!isImperial)
         {
             var nearest = WorldTravelLocationRules.FindNearestVisibleLocation(
                 prov.Value, runtime.View.SelectedProvince, runtime.View.CursorPos.X, runtime.View.CursorPos.Y);
@@ -198,10 +211,12 @@ public class WorldTravelMapController(
         else if (nav.X < 0 || nav.Y < 0)
             StepVisibleLocation(prov.Value, -1);
 
+        var targetIdx = isImperial ? 0 : runtime.View.HoveredLocationIdx;
+
         if (clicked && btnHit < 0)
-            destinations.SelectProvinceDestination(prov.Value, runtime.View.HoveredLocationIdx, prevHoveredLocationIdx);
+            destinations.SelectProvinceDestination(prov.Value, targetIdx, prevHoveredLocationIdx);
         else if (controls.MenuConfirm.WasPressed)
-            destinations.SelectProvinceDestination(prov.Value, runtime.View.HoveredLocationIdx, runtime.View.HoveredLocationIdx);
+            destinations.SelectProvinceDestination(prov.Value, targetIdx, targetIdx);
 
         return false;
     }

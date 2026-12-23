@@ -152,7 +152,8 @@ public class LevelNpcTalkRenderer(
             drawCursor,
             HasForegroundDiff: true,
             IsDissolving: isDissolving,
-            BlankViewport: false);
+            BlankViewport: false,
+            DissolveFromBlack: isDissolving && host.Dissolve.IsSourceViewportBlanked);
         modernRenderer!.RenderSubscreenFrame(
             in input,
             buffers.Backdrop,

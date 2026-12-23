@@ -8,6 +8,7 @@ public class LevelShopStoreController(
     WorldShopServices shops,
     WorldShopTextContexts textContexts,
     LevelShopRuntime runtime,
+    LevelShopTransitions transitions,
     LevelShopHaggleController haggleController,
     LevelShopCrimeHandler crimeHandler)
 {
@@ -98,21 +99,24 @@ public class LevelShopStoreController(
             return;
         }
 
+        var displayName = ItemNamingRules.GetDisplayName(item, tables);
+
         if (!confirmedEquipped && item.IsEquipped && item.DosCategory != InventoryItem.DosCategoryStack)
         {
+            var confirmPrompt = ShopUi.Messages.EquippedSellConfirm.Replace("%s", displayName, StringComparison.Ordinal);
+            var confirmOpts = ShopUi.QuestOfferOptions;
             runtime.BeginYesNo(
                 ShopYesNoPurpose.ConfirmSellEquipped,
                 invSlot,
                 "SELL EQUIPPED ITEM",
-                ShopUi.Messages.EquippedSellConfirm,
-                "Yes",
-                "No",
+                confirmPrompt,
+                confirmOpts.Length > 0 ? confirmOpts[0] : "Yes",
+                confirmOpts.Length > 1 ? confirmOpts[1] : "No",
                 null);
             return;
         }
 
         var sellValue = ShopContextSeedRules.ComputeItemSellValue(in item);
-        var displayName = ItemNamingRules.GetDisplayName(item, tables);
         var ctx = textContexts.BuildShopContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName, displayName);
         var personality = session.Player.Attributes.Attrs256[(int)PlayerAttribute.Personality];
         haggleController.BeginHaggle(
@@ -328,8 +332,7 @@ public class LevelShopStoreController(
 
         if (claim.ClaimedCount > 0)
         {
-            runtime.Flags.LingeringHaggleButtonsImg = "YESNO.IMG";
-            runtime.ShowStripMessage(readyMsg);
+            runtime.ShowStripMessage(readyMsg, () => runtime.Flags.LingeringHaggleButtonsImg = "YESNO.IMG");
             return;
         }
 
@@ -388,6 +391,7 @@ public class LevelShopStoreController(
             return;
         }
 
+        runtime.Flags.LingeringHaggleButtonsImg = "NEWOLD.IMG";
         runtime.BeginYesNo(
             ShopYesNoPurpose.RepairNewOrOld,
             0,
@@ -416,6 +420,7 @@ public class LevelShopStoreController(
         ref readonly var quote = ref runtime.Submodals.RepairQuote;
         var rawTemplate = LoadRawTemplate(templateId, fallback);
         var body = ShopRepairTextHelper.FormatRepairQuote(rawTemplate, quote.ItemName, quote.CostGold, quote.Days);
+        runtime.Flags.LingeringHaggleButtonsImg = "YESNO.IMG";
         runtime.BeginYesNo(ShopYesNoPurpose.ConfirmRepairQuote, invSlot, "REPAIR QUOTE", body, "Yes", "No", "Cancel");
     }
 
@@ -478,7 +483,7 @@ public class LevelShopStoreController(
         }
 
         var raw = LoadRawTemplate(textId, fallback);
-        runtime.ShowStripMessage(ShopRepairTextHelper.FormatNotReadyStatus(raw, itemName, amount));
+        runtime.ShowDialogStripMessage(ShopRepairTextHelper.FormatNotReadyStatus(raw, itemName, amount));
     }
 
     private string LoadRawTemplate(int textId, string fallback)
@@ -505,23 +510,28 @@ public class LevelShopStoreController(
         if (storeStock == null)
             return;
 
-        if (shops.Store.TryStealStoreItem(storeStock, out var steal))
+        if (ItemQueryRules.FindFreeSlot(session.Player.Pack.Inventory) < 0)
+        {
+            var invFullMsg = content.Catalog.Tables.Domains.WorldDomain.Quests.Assets.InventoryFullMessage;
+            transitions.DissolveMessageBoxIn(invFullMsg, 0x60, false);
+            return;
+        }
+
+        shops.Store.TryStealStoreItem(storeStock, out var steal);
+
+        if (steal.Lockpick.Succeeded)
         {
             var itemName = steal.StolenItem is { } si
                 ? ItemNamingRules.GetDisplayName(si, content.Catalog.Tables)
-                : "an item";
-            runtime.Data.Nav.StatusMessage = $"You deftly pocket {itemName} without being noticed!";
+                : string.Empty;
+            var stolenMsg = ShopUi.Messages.StolenItemFormat.Replace("%s", itemName, StringComparison.Ordinal);
+            transitions.DissolveMessageBoxIn(stolenMsg, 0x60, false);
             return;
         }
 
-        if (steal.Lockpick.GuardsAlerted)
-        {
-            crimeHandler.TriggerCrimeGuardsAndClose("Stop thief! Guards! Guards!");
-            return;
-        }
-
-        runtime.Data.Nav.StatusMessage = string.IsNullOrWhiteSpace(steal.Reason)
-            ? "You fail to lift anything from the counter, though nobody noticed."
-            : steal.Reason;
+        Action? failDismiss = steal.Lockpick.GuardsAlerted
+            ? () => crimeHandler.TriggerCrimeGuardsAndClose(string.Empty)
+            : null;
+        transitions.DissolveMessageBoxIn(ShopUi.Messages.StealFailedMessage, 0x60, false, failDismiss);
     }
 }

@@ -7,7 +7,7 @@ namespace ArenaRE;
 /// <param name="YesNo">Confirmation payload for <see cref="ShopOverlayKind.YesNo"/>.</param>
 /// <param name="SpellPreview">Standard spell preview payload for <see cref="ShopOverlayKind.SpellPreview"/>.</param>
 /// <param name="Spellmaker">Interactive Spellmaker payload for <see cref="ShopOverlayKind.Spellmaker"/>.</param>
-/// <param name="MessageBoxText">Body text for <see cref="ShopOverlayKind.MessageBox"/> or <see cref="ShopOverlayKind.StripMessage"/>.</param>
+/// <param name="MessageBox">Body text and layout for <see cref="ShopOverlayKind.MessageBox"/> or <see cref="ShopOverlayKind.StripMessage"/>.</param>
 /// <param name="LingeringButtonsImg">Optional lingering <c>YESNO.IMG</c> or <c>NEGOTBUT.IMG</c> strip on <c>MENUSCRN.IMG</c>.</param>
 public readonly record struct ShopOverlayPayloadView(
     ShopListView List,
@@ -16,5 +16,5 @@ public readonly record struct ShopOverlayPayloadView(
     ShopYesNoView? YesNo,
     ShopSpellPreviewView? SpellPreview,
     ShopSpellmakerView? Spellmaker,
-    string? MessageBoxText,
+    ShopMessageBoxView? MessageBox,
     string? LingeringButtonsImg);

@@ -42,7 +42,7 @@ public class LevelShopSpellmakerPickerController(
             return;
         }
 
-        OpenPickerOverlay(SpellmakerPickerPurpose.Target);
+        OpenPickerOverlay(SpellmakerPickerPurpose.Target, applyInitialHeldClick: true);
     }
 
     /// <summary>Opens the Spellmaker elemental school picker list.</summary>
@@ -60,7 +60,7 @@ public class LevelShopSpellmakerPickerController(
             lists.PickerValueMap.Add((int)elems[i].Element);
         }
 
-        OpenPickerOverlay(SpellmakerPickerPurpose.Element);
+        OpenPickerOverlay(SpellmakerPickerPurpose.Element, applyInitialHeldClick: true);
     }
 
     /// <summary>Polls the Effects action submenu (Add, Modify, Delete, Cancel).</summary>
@@ -205,7 +205,7 @@ public class LevelShopSpellmakerPickerController(
             return;
         }
 
-        OpenPickerOverlay(SpellmakerPickerPurpose.Effect);
+        OpenPickerOverlay(SpellmakerPickerPurpose.Effect, applyInitialHeldClick: false);
     }
 
     private void OpenSlotPicker(bool isDelete)
@@ -244,7 +244,7 @@ public class LevelShopSpellmakerPickerController(
             return;
         }
 
-        OpenPickerOverlay(isDelete ? SpellmakerPickerPurpose.DeleteSlot : SpellmakerPickerPurpose.ModifySlot);
+        OpenPickerOverlay(isDelete ? SpellmakerPickerPurpose.DeleteSlot : SpellmakerPickerPurpose.ModifySlot, applyInitialHeldClick: false);
     }
 
     private void ApplyPickerSelection(int chosen, int pickedValue)
@@ -354,17 +354,43 @@ public class LevelShopSpellmakerPickerController(
             lists.PickerValueMap.Add(i);
         }
 
-        OpenPickerOverlay(purpose);
+        OpenPickerOverlay(purpose, applyInitialHeldClick: false);
     }
 
-    private void OpenPickerOverlay(SpellmakerPickerPurpose purpose)
+    private void OpenPickerOverlay(SpellmakerPickerPurpose purpose, bool applyInitialHeldClick)
     {
         ref var sm = ref runtime.Submodals.SpellmakerEditor;
         var lists = runtime.Submodals.SpellmakerLists;
         sm.PickerPurpose = purpose;
         lists.ListScroll = 0;
-        lists.ListSelected = 0;
+        lists.ListSelected = ResolveInitialPickerSelection(lists.PickerLabels.Count, applyInitialHeldClick);
         sm.SubOverlay = SpellmakerSubOverlayKind.PickerList;
+    }
+
+    private int ResolveInitialPickerSelection(int itemCount, bool applyInitialHeldClick)
+    {
+        if (!applyInitialHeldClick || itemCount <= 1 || menuHost.IsModernUiActive || !menuHost.Mouse.IsMainDown())
+            return 0;
+
+        var linesRect = ClassicUiListRenderer.PanelSpecs[(int)ArenaListKind.Spellmaker].Rects.LinesRect;
+        var cursor = runtime.Data.Nav.CursorPos;
+
+        if (!AppMenuHost.ContainsInclusive(linesRect, cursor))
+            return 0;
+
+        var rowHeight = menuHost.Ui.ArenaFont?.Height ?? 9;
+        var rowY = linesRect.Min.Y;
+        var clickedIdx = 0;
+
+        for (var step = 0; step < itemCount - 1; step++)
+        {
+            rowY += rowHeight;
+
+            if (cursor.Y > rowY)
+                clickedIdx++;
+        }
+
+        return Math.Clamp(clickedIdx, 0, itemCount - 1);
     }
 
     private void FinalizeAddEffect(int effectId, byte kind, byte subKind)

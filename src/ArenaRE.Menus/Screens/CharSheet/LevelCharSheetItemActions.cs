@@ -18,9 +18,20 @@ public class LevelCharSheetItemActions(
     /// <summary>Builds the formatted Quest and Staff of Chaos progress summary popup text.</summary>
     public string BuildQuestStaffProgressText() => questLines.BuildQuestStaffProgressText();
 
+    /// <summary>Writes wall-plane loot flats for newly dropped piles when closing the Character Sheet.</summary>
+    public int MarkDroppedPilesOnMap() => lootRegistry.MarkDroppedPilesOnMap();
+
     /// <summary>Builds the full modal inspection description for the selected Page 2 row.</summary>
     public string? InspectRow(bool showSpells, int selectedRow, IReadOnlyList<CharSheetQuestLine> lines) =>
         inspector.InspectRow(showSpells, selectedRow, lines);
+
+    /// <summary>Builds the classic bottom-panel inspection description for a Page 2 equipment or quest row.</summary>
+    public string? InspectEquipmentRow(
+        int selectedRow,
+        IReadOnlyList<CharSheetQuestLine> lines,
+        out bool isPlainColor,
+        out bool isSpecialPopup) =>
+        inspector.InspectEquipmentRow(selectedRow, lines, out isPlainColor, out isSpecialPopup);
 
     /// <summary>Returns whether the player's class can toggle into the spellbook view, outputting any refusal notice.</summary>
     public bool CanToggleSpellbook(out string? refusalNotice)
@@ -39,6 +50,9 @@ public class LevelCharSheetItemActions(
     /// <summary>Activates (selects spell or toggles equipment) the selected Page 2 row.</summary>
     public CharSheetActionFeedback ActivateRow(bool showSpells, int selectedRow)
     {
+        if (selectedRow < 0)
+            return CharSheetActionFeedback.Clear;
+
         var p = session.Player;
 
         if (showSpells)
@@ -89,6 +103,10 @@ public class LevelCharSheetItemActions(
     public CharSheetActionFeedback UseSelectedItem(int selectedRow, out bool triggeredOghma)
     {
         triggeredOghma = false;
+
+        if (selectedRow < 0)
+            return CharSheetActionFeedback.Clear;
+
         var p = session.Player;
         var occupiedCount = ItemQueryRules.CountOccupiedSlots(p.Pack.Inventory);
 
@@ -146,12 +164,20 @@ public class LevelCharSheetItemActions(
         confirmPrompt = null;
         var p = session.Player;
         var occupiedCount = ItemQueryRules.CountOccupiedSlots(p.Pack.Inventory);
+        var cam = motor.CameraPosition;
 
-        if (!lootRegistry.CanDropAt(motor.TileX, motor.TileY, false, out var itemWillBeLost))
+        if (!lootRegistry.CanDropAt(cam.X >> 7, cam.Y >> 7, true, out var itemWillBeLost))
         {
             var noRoom = content.IsLoaded ? content.Catalog.Tables.Domains.UiScreens.CharSheet.Messages.NoRoomToDrop : string.Empty;
             var msg = noRoom.Length > 0 ? noRoom : "There is no room to drop that here.";
             return CharSheetActionFeedback.Single(msg, CharSheetLayout.SheetTextAlert, CharSheetLayout.SheetTextAlert);
+        }
+
+        if (selectedRow < 0 || occupiedCount == 0)
+        {
+            var dropWhat = content.IsLoaded ? content.Catalog.Tables.Domains.UiScreens.CharSheet.Extra.DropWhat : string.Empty;
+            var msg = dropWhat.Length > 0 ? dropWhat : "Drop what?";
+            return CharSheetActionFeedback.Single(msg, CharSheetLayout.SheetTextBright, CharSheetLayout.SheetTextBright);
         }
 
         if (selectedRow >= occupiedCount)
@@ -159,13 +185,6 @@ public class LevelCharSheetItemActions(
             var cantDrop = content.IsLoaded ? content.Catalog.Tables.Domains.UiScreens.CharSheet.Extra.CantDropQuest : string.Empty;
             var msg = cantDrop.Length > 0 ? cantDrop : "You cannot drop a quest item.";
             return CharSheetActionFeedback.Single(msg, CharSheetLayout.SheetTextAlert, CharSheetLayout.SheetTextAlert);
-        }
-
-        if (occupiedCount == 0)
-        {
-            var dropWhat = content.IsLoaded ? content.Catalog.Tables.Domains.UiScreens.CharSheet.Extra.DropWhat : string.Empty;
-            var msg = dropWhat.Length > 0 ? dropWhat : "Drop what?";
-            return CharSheetActionFeedback.Single(msg, CharSheetLayout.SheetTextBright, CharSheetLayout.SheetTextBright);
         }
 
         var slotIdx = LevelCharSheetItemInspector.GetNthOccupiedSlot(p.Pack.Inventory, selectedRow);
@@ -196,7 +215,6 @@ public class LevelCharSheetItemActions(
         magic.RemovePlayerItem(slotIdx);
         p.Pack.SortInventory();
         p.RecomputeDerived(content.Catalog.Characters.Classes[p.Identity.ClassIndex]);
-        p.ComputeEncumbranceByte();
 
         if (!p.Pack.GetEquippedWeapon().IsOccupied)
             motor.IsWeaponDrawn = false;

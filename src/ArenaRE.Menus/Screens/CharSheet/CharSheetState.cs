@@ -17,13 +17,13 @@ public class CharSheetState(
     private readonly CharSheetRuntime runtime = new();
 
     /// <inheritdoc />
-    public bool IsTextEntryActive => runtime.NameEdit.IsEditing;
+    public bool IsTextEntryActive => runtime.NameEdit.IsEditing || page2.IsSpellRenameActive;
 
     /// <summary>Gets whether the Character Sheet is running a VGA palette upload or fade.</summary>
     public bool IsFading => runtime.Fade.IsFading || runtime.Fade.IsFadingOut;
 
-    /// <summary>Gets whether the Character Sheet is fading or waiting on a delayed attribute arrow click.</summary>
-    public bool IsTransitioning => IsFading || runtime.AttrDelay.PendingTimer > 0.0;
+    /// <summary>Gets whether the Character Sheet is fading, dissolving, or waiting on a delayed attribute arrow click.</summary>
+    public bool IsTransitioning => IsFading || page2.IsTransitioning || runtime.AttrDelay.PendingTimer > 0.0;
     /// <summary>Gets whether Page 2 (Equipment/Spellbook) was entered while this screen was open.</summary>
     public bool VisitedEquipmentPage => runtime.Page.VisitedEquipmentPage;
     /// <summary>Gets the mutable character sheet runtime state for Modern UI binding.</summary>
@@ -90,6 +90,7 @@ public class CharSheetState(
         var pendingInitial = runtime.Modal.PendingInitialBonusPoints;
         runtime.Modal = new() { PendingDropSlot = -1 };
         runtime.PanelLines.Clear();
+        page2.ResetSubscreenState();
         session.Player.Pack.SortInventory();
         page2.RebuildQuestLines(runtime);
 
@@ -128,19 +129,23 @@ public class CharSheetState(
         if (levelUp.InLevelUpMode)
             levelUp.FinalizeAllocation(false);
 
+        page2.ResetSubscreenState();
         runtime.Page.IsLoaded = false;
     }
 
     /// <inheritdoc />
     public override void Update(double delta)
     {
-        runtime.CursorPos = host.CursorPosition;
+        runtime.CursorPos = page2.ResolveCursorPos(host.CursorPosition);
         CharSheetNameEditor.UpdateBlink(delta, ref runtime.NameEdit);
 
         var wasFading = runtime.Fade.IsFading || runtime.Fade.IsFadingOut;
         runtime.Fade.Update(delta);
 
         if (wasFading || runtime.Fade.IsFading || runtime.Fade.IsFadingOut)
+            return;
+
+        if (page2.UpdateDissolve(delta))
             return;
 
         if (StepPendingAttrClick(delta))
@@ -161,9 +166,15 @@ public class CharSheetState(
         var mainHeld = host.CanAcceptRawClick && host.Mouse.IsMainDown();
         var rightClicked = host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed();
 
+        if (page2.IsSpellbookOpen)
+        {
+            page2.UpdateSpellbook(runtime, clicked, rightClicked);
+            return;
+        }
+
         if (!string.IsNullOrEmpty(runtime.Modal.ConfirmPrompt))
         {
-            page2.UpdateConfirmDialog(runtime, clicked, rightClicked);
+            page2.UpdateConfirmDialog(runtime, clicked, rightClicked, () => DrawPixels(true, false), DrawPixelsWithoutConfirm);
             return;
         }
 
@@ -177,14 +188,31 @@ public class CharSheetState(
                 || controls.MenuAdvance.WasPressed;
 
             if (dismissed)
-                runtime.Modal.ModalMessage = null;
+            {
+                if (runtime.Modal.ModalTextColor != 0)
+                    page2.DismissModalWithDissolve(runtime, () => DrawPixels(true, false), DrawPixelsWithoutModal);
+                else
+                {
+                    runtime.Modal.ModalMessage = null;
+                    runtime.Modal.ModalTextColor = 0;
+                }
+            }
 
             return;
         }
 
         if (runtime.Page.Page == 0)
             UpdatePage1(clicked, rightClicked, mainHeld);
-        else page2.UpdatePage2(runtime, clicked, rightClicked, ConfigureLevelUpBonus);
+        else
+        {
+            page2.UpdatePage2(
+                runtime,
+                clicked,
+                rightClicked,
+                ConfigureLevelUpBonus,
+                () => DrawPixels(true, false),
+                () => DrawPixels(true, false));
+        }
     }
 
     /// <summary>Draws the character sheet and paperdoll directly into the classic framebuffer without presenting.</summary>
@@ -204,13 +232,16 @@ public class CharSheetState(
 
         var modern = host.Overlay.IsModernUiOwningScreen;
 
+        if (!modern && page2.TryRenderSubscreen(screen, runtime.Fade, runtime.CursorPos, !runtime.Fade.IsFadingIn))
+            return;
+
         if (!modern && !host.IsModernUiActive && runtime.Page.SkipInitialSheetDraw)
         {
             RenderSkippedSetupFrame(screen);
             return;
         }
 
-        var drawCursor = !modern && !runtime.Fade.IsFadingIn && !runtime.Page.HideCursorDuringHold;
+        var drawCursor = !modern && !runtime.Fade.IsFadingIn && !runtime.Page.HideCursorDuringHold && !page2.HideCursorForPanel;
         var hideLvlUp = !modern && levelUp.InLevelUpMode && runtime.Fade.IsFadingIn;
         DrawPixels(drawCursor, hideLvlUp);
         host.Presenter.Present(screen, runtime.Fade);
@@ -241,13 +272,40 @@ public class CharSheetState(
         renderer.Render(in ctx);
     }
 
+    private void DrawPixelsWithoutConfirm()
+    {
+        var savedPrompt = runtime.Modal.ConfirmPrompt;
+        runtime.Modal.ConfirmPrompt = null;
+        DrawPixels(false, false);
+        runtime.Modal.ConfirmPrompt = savedPrompt;
+    }
+
+    private void DrawPixelsWithoutModal()
+    {
+        var savedMsg = runtime.Modal.ModalMessage;
+        var savedColor = runtime.Modal.ModalTextColor;
+        runtime.Modal.ModalMessage = null;
+        runtime.Modal.ModalTextColor = 0;
+        DrawPixels(true, false);
+        runtime.Modal.ModalMessage = savedMsg;
+        runtime.Modal.ModalTextColor = savedColor;
+    }
+
     private CharSheetRenderContext BuildRenderContext(bool drawCursor, bool hideLevelUpOverlay)
     {
         var page = runtime.Page;
         var modal = runtime.Modal;
         var edit = runtime.NameEdit;
         return new(
-            new(page.Page, page.ShowSpells, page.SelectedRow, page.Scroll, runtime.CursorPos, drawCursor, hideLevelUpOverlay),
+            new(
+                page.Page,
+                page.ShowSpells,
+                page.SelectedRow,
+                page.Scroll,
+                runtime.CursorPos,
+                drawCursor,
+                hideLevelUpOverlay,
+                page.ReturnedFromSpellbook),
             new(levelUp.BonusPoints, levelUp.InLevelUpMode, page.SelectedAttr),
             new(edit.IsEditing, edit.DraftName, edit.CaretPos, edit.CursorBlinkOn),
             new(
@@ -255,8 +313,10 @@ public class CharSheetState(
                 modal.PanelFirstLineColor,
                 modal.PanelBodyColor,
                 modal.ModalMessage,
+                modal.ModalTextColor,
                 modal.ConfirmPrompt,
                 !string.IsNullOrEmpty(modal.ConfirmPrompt) ? YesNoOptions : null,
+                page2.ConfirmOpenedCursorPos,
                 runtime.QuestLines));
     }
 
@@ -334,6 +394,14 @@ public class CharSheetState(
             levelUp.TrySpendPoint(page.SelectedAttr);
         else if (nav.X < 0 || adj < 0)
             levelUp.TryUndoPoint(page.SelectedAttr);
+
+        if (!host.IsModernUiActive && host.Keyboard.IsKeyPressed(Keys.Space))
+        {
+            var arrowsMidY = CharSheetLayout.GetUpArrowRect(page.SelectedAttr).Max.Y;
+            runtime.AttrDelay.PendingDelta = runtime.CursorPos.Y <= arrowsMidY ? 1 : -1;
+            runtime.AttrDelay.PendingTimer = AttrArrowDelayRetraces / ClassicPaletteFade.VgaRetraceHz;
+            return;
+        }
 
         var arrowTrigger = clicked || (!host.IsModernUiActive && mainHeld);
 
@@ -454,6 +522,7 @@ public class CharSheetState(
             if (deferredSp.HasValue)
                 handoff.PendingPostLevelUpSpRestore = deferredSp.Value;
 
+            page2.MarkDroppedPilesOnMap();
             lifecycle.ResumeCurrentLevel();
             return;
         }
@@ -477,6 +546,7 @@ public class CharSheetState(
                     handoff.PendingPostLevelUpSpRestore = deferredSp.Value;
 
                 handoff.SkipHudBarsOnNextResume = true;
+                page2.MarkDroppedPilesOnMap();
                 lifecycle.ResumeCurrentLevel();
             });
             return;
@@ -487,7 +557,13 @@ public class CharSheetState(
         runtime.Fade.StartFadeOut(() =>
         {
             runtime.Page.ShowClearedBlack = true;
-            runtime.Fade.StartBlackHold(ClassicPaletteFade.FastFadeRetraces, lifecycle.ResumeCurrentLevel);
+            runtime.Fade.StartBlackHold(
+                ClassicPaletteFade.FastFadeRetraces,
+                () =>
+                {
+                    page2.MarkDroppedPilesOnMap();
+                    lifecycle.ResumeCurrentLevel();
+                });
         }, ClassicPaletteFade.DefaultFadeOutSteps, ClassicPaletteFade.FastFadeRetraces);
     }
 }

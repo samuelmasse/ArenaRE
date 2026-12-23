@@ -17,4 +17,7 @@ public enum SpellmakerSubOverlayKind
 
     /// <summary>Centered classic marble message box over Spellmaker (palette color <c>0xD6</c>).</summary>
     MessageBox = 4,
+
+    /// <summary>Classic <c>Are you sure ?</c> (<c>Yes</c>/<c>No</c>) stacked confirmation menu for <c>New Spell</c>.</summary>
+    ClearConfirmMenu = 5,
 }

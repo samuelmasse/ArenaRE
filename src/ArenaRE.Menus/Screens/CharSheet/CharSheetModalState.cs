@@ -23,4 +23,7 @@ public struct CharSheetModalState
 
     /// <summary>Bonus points configured prior to <see cref="CharSheetState.Load"/>.</summary>
     public int PendingInitialBonusPoints;
+
+    /// <summary>VGA color index override for the active modal notice, or 0 for default Page 1 styling.</summary>
+    public byte ModalTextColor;
 }

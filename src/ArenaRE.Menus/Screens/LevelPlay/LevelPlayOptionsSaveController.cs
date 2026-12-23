@@ -143,15 +143,9 @@ public class LevelPlayOptionsSaveController(
     private void UpdateOptionsSlidersAndAudio(bool clicked, bool held, Vec2i cursor)
     {
         if (clicked && AppMenuHost.ContainsInclusive(LevelPlayModalLayout.OptSoundUpRect, cursor))
-        {
             audio.AdjustSfxVolume(1);
-            audio.PlaySfx("SWISH.VOC", 0.85f, 0f);
-        }
         else if (clicked && AppMenuHost.ContainsInclusive(LevelPlayModalLayout.OptSoundDnRect, cursor))
-        {
             audio.AdjustSfxVolume(-1);
-            audio.PlaySfx("SWISH.VOC", 0.85f, 0f);
-        }
         else if (clicked && AppMenuHost.ContainsInclusive(LevelPlayModalLayout.OptMusicUpRect, cursor))
         {
             audio.AdjustMusicVolume(1);

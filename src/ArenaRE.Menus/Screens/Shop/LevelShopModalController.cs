@@ -14,6 +14,15 @@ public class LevelShopModalController(
     /// <summary>Polls the active Mages Guild standard spell preview screen.</summary>
     public void UpdateSpellPreviewOverlay() => trade.UpdateSpellPreviewOverlay();
 
+    /// <summary>Returns whether <paramref name="pos"/> lies on the active list's scroll arrows or scrollbar track.</summary>
+    public bool IsPointOnListScrollControl(Vec2i pos)
+    {
+        ref readonly var layout = ref renderer.Hits.ListLayout;
+        return AppMenuHost.ContainsInclusive(layout.UpRect, pos)
+            || AppMenuHost.ContainsInclusive(layout.DownRect, pos)
+            || AppMenuHost.ContainsInclusive(layout.ScrollbarRect, pos);
+    }
+
     /// <summary>Executes menu option <paramref name="index"/> immediately for Modern UI.</summary>
     public void ModernSelectMenuOption(int index)
     {
@@ -146,9 +155,7 @@ public class LevelShopModalController(
             return;
 
         var chosenLabel = ShopContextSeedRules.StripColorCodes(options[chosen]);
-
-        if (chosenLabel == "Exit")
-            CaptureStackedMenuExitCursor(options.Count);
+        CaptureStackedMenuExitCursor(options.Count);
 
         transitions.DissolveCurrentOverlayOut(() => ExecuteMenuAction(chosenLabel));
     }
@@ -163,7 +170,9 @@ public class LevelShopModalController(
         {
             if (nav.ActiveListPurpose is ShopListPurpose.GuildBuySpells
                 or ShopListPurpose.GuildBuyPotions
-                or ShopListPurpose.GuildBuyMagicItems)
+                or ShopListPurpose.GuildBuyMagicItems
+                or ShopListPurpose.StoreBuyWeapons
+                or ShopListPurpose.StoreBuyArmor)
             {
                 nav.ActiveMenuPage = ShopMenuPage.Root;
             }
@@ -233,7 +242,9 @@ public class LevelShopModalController(
         var purpose = yn.Purpose;
         var payloadIndex = yn.PayloadIndex;
 
-        if (purpose is ShopYesNoPurpose.AcceptTavernErrand or ShopYesNoPurpose.AcceptPalaceQuest)
+        if (purpose is ShopYesNoPurpose.AcceptTavernErrand
+            or ShopYesNoPurpose.AcceptPalaceQuest
+            or ShopYesNoPurpose.ConfirmSellEquipped)
         {
             transitions.DissolveCurrentOverlayOut(() =>
             {
@@ -323,7 +334,9 @@ public class LevelShopModalController(
             return -1;
         }
 
-        var isStackedQuest = yn.Purpose is ShopYesNoPurpose.AcceptTavernErrand or ShopYesNoPurpose.AcceptPalaceQuest;
+        var isStackedQuest = yn.Purpose is ShopYesNoPurpose.AcceptTavernErrand
+            or ShopYesNoPurpose.AcceptPalaceQuest
+            or ShopYesNoPurpose.ConfirmSellEquipped;
 
         if (isStackedQuest && clicked && modalHits.YesRect.Size.X > 0 && modalHits.NoRect.Size.X > 0)
         {

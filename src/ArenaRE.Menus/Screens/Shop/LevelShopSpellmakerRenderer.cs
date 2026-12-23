@@ -142,12 +142,18 @@ public class LevelShopSpellmakerRenderer(
 
         switch (sm.SubOverlay)
         {
-            case SpellmakerSubOverlayKind.EffectsActionMenu when sm.Picker.SubMenuOptions != null:
+            case SpellmakerSubOverlayKind.EffectsActionMenu or SpellmakerSubOverlayKind.ClearConfirmMenu
+                when sm.Picker.SubMenuOptions != null:
+            {
+                var isClearConfirm = sm.SubOverlay == SpellmakerSubOverlayKind.ClearConfirmMenu;
+                var titleColor = isClearConfirm ? (byte)0xA0 : (byte)0xD6;
+                var itemColor = isClearConfirm ? (byte)0xA0 : (byte)0xD8;
                 hits.MenuRects = ui.DrawStackedMenu(
                     framebuffer, ui.SpellPartsTiles ?? ui.MarbleTiles, ui.ArenaFont ?? font,
                     sm.Picker.SubMenuTitle ?? string.Empty, sm.Picker.SubMenuOptions,
-                    cursorPos, 0xD6, 0xD8, 5, ClassicFramebuffer.Height);
+                    cursorPos, titleColor, itemColor, 5, ClassicFramebuffer.Height);
                 break;
+            }
             case SpellmakerSubOverlayKind.PickerList when sm.Picker.SubListItems != null:
                 hits.ListLayout = ui.DrawListWindow(
                     framebuffer, ArenaListKind.Spellmaker, sm.Picker.SubListTitle,

@@ -12,6 +12,8 @@ public class LevelShopTransitions(
     LevelShopRuntime runtime,
     LevelModernRenderer? modernRenderer)
 {
+    private bool showPostDissolveCleanBackdrop;
+
     /// <summary>Builds the current immutable <see cref="ShopRenderModel"/> snapshot for Modern UI binding.</summary>
     public ShopRenderModel BuildModernRenderModel() => modelBuilder.BuildRenderModel();
 
@@ -59,6 +61,8 @@ public class LevelShopTransitions(
         var dissolve = menuHost.Dissolve;
         var tr = runtime.Transitions;
 
+        showPostDissolveCleanBackdrop = false;
+
         if (dissolve.IsActive)
         {
             if (dissolve.Update(delta))
@@ -66,13 +70,29 @@ public class LevelShopTransitions(
                 var next = tr.PendingDissolveAction;
                 tr.PendingDissolveAction = null;
                 next?.Invoke();
+
+                if (next != null
+                    && !menuHost.IsModernUiActive
+                    && runtime.Data.Nav.ActiveOverlay == ShopOverlayKind.None
+                    && !dissolve.IsActive
+                    && !tr.Fade.IsFading)
+                {
+                    showPostDissolveCleanBackdrop = true;
+                }
             }
 
             return true;
         }
 
+        var wasFading = tr.Fade.IsFading;
         tr.Fade.Update(delta);
-        return tr.Fade.IsFading;
+
+        if (tr.Fade.IsFading)
+            return true;
+
+        return wasFading
+            && runtime.Data.Nav.ActiveOverlay == ShopOverlayKind.Spellmaker
+            && runtime.Submodals.SpellmakerEditor.SubOverlay == SpellmakerSubOverlayKind.EffectForm;
     }
 
     /// <summary>Renders the active shop frame, dissolve frame, or palette transition snapshot.</summary>
@@ -106,6 +126,26 @@ public class LevelShopTransitions(
             if (useModern)
                 PresentModernSubscreen(LevelShopBackdropRenderer.MenuScreenTopY, runtime.Data.Nav.CursorPos, false, true, true);
             else menuHost.Presenter.Present(framebuffer, tr.Fade);
+
+            return;
+        }
+
+        if (showPostDissolveCleanBackdrop)
+        {
+            RestoreWorldPalette();
+            CopyBackdropToFramebuffer();
+            var cleanModel = modelBuilder.BuildRenderModel();
+            renderer.RenderCleanBackdrop(in cleanModel, runtime.Flags.LingeringHaggleButtonsImg);
+
+            if (useModern)
+                PresentModernSubscreen(LevelShopBackdropRenderer.MenuScreenTopY, menuHost.CursorPosition, !cleanModel.Chrome.HideCursor, true, false);
+            else
+            {
+                if (!cleanModel.Chrome.HideCursor)
+                    menuHost.Ui.DrawCursor(framebuffer, menuHost.CursorPosition);
+
+                menuHost.Presenter.Present(framebuffer, tr.Fade);
+            }
 
             return;
         }
@@ -167,7 +207,8 @@ public class LevelShopTransitions(
             drawCursor,
             hasForegroundDiff,
             isDissolving,
-            tr.Fade.IsBlackHold);
+            tr.Fade.IsBlackHold,
+            isDissolving && menuHost.Dissolve.IsSourceViewportBlanked);
         modernRenderer!.RenderSubscreenFrame(
             in input,
             tr.BackdropPixels,
@@ -180,10 +221,14 @@ public class LevelShopTransitions(
 
     /// <summary>Dissolves a centered shop marble message box in over the current backdrop or screen.</summary>
     public void DissolveMessageBoxIn(string text, byte color, bool preserveCurrentVramAsSource) =>
-        DissolveMessageBoxIn(text, color, preserveCurrentVramAsSource, null);
+        DissolveMessageBoxIn(text, color, preserveCurrentVramAsSource, null, false);
 
     /// <summary>Dissolves a centered shop marble message box in with an optional dismiss completion callback.</summary>
-    public void DissolveMessageBoxIn(string text, byte color, bool preserveCurrentVramAsSource, Action? onDismiss)
+    public void DissolveMessageBoxIn(string text, byte color, bool preserveCurrentVramAsSource, Action? onDismiss) =>
+        DissolveMessageBoxIn(text, color, preserveCurrentVramAsSource, onDismiss, false);
+
+    /// <summary>Dissolves a centered shop marble message box in with optional dismiss callback and <c>FONT_A</c> selection.</summary>
+    public void DissolveMessageBoxIn(string text, byte color, bool preserveCurrentVramAsSource, Action? onDismiss, bool useFontA)
     {
         if (menuHost.IsModernUiActive)
         {
@@ -191,6 +236,7 @@ public class LevelShopTransitions(
             modernBox.Text = text;
             modernBox.Color = color;
             modernBox.OnDismiss = onDismiss;
+            modernBox.UseFontA = useFontA;
             runtime.Data.Nav.StatusMessage = string.Empty;
             runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.MessageBox;
             runtime.Transitions.PendingDissolveAction = null;
@@ -214,6 +260,7 @@ public class LevelShopTransitions(
         box.Text = text;
         box.Color = color;
         box.OnDismiss = onDismiss;
+        box.UseFontA = useFontA;
         runtime.Data.Nav.StatusMessage = string.Empty;
         runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.MessageBox;
 
@@ -295,7 +342,7 @@ public class LevelShopTransitions(
         if (!menuHost.IsModernUiActive)
         {
             if (runtime.Flags.VisitedSpellmaker)
-                handoff.PendingResumeTopOverlayPixels = runtime.Transitions.DissolveToPixels;
+                handoff.PendingResumeTopOverlayPixels = runtime.Transitions.TransitionPixels;
 
             var (boundedPos, rawPos) = runtime.ConsumeMenuExitCursor(menuHost.CursorPosition);
             handoff.PendingTravelCursorHandoff = new(boundedPos, null, boundedPos.Y, rawPos);

@@ -8,4 +8,5 @@ public readonly record struct CharSheetPageView(
     int Scroll,
     Vec2i CursorPos,
     bool DrawCursor,
-    bool BackdropPanelOnly);
+    bool BackdropPanelOnly,
+    bool ReturnedFromSpellbook);

@@ -8,6 +8,17 @@ public class AppCharCreationQuizRenderer(
     AppCharCreationAssets ccAssets,
     AppCharCreationTextRenderer textRenderer)
 {
+    /// <summary>Renders the post-quiz backdrop behind the final class confirmation box (constellation + Q10 scroll).</summary>
+    public void RenderQuizConfirmBackdrop(in CharCreationRenderFrame frame)
+    {
+        ccAssets.DrawStartBackdrop();
+        ApplyQuizPedestalGlow(frame.Quiz.ArchetypeCounts);
+        DrawActiveQuizMovieFrame(in frame);
+
+        if (ccAssets.HasQuizRollerDfas)
+            DrawQuizRollerAndText(in frame, false);
+    }
+
     /// <summary>Renders the active quiz stage and outputs any stacked/fallback menu button rects.</summary>
     public Box2i[] RenderQuizStage(in CharCreationRenderFrame frame)
     {
@@ -18,12 +29,20 @@ public class AppCharCreationQuizRenderer(
         if (frame.Overlay == CharCreationOverlayKind.QuizIntro)
         {
             host.Ui.DrawMessageBox(
-                host.Screen, host.Ui.ParchTiles, host.Ui.FontA, cc.Prompts.QuizIntroText, 0xEE, 6, true, true, 0, 0, 260, 200);
+                host.Screen, host.Ui.ParchTiles, host.Ui.FontA, cc.Prompts.QuizIntroText, 0xEE, 5, true, true, 0, 0, 0, 200);
             return [];
         }
 
         if (frame.Overlay == CharCreationOverlayKind.QuizConfirmClass)
         {
+            if (!host.IsModernUiActive)
+            {
+                DrawActiveQuizMovieFrame(in frame);
+
+                if (ccAssets.HasQuizRollerDfas)
+                    DrawQuizRollerAndText(in frame, false);
+            }
+
             var clsName = content.Catalog.Characters.Classes[frame.Draft.Identity.ClassIndex].Name;
             var prompt = CharCreationTextRules.FormatPrintf(cc.Prompts.QuizConfirmFormat, clsName);
             return textRenderer.DrawFormattedStackedMenu(
@@ -32,6 +51,9 @@ public class AppCharCreationQuizRenderer(
 
         if (frame.Overlay == CharCreationOverlayKind.QuizAnswerMovie)
             return RenderQuizAnswerMovie(in frame);
+
+        if (!host.IsModernUiActive)
+            DrawActiveQuizMovieFrame(in frame);
 
         if (ccAssets.HasQuizRollerDfas)
         {
@@ -44,14 +66,7 @@ public class AppCharCreationQuizRenderer(
 
     private Box2i[] RenderQuizAnswerMovie(in CharCreationRenderFrame frame)
     {
-        if (frame.Quiz.ActiveMovie != null && frame.Quiz.ActiveMovieDecoder != null)
-        {
-            host.Screen.DrawBufferAt(
-                frame.Quiz.ActiveMovieDecoder.FrameBuffer,
-                frame.Quiz.ActiveMovie.Size,
-                frame.Quiz.ActiveMovie.Origin,
-                false);
-        }
+        DrawActiveQuizMovieFrame(in frame);
 
         if (ccAssets.HasQuizRollerDfas)
         {
@@ -60,6 +75,18 @@ public class AppCharCreationQuizRenderer(
         }
 
         return DrawQuizFallbackBoxes(frame.Quiz.Questions, frame.Quiz.QuestionIndex, new(-1, -1));
+    }
+
+    private void DrawActiveQuizMovieFrame(in CharCreationRenderFrame frame)
+    {
+        if (frame.Quiz.ActiveMovie != null && frame.Quiz.ActiveMovieDecoder != null)
+        {
+            host.Screen.DrawBufferAt(
+                frame.Quiz.ActiveMovieDecoder.FrameBuffer,
+                frame.Quiz.ActiveMovie.Size,
+                frame.Quiz.ActiveMovie.Origin,
+                false);
+        }
     }
 
     private void DrawQuizRollerAndText(in CharCreationRenderFrame frame, bool highlightHoveredOption)
@@ -126,7 +153,7 @@ public class AppCharCreationQuizRenderer(
                 activeRoller.Frames[localFrame],
                 activeRoller.Size,
                 new(0, CharCreationLayout.QuizScrollOverlayY),
-                false);
+                true);
         }
     }
 

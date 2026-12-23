@@ -6,8 +6,81 @@ public class LevelCharSheetPage2Controller(
     AppMenuHost host,
     WorldSession session,
     LevelCharSheetItemActions actions,
-    LevelCharSheetRenderer renderer)
+    LevelCharSheetRenderer renderer,
+    LevelCharSheetSpellbookController spellbook)
 {
+    private (Vec2i OpenedPos, Vec2i OverridePos, Vec2i RawAtOverride, bool HasOverride) confirmCursorWarp;
+    private bool panelAwaitingDismiss;
+    private bool hideCursorForPanel;
+
+    /// <summary>Gets whether a classic lower-left panel message hides the cursor while awaiting dismissal.</summary>
+    public bool HideCursorForPanel => hideCursorForPanel;
+
+    /// <summary>Gets whether the Page 2 spellbook parchment viewer or a modal pixel dissolve is active.</summary>
+    public bool IsTransitioning => spellbook.IsDissolving;
+
+    /// <summary>Gets whether the full-screen <c>CHARSPEL.IMG</c> spellbook parchment viewer is open.</summary>
+    public bool IsSpellbookOpen => spellbook.IsOpen;
+
+    /// <summary>Gets whether inline spell renaming is active on <c>CHARSPEL.IMG</c>.</summary>
+    public bool IsSpellRenameActive => spellbook.IsRenaming;
+
+    /// <summary>Gets the cursor position recorded when the Page 2 drop confirmation menu opened.</summary>
+    public Vec2i ConfirmOpenedCursorPos => confirmCursorWarp.OpenedPos;
+
+    /// <summary>Resolves the effective 320x200 classic cursor position, preserving post-menu warps until the pointer moves.</summary>
+    public Vec2i ResolveCursorPos(Vec2i rawPos)
+    {
+        if (host.IsModernUiActive)
+        {
+            confirmCursorWarp.HasOverride = false;
+            return rawPos;
+        }
+
+        if (confirmCursorWarp.HasOverride)
+        {
+            if (rawPos == confirmCursorWarp.RawAtOverride)
+                return confirmCursorWarp.OverridePos;
+
+            confirmCursorWarp.HasOverride = false;
+        }
+
+        return rawPos;
+    }
+
+    /// <summary>Writes wall-plane loot flats for newly dropped piles when closing the Character Sheet.</summary>
+    public int MarkDroppedPilesOnMap() => actions.MarkDroppedPilesOnMap();
+
+    /// <summary>Resets spellbook viewer and modal dissolve state on screen load/unload.</summary>
+    public void ResetSubscreenState()
+    {
+        confirmCursorWarp = default;
+        panelAwaitingDismiss = false;
+        hideCursorForPanel = false;
+        spellbook.Reset();
+    }
+
+    /// <summary>Advances any active Page 2 modal pixel dissolve; returns true while dissolving.</summary>
+    public bool UpdateDissolve(double delta) => spellbook.UpdateDissolve(delta);
+
+    /// <summary>Polls controls on the active <c>CHARSPEL.IMG</c> spellbook parchment screen.</summary>
+    public void UpdateSpellbook(CharSheetRuntime runtime, bool clicked, bool rightClicked) =>
+        spellbook.UpdateSpellPage(runtime, clicked, rightClicked);
+
+    /// <summary>Renders active dissolves, spell-page transitions, or the <c>CHARSPEL.IMG</c> parchment when active.</summary>
+    public bool TryRenderSubscreen(ClassicFramebuffer screen, ClassicPaletteFade fade, Vec2i cursorPos, bool drawCursor) =>
+        spellbook.TryRender(screen, fade, cursorPos, drawCursor);
+
+    /// <summary>Dissolves the active Page 2 modal message box out to the clean Page 2 backdrop.</summary>
+    public void DismissModalWithDissolve(CharSheetRuntime runtime, Action renderWithModal, Action renderWithoutModal) =>
+        spellbook.StartModalDissolveOut(
+            renderWithModal,
+            renderWithoutModal,
+            () =>
+            {
+                runtime.Modal.ModalMessage = null;
+                runtime.Modal.ModalTextColor = 0;
+            });
     /// <summary>Rebuilds the quest and Staff of Chaos lines for <paramref name="runtime"/>.</summary>
     public void RebuildQuestLines(CharSheetRuntime runtime) => actions.RebuildQuestLines(runtime.QuestLines);
 
@@ -77,15 +150,41 @@ public class LevelCharSheetPage2Controller(
         actions.RebuildQuestLines(runtime.QuestLines);
         runtime.Page.Page = 1;
         runtime.Page.VisitedEquipmentPage = true;
+        runtime.Page.ReturnedFromSpellbook = false;
         runtime.Page.SelectedRow = 0;
         runtime.Page.Scroll = 0;
         runtime.PanelLines.Clear();
     }
 
     /// <summary>Processes Page 2 clicks, hotkeys, scrolling, item usage, and drop prompts.</summary>
-    public void UpdatePage2(CharSheetRuntime runtime, bool clicked, bool rightClicked, Action<int> onOghmaBonus)
+    public void UpdatePage2(
+        CharSheetRuntime runtime,
+        bool clicked,
+        bool rightClicked,
+        Action<int> onOghmaBonus,
+        Action renderWithCursor,
+        Action renderWithoutCursor)
     {
         var controls = host.Controls;
+
+        if (panelAwaitingDismiss)
+        {
+            var dismissed = clicked
+                || rightClicked
+                || controls.MenuAdvance.WasPressed
+                || controls.MenuConfirm.WasPressed
+                || controls.MenuCancel.WasPressed;
+
+            if (dismissed)
+            {
+                runtime.PanelLines.Clear();
+                panelAwaitingDismiss = false;
+                hideCursorForPanel = false;
+            }
+
+            return;
+        }
+
         var donePressed = controls.MenuCancel.WasPressed
             || controls.MenuTab.WasPressed
             || (clicked && AppMenuHost.ContainsInclusive(CharSheetLayout.P2DoneRect, runtime.CursorPos));
@@ -93,6 +192,7 @@ public class LevelCharSheetPage2Controller(
         if (donePressed)
         {
             runtime.Page.Page = 0;
+            runtime.Page.ReturnedFromSpellbook = false;
             runtime.PanelLines.Clear();
             runtime.Page.HideCursorDuringHold = true;
             runtime.Fade.StartFullHold(ClassicPaletteFade.FastFadeRetraces, () => runtime.Page.HideCursorDuringHold = false);
@@ -110,7 +210,7 @@ public class LevelCharSheetPage2Controller(
 
         if (toggleSpells)
         {
-            ToggleEquipSpellsMode(runtime);
+            ToggleEquipSpellsMode(runtime, renderWithCursor, renderWithoutCursor);
             return;
         }
 
@@ -120,35 +220,74 @@ public class LevelCharSheetPage2Controller(
         if (openQuests)
         {
             runtime.Modal.ModalMessage = actions.BuildQuestStaffProgressText();
+            runtime.Modal.ModalTextColor = 0;
             return;
         }
 
-        UpdateListAndActions(runtime, clicked, onOghmaBonus);
+        UpdateListAndActions(runtime, clicked, onOghmaBonus, renderWithCursor);
     }
 
     /// <summary>Processes Yes/No keyboard and mouse confirmation for a pending floor drop.</summary>
-    public void UpdateConfirmDialog(CharSheetRuntime runtime, bool clicked, bool rightClicked)
+    public void UpdateConfirmDialog(
+        CharSheetRuntime runtime,
+        bool clicked,
+        bool rightClicked,
+        Action renderWithConfirm,
+        Action renderWithoutConfirmNoCursor)
     {
         var rects = renderer.LastConfirmRects;
-        var yesClicked = clicked && rects.Length > 0 && AppMenuHost.ContainsInclusive(rects[0], runtime.CursorPos);
-        var noClicked = clicked && rects.Length > 1 && AppMenuHost.ContainsInclusive(rects[1], runtime.CursorPos);
+        var effectiveCursor = !host.IsModernUiActive && rects.Length >= 2
+            ? ClassicUiBoxHelper.ClampOrWarpMenuCursor(runtime.CursorPos, confirmCursorWarp.OpenedPos, rects[0], rects[^1])
+            : runtime.CursorPos;
+        var yesClicked = clicked && rects.Length > 0 && AppMenuHost.ContainsInclusive(rects[0], effectiveCursor);
+        var noClicked = clicked && rects.Length > 1 && AppMenuHost.ContainsInclusive(rects[1], effectiveCursor);
 
         var controls = host.Controls;
 
         if (controls.MenuYes.WasPressed || controls.MenuConfirm.WasPressed || yesClicked)
         {
-            actions.CommitPendingDrop(runtime.Modal.PendingDropSlot, runtime.Modal.PendingDropWillBeLost);
-            ClampSelectionAndScroll(runtime, GetTotalRowCount(runtime));
-            runtime.PanelLines.Clear();
-            runtime.Modal.ConfirmPrompt = null;
-            runtime.Modal.PendingDropSlot = -1;
+            if (!host.IsModernUiActive && rects.Length >= 2)
+            {
+                confirmCursorWarp = (confirmCursorWarp.OpenedPos, effectiveCursor, host.CursorPosition, true);
+                runtime.CursorPos = effectiveCursor;
+            }
+
+            var slot = runtime.Modal.PendingDropSlot;
+            var willBeLost = runtime.Modal.PendingDropWillBeLost;
+            spellbook.StartModalDissolveOut(
+                renderWithConfirm,
+                renderWithoutConfirmNoCursor,
+                () =>
+                {
+                    actions.CommitPendingDrop(slot, willBeLost);
+                    runtime.Page.SelectedRow = -1;
+
+                    if (host.IsModernUiActive)
+                        ClampScrollOnly(runtime, GetTotalRowCount(runtime));
+
+                    runtime.PanelLines.Clear();
+                    runtime.Modal.ConfirmPrompt = null;
+                    runtime.Modal.PendingDropSlot = -1;
+                });
             return;
         }
 
         if (controls.MenuNo.WasPressed || controls.MenuCancel.WasPressed || rightClicked || noClicked)
         {
-            runtime.Modal.ConfirmPrompt = null;
-            runtime.Modal.PendingDropSlot = -1;
+            if (!host.IsModernUiActive && rects.Length >= 2)
+            {
+                confirmCursorWarp = (confirmCursorWarp.OpenedPos, effectiveCursor, host.CursorPosition, true);
+                runtime.CursorPos = effectiveCursor;
+            }
+
+            spellbook.StartModalDissolveOut(
+                renderWithConfirm,
+                renderWithoutConfirmNoCursor,
+                () =>
+                {
+                    runtime.Modal.ConfirmPrompt = null;
+                    runtime.Modal.PendingDropSlot = -1;
+                });
         }
     }
 
@@ -161,8 +300,45 @@ public class LevelCharSheetPage2Controller(
 
             if (row is >= 0 and < CharSheetLayout.VisibleListRows && runtime.Page.Scroll + row < totalCount)
             {
-                runtime.Page.SelectedRow = runtime.Page.Scroll + row;
-                runtime.Modal.ModalMessage = actions.InspectRow(runtime.Page.ShowSpells, runtime.Page.SelectedRow, runtime.QuestLines);
+                var clickedRow = runtime.Page.Scroll + row;
+                var changedSelection = clickedRow != runtime.Page.SelectedRow;
+                runtime.Page.SelectedRow = clickedRow;
+
+                if (runtime.Page.ShowSpells)
+                {
+                    runtime.Modal.ModalMessage = actions.InspectRow(true, clickedRow, runtime.QuestLines);
+                    return;
+                }
+
+                var desc = actions.InspectEquipmentRow(clickedRow, runtime.QuestLines, out var isPlainColor, out var isSpecialPopup);
+
+                if (string.IsNullOrEmpty(desc))
+                    return;
+
+                if (isSpecialPopup)
+                {
+                    runtime.Modal.ModalMessage = desc;
+                    runtime.Modal.ModalTextColor = 0;
+                    return;
+                }
+
+                runtime.PanelLines.Clear();
+                var parts = desc.Split('\r');
+
+                for (var i = 0; i < parts.Length; i++)
+                {
+                    if (parts[i].Length > 0)
+                        runtime.PanelLines.Add(parts[i]);
+                }
+
+                runtime.Modal.PanelFirstLineColor = isPlainColor ? CharSheetLayout.SheetTextBright : CharSheetLayout.SheetTextDesc;
+                runtime.Modal.PanelBodyColor = CharSheetLayout.SheetTextBright;
+
+                if (!host.IsModernUiActive)
+                {
+                    panelAwaitingDismiss = true;
+                    hideCursorForPanel = changedSelection;
+                }
             }
 
             return;
@@ -172,59 +348,112 @@ public class LevelCharSheetPage2Controller(
         runtime.PanelLines.Clear();
     }
 
-    private void UpdateListAndActions(CharSheetRuntime runtime, bool clicked, Action<int> onOghmaBonus)
+    private void UpdateListAndActions(
+        CharSheetRuntime runtime,
+        bool clicked,
+        Action<int> onOghmaBonus,
+        Action renderWithCursor)
     {
         var count = GetTotalRowCount(runtime);
         var controls = host.Controls;
-        ClampSelectionAndScroll(runtime, count);
+
+        if (host.IsModernUiActive)
+            ClampScrollOnly(runtime, count);
+
         var stepY = controls.MenuNavigate.DigitalStep.Y;
 
-        if (stepY < 0 && runtime.Page.SelectedRow > 0)
+        if (stepY < 0)
         {
-            runtime.Page.SelectedRow--;
+            if (runtime.Page.SelectedRow < 0 && count > 0)
+                runtime.Page.SelectedRow = 0;
+            else if (runtime.Page.SelectedRow > 0)
+                runtime.Page.SelectedRow--;
+
             runtime.PanelLines.Clear();
+            ClampSelectionAndScroll(runtime, count);
         }
-        else if (stepY > 0 && runtime.Page.SelectedRow + 1 < count)
+        else if (stepY > 0)
         {
-            runtime.Page.SelectedRow++;
+            if (runtime.Page.SelectedRow < 0 && count > 0)
+                runtime.Page.SelectedRow = 0;
+            else if (runtime.Page.SelectedRow + 1 < count)
+                runtime.Page.SelectedRow++;
+
             runtime.PanelLines.Clear();
+            ClampSelectionAndScroll(runtime, count);
         }
 
-        if (clicked && HandleClick(runtime, count, onOghmaBonus))
+        if (clicked && HandleClick(runtime, count, onOghmaBonus, renderWithCursor))
             return;
 
-        ClampSelectionAndScroll(runtime, GetTotalRowCount(runtime));
+        if (host.IsModernUiActive)
+            ClampScrollOnly(runtime, GetTotalRowCount(runtime));
 
         if (controls.MenuConfirm.WasPressed)
-            ApplyFeedback(runtime, actions.ActivateRow(runtime.Page.ShowSpells, runtime.Page.SelectedRow));
+        {
+            if (runtime.Page.ShowSpells)
+                spellbook.OpenSpellPage(runtime, runtime.Page.SelectedRow, renderWithCursor);
+            else ApplyFeedback(runtime, actions.ActivateRow(false, runtime.Page.SelectedRow));
+        }
         else if (host.Keyboard.IsKeyPressed(Keys.U) && !runtime.Page.ShowSpells)
             HandleUseSelectedItem(runtime, onOghmaBonus);
         else if (host.Keyboard.IsKeyPressed(Keys.D) && !runtime.Page.ShowSpells)
             HandleRequestDropSelectedItem(runtime);
-        else if (host.Keyboard.IsKeyPressed(Keys.I))
+        else if (host.Keyboard.IsKeyPressed(Keys.I) && runtime.Page.SelectedRow >= 0)
+        {
             runtime.Modal.ModalMessage = actions.InspectRow(runtime.Page.ShowSpells, runtime.Page.SelectedRow, runtime.QuestLines);
+            runtime.Modal.ModalTextColor = 0;
+        }
     }
 
-    private bool HandleClick(CharSheetRuntime runtime, int count, Action<int> onOghmaBonus)
+    private bool HandleClick(
+        CharSheetRuntime runtime,
+        int count,
+        Action<int> onOghmaBonus,
+        Action renderWithCursor)
     {
         if (AppMenuHost.ContainsInclusive(CharSheetLayout.P2UpRect, runtime.CursorPos) && runtime.Page.Scroll > 0)
-            runtime.Page.Scroll--;
-        else if (AppMenuHost.ContainsInclusive(CharSheetLayout.P2DownRect, runtime.CursorPos)
+        {
+            if (host.IsModernUiActive)
+                runtime.Page.Scroll--;
+            else
+            {
+                runtime.Fade.StartFullHold(
+                    CharSheetLayout.EquipScrollHoldRetraces,
+                    () => runtime.Page.Scroll = Math.Max(0, runtime.Page.Scroll - 1));
+            }
+
+            return true;
+        }
+
+        if (AppMenuHost.ContainsInclusive(CharSheetLayout.P2DownRect, runtime.CursorPos)
             && runtime.Page.Scroll + CharSheetLayout.VisibleListRows < count)
         {
-            runtime.Page.Scroll++;
+            if (host.IsModernUiActive)
+                runtime.Page.Scroll++;
+            else
+            {
+                runtime.Fade.StartFullHold(
+                    CharSheetLayout.EquipScrollHoldRetraces,
+                    () => runtime.Page.Scroll++);
+            }
+
+            return true;
         }
-        else if (AppMenuHost.ContainsInclusive(CharSheetLayout.P2UseRect, runtime.CursorPos) && !runtime.Page.ShowSpells)
+
+        if (AppMenuHost.ContainsInclusive(CharSheetLayout.P2UseRect, runtime.CursorPos) && !runtime.Page.ShowSpells)
         {
             HandleUseSelectedItem(runtime, onOghmaBonus);
             return true;
         }
-        else if (AppMenuHost.ContainsInclusive(CharSheetLayout.P2DropRect, runtime.CursorPos) && !runtime.Page.ShowSpells)
+
+        if (AppMenuHost.ContainsInclusive(CharSheetLayout.P2DropRect, runtime.CursorPos) && !runtime.Page.ShowSpells)
         {
             HandleRequestDropSelectedItem(runtime);
             return true;
         }
-        else if (AppMenuHost.ContainsInclusive(CharSheetLayout.P2ListRect, runtime.CursorPos))
+
+        if (AppMenuHost.ContainsInclusive(CharSheetLayout.P2ListRect, runtime.CursorPos))
         {
             var row = (runtime.CursorPos.Y - 50) / 11;
 
@@ -237,22 +466,38 @@ public class LevelCharSheetPage2Controller(
                     runtime.Page.SelectedRow = clickedRow;
                     runtime.PanelLines.Clear();
                 }
-                else ApplyFeedback(runtime, actions.ActivateRow(runtime.Page.ShowSpells, runtime.Page.SelectedRow));
+                else if (runtime.Page.ShowSpells)
+                {
+                    spellbook.OpenSpellPage(runtime, runtime.Page.SelectedRow, renderWithCursor);
+                    return true;
+                }
+                else ApplyFeedback(runtime, actions.ActivateRow(false, runtime.Page.SelectedRow));
             }
         }
 
         return false;
     }
 
-    private void ToggleEquipSpellsMode(CharSheetRuntime runtime)
+    private void ToggleEquipSpellsMode(
+        CharSheetRuntime runtime,
+        Action renderWithCursor,
+        Action renderWithoutCursor)
     {
         if (!actions.CanToggleSpellbook(out var notice))
         {
-            runtime.Modal.ModalMessage = notice;
+            spellbook.StartModalDissolveIn(
+                renderWithCursor,
+                () =>
+                {
+                    runtime.Modal.ModalMessage = notice;
+                    runtime.Modal.ModalTextColor = CharSheetLayout.Page2ModalColor;
+                },
+                renderWithoutCursor);
             return;
         }
 
         runtime.Page.ShowSpells = !runtime.Page.ShowSpells;
+        runtime.Page.ReturnedFromSpellbook = false;
         runtime.Page.SelectedRow = 0;
         runtime.Page.Scroll = 0;
         runtime.PanelLines.Clear();
@@ -282,6 +527,7 @@ public class LevelCharSheetPage2Controller(
 
         if (dropSlot >= 0)
         {
+            confirmCursorWarp = (runtime.CursorPos, default, default, false);
             runtime.Modal.PendingDropSlot = dropSlot;
             runtime.Modal.PendingDropWillBeLost = dropWillBeLost;
             runtime.Modal.ConfirmPrompt = confirmPrompt;
@@ -290,7 +536,7 @@ public class LevelCharSheetPage2Controller(
         ApplyFeedback(runtime, feedback);
     }
 
-    private static void ApplyFeedback(CharSheetRuntime runtime, in CharSheetActionFeedback feedback)
+    private void ApplyFeedback(CharSheetRuntime runtime, in CharSheetActionFeedback feedback)
     {
         runtime.PanelLines.Clear();
 
@@ -301,6 +547,12 @@ public class LevelCharSheetPage2Controller(
         AppendFeedbackLine(runtime.PanelLines, feedback.Line2);
         runtime.Modal.PanelFirstLineColor = feedback.FirstColor;
         runtime.Modal.PanelBodyColor = feedback.BodyColor;
+
+        if (!host.IsModernUiActive)
+        {
+            panelAwaitingDismiss = true;
+            hideCursorForPanel = false;
+        }
     }
 
     private static void AppendFeedbackLine(List<string> panelLines, string? line)
@@ -321,6 +573,22 @@ public class LevelCharSheetPage2Controller(
         runtime.Page.ShowSpells
             ? session.Player.Pack.KnownSpellIds.Count
             : ItemQueryRules.CountOccupiedSlots(session.Player.Pack.Inventory) + runtime.QuestLines.Count;
+
+    private static void ClampScrollOnly(CharSheetRuntime runtime, int count)
+    {
+        if (count <= 0)
+        {
+            runtime.Page.SelectedRow = -1;
+            runtime.Page.Scroll = 0;
+            return;
+        }
+
+        if (runtime.Page.SelectedRow >= count)
+            runtime.Page.SelectedRow = count - 1;
+
+        var maxScroll = Math.Max(0, count - CharSheetLayout.VisibleListRows);
+        runtime.Page.Scroll = Math.Clamp(runtime.Page.Scroll, 0, maxScroll);
+    }
 
     private static void ClampSelectionAndScroll(CharSheetRuntime runtime, int count)
     {

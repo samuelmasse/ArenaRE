@@ -64,6 +64,7 @@ public class LevelPlayFramePresenter(
             render.Input.ActiveCursorRegion,
             HudRenderOptions.OverlaysAtTileNoPartyFacesOrEffectMessage(prePhysicsTile));
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, 0);
+        render.ModernRenderer?.CommitPresentedSnapshot();
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
 
@@ -98,6 +99,7 @@ public class LevelPlayFramePresenter(
             framebuffer.Pixels[..(LevelClassic3DRenderer.ViewportHeight * ClassicFramebuffer.Width)].Clear();
 
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, deferredShake);
+        render.ModernRenderer?.CommitPresentedSnapshot();
         runtime.Core.LoadFlags.HasPreviewOnlyFrame = false;
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         DrawNormalFrameCursor(
@@ -131,8 +133,13 @@ public class LevelPlayFramePresenter(
             && session.TextEngine.IsLoaded;
         var willOpenHoliday = TryResolvePendingHoliday(out var holidayIndex);
 
+        var drawCompass = !sim.ClockAndRest.IsResting;
+
         if (preMenuOverlaysDrawn)
-            render.HudRenderer.DrawPostMenuOverlays(bufs.DrawPage, prePhysicsTile, !willOpenLevelUp && !willOpenSurrender);
+        {
+            render.HudRenderer.DrawPostMenuOverlays(
+                bufs.DrawPage, prePhysicsTile, !willOpenLevelUp && !willOpenSurrender, drawCompass);
+        }
         else
         {
             var hudOptions = willOpenSurrender || willOpenQuestSense || willOpenHoliday
@@ -140,6 +147,10 @@ public class LevelPlayFramePresenter(
                 : willOpenLevelUp
                     ? HudRenderOptions.OverlaysAtTileNoEffectMessage(prePhysicsTile)
                     : HudRenderOptions.OverlaysAtTile(prePhysicsTile);
+
+            if (!drawCompass)
+                hudOptions = hudOptions with { DrawCompass = false };
+
             render.HudRenderer.RenderHud(
                 bufs.DrawPage,
                 render.Input.CursorPosition,
@@ -183,6 +194,7 @@ public class LevelPlayFramePresenter(
             framebuffer.Pixels[..(LevelClassic3DRenderer.ViewportHeight * ClassicFramebuffer.Width)].Clear();
 
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, viewShake);
+        render.ModernRenderer?.CommitPresentedSnapshot();
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
         runtime.Core.LoadFlags.HasPreviewOnlyFrame = false;
@@ -273,6 +285,7 @@ public class LevelPlayFramePresenter(
         framebuffer.Pixels.CopyTo(bufs.ModalBackdropPixels);
         renderHelper.ModalRenderer.DrawRiddleQuestionOnly(bufs.DrawPage, pendingRiddle.Value);
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, viewShake);
+        render.ModernRenderer?.CommitPresentedSnapshot();
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
         runtime.Core.ModernHold.LastPrePhysicsTile = prePhysicsTile;
@@ -488,6 +501,7 @@ public class LevelPlayFramePresenter(
                 null,
                 false));
         audioController.DrainLevelSounds();
+        audioController.UpdateDynamicMusic();
         return true;
     }
 

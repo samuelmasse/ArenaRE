@@ -64,8 +64,11 @@ public class AppSequenceFlcStepper(AppAssetCache assets, AppFramebuffer appFrame
 
         var excess = Math.Max(0.0, state.Timer - RetraceDurationSeconds);
         state.Timer = 0.0;
-        appFramebuffer.Screen.Clear(0);
-        ApplyDecodedFrame(decoder);
+
+        if (!state.PreserveFlcBackdrop)
+            appFramebuffer.Screen.Clear(0);
+
+        ApplyDecodedFrame(decoder, state.PreserveFlcBackdrop);
         state.Flc.FramesDecoded = 1;
 
         if (state.Flc.FramesDecoded >= state.Flc.TotalFrames)
@@ -96,7 +99,7 @@ public class AppSequenceFlcStepper(AppAssetCache assets, AppFramebuffer appFrame
 
             if (decoder.DecodeNextFrame())
             {
-                ApplyDecodedFrame(decoder);
+                ApplyDecodedFrame(decoder, state.PreserveFlcBackdrop);
                 state.Flc.FramesDecoded++;
 
                 if (state.Flc.FramesDecoded < state.Flc.TotalFrames)
@@ -120,19 +123,21 @@ public class AppSequenceFlcStepper(AppAssetCache assets, AppFramebuffer appFrame
 
         if (state.Phase == SequenceStepPhase.FlcFirstPresentWait)
         {
-            appFramebuffer.Screen.Clear(0);
-            ApplyDecodedFrame(decoder);
+            if (!state.PreserveFlcBackdrop)
+                appFramebuffer.Screen.Clear(0);
+
+            ApplyDecodedFrame(decoder, state.PreserveFlcBackdrop);
             state.Flc.FramesDecoded = 1;
         }
 
         while (decoder.DecodeNextFrame())
-            ApplyDecodedFrame(decoder);
+            ApplyDecodedFrame(decoder, state.PreserveFlcBackdrop);
     }
 
-    private void ApplyDecodedFrame(FlcDecoder decoder)
+    private void ApplyDecodedFrame(FlcDecoder decoder, bool preserveBackdrop)
     {
         var screen = appFramebuffer.Screen;
-        screen.DrawBufferAt(decoder.FrameBuffer, decoder.Movie.Size, decoder.Movie.Origin, false);
+        screen.DrawBufferAt(decoder.FrameBuffer, decoder.Movie.Size, decoder.Movie.Origin, preserveBackdrop);
 
         if (decoder.PaletteDirty)
             screen.SetPaletteRgb6(decoder.PaletteRgb6);

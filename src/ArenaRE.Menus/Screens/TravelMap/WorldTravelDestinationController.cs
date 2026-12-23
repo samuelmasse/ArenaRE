@@ -22,6 +22,48 @@ public class WorldTravelDestinationController(
             SelectProvinceDestination(prov.Value, locationIndex, null);
     }
 
+    /// <summary>Selects a province slot matched via Find and opens Journey Summary over the saved Find backdrop.</summary>
+    public void SelectProvinceDestinationFromSearch(int locationIndex)
+    {
+        var prov = GetProvinceData(runtime.View.SelectedProvince);
+
+        if (prov == null || (uint)locationIndex >= (uint)prov.Value.Locations.Count)
+            return;
+
+        var loc = prov.Value.Locations[locationIndex];
+
+        if (!WorldTravelLocationRules.IsLocationVisibleOnMap(runtime.View.SelectedProvince, locationIndex, loc.Flags, loc.Name))
+            return;
+
+        if (!TryValidateAlreadyHere(loc, locationIndex, out var hereClicked))
+            return;
+
+        var destKind = WorldTravelLocationRules.ClassifyLocationKind(locationIndex);
+        runtime.Destination = new()
+        {
+            Chosen = true,
+            HereClicked = hereClicked,
+            Province = runtime.View.SelectedProvince,
+            LocationIdx = locationIndex,
+            Kind = destKind,
+            Name = loc.Name,
+            LocalPos = loc.Position,
+            Route = hereClicked
+                ? new(0, 0, 0, 0, 0, session.Geography.Weather.ClimateCode)
+                : ComputeRouteTo(loc.Position),
+        };
+
+        if (hereClicked)
+        {
+            StartTravelSequence();
+            return;
+        }
+
+        var summary = formatter.BuildJourneySummaryText(
+            prov.Value.Name, loc.Name, destKind, runtime.Destination.Province, runtime.Destination.Route);
+        transitions.StartJourneySummaryDissolveFromBackdrop(summary);
+    }
+
     /// <summary>Validates a selected location inside <paramref name="prov"/> and triggers return or Journey Summary.</summary>
     public void SelectProvinceDestination(ProvinceRecord prov, int locationIndex, int? dissolveFromHoveredIdx)
     {
@@ -176,12 +218,7 @@ public class WorldTravelDestinationController(
         transitions.FinishArrivalTransition(in arrival);
     }
 
-    private void ShowProvinceNotice(string message)
-    {
-        runtime.Modal.NoticeText = message;
-        runtime.Modal.NoticeReturnsToLevel = false;
-        runtime.View.Phase = TravelPhase.RefusalNotice;
-    }
+    private void ShowProvinceNotice(string message) => transitions.StartProvinceNoticeDissolve(message);
 
     private ProvinceRecord? GetProvinceData(int provinceIndex)
     {

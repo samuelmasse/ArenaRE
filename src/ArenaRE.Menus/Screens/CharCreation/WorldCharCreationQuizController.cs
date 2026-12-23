@@ -16,6 +16,12 @@ public class WorldCharCreationQuizController(
     /// <summary>Gets the number of rolled questions in the active quiz session.</summary>
     public int QuestionCount => quizSession.ActiveQuestions.Count;
 
+    /// <summary>Gets whether a quiz answer figure movie is actively playing frames.</summary>
+    public bool IsPlayingAnswerMovie => quizMovie.IsPlayingAnswerMovie;
+
+    /// <summary>Gets the PIT tick delay per frame for the currently playing quiz figure movie.</summary>
+    public int ActiveMovieFrameDelayTicks => quizMovie.ActiveMovieFrameDelayTicks;
+
     /// <summary>Gets the active quiz question, or <see langword="null"/> when out of range.</summary>
     public QuizQuestion? CurrentQuestion =>
         (uint)runtime.Quiz.QuestionIndex < (uint)quizSession.ActiveQuestions.Count
@@ -153,21 +159,19 @@ public class WorldCharCreationQuizController(
         if (clicked)
             runtime.Flow.AwaitingMouseRelease = true;
 
-        if (renderer.Assets.GenericScrollDfaFrameCount > 0)
+        transitions.DissolveOutToBackdrop(() =>
         {
-            runtime.Flow.Overlay = CharCreationOverlayKind.None;
-            runtime.Quiz.ScrollPixelY = 0;
-            runtime.Quiz.RollerFrame = 0;
-            transitions.BeginGenericScrollIfAvailable();
-            return;
-        }
-
-        transitions.TransitionWithDissolve(() =>
-        {
-            runtime.Flow.Overlay = CharCreationOverlayKind.None;
-            runtime.Quiz.ScrollPixelY = 0;
-            runtime.Quiz.RollerFrame = 0;
-        });
+            transitions.WaitRetraces(3, () =>
+            {
+                quizSession.RollNextQuestion();
+                transitions.DissolveInFromBackdrop(() =>
+                {
+                    runtime.Flow.Overlay = CharCreationOverlayKind.None;
+                    runtime.Quiz.ScrollPixelY = 0;
+                    runtime.Quiz.RollerFrame = 0;
+                }, new(new(0, 0x0077), new(ClassicFramebuffer.Width, 0x0077 + 0x0050)));
+            }, true);
+        }, false);
     }
 
     private int ReadChosenQuizOption(bool clicked)
@@ -274,13 +278,41 @@ public class WorldCharCreationQuizController(
             if (clicked)
                 runtime.Flow.AwaitingMouseRelease = true;
 
-            transitions.TransitionStage(() =>
+            transitions.DissolveOutToBackdrop(() =>
             {
-                runtime.Flow.Stage = CharCreationStage.EnterName;
-                runtime.Flow.Overlay = CharCreationOverlayKind.None;
-                runtime.Edit.NameCaret = runtime.Draft.Identity.Name.Length;
-                CharCreationInputHelper.ResetCaretBlink(ref runtime.Edit);
-            }, CharCreationStage.EnterName, false);
+                if (host.IsModernUiActive)
+                {
+                    runtime.Quiz.Movie = default;
+                    runtime.Flow.Stage = CharCreationStage.EnterName;
+                    runtime.Flow.Overlay = CharCreationOverlayKind.None;
+                    runtime.Edit.NameCaret = runtime.Draft.Identity.Name.Length;
+                    CharCreationInputHelper.PrepareClassicLineEdit(ref runtime.Edit);
+                    return;
+                }
+
+                Span<byte> fromRgb6 = stackalloc byte[ArenaPalette.RawByteCount];
+                host.Screen.CopyCurrentPaletteRgb6(fromRgb6);
+                Span<byte> toRgb6 = stackalloc byte[ArenaPalette.RawByteCount];
+                var basePal = host.Assets.TryGetImage("STARTGAM.MNU")?.Palette;
+
+                if (basePal != null)
+                    basePal.Rgb6.CopyTo(toRgb6);
+                else fromRgb6.CopyTo(toRgb6);
+
+                runtime.Transitions.FadeBackdropOnly = true;
+                runtime.Fade.StartDirectUpload(fromRgb6, toRgb6, () =>
+                {
+                    runtime.Transitions.FadeBackdropOnly = false;
+                    runtime.Quiz.Movie = default;
+                    transitions.DissolveInFromBackdrop(() =>
+                    {
+                        runtime.Flow.Stage = CharCreationStage.EnterName;
+                        runtime.Flow.Overlay = CharCreationOverlayKind.None;
+                        runtime.Edit.NameCaret = runtime.Draft.Identity.Name.Length;
+                        CharCreationInputHelper.PrepareClassicLineEdit(ref runtime.Edit);
+                    });
+                });
+            }, true);
             return;
         }
 
@@ -292,12 +324,13 @@ public class WorldCharCreationQuizController(
             if (clicked)
                 runtime.Flow.AwaitingMouseRelease = true;
 
-            transitions.TransitionStage(() =>
+            transitions.DissolveOutToBackdrop(() =>
             {
+                runtime.Quiz.Movie = default;
                 runtime.Flow.CameFromQuiz = false;
                 runtime.Flow.Stage = CharCreationStage.SelectClass;
                 runtime.Flow.Overlay = CharCreationOverlayKind.None;
-            }, CharCreationStage.SelectClass, false);
+            }, true);
         }
     }
 }

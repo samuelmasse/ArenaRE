@@ -12,6 +12,14 @@ public class WorldCharCreationQuizMovie(
 {
     private const double QuizPostAnswerHoldSeconds = 20.0 / 70.0;
 
+    /// <summary>Gets whether an archetype figure movie is actively playing frames (before the post-answer hold).</summary>
+    public bool IsPlayingAnswerMovie =>
+        runtime.Flow.Overlay == CharCreationOverlayKind.QuizAnswerMovie && !runtime.Quiz.Movie.MovieFinished;
+
+    /// <summary>Gets the PIT tick delay per frame for the currently playing quiz figure movie.</summary>
+    public int ActiveMovieFrameDelayTicks =>
+        runtime.Quiz.Movie.ActiveMovie is { } movie ? ClassicFlicTiming.ComputeFrameDelayTicks(movie.SpeedMs) : 1;
+
     /// <summary>Starts the archetype answer sound and figure movie for <paramref name="archetype"/>.</summary>
     public void BeginAnswerMovie(QuizArchetype archetype)
     {
@@ -49,21 +57,27 @@ public class WorldCharCreationQuizMovie(
     /// <summary>Advances or skips the active archetype figure movie and post-answer glow hold.</summary>
     public void UpdateAnswerMovie(double delta, bool clicked)
     {
-        if (clicked || host.Controls.MenuAdvance.WasPressed || host.Controls.MenuConfirm.WasPressed)
+        if (!runtime.Quiz.Movie.MovieFinished)
         {
-            SkipQuizAnswerMovie(clicked);
+            if (clicked || host.Controls.MenuAdvance.WasPressed || host.Controls.MenuConfirm.WasPressed)
+            {
+                SkipQuizAnswerMovie(clicked);
+                return;
+            }
+
+            StepQuizAnswerMovieFrame(delta);
             return;
         }
 
-        if (!runtime.Quiz.Movie.MovieFinished)
+        if (host.IsModernUiActive)
         {
-            StepQuizAnswerMovieFrame(delta);
+            CompleteQuizAnswerStep();
             return;
         }
 
         runtime.Quiz.Movie.HoldTimer += Math.Max(0.0, delta);
 
-        if (runtime.Quiz.Movie.HoldTimer >= QuizPostAnswerHoldSeconds)
+        if (runtime.Quiz.Movie.HoldTimer >= QuizPostAnswerHoldSeconds - 1e-9)
             CompleteQuizAnswerStep();
     }
 
@@ -72,15 +86,17 @@ public class WorldCharCreationQuizMovie(
         if (clicked)
             runtime.Flow.AwaitingMouseRelease = true;
 
-        if (!runtime.Quiz.Movie.MovieFinished && runtime.Quiz.Movie.ActiveDecoder != null)
+        if (host.IsModernUiActive)
         {
-            while (runtime.Quiz.Movie.ActiveDecoder.DecodeNextFrame())
-            {
-            }
+            ApplyPendingQuizAnswerCount();
+            CompleteQuizAnswerStep();
+            return;
         }
 
         ApplyPendingQuizAnswerCount();
-        CompleteQuizAnswerStep();
+        runtime.Quiz.Movie.MovieFinished = true;
+        runtime.Quiz.Movie.CancelledByInput = true;
+        runtime.Quiz.Movie.HoldTimer = 0.0;
     }
 
     private void StepQuizAnswerMovieFrame(double delta)
@@ -131,28 +147,33 @@ public class WorldCharCreationQuizMovie(
 
     private void CompleteQuizAnswerStep()
     {
-        runtime.Quiz.Movie.ActiveMovie = null;
-        runtime.Quiz.Movie.ActiveDecoder = null;
         var nextIndex = runtime.Quiz.QuestionIndex + 1;
 
-        if (nextIndex < WorldCharCreationQuizSession.QuestionsPerRun && nextIndex < quizSession.ActiveQuestions.Count)
+        if (nextIndex < WorldCharCreationQuizSession.QuestionsPerRun && quizSession.RollNextQuestion())
         {
-            transitions.TransitionWithDissolve(() =>
+            transitions.WaitRetraces(3, () =>
             {
-                runtime.Quiz.QuestionIndex = nextIndex;
-                runtime.Quiz.ScrollPixelY = 0;
-                runtime.Quiz.RollerFrame = 0;
-                runtime.Flow.Overlay = CharCreationOverlayKind.None;
-            }, new(new(0, 0x0077), new(ClassicFramebuffer.Width, 0x0077 + 0x0050)));
+                transitions.TransitionWithDissolve(
+                    () =>
+                    {
+                        runtime.Quiz.Movie.ActiveMovie = null;
+                        runtime.Quiz.Movie.ActiveDecoder = null;
+                        runtime.Quiz.QuestionIndex = nextIndex;
+                        runtime.Quiz.ScrollPixelY = 0;
+                        runtime.Quiz.RollerFrame = 0;
+                        runtime.Flow.Overlay = CharCreationOverlayKind.None;
+                    },
+                    new(new(0, 0x0077), new(ClassicFramebuffer.Width, 0x0077 + 0x0050)));
+            }, false);
             return;
         }
 
-        transitions.TransitionWithDissolve(() =>
-        {
-            var counts = runtime.Quiz.ArchetypeCounts;
-            runtime.Draft.Identity.ClassIndex = quizSession.ResolveClassId(counts.X, counts.Y, counts.Z);
-            runtime.Flow.CameFromQuiz = true;
-            runtime.Flow.Overlay = CharCreationOverlayKind.QuizConfirmClass;
-        });
+        if (!host.IsModernUiActive && runtime.Quiz.Movie.CancelledByInput && runtime.Quiz.Movie.ActiveDecoder != null)
+            runtime.Quiz.Movie.ActiveDecoder.DecodeNextFrame();
+
+        var counts = runtime.Quiz.ArchetypeCounts;
+        runtime.Draft.Identity.ClassIndex = quizSession.ResolveClassId(counts.X, counts.Y, counts.Z);
+        runtime.Flow.CameFromQuiz = true;
+        runtime.Flow.Overlay = CharCreationOverlayKind.QuizConfirmClass;
     }
 }

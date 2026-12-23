@@ -46,7 +46,10 @@ public class LevelCharSheetRenderer(
         DrawOverlays(screen, ctx.Page.CursorPos, ctx.Overlays);
 
         if (ctx.Page.DrawCursor)
-            host.Ui.DrawCursor(screen, ctx.Page.CursorPos);
+        {
+            var cursorToDraw = ResolveCursorDrawPos(ctx.Page.CursorPos, ctx.Overlays);
+            host.Ui.DrawCursor(screen, cursorToDraw);
+        }
     }
 
     /// <summary>Renders minimal level-up text, overlays, and cursor onto an already cleared framebuffer.</summary>
@@ -61,7 +64,23 @@ public class LevelCharSheetRenderer(
         DrawOverlays(screen, ctx.Page.CursorPos, ctx.Overlays);
 
         if (ctx.Page.DrawCursor)
-            host.Ui.DrawCursor(screen, ctx.Page.CursorPos);
+        {
+            var cursorToDraw = ResolveCursorDrawPos(ctx.Page.CursorPos, ctx.Overlays);
+            host.Ui.DrawCursor(screen, cursorToDraw);
+        }
+    }
+
+    private Vec2i ResolveCursorDrawPos(Vec2i cursorPos, in CharSheetOverlayView overlays)
+    {
+        if (!host.IsModernUiActive
+            && !string.IsNullOrEmpty(overlays.ConfirmPrompt)
+            && lastConfirmRects.Length >= 2)
+        {
+            return ClassicUiBoxHelper.ClampOrWarpMenuCursor(
+                cursorPos, overlays.ConfirmOpenedCursorPos, lastConfirmRects[0], lastConfirmRects[^1]);
+        }
+
+        return cursorPos;
     }
 
     private void RenderBackdropPanelOnly(ClassicFramebuffer screen)
@@ -125,7 +144,9 @@ public class LevelCharSheetRenderer(
     {
         if (!string.IsNullOrEmpty(overlays.ConfirmPrompt) && overlays.ConfirmOptions is { Count: > 0 })
         {
-            var font = overlays.ConfirmPrompt.Length > 0x37 ? (host.Ui.TeenyFont ?? host.Ui.ArenaFont) : host.Ui.ArenaFont;
+            var font = overlays.ConfirmPrompt.Length > 0x37
+                ? (host.Ui.ArenaFont ?? host.Ui.FontA)
+                : (host.Ui.FontA ?? host.Ui.ArenaFont);
             lastConfirmRects = host.Ui.DrawStackedMenu(
                 screen,
                 host.Ui.Marble2Tiles ?? host.Ui.MarbleTiles,
@@ -134,29 +155,36 @@ public class LevelCharSheetRenderer(
                 overlays.ConfirmOptions,
                 cursorPos,
                 CharSheetLayout.SheetTextBright,
-                CharSheetLayout.ItemEquippedColor,
-                6,
+                CharSheetLayout.SheetTextBright,
+                5,
                 200);
             return;
         }
 
         if (!string.IsNullOrEmpty(overlays.ModalMessage))
         {
+            var isPage2Box = overlays.ModalTextColor != 0;
             var lineCount = CountLines(overlays.ModalMessage);
-            var font = lineCount > 5 ? (host.Ui.TeenyFont ?? host.Ui.ArenaFont) : (host.Ui.ArenaFont ?? host.Ui.TeenyFont);
+            var font = isPage2Box
+                ? (host.Ui.ArenaFont ?? host.Ui.TeenyFont)
+                : (lineCount > 5 ? (host.Ui.TeenyFont ?? host.Ui.ArenaFont) : (host.Ui.ArenaFont ?? host.Ui.TeenyFont));
+            var color = isPage2Box ? overlays.ModalTextColor : CharSheetLayout.SheetTextBright;
+            var margin = isPage2Box ? 5 : 6;
+            var minWidth = isPage2Box ? 0 : 168;
+            var clipBottom = isPage2Box ? ClassicFramebuffer.Height : 196;
             host.Ui.DrawMessageBox(
                 screen,
                 host.Ui.Marble2Tiles ?? host.Ui.MarbleTiles,
                 font,
                 overlays.ModalMessage,
-                CharSheetLayout.SheetTextBright,
-                6,
+                color,
+                margin,
                 true,
                 true,
                 0,
                 0,
-                168,
-                196);
+                minWidth,
+                clipBottom);
         }
     }
 

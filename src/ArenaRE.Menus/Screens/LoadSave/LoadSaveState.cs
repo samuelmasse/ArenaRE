@@ -255,6 +255,8 @@ public class LoadSaveState(
             return;
         }
 
+        lifecycle.StopMusicForSaveLoad();
+
         if (host.IsModernUiActive)
         {
             handoff.PendingSaveLoadResumePixels = null;

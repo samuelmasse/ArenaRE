@@ -84,8 +84,21 @@ public class AppCharCreationSheetRenderer(
         int nameCaretIndex,
         bool caretVisible)
     {
+        var pal = host.Assets.TryGetPalette("CHARSHT.COL") ?? host.Assets.WorldPalette;
+
+        if (pal != null)
+            host.Screen.SetPalette(pal);
+
+        host.Screen.Clear(0);
+
+        var statName = content.Catalog.Tables.Domains.UiScreens.CharCreation.Assets.CharStatImageName;
+        var statImg = host.Assets.TryGetImage(statName) ?? host.Assets.TryGetImage("CHARSTAT.IMG");
+
+        if (statImg != null)
+            host.Screen.DrawImage(statImg);
+
         var cls = content.Catalog.Characters.Classes[draft.Identity.ClassIndex];
-        paperdoll.DrawPaperdoll(
+        paperdoll.DrawPaperdollOverBackdrop(
             host.Screen,
             draft.Identity.RaceIndex,
             draft.Identity.IsFemale,
@@ -95,7 +108,7 @@ public class AppCharCreationSheetRenderer(
             false,
             10,
             null);
-        DrawCharStatOverlay(draft, editingName, nameCaretIndex, caretVisible);
+        DrawCharStatText(draft, editingName, nameCaretIndex, caretVisible);
 
         var bonusName = content.Catalog.Tables.Domains.UiScreens.CharCreation.Assets.BonusImageName;
         var bonusImg = host.Assets.TryGetImage(bonusName) ?? host.Assets.TryGetImage("BONUS.IMG");
@@ -112,18 +125,12 @@ public class AppCharCreationSheetRenderer(
             host.Screen.DrawImageAt(upDown, new(38, 48 + Math.Clamp(selectedAttr, 0, 7) * 8), true);
     }
 
-    private void DrawCharStatOverlay(
+    private void DrawCharStatText(
         CharacterCreationDraft draft,
         bool editingName,
         int nameCaretIndex,
         bool caretVisible)
     {
-        var statName = content.Catalog.Tables.Domains.UiScreens.CharCreation.Assets.CharStatImageName;
-        var statImg = host.Assets.TryGetImage(statName) ?? host.Assets.TryGetImage("CHARSTAT.IMG");
-
-        if (statImg != null)
-            host.Screen.DrawImage(statImg);
-
         var font = host.Ui.ArenaFont;
 
         if (font == null)
@@ -160,13 +167,14 @@ public class AppCharCreationSheetRenderer(
         }
 
         var derived = PlayerDerivedStats.Compute(attrs256);
-        var maxSp = PlayerXpRules.ComputeMaxSpellPoints(cls, draft.CurrentPercent[(int)PlayerAttribute.Intelligence]);
-        var maxHp = Math.Max(1, draft.RolledMaxHp + derived.Vitals.HpMod);
+        var (startSp, maxSp) = PlayerXpRules.ComputeStartingSpellPoints(
+            cls, draft.CurrentPercent[(int)PlayerAttribute.Intelligence]);
+        var maxHp = Math.Max(1, draft.RolledMaxHp);
         var maxFat = ArenaRng.Scale256ToPercentUnsigned(derived.Tiers.MaxFatigue >> 6);
 
         host.Screen.DrawText(font, CharCreationTextRules.FormatSigned(derived.Combat.DamageMod), new(86, 52), 0xFE);
         host.Screen.DrawText(font, derived.Vitals.MaxWeightKg.ToString(CultureInfo.InvariantCulture), new(145, 52), 0xFE);
-        host.Screen.DrawText(font, $"{maxSp}/{maxSp}", new(86, 60), 0xFE);
+        host.Screen.DrawText(font, $"{startSp}/{maxSp}", new(86, 60), 0xFE);
         host.Screen.DrawText(
             font, CharCreationTextRules.FormatSigned(-(ArenaRng.Scale256ToPercentSigned(derived.Vitals.MagicDef) / 5)), new(86, 68), 0xFE);
         host.Screen.DrawText(

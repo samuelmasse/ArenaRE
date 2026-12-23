@@ -17,7 +17,8 @@ public class LevelPlaySpriteClickController(
     private const int TalkMaxTileDist = 2;
 
     /// <summary>Returns whether a deferred click position hits a rendered sprite, actor, or static flat.</summary>
-    public bool HasDeferredSpriteHit(Vec2i clickPos) => TryPickDeferredSprite(clickPos, out _);
+    public bool HasDeferredSpriteHit(Vec2i clickPos) =>
+        TryPickDeferredSprite(clickPos, out var hit) && hit.Kind != Classic3DPickKind.None;
 
     /// <summary>Resolves a deferred sprite click queued during the previous frame's physics phase.</summary>
     public bool HandleDeferredActorOrObjectClick(Vec2i clickPos)
@@ -185,6 +186,17 @@ public class LevelPlaySpriteClickController(
 
             transitions.OpenNpcTalk(ent);
             return true;
+        }
+
+        var actorTileDist = LevelPlayWorldLookup.ComputeOctagonalDistance(
+            (ent.Position.X >> 7) - (sim.Motor.Position.X >> 7),
+            (ent.Position.Y >> 7) - (sim.Motor.Position.Y >> 7));
+
+        if (actorTileDist <= 1
+            && sim.Magic.HasPendingCast
+            && sim.Magic.ResolvePendingCast(MagicSpellTarget.ForActor(ent), renderHelper.RenderHub.Input.CursorPosition.X))
+        {
+            return false;
         }
 
         var creatureName = LevelPlayWorldLookup.ResolveCreatureDisplayName(renderHelper.Content, ent.CreatureTypeId);

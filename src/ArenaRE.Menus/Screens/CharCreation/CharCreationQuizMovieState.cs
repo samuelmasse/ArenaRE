@@ -17,4 +17,6 @@ public struct CharCreationQuizMovieState
     public double MovieTimer;
     /// <summary>Accumulated post-movie pedestal glow hold timer.</summary>
     public double HoldTimer;
+    /// <summary>Whether the figure movie was cancelled early by player input.</summary>
+    public bool CancelledByInput;
 }

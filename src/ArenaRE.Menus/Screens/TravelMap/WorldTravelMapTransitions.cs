@@ -14,6 +14,7 @@ public class WorldTravelMapTransitions(
     private readonly byte[] modalDissolveFromPixels = new byte[ClassicFramebuffer.PixelCount];
     private readonly byte[] modalBackdropPixels = new byte[ClassicFramebuffer.PixelCount];
     private readonly byte[] modalBoxPixels = new byte[ClassicFramebuffer.PixelCount];
+    private Action? onModalDissolveOutComplete;
 
     /// <summary>Evaluates active level and session pre-flight fast-travel guards.</summary>
     public TravelGuardFailure EvaluateActiveTravelGuard(WorldSession session)
@@ -82,8 +83,12 @@ public class WorldTravelMapTransitions(
         runtime.Fade.StartFadeOut(() =>
         {
             runtime.View.SelectedProvince = Math.Clamp(provinceIndex, 0, WorldTravelLocationRules.ImperialProvinceIndex);
-            runtime.View.HoveredLocationIdx = 0;
+
+            if (runtime.View.SelectedProvince != WorldTravelLocationRules.ImperialProvinceIndex)
+                runtime.View.HoveredLocationIdx = 0;
+
             runtime.View.BlinkCounter = 0;
+            runtime.View.BlinkTimer = 0.0;
             runtime.View.Phase = TravelPhase.ProvinceMap;
             runtime.Transition.HoldBlackVram = true;
             renderer.ApplyProvincePaletteOnly();
@@ -109,15 +114,18 @@ public class WorldTravelMapTransitions(
         }
 
         runtime.Transition.FadeOutCursorPos = runtime.View.CursorPos;
-        runtime.Fade.StartFadeOut(() =>
-        {
-            if (lifecycle.Handoff.PendingTravelCursorHandoff is { } travelHandoff)
-                lifecycle.Handoff.PendingTravelCursorHandoff = travelHandoff with { SavedHudCursorPatch = null };
+        runtime.Fade.StartFullHold(
+            ClassicPaletteFade.ReadPaletteLeadRetraces,
+            () => runtime.Fade.StartFadeOut(() =>
+            {
+                if (lifecycle.Handoff.PendingTravelCursorHandoff is { } travelHandoff)
+                    lifecycle.Handoff.PendingTravelCursorHandoff = travelHandoff with { SavedHudCursorPatch = null };
 
-            runtime.View.SelectedProvince = -1;
-            runtime.View.Phase = TravelPhase.WorldMap;
-            StartOpeningFade(true);
-        }, ClassicPaletteFade.DefaultFadeOutSteps, ClassicPaletteFade.FastFadeRetraces);
+                runtime.View.SelectedProvince = -1;
+                runtime.View.Phase = TravelPhase.WorldMap;
+                runtime.Transition.HoldBlackVram = false;
+                runtime.Fade.StartFadeIn(ClassicPaletteFade.WindowFadeSteps, ClassicPaletteFade.FastFadeRetraces);
+            }, ClassicPaletteFade.WindowFadeSteps, ClassicPaletteFade.FastFadeRetraces));
     }
 
     /// <summary>Captures the province backdrop and dissolves the Journey Summary parchment box into view.</summary>
@@ -152,15 +160,131 @@ public class WorldTravelMapTransitions(
             modalBackdropPixels.AsSpan().CopyTo(host.Screen.Pixels);
         }
 
-        host.Ui.DrawMessageBox(
+        var boxRect = host.Ui.DrawMessageBox(
             host.Screen, host.Ui.ParchTiles, host.Ui.ArenaFont, noticeText,
             WorldTravelMapRenderer.MapDefaultTextColor, 5, true, true, 0, 0, 0, ClassicFramebuffer.Height);
         host.Screen.Pixels.CopyTo(modalBoxPixels);
+        PreserveShortBoxOvershootRowsInBackdrop(boxRect, noticeText);
 
+        onModalDissolveOutComplete = null;
         runtime.View.Phase = TravelPhase.JourneySummary;
         runtime.Transition.ModalDissolvingOut = false;
         runtime.Transition.AwaitingModalMouseRelease = host.Mouse.IsMainDown() || host.Mouse.IsSecondaryDown();
         host.Dissolve.Start(modalDissolveFromPixels, modalBoxPixels);
+    }
+
+    /// <summary>Dissolves the Journey Summary box over the previously saved province backdrop (used by Find).</summary>
+    public void StartJourneySummaryDissolveFromBackdrop(string noticeText)
+    {
+        runtime.Modal.NoticeText = noticeText;
+        runtime.Modal.NoticeReturnsToLevel = false;
+
+        if (host.IsModernUiActive)
+        {
+            WorldTravelMapModernTransitions.OpenJourneySummary(host, runtime);
+            return;
+        }
+
+        modalBackdropPixels.AsSpan().CopyTo(modalDissolveFromPixels);
+        modalBackdropPixels.AsSpan().CopyTo(host.Screen.Pixels);
+        var boxRect = host.Ui.DrawMessageBox(
+            host.Screen, host.Ui.ParchTiles, host.Ui.ArenaFont, noticeText,
+            WorldTravelMapRenderer.MapDefaultTextColor, 5, true, true, 0, 0, 0, ClassicFramebuffer.Height);
+        host.Screen.Pixels.CopyTo(modalBoxPixels);
+        PreserveShortBoxOvershootRowsInBackdrop(boxRect, noticeText);
+
+        onModalDissolveOutComplete = null;
+        runtime.View.Phase = TravelPhase.JourneySummary;
+        runtime.Transition.ModalDissolvingOut = false;
+        runtime.Transition.AwaitingModalMouseRelease = host.Mouse.IsMainDown() || host.Mouse.IsSecondaryDown();
+        host.Dissolve.Start(modalDissolveFromPixels, modalBoxPixels);
+    }
+
+    /// <summary>Captures the province backdrop and dissolves a province-level notice parchment box into view.</summary>
+    public void StartProvinceNoticeDissolve(string noticeText)
+    {
+        runtime.Modal.NoticeText = noticeText;
+        runtime.Modal.NoticeReturnsToLevel = false;
+
+        if (host.IsModernUiActive)
+        {
+            runtime.View.Phase = TravelPhase.RefusalNotice;
+            runtime.Transition.ModalDissolvingOut = false;
+            host.Dissolve.Cancel();
+            return;
+        }
+
+        renderer.RenderProvinceMap(true);
+        host.Screen.Pixels.CopyTo(modalBackdropPixels);
+        host.Ui.DrawCursor(host.Screen, runtime.View.CursorPos);
+        host.Screen.Pixels.CopyTo(modalDissolveFromPixels);
+        modalBackdropPixels.AsSpan().CopyTo(host.Screen.Pixels);
+
+        var boxRect = host.Ui.DrawMessageBox(
+            host.Screen, host.Ui.ParchTiles, host.Ui.ArenaFont, noticeText,
+            WorldTravelMapRenderer.MapDefaultTextColor, 5, true, true, 0, 0, 0, ClassicFramebuffer.Height);
+        host.Screen.Pixels.CopyTo(modalBoxPixels);
+        PreserveShortBoxOvershootRowsInBackdrop(boxRect, noticeText);
+
+        onModalDissolveOutComplete = null;
+        runtime.View.Phase = TravelPhase.RefusalNotice;
+        runtime.Transition.ModalDissolvingOut = false;
+        runtime.Transition.AwaitingModalMouseRelease = host.Mouse.IsMainDown() || host.Mouse.IsSecondaryDown();
+        host.Dissolve.Start(modalDissolveFromPixels, modalBoxPixels);
+    }
+
+    /// <summary>Captures the province backdrop and dissolves the Find-location parchment prompt into view.</summary>
+    public void StartSearchInputDissolve(string promptText)
+    {
+        if (host.IsModernUiActive)
+        {
+            runtime.View.Phase = TravelPhase.SearchInput;
+            runtime.Transition.ModalDissolvingOut = false;
+            host.Dissolve.Cancel();
+            return;
+        }
+
+        renderer.RenderProvinceMap(true);
+        host.Screen.Pixels.CopyTo(modalBackdropPixels);
+        host.Ui.DrawCursor(host.Screen, runtime.View.CursorPos);
+        host.Screen.Pixels.CopyTo(modalDissolveFromPixels);
+        modalBackdropPixels.AsSpan().CopyTo(host.Screen.Pixels);
+
+        var formatted = $"{promptText}\r{new string(' ', 37)}\r";
+        host.Ui.DrawMessageBox(
+            host.Screen, host.Ui.ParchTiles, host.Ui.ArenaFont, formatted,
+            WorldTravelMapRenderer.MapDefaultTextColor, 10, true, true, 0, 0, 0, ClassicFramebuffer.Height);
+        host.Screen.Pixels.CopyTo(modalBoxPixels);
+
+        onModalDissolveOutComplete = null;
+        runtime.View.Phase = TravelPhase.SearchInput;
+        runtime.Transition.ModalDissolvingOut = false;
+        runtime.Transition.AwaitingModalMouseRelease = host.Mouse.IsMainDown() || host.Mouse.IsSecondaryDown();
+        host.Dissolve.Start(modalDissolveFromPixels, modalBoxPixels);
+    }
+
+    /// <summary>Dissolves the Find-location parchment box back out to the province backdrop, then runs <paramref name="onComplete"/>.</summary>
+    public void StartSearchInputDismiss(Action? drawTypedText, Action? onComplete)
+    {
+        if (host.IsModernUiActive)
+        {
+            runtime.Transition.ModalDissolvingOut = false;
+            host.Dissolve.Cancel();
+
+            if (onComplete != null)
+                onComplete();
+            else runtime.View.Phase = TravelPhase.ProvinceMap;
+
+            return;
+        }
+
+        modalBoxPixels.AsSpan().CopyTo(host.Screen.Pixels);
+        drawTypedText?.Invoke();
+        host.Screen.Pixels.CopyTo(modalDissolveFromPixels);
+        onModalDissolveOutComplete = onComplete;
+        runtime.Transition.ModalDissolvingOut = true;
+        runtime.Transition.AwaitingModalMouseRelease = host.Mouse.IsMainDown() || host.Mouse.IsSecondaryDown();
+        host.Dissolve.Start(modalDissolveFromPixels, modalBackdropPixels);
     }
 
     /// <summary>Begins dissolving the Journey Summary parchment box back out to the province map.</summary>
@@ -172,6 +296,7 @@ public class WorldTravelMapTransitions(
             return;
         }
 
+        onModalDissolveOutComplete = null;
         runtime.Transition.ModalDissolvingOut = true;
         runtime.Transition.AwaitingModalMouseRelease = host.Mouse.IsMainDown() || host.Mouse.IsSecondaryDown();
         host.Dissolve.Start(modalBoxPixels, modalBackdropPixels);
@@ -254,7 +379,11 @@ public class WorldTravelMapTransitions(
 
         if (host.IsModernUiActive || host.Overlay.IsModernUiOwningScreen)
             lifecycle.ResumeCurrentLevel();
-        else runtime.Fade.StartFadeOut(lifecycle.ResumeCurrentLevel);
+        else
+        {
+            runtime.Transition.FadeOutCursorPos = runtime.View.CursorPos;
+            runtime.Fade.StartFadeOut(lifecycle.ResumeCurrentLevel, 1, ClassicPaletteFade.FastFadeRetraces);
+        }
     }
 
     /// <summary>Fades out and enters the newly prepared destination level.</summary>
@@ -284,9 +413,10 @@ public class WorldTravelMapTransitions(
             return true;
         }
 
+        var wasFading = runtime.Fade.IsFading || runtime.Fade.IsFadingOut;
         runtime.Fade.Update(delta);
 
-        if (runtime.Fade.IsFading || runtime.Fade.IsFadingOut)
+        if (wasFading || runtime.Fade.IsFading || runtime.Fade.IsFadingOut)
             return true;
 
         if (runtime.Transition.AwaitingModalMouseRelease && !host.Mouse.IsMainDown() && !host.Mouse.IsSecondaryDown())
@@ -300,7 +430,7 @@ public class WorldTravelMapTransitions(
     }
 
     /// <summary>Renders and presents the current travel map frame, black holds, or dissolve buffer.</summary>
-    public void RenderFrame()
+    public void RenderFrame(Action? drawSearchInputText)
     {
         if (runtime.Transition.HotkeyTailFrame is { } hotkeyTail)
         {
@@ -329,11 +459,20 @@ public class WorldTravelMapTransitions(
             return;
         }
 
-        if (runtime.View.Phase == TravelPhase.JourneySummary)
+        if (!host.IsModernUiActive
+            && (runtime.View.Phase == TravelPhase.JourneySummary
+                || runtime.View.Phase == TravelPhase.SearchInput
+                || (runtime.View.Phase == TravelPhase.RefusalNotice && runtime.View.SelectedProvince >= 0)))
         {
             if (host.Dissolve.IsActive)
                 host.Dissolve.ApplyTo(host.Screen);
-            else modalBoxPixels.AsSpan().CopyTo(host.Screen.Pixels);
+            else
+            {
+                modalBoxPixels.AsSpan().CopyTo(host.Screen.Pixels);
+
+                if (runtime.View.Phase == TravelPhase.SearchInput)
+                    drawSearchInputText?.Invoke();
+            }
 
             host.Presenter.Present(host.Screen, runtime.Fade);
             return;
@@ -347,6 +486,10 @@ public class WorldTravelMapTransitions(
     private void FinishOpenProvinceMap(Func<int, ProvinceRecord?> getProvince)
     {
         runtime.Transition.HoldBlackVram = false;
+
+        if (runtime.View.SelectedProvince == WorldTravelLocationRules.ImperialProvinceIndex)
+            return;
+
         var prov = getProvince(runtime.View.SelectedProvince);
 
         if (prov != null)
@@ -452,14 +595,51 @@ public class WorldTravelMapTransitions(
         {
             runtime.Transition.ModalDissolvingOut = false;
             modalBackdropPixels.AsSpan().CopyTo(host.Screen.Pixels);
+            runtime.Transition.AwaitingModalMouseRelease = host.Mouse.IsMainDown() || host.Mouse.IsSecondaryDown();
+            var nextAction = onModalDissolveOutComplete;
+            onModalDissolveOutComplete = null;
+
+            if (nextAction != null)
+            {
+                nextAction();
+                return;
+            }
+
             runtime.View.Phase = TravelPhase.ProvinceMap;
             runtime.View.BlinkCounter++;
-            runtime.Transition.AwaitingModalMouseRelease = host.Mouse.IsMainDown() || host.Mouse.IsSecondaryDown();
             return;
         }
 
         modalBoxPixels.AsSpan().CopyTo(host.Screen.Pixels);
         runtime.Transition.AwaitingModalMouseRelease = host.Mouse.IsMainDown() || host.Mouse.IsSecondaryDown();
+    }
+
+    private void PreserveShortBoxOvershootRowsInBackdrop(Box2i boxRect, string text)
+    {
+        if (host.Ui.ParchTiles is not { Frames.Count: >= 9 } tiles || host.Ui.ArenaFont is not { } font)
+            return;
+
+        var tileH = tiles.Frames[0].Size.Y;
+        var measured = ClassicUiTextFormatter.MeasureFormattedMessageSize(font, text, 0, 1);
+        var rawH = Math.Max(font.Height + 1, measured.Y) + 10;
+        var snappedH = ((rawH + tileH - 1) / tileH) * tileH;
+
+        if (snappedH >= boxRect.Size.Y)
+            return;
+
+        var startY = Math.Clamp(boxRect.Min.Y + snappedH, 0, ClassicFramebuffer.Height);
+        var endY = Math.Clamp(boxRect.Max.Y, startY, ClassicFramebuffer.Height);
+        var startX = Math.Clamp(boxRect.Min.X, 0, ClassicFramebuffer.Width);
+        var copyW = Math.Clamp(boxRect.Max.X, startX, ClassicFramebuffer.Width) - startX;
+
+        if (copyW <= 0)
+            return;
+
+        for (var y = startY; y < endY; y++)
+        {
+            var off = y * ClassicFramebuffer.Width + startX;
+            modalBoxPixels.AsSpan(off, copyW).CopyTo(modalBackdropPixels.AsSpan(off, copyW));
+        }
     }
 
     private bool FinishDissolveImmediate() { host.Dissolve.Finish(host.Screen); return true; }

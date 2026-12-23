@@ -3,6 +3,7 @@ namespace ArenaRE;
 /// <summary>Opens the classic level-up notice box and transitions to the Character Sheet with rolled bonus points.</summary>
 [Level]
 public class LevelPlayLevelUpController(
+    AppAudio audio,
     WorldSession session,
     LevelPlaySimulationHub sim,
     LevelPlayRuntime runtime,
@@ -17,6 +18,7 @@ public class LevelPlayLevelUpController(
         bool runDeferredClockOnExit,
         int deferredLevelsGained)
     {
+        audio.PlaySfx("FANFARE1.VOC", 1f, 0f);
         var notice = renderHelper.Content.Catalog.Tables.Domains.UiScreens.PlayUi.Hud.LevelNoticeText;
         var framebuffer = renderHelper.MenuHost.Screen;
         var bufs = runtime.Buffers;

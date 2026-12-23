@@ -119,10 +119,23 @@ public class WorldTravelMapRenderer(
         switch (runtime.View.Phase)
         {
             case TravelPhase.RefusalNotice:
-                RenderWorldMap();
+                if (runtime.View.SelectedProvince >= 0)
+                    RenderProvinceMap(true);
+                else RenderWorldMap();
+
                 host.Ui.DrawMessageBox(
-                    host.Screen, host.Ui.ParchTiles, host.Ui.FontA, runtime.Modal.NoticeText,
-                    RefusalTextColor, 5, true, true, 0, 0, 0, ClassicFramebuffer.Height);
+                    host.Screen,
+                    host.Ui.ParchTiles,
+                    runtime.View.SelectedProvince >= 0 ? host.Ui.ArenaFont : host.Ui.FontA,
+                    runtime.Modal.NoticeText,
+                    runtime.View.SelectedProvince >= 0 ? MapDefaultTextColor : RefusalTextColor,
+                    5,
+                    true,
+                    true,
+                    0,
+                    0,
+                    0,
+                    ClassicFramebuffer.Height);
                 DrawCursorIf(!isFadingIn, drawCursorPos);
                 break;
             case TravelPhase.WorldMap:
@@ -347,11 +360,13 @@ public class WorldTravelMapRenderer(
     private void DrawHoveredLocationLabel(ProvinceRecord prov)
     {
         var font = host.Ui.ArenaFont;
+        var isImperial = runtime.View.SelectedProvince == WorldTravelLocationRules.ImperialProvinceIndex;
+        var labelLocIdx = isImperial ? 0 : runtime.View.HoveredLocationIdx;
 
-        if (font == null || (uint)runtime.View.HoveredLocationIdx >= (uint)prov.Locations.Count)
+        if (font == null || (uint)labelLocIdx >= (uint)prov.Locations.Count)
             return;
 
-        var loc = prov.Locations[runtime.View.HoveredLocationIdx];
+        var loc = prov.Locations[labelLocIdx];
 
         if (string.IsNullOrWhiteSpace(loc.Name))
             return;

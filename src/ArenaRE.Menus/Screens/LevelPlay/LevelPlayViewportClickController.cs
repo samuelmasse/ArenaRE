@@ -17,6 +17,7 @@ public class LevelPlayViewportClickController(
             return false;
 
         if (sim.Magic.HasPendingCast
+            && sim.Magic.PendingTargetKind != MagicCastTargetKind.Touch
             && sim.Magic.ResolvePendingCast(renderHelper.RenderHub.Input.ResolveAimCursorX(clickPos.X)))
             return false;
 
@@ -65,7 +66,7 @@ public class LevelPlayViewportClickController(
 
     private bool TryHandleArmedWorldSpellClick(LevelClassic3DRenderer r3d, Vec2i clickPos)
     {
-        if (sim.Magic.WallSpellCount != 0)
+        if (sim.Magic.WallSpellCount < 0)
         {
             if (TryPickWallOrDoor(r3d, clickPos, out var hit))
                 return sim.Magic.TryApplyWallSpellAt(hit.Tile.X, hit.Tile.Y);
@@ -73,10 +74,18 @@ public class LevelPlayViewportClickController(
             return false;
         }
 
+        if (sim.Magic.WallSpellCount > 0)
+        {
+            if (r3d.TryPickFloorTileAt(clickPos, out var floorTile))
+                return sim.Magic.TryApplyWallSpellAt(floorTile.X, floorTile.Y);
+
+            return false;
+        }
+
         if (sim.Motor.Position.Z > 0 && sim.Magic.FloorSpellCount != 0)
         {
-            if (TryPickWallOrDoor(r3d, clickPos, out var hit))
-                return sim.Magic.TryApplyFloorSpellAt(hit.Tile.X, hit.Tile.Y);
+            if (r3d.TryPickFloorTileAt(clickPos, out var floorTile))
+                return sim.Magic.TryApplyFloorSpellAt(floorTile.X, floorTile.Y);
 
             return false;
         }
@@ -92,7 +101,7 @@ public class LevelPlayViewportClickController(
         if (sim.Magic.LockSpellLevel != 0)
         {
             if (TryPickWallOrDoor(r3d, clickPos, out var hit) && hit.Kind == Classic3DPickKind.Door)
-                return sim.Magic.TryApplyLockSpellAt(hit.Tile.X, hit.Tile.Y);
+                sim.Magic.TryApplyLockSpellAt(hit.Tile.X, hit.Tile.Y);
 
             return false;
         }

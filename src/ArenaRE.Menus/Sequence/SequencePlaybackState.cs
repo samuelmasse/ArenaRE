@@ -18,6 +18,9 @@ public struct SequencePlaybackState
     /// <summary>Whether all steps in the sequence have completed.</summary>
     public bool IsFinished;
 
+    /// <summary>Whether FLIC movie blits preserve the existing framebuffer backdrop via transparent zero pixels.</summary>
+    public bool PreserveFlcBackdrop;
+
     /// <summary>Nested FLIC decoder state when the active step is a movie.</summary>
     public SequenceFlcState Flc;
 }

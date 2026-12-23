@@ -39,6 +39,45 @@ public static class CharSheetLayout
     /// <summary>Spellbook row text color.</summary>
     public const byte SpellListColor = 0x53;
 
+    /// <summary>Page 2 message-box text color inherited from paperdoll AC drawing.</summary>
+    public const byte Page2ModalColor = 0xC3;
+
+    /// <summary>Ink text color on the <c>CHARSPEL.IMG</c> spellbook parchment.</summary>
+    public const byte SpellPageTextColor = 0xA0;
+
+    /// <summary>Confirmation prompt text color on <c>CHARSPEL.IMG</c>.</summary>
+    public const byte SpellPageConfirmTextColor = 0xFE;
+
+    /// <summary>Confirmation option highlight color on <c>CHARSPEL.IMG</c>.</summary>
+    public const byte SpellPageConfirmHighlightColor = 0xFE;
+
+    /// <summary>Maximum character count for inline spellbook spell renaming.</summary>
+    public const int SpellPageMaxNameChars = 32;
+
+    /// <summary>Classic VGA retrace hold applied when scrolling the Page 2 list with arrow buttons.</summary>
+    public const int EquipScrollHoldRetraces = 10;
+
+    /// <summary>Minimum Y coordinate of the <c>CHARSPEL.IMG</c> bottom action bar.</summary>
+    public const int SpellPageBarMinY = 184;
+
+    /// <summary>Maximum X coordinate of the Next Spell button on <c>CHARSPEL.IMG</c>.</summary>
+    public const int SpellPageNextMaxX = 60;
+
+    /// <summary>Minimum X coordinate of the Previous Spell button on <c>CHARSPEL.IMG</c>.</summary>
+    public const int SpellPagePrevMinX = 98;
+
+    /// <summary>Maximum X coordinate of the Previous Spell button on <c>CHARSPEL.IMG</c>.</summary>
+    public const int SpellPagePrevMaxX = 165;
+
+    /// <summary>Minimum X coordinate of the Delete Spell button on <c>CHARSPEL.IMG</c>.</summary>
+    public const int SpellPageDeleteMinX = 206;
+
+    /// <summary>Maximum X coordinate of the Delete Spell button on <c>CHARSPEL.IMG</c>.</summary>
+    public const int SpellPageDeleteMaxX = 259;
+
+    /// <summary>Minimum X coordinate of the Exit button on <c>CHARSPEL.IMG</c>.</summary>
+    public const int SpellPageExitMinX = 280;
+
     /// <summary>Page 1 clickable character name edit rectangle.</summary>
     public static readonly Box2i NameEditRect = new(new(11, 7), new(161, 16));
 
@@ -51,11 +90,14 @@ public static class CharSheetLayout
     /// <summary>Page 2 scrollable 7-row equipment/spell list hitbox.</summary>
     public static readonly Box2i P2ListRect = new(new(14, 50), new(156, 127));
 
-    /// <summary>Page 2 list scroll-up arrow hitbox.</summary>
-    public static readonly Box2i P2UpRect = new(new(12, 128), new(20, 136));
+    /// <summary>Page 2 list scroll-down arrow hitbox (left arrow on <c>EQUIP.IMG</c>).</summary>
+    public static readonly Box2i P2DownRect = new(new(12, 128), new(20, 136));
 
-    /// <summary>Page 2 list scroll-down arrow hitbox.</summary>
-    public static readonly Box2i P2DownRect = new(new(149, 128), new(157, 136));
+    /// <summary>Page 2 list scroll-up arrow hitbox (right arrow on <c>EQUIP.IMG</c>).</summary>
+    public static readonly Box2i P2UpRect = new(new(149, 128), new(157, 136));
+
+    /// <summary>Clickable spell name inline edit hitbox on <c>CHARSPEL.IMG</c>.</summary>
+    public static readonly Box2i SpellPageNameEditRect = new(new(69, 48), new(131, 57));
 
     /// <summary>Page 2 Use Item action button hitbox.</summary>
     public static readonly Box2i P2UseRect = new(new(26, 128), new(78, 137));

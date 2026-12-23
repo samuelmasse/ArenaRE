@@ -33,7 +33,7 @@ public class LevelPlayModalDispatcher(
     }
 
     /// <summary>Polls cursor tracking, mouse-release gating, and active modal input, then drains level sounds.</summary>
-    public void StepActiveModal()
+    public void StepActiveModal(Func<Vec2i, bool> onDeferredActorClick)
     {
         renderHelper.RenderHub.Input.Poll(
             allowWorldInput: false,
@@ -50,7 +50,7 @@ public class LevelPlayModalDispatcher(
         {
             if (renderHelper.MenuHost.Overlay.IsModernUiOwningScreen)
                 DispatchModernTextEntryOnly();
-            else DispatchModalInput();
+            else DispatchModalInput(onDeferredActorClick);
         }
 
         riddleController.DrainLevelSounds();
@@ -64,7 +64,7 @@ public class LevelPlayModalDispatcher(
             camp.UpdateCampHoursPromptModal();
     }
 
-    private void DispatchModalInput()
+    private void DispatchModalInput(Func<Vec2i, bool> onDeferredActorClick)
     {
         switch (runtime.Core.Selection.Modal)
         {
@@ -84,7 +84,7 @@ public class LevelPlayModalDispatcher(
                 pickerModal.UpdateLootModal();
                 break;
             case ActivePlayModal.SpellPicker:
-                pickerModal.UpdateSpellPickerModal();
+                pickerModal.UpdateSpellPickerModal(onDeferredActorClick);
                 break;
             case ActivePlayModal.UseItemPicker:
                 pickerModal.UpdateUseItemModal();
@@ -131,19 +131,41 @@ public class LevelPlayModalDispatcher(
 
         var render = renderHelper.RenderHub;
         var framebuffer = renderHelper.MenuHost.Screen;
-        render.HudRenderer.RenderHud(
-            framebuffer,
-            render.Input.CursorPosition,
-            true,
-            render.Input.ActiveCursorRegion,
-            HudRenderOptions.OverlaysOnly);
-        LevelPlayWorldLookup.ClearRow146(framebuffer);
+        var bufs = runtime.Buffers;
+        var viewShake = renderHelper.ResolvePresentViewShake();
+
+        if (viewShake != 0)
+        {
+            renderHelper.ModalRenderer.StatusRenderer.DrawStatusDetail(bufs.DrawPage);
+            render.HudRenderer.RenderHud(
+                bufs.DrawPage,
+                render.Input.CursorPosition,
+                true,
+                render.Input.ActiveCursorRegion,
+                HudRenderOptions.OverlaysOnly);
+            LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
+            LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, viewShake);
+        }
+        else
+        {
+            render.HudRenderer.RenderHud(
+                framebuffer,
+                render.Input.CursorPosition,
+                true,
+                render.Input.ActiveCursorRegion,
+                HudRenderOptions.OverlaysOnly);
+            LevelPlayWorldLookup.ClearRow146(framebuffer);
+        }
+
+        renderHelper.StepEffectMessageTimer();
 
         if (renderHelper.MenuHost.RenderSettings.IsModern && !renderHelper.MenuHost.IsModernUiActive)
             runtime.Buffers.WorldHudNoCursorPixels.AsSpan().CopyTo(runtime.Buffers.ModalBackdropPixels);
 
-        framebuffer.Pixels.CopyTo(runtime.Buffers.WorldHudNoCursorPixels);
+        var viewportBytes = LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width;
+        framebuffer.Pixels[..viewportBytes].CopyTo(runtime.Buffers.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
+        runtime.Core.CursorFrame.BarCursorShown = false;
         runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
         runtime.Core.ModernHold.HoldModalOverlayUntilNextTick = true;
         runtime.Core.Selection.Modal = ActivePlayModal.None;

@@ -26,7 +26,21 @@ public class AppSequenceRunner(
     /// <param name="songName">Background XMI track name.</param>
     /// <param name="stopMusicOnExit">Whether pressing Escape or completing the sequence stops active music.</param>
     /// <param name="completeAction">Callback invoked once playback or exit fade finishes.</param>
-    public void Start(IReadOnlyList<SequenceStep> steps, string songName, bool stopMusicOnExit, Action completeAction)
+    public void Start(IReadOnlyList<SequenceStep> steps, string songName, bool stopMusicOnExit, Action completeAction) =>
+        Start(steps, songName, stopMusicOnExit, false, completeAction);
+
+    /// <summary>Starts playing <paramref name="steps"/> with background <paramref name="songName"/> and FLIC blit mode.</summary>
+    /// <param name="steps">Ordered sequence steps to execute.</param>
+    /// <param name="songName">Background XMI track name.</param>
+    /// <param name="stopMusicOnExit">Whether pressing Escape or completing the sequence stops active music.</param>
+    /// <param name="preserveFlcBackdrop">Whether FLIC movie frames preserve the existing backdrop via transparent zeros.</param>
+    /// <param name="completeAction">Callback invoked once playback or exit fade finishes.</param>
+    public void Start(
+        IReadOnlyList<SequenceStep> steps,
+        string songName,
+        bool stopMusicOnExit,
+        bool preserveFlcBackdrop,
+        Action completeAction)
     {
         exitFade.Reset();
         onComplete = completeAction;
@@ -40,7 +54,7 @@ public class AppSequenceRunner(
         };
 
         audio.StopMusic();
-        player.Start(steps);
+        player.Start(steps, preserveFlcBackdrop);
         audio.PlayMusic(songName);
     }
 
@@ -51,6 +65,7 @@ public class AppSequenceRunner(
             return;
 
         player.SkipCurrentStep(host.IsModernUiActive);
+        StopMusicIfFinalStepFadingOut();
 
         if (player.IsFinished)
             Complete();
@@ -113,6 +128,8 @@ public class AppSequenceRunner(
         }
         else AdvancePlayback(delta);
 
+        StopMusicIfFinalStepFadingOut();
+
         if (player.IsFinished)
             Complete();
     }
@@ -136,6 +153,12 @@ public class AppSequenceRunner(
         var stepDelta = state.DelayAccumulator;
         state.DelayAccumulator = 0.0;
         player.Update(stepDelta);
+    }
+
+    private void StopMusicIfFinalStepFadingOut()
+    {
+        if (state.StopMusicOnExit && player.IsFadingOutFinalStep && audio.ActiveSongName != null)
+            audio.StopMusic();
     }
 
     private void Complete()

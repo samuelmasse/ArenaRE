@@ -37,7 +37,7 @@ public class LevelCharSheetPage1Renderer(
             return;
 
         DrawIdentity(screen, font, ctx.NameEdit);
-        DrawAttributes(screen, font, showLevelUp);
+        DrawAttributes(screen, font);
         DrawModifiers(screen, font);
         DrawVitalsAndProgress(screen, font, showLevelUp);
 
@@ -55,7 +55,7 @@ public class LevelCharSheetPage1Renderer(
 
         var screen = host.Screen;
         DrawIdentity(screen, font, ctx.NameEdit);
-        DrawAttributes(screen, font, true);
+        DrawAttributes(screen, font);
         DrawModifiers(screen, font);
         DrawVitalsAndProgress(screen, font, true);
         screen.DrawText(font, ctx.Bonus.BonusPoints.ToString(CultureInfo.InvariantCulture), new(92, 113), CharSheetLayout.SheetTextBright);
@@ -87,25 +87,14 @@ public class LevelCharSheetPage1Renderer(
         screen.DrawText(font, cls.Name, new(11, 25), CharSheetLayout.SheetTextBright);
     }
 
-    private void DrawAttributes(ClassicFramebuffer screen, ArenaFont font, bool showLevelUp)
+    private void DrawAttributes(ClassicFramebuffer screen, ArenaFont font)
     {
         var p = session.Player;
-        var buffGreen = screen.FindNearestColor(64, 232, 64);
-        var drainRed = screen.FindNearestColor(232, 56, 56);
 
         for (var i = 0; i < WorldPlayer.AttributeCount; i++)
         {
-            var cur256 = p.Attributes.Attrs256[i];
-            var base256 = p.Attributes.BaseAttrs256[i];
-            var attrColor = showLevelUp
-                ? CharSheetLayout.SheetTextBright
-                : cur256 > base256
-                    ? buffGreen
-                    : cur256 < base256
-                        ? drainRed
-                        : CharSheetLayout.SheetTextBright;
-            var pct = ArenaRng.Attr256ToPercent(cur256);
-            screen.DrawText(font, pct.ToString(CultureInfo.InvariantCulture), new(26, 52 + i * 8), attrColor);
+            var pct = ArenaRng.Attr256ToPercent(p.Attributes.Attrs256[i]);
+            screen.DrawText(font, pct.ToString(CultureInfo.InvariantCulture), new(26, 52 + i * 8), CharSheetLayout.SheetTextBright);
         }
     }
 

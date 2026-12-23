@@ -13,6 +13,9 @@ public class EndingSequenceState(
 {
     private const int VictoryEntryBlackHoldRetraces = 4;
     private const int VictoryPostHouseExitBlackRetraces = 78;
+    private const int DefeatPreMusicBlackHoldRetraces = 3;
+    private const int DefeatFadeToBlackRetraces =
+        ClassicPaletteFade.ReadPaletteLeadRetraces + ClassicPaletteFade.DefaultFadeOutSteps * ClassicPaletteFade.FastFadeRetraces;
 
     private readonly EndingRuntime runtime = new();
 
@@ -87,20 +90,45 @@ public class EndingSequenceState(
         };
         CutsceneScriptBuilder.BuildEndingSlides(runtime.Flags.IsVictory, session.Quests.StaffPiecesCollected, runtime.Slides);
 
-        audio.PlayMusic(runtime.Flags.IsVictory ? VisionCatalog.EmperorAudienceSongName : VisionCatalog.DefaultSongName);
-        runtime.Flags.StartedMusic = true;
-
-        if (runtime.Flags.IsVictory && !host.IsModernUiActive)
+        if (runtime.Flags.IsVictory)
         {
-            runtime.Flags.PrePresentStage = 2;
-            runtime.Buffers.Fade.StartBlackHold(VictoryEntryBlackHoldRetraces, () =>
+            audio.PlayMusic(VisionCatalog.EmperorAudienceSongName);
+            runtime.Flags.StartedMusic = true;
+
+            if (!host.IsModernUiActive)
             {
-                runtime.Flags.PrePresentStage = 0;
-                runtime.Buffers.Fade.Reset();
-                AdvanceSlideImmediate();
+                runtime.Flags.PrePresentStage = 2;
+                runtime.Buffers.Fade.StartBlackHold(VictoryEntryBlackHoldRetraces, () =>
+                {
+                    runtime.Flags.PrePresentStage = 0;
+                    runtime.Buffers.Fade.Reset();
+                    AdvanceSlideImmediate();
+                });
+            }
+            else AdvanceSlideImmediate();
+        }
+        else if (!host.IsModernUiActive)
+        {
+            audio.StopMusic();
+            runtime.Flags.PrePresentStage = 2;
+            runtime.Buffers.Fade.StartBlackHold(DefeatPreMusicBlackHoldRetraces, () =>
+            {
+                audio.PlayMusic(VisionCatalog.DefaultSongName);
+                runtime.Flags.StartedMusic = true;
+                runtime.Buffers.Fade.StartBlackHold(DefeatFadeToBlackRetraces, () =>
+                {
+                    runtime.Flags.PrePresentStage = 0;
+                    runtime.Buffers.Fade.Reset();
+                    AdvanceSlideImmediate();
+                });
             });
         }
-        else AdvanceSlideImmediate();
+        else
+        {
+            audio.PlayMusic(VisionCatalog.DefaultSongName);
+            runtime.Flags.StartedMusic = true;
+            AdvanceSlideImmediate();
+        }
 
         slideLoader.LogEndingStarted(runtime.Flags.IsVictory, runtime.Slides.Count);
     }
@@ -317,7 +345,7 @@ public class EndingSequenceState(
 
         if (!runtime.Flags.IsVictory)
         {
-            fade.StartFadeOut(FinishEndingImmediate);
+            FinishEndingImmediate();
             return;
         }
 
@@ -357,6 +385,8 @@ public class EndingSequenceState(
             transitions.ApplyVictoryEndingCompletion();
             lifecycle.EnterActiveLevel();
         }
-        else lifecycle.ReturnToTitleMenu();
+        else if (host.IsModernUiActive)
+            lifecycle.ReturnToTitleMenu();
+        else lifecycle.ReturnToTitleIntro();
     }
 }

@@ -17,6 +17,9 @@ public class WorldCharCreationTransitions(
         || runtime.Transitions.PendingAfterDissolve != null
         || runtime.Fade.IsFading
         || runtime.ScrollAnim.IsPlayingGenericScroll
+        || (!host.IsModernUiActive
+            && runtime.Flow.Overlay == CharCreationOverlayKind.QuizAnswerMovie
+            && runtime.Quiz.Movie.MovieFinished)
         || runtime.Flow.Overlay == CharCreationOverlayKind.ProvinceUnroll
         || runtime.Sheet.PendingAttrClickTimer > 0.0
         || runtime.Transitions.SecondPaletteWaitTimer > 0.0;
@@ -26,6 +29,12 @@ public class WorldCharCreationTransitions(
 
     /// <summary>Renders and presents the current character creation frame.</summary>
     public void RenderFrame() => presenter.RenderFrame();
+
+    /// <summary>Resolves the effective 320x200 classic cursor coordinate, honoring stacked-menu warps and bounds.</summary>
+    public Vec2i ResolveCursorPos() => presenter.ResolveCursorPos();
+
+    /// <summary>Clears any active stacked-menu cursor warp override after an explicit pointer move.</summary>
+    public void ClearPendingCursorOverride() => presenter.ClearPendingCursorOverride();
 
     /// <summary>Draws the clean Modern UI stage backdrop, province map, or paperdoll pixels without presenting.</summary>
     public void ModernDrawBackdropPixels() => presenter.DrawModernBackdropToFramebuffer();
@@ -95,12 +104,18 @@ public class WorldCharCreationTransitions(
         TransitionWithDissolve(applyMutation, new(new(0, 0), new(ClassicFramebuffer.Width, ClassicFramebuffer.Height)));
 
     /// <summary>Cross-dissolves a sub-rectangle across <paramref name="applyMutation"/>.</summary>
-    public void TransitionWithDissolve(Action applyMutation, Box2i region)
+    public void TransitionWithDissolve(Action applyMutation, Box2i region) =>
+        TransitionWithDissolve(applyMutation, region, null);
+
+    /// <summary>Cross-dissolves a sub-rectangle across <paramref name="applyMutation"/>, then runs <paramref name="afterDissolve"/>.</summary>
+    public void TransitionWithDissolve(Action applyMutation, Box2i region, Action? afterDissolve)
     {
         if (host.IsModernUiActive)
         {
             applyMutation();
             host.Dissolve.Cancel();
+            runtime.Transitions.PendingAfterDissolve = null;
+            afterDissolve?.Invoke();
             return;
         }
 
@@ -109,6 +124,7 @@ public class WorldCharCreationTransitions(
         applyMutation();
         presenter.RenderCurrentStage(false, false, false);
         host.Screen.Pixels.CopyTo(dissolveTo);
+        runtime.Transitions.PendingAfterDissolve = afterDissolve;
         host.Dissolve.Start(
             dissolveFrom,
             dissolveTo,
@@ -129,7 +145,8 @@ public class WorldCharCreationTransitions(
             return;
         }
 
-        presenter.RenderCurrentStage(keepCursor, false, false);
+        bool? caretOverride = runtime.Flow.Stage == CharCreationStage.EnterName ? null : false;
+        presenter.RenderCurrentStage(keepCursor, false, caretOverride);
         host.Screen.Pixels.CopyTo(dissolveFrom);
         presenter.RenderCurrentStage(false, true, false);
         host.Screen.Pixels.CopyTo(dissolveTo);
@@ -138,7 +155,11 @@ public class WorldCharCreationTransitions(
     }
 
     /// <summary>Applies <paramref name="applyNewOverlay"/> and dissolves it in from the clean stage backdrop.</summary>
-    public void DissolveInFromBackdrop(Action applyNewOverlay)
+    public void DissolveInFromBackdrop(Action applyNewOverlay) =>
+        DissolveInFromBackdrop(applyNewOverlay, new(new(0, 0), new(ClassicFramebuffer.Width, ClassicFramebuffer.Height)));
+
+    /// <summary>Applies <paramref name="applyNewOverlay"/> and dissolves <paramref name="region"/> in from the clean stage backdrop.</summary>
+    public void DissolveInFromBackdrop(Action applyNewOverlay, Box2i region)
     {
         if (host.IsModernUiActive)
         {
@@ -152,7 +173,13 @@ public class WorldCharCreationTransitions(
         host.Screen.Pixels.CopyTo(dissolveFrom);
         presenter.RenderCurrentStage(false, false, false);
         host.Screen.Pixels.CopyTo(dissolveTo);
-        host.Dissolve.Start(dissolveFrom, dissolveTo);
+        host.Dissolve.Start(
+            dissolveFrom,
+            dissolveTo,
+            region.Min.X,
+            region.Min.Y,
+            region.Max.X - region.Min.X,
+            region.Max.Y - region.Min.Y);
     }
 
     /// <summary>Runs the multi-step gender-menu dissolve, fade out, Tamriel palette upload, and province intro dissolve-in.</summary>
@@ -213,6 +240,7 @@ public class WorldCharCreationTransitions(
         runtime.Edit.NameCaret = runtime.Draft.Identity.Name.Length;
         runtime.Edit.CaretVisible = true;
         runtime.Edit.CaretBlinkTimer = 0.0;
+        runtime.Edit.CaretBlinkCounter = 8;
         host.Dissolve.Cancel();
         runtime.Fade.Reset();
 
@@ -267,6 +295,24 @@ public class WorldCharCreationTransitions(
         runtime.ScrollAnim.UnrollTimer = 0.0;
         runtime.Transitions.HoldClearedPaletteVram = true;
         runtime.Fade.StartFadeIn(1, ClassicPaletteFade.FastFadeRetraces, StartTamrielSecondPaletteWait);
+    }
+
+    /// <summary>Delays <paramref name="retraces"/> VGA vertical retraces before invoking <paramref name="afterWait"/>.</summary>
+    public void WaitRetraces(int retraces, Action afterWait, bool backdropOnly)
+    {
+        if (host.IsModernUiActive || retraces <= 0)
+        {
+            afterWait();
+            return;
+        }
+
+        runtime.Transitions.FadeBackdropOnly = backdropOnly;
+        runtime.Transitions.SecondPaletteWaitTimer = retraces / ClassicPaletteFade.VgaRetraceHz;
+        runtime.Transitions.PendingAfterSecondPaletteWait = () =>
+        {
+            runtime.Transitions.FadeBackdropOnly = false;
+            afterWait();
+        };
     }
 
     private void StartTamrielSecondPaletteWait()

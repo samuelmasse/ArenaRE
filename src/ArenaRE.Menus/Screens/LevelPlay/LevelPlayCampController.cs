@@ -224,7 +224,6 @@ public class LevelPlayCampController(
         var openedFromHudBar = runtime.Core.Selection.PendingCampFromHudBar;
         runtime.Core.Selection.PendingCampFromHudBar = false;
         var dirtyBefore = session.Player.Hud.HudPortraitDirtySerial;
-        var portraitBefore = LevelHudPortraitRules.ResolvePortraitStatus(session.Player);
         sim.Ai.ClearAllActorsForRest();
         sim.ClockAndRest.StartFieldRest(maxHours, isCountdown);
         renderHelper.RenderHub.HudRenderer.FreezePortraitRecovery = true;
@@ -254,6 +253,7 @@ public class LevelPlayCampController(
             sim.ClockAndRest.StepCamp20MinSlice(isCountdownMode: isCountdown, onEncounterTriggered: HandleCampEncounter);
 
         sim.Motor.Physics.SetFlag(PlayerPhysicsFlags.LevitateActive, sim.Motor.IsLevitating);
+        SyncInitialRestSkyPalette(framebuffer, bufs.DrawPage);
 
         bufs.WorldHudNoCursorPixels.AsSpan().CopyTo(framebuffer.Pixels);
 
@@ -264,13 +264,10 @@ public class LevelPlayCampController(
         }
 
         var lowHpRedraw = session.Player.Vitals.Hp <= session.Player.Vitals.MaxHp / 10;
-        var portraitChanged = LevelHudPortraitRules.ResolvePortraitStatus(session.Player) != portraitBefore;
 
         if (session.Player.Hud.HudPortraitDirtySerial != dirtyBefore || lowHpRedraw)
         {
-            if (portraitChanged || lowHpRedraw)
-                runtime.Core.CursorSave.ActiveClipBottom = ClassicFramebuffer.Height;
-
+            runtime.Core.CursorSave.ActiveClipBottom = ClassicFramebuffer.Height;
             renderHelper.RenderHub.HudRenderer.DrawHudPanelAndBars(framebuffer);
             renderHelper.RenderHub.SkyRenderer.ResetWeatherDrops();
         }
@@ -302,10 +299,12 @@ public class LevelPlayCampController(
         sim.Motor.Messages.StepTimers(camTile);
         LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, renderHelper.ResolvePresentViewShake());
+        renderHelper.RenderHub.ModernRenderer?.CommitPresentedSnapshot();
 
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
         runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
+        runtime.Core.CursorFrame.BarCursorShown = false;
         sim.Simulation.StepDeferredClockMinuteTick();
         FlushPendingCampPitTick();
     }
@@ -339,6 +338,7 @@ public class LevelPlayCampController(
             renderHelper.RenderHub.HudRenderer.DrawRestBanner(bufs.DrawPage, startBanner);
         }
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, renderHelper.ResolvePresentViewShake());
+        renderHelper.RenderHub.ModernRenderer?.CommitPresentedSnapshot();
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
 
@@ -431,9 +431,13 @@ public class LevelPlayCampController(
 
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
         runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
+        runtime.Core.CursorFrame.BarCursorShown = false;
         var openedFromHudBar = runtime.Core.Selection.PendingCampFromHudBar;
         runtime.Core.Selection.PendingCampFromHudBar = false;
         rest.PendingTavernRestStepsRemaining = openedFromHudBar ? 2 : 3;
+
+        if (rest.PendingTavernRestStepsRemaining == 2)
+            sim.Motor.Physics.SetFlag(PlayerPhysicsFlags.HasSteppedPhysics, true);
         transitions.StartVisionFade(
             VisionRequest.FromRestDream(res),
             ClassicPaletteFade.ReadPaletteLeadRetraces,
@@ -502,6 +506,7 @@ public class LevelPlayCampController(
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
         runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
+        runtime.Core.CursorFrame.BarCursorShown = false;
 
         var openedFromHudBar = runtime.Core.Selection.PendingCampFromHudBar;
         runtime.Core.Selection.PendingCampFromHudBar = false;
@@ -537,8 +542,16 @@ public class LevelPlayCampController(
                 session.Player.Hud.HudPortraitDirty = true;
                 renderHelper.RenderHub.HudRenderer.DrawHudPanelAndBars(framebuffer);
                 renderHelper.RenderHub.SkyRenderer.ResetWeatherDrops();
+                ref readonly var mc = ref runtime.Modal.ModalCursor;
+
+                if (mc.CampRestOpenCursorPos.Y < LevelClassicHudRenderer.HudTopY)
+                    renderHelper.RenderHub.HudRenderer.DrawCursorOverlay(framebuffer, mc.CampRestOpenCursorPos, mc.CampRestOpenCursorRegion);
+
                 framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
                 runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
+
+                if (!renderHelper.MenuHost.IsModernUiActive)
+                    runtime.Core.ModernHold.HoldOpaqueVramUntilNextTick = true;
             });
     }
 
@@ -561,6 +574,26 @@ public class LevelPlayCampController(
     {
         sim.Motor.Messages.StepTimers(new(sim.Motor.CameraPosition.X >> 7, sim.Motor.CameraPosition.Y >> 7));
         FlushPendingCampPitTick();
+    }
+
+    private void SyncInitialRestSkyPalette(ClassicFramebuffer framebuffer, ClassicFramebuffer drawPage)
+    {
+        var lightEngine = renderHelper.RenderHub.LightEngine;
+        var sky = renderHelper.RenderHub.SkyRenderer;
+        lightEngine.UpdateOutdoorLight(framebuffer);
+
+        if (lightEngine.NeedsSkyObjectRebuild)
+        {
+            sky.RebuildSkyObjects();
+            lightEngine.AcknowledgeSkyObjectRebuild();
+        }
+
+        if (lightEngine.NeedsWaterRelight)
+            lightEngine.AcknowledgeWaterRelight();
+
+        sky.UpdateSkyColors(framebuffer);
+        sky.UpdateOutdoorLight(framebuffer);
+        drawPage.SetPaletteRgb6(framebuffer.PaletteRgb6);
     }
 
     private void FlushPendingCampPitTick()

@@ -9,6 +9,8 @@ public struct CharCreationEditState
     public double CaretBlinkTimer;
     /// <summary>Whether the blinking text caret is currently drawn.</summary>
     public bool CaretVisible;
+    /// <summary>Classic 8-poll XOR block caret phase counter.</summary>
+    public int CaretBlinkCounter;
     /// <summary>Whether inline name editing is active on <c>CHARSTAT.IMG</c>.</summary>
     public bool EditingSheetName;
     /// <summary>Snapshot of the character name prior to inline sheet editing for Escape cancellation.</summary>

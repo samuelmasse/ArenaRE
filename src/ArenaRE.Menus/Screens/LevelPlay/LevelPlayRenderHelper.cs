@@ -24,6 +24,9 @@ public class LevelPlayRenderHelper(
     /// <summary>Gets the gameplay modal overlay renderer.</summary>
     public LevelPlayModalRenderer ModalRenderer => modalRenderer;
 
+    /// <summary>Advances the classic HUD effect-message countdown timer by one tick.</summary>
+    public void StepEffectMessageTimer() => sim.Motor.Messages.StepEffectMessageTimer();
+
     /// <summary>Computes the active vertical view shake offset from hurt shake or water bob.</summary>
     public int ResolvePresentViewShake() =>
         render.SkyRenderer.IsHurtShakeActive
@@ -41,7 +44,10 @@ public class LevelPlayRenderHelper(
     }
 
     /// <summary>Begins the 3-retrace split-DAC VGA palette upload prior to frame 0 presentation.</summary>
-    public void StartSplitPaletteUpload(bool clearFullScreen)
+    public void StartSplitPaletteUpload(bool clearFullScreen) => StartSplitPaletteUpload(clearFullScreen, null);
+
+    /// <summary>Begins the 3-retrace split-DAC VGA palette upload with an optional completion callback.</summary>
+    public void StartSplitPaletteUpload(bool clearFullScreen, Action? onUploadComplete)
     {
         runtime.Core.Timing.FrameAccumulatorSeconds = 0.0;
         var framebuffer = menuHost.Screen;
@@ -54,6 +60,7 @@ public class LevelPlayRenderHelper(
             runtime.Core.CursorFrame.HasRenderedWorldFrame = false;
             runtime.Core.LoadFlags.HasPreviewOnlyFrame = false;
             runtime.Core.CursorFrame.SuppressCursorUntilNextTick = false;
+            onUploadComplete?.Invoke();
             return;
         }
 
@@ -74,6 +81,7 @@ public class LevelPlayRenderHelper(
             framebuffer.SetPaletteRgb6(bufs.DrawPage.PaletteRgb6);
             runtime.Core.CursorFrame.HasRenderedWorldFrame = false;
             runtime.Core.LoadFlags.HasPreviewOnlyFrame = false;
+            onUploadComplete?.Invoke();
         }
 
         if (sim.Grid.Meta.AreaKind == ArenaAreaKind.Wilderness && !clearFullScreen)
@@ -106,8 +114,7 @@ public class LevelPlayRenderHelper(
         ref var timing = ref runtime.Core.Timing;
         timing.DosWeaponFrame = weaponFrame;
         timing.IsWeaponSwinging = swinging;
-        var eqWep = session.Player.Pack.GetEquippedWeapon();
-        timing.LastLoadedWeaponType = eqWep.IsOccupied ? eqWep.RawType : (byte)0xFF;
+        timing.LastLoadedWeaponType = LevelCombatInventoryRules.ComputeWeaponClass(session.Player.Pack.Inventory);
         render.HudRenderer.ExplicitDosWeaponFrame = weaponFrame;
     }
 
@@ -323,7 +330,6 @@ public class LevelPlayRenderHelper(
         var savedFogScrollY = render.LightEngine.FogScrollY;
         var savedFogPreview = render.LightEngine.CaptureFogPreviewState();
         render.SkyRenderer.SuppressDynamicWeatherStep = true;
-        render.ModernRenderer?.CapturePreTickSnapshot();
         render.Renderer3D.DosFrameCounter = Math.Max(0, sim.Ai.FrameCounter - 1);
         var savedDeferFog = render.Renderer3D.DeferFogOverlayToPostPhysics;
         var savedActivateFlat = render.Renderer3D.OnActivateFlatCreature;
@@ -331,7 +337,9 @@ public class LevelPlayRenderHelper(
         render.Renderer3D.OnActivateFlatCreature = null;
         bufs.DrawPage.SetPaletteRgb6(framebuffer.PaletteRgb6);
         bufs.DrawPage.Clear(0);
+        render.ModernRenderer?.CapturePreDrawEntitySnapshots();
         render.Renderer3D.RenderWorld(bufs.DrawPage);
+        render.ModernRenderer?.CapturePreTickSnapshot();
         framebuffer.SetPaletteRgb6(bufs.DrawPage.PaletteRgb6);
         render.LightEngine.RestoreFogPreviewState(in savedFogPreview);
         render.Renderer3D.OnActivateFlatCreature = savedActivateFlat;
@@ -345,15 +353,16 @@ public class LevelPlayRenderHelper(
         renderCarry.HurtFlashStep = savedHurtStep;
         renderCarry.HurtViewBobOffset = savedHurtBob;
         render.Renderer3D.FloorAnimState = savedFloorAnimState;
-        LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
         render.HudRenderer.RenderHud(
             bufs.DrawPage,
             render.Input.CursorPosition,
             !bufs.Fade.IsFadingOut,
             render.Input.ActiveCursorRegion,
             HudRenderOptions.OverlaysOnly);
+        LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
         framebuffer.Pixels[..(LevelClassic3DRenderer.ViewportHeight * ClassicFramebuffer.Width)].Clear();
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, ResolvePresentViewShake());
+        render.ModernRenderer?.CommitPresentedSnapshot();
         render.HudRenderer.DrawHudPanelAndBars(framebuffer);
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;

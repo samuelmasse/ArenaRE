@@ -12,6 +12,9 @@ public struct CharSheetPageState
     /// <summary>Whether the software cursor is hidden during a page-switch hold.</summary>
     public bool HideCursorDuringHold;
 
+    /// <summary>Whether Page 2 just returned from <c>CHARSPEL.IMG</c>, redrawing raw <c>EQUIP.IMG</c> without header/tabs.</summary>
+    public bool ReturnedFromSpellbook;
+
     /// <summary>Active page index (0=Stats, 1=Equipment/Spellbook).</summary>
     public int Page;
 

@@ -89,6 +89,19 @@ public class LevelShopRuntime(LevelShopSessionData data, LevelShopSubmodalData s
     /// <summary>Clears any pending stacked-menu exit cursor handoff.</summary>
     public void ClearMenuExitCursor() => pendingMenuExitCursor = null;
 
+    /// <summary>Resolves the effective classic cursor position, keeping a clamped stacked-menu exit position until the pointer moves.</summary>
+    public Vec2i ResolveCursorPosition(Vec2i rawPos, bool isModernUiActive)
+    {
+        if (isModernUiActive || pendingMenuExitCursor is not { } captured)
+            return rawPos;
+
+        if (captured.RawPos == rawPos)
+            return captured.BoundedPos;
+
+        pendingMenuExitCursor = null;
+        return rawPos;
+    }
+
     /// <summary>Captures the opening cursor position whenever a classic stacked menu becomes newly active.</summary>
     public void SyncStackedMenuOpenCursor(bool isTransitioning)
     {
@@ -167,16 +180,21 @@ public class LevelShopRuntime(LevelShopSessionData data, LevelShopSubmodalData s
     }
 
     /// <summary>Opens a click-to-dismiss message inside the bottom <c>MENUSCRN.IMG</c> text strip.</summary>
-    public void ShowStripMessage(string text) => ShowStripMessageCore(text, null);
+    public void ShowStripMessage(string text) => ShowStripMessageCore(text, LevelShopModalRenderer.DefaultStripTextX, null);
+
+    /// <summary>Opens a click-to-dismiss dialog strip message at the dialog left margin inside <c>MENUSCRN.IMG</c>.</summary>
+    public void ShowDialogStripMessage(string text) => ShowStripMessageCore(text, LevelShopModalRenderer.DialogStripTextX, null);
 
     /// <summary>Opens a click-to-dismiss strip message with a callback invoked upon dismissal.</summary>
-    public void ShowStripMessage(string text, Action onDismiss) => ShowStripMessageCore(text, onDismiss);
+    public void ShowStripMessage(string text, Action onDismiss) =>
+        ShowStripMessageCore(text, LevelShopModalRenderer.DefaultStripTextX, onDismiss);
 
-    private void ShowStripMessageCore(string text, Action? onDismiss)
+    private void ShowStripMessageCore(string text, int stripTextX, Action? onDismiss)
     {
         ref var box = ref submodals.MessageBox;
         box.Text = text;
         box.Color = 0xC0;
+        box.StripTextX = stripTextX;
         box.OnDismiss = onDismiss;
         data.Nav.StatusMessage = string.Empty;
         data.Nav.ActiveOverlay = ShopOverlayKind.StripMessage;

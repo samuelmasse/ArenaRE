@@ -33,25 +33,40 @@ public class AppCharCreationRenderer(
     /// <summary>Renders the active character creation stage, overlay, and cursor from <paramref name="frame"/>.</summary>
     public void Render(in CharCreationRenderFrame frame)
     {
+        if (!RenderStage(in frame))
+            return;
+
+        DrawStageCursor(in frame, frame.Edit.CursorPos);
+    }
+
+    /// <summary>Renders the active character creation stage without drawing the classic mouse cursor.</summary>
+    public bool RenderStage(in CharCreationRenderFrame frame)
+    {
         host.Screen.Clear(0);
 
         if (frame.Edit.BackdropOnly)
         {
             RenderBackdropOnly(in frame);
-            return;
+            return false;
         }
 
         RenderActiveStage(in frame);
+        return true;
+    }
 
+    /// <summary>Draws the classic mouse cursor at <paramref name="cursorPos"/> if visible for <paramref name="frame"/>.</summary>
+    public void DrawStageCursor(in CharCreationRenderFrame frame, Vec2i cursorPos)
+    {
         var hideCursor = frame.Stage is CharCreationStage.EnterName or CharCreationStage.RaceBio
             || frame.Overlay is CharCreationOverlayKind.QuizIntro
+                or CharCreationOverlayKind.QuizAnswerMovie
                 or CharCreationOverlayKind.ProvinceIntro
                 or CharCreationOverlayKind.StatsFirstTimeNote
                 or CharCreationOverlayKind.StatsSpendPointsNotice
                 or CharCreationOverlayKind.PortraitIntro;
 
         if (frame.Edit.DrawCursor && !hideCursor)
-            host.Ui.DrawCursor(host.Screen, frame.Edit.CursorPos);
+            host.Ui.DrawCursor(host.Screen, cursorPos);
     }
 
     private void RenderBackdropOnly(in CharCreationRenderFrame frame)
@@ -66,6 +81,10 @@ public class AppCharCreationRenderer(
             case CharCreationStage.AllocateStats:
             case CharCreationStage.SelectPortrait:
                 sheetRenderer.RenderSheetBackdrop(in frame);
+                break;
+
+            case CharCreationStage.Quiz when frame.Overlay == CharCreationOverlayKind.QuizConfirmClass && !host.IsModernUiActive:
+                quizRenderer.RenderQuizConfirmBackdrop(in frame);
                 break;
 
             default:

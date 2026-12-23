@@ -30,6 +30,7 @@ public class LevelPlayTickPhaseHandler(
 
         LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, renderHelper.ResolvePresentViewShake());
+        renderHelper.RenderHub.ModernRenderer?.CommitPresentedSnapshot();
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
 
@@ -82,6 +83,8 @@ public class LevelPlayTickPhaseHandler(
 
         if (tickActions.HandlePhysicsPhaseViewportClick(clickPos, !interactWasMouse))
         {
+            renderHelper.RenderHub.ModernRenderer?.CommitPresentedSnapshot();
+
             if (deferClockMinuteTick && !sim.Doors.HasPendingTransition)
                 sim.Simulation.StepDeferredClockMinuteTick();
 
@@ -147,7 +150,7 @@ public class LevelPlayTickPhaseHandler(
         var travelGuard = uiAction == LevelUiAction.WorldMap
             ? LevelPlayWorldLookup.EvaluateActiveTravelGuard(session, sim)
             : TravelGuardFailure.None;
-        drewPreMenuOverlays = PrepareUiActionSnapshot(uiAction, travelGuard, stepWeaponAnimation);
+        drewPreMenuOverlays = PrepareUiActionSnapshot(uiAction, uiActionFromHudBar, travelGuard, stepWeaponAnimation);
 
         if (uiAction == LevelUiAction.WorldMap && travelGuard != TravelGuardFailure.None)
         {
@@ -232,7 +235,11 @@ public class LevelPlayTickPhaseHandler(
             sim.Ai.TickTownsfolkReturn(sim.ClockAndRest.IsResting);
     }
 
-    private bool PrepareUiActionSnapshot(LevelUiAction uiAction, TravelGuardFailure travelGuard, Action stepWeaponAnimation)
+    private bool PrepareUiActionSnapshot(
+        LevelUiAction uiAction,
+        bool uiActionFromHudBar,
+        TravelGuardFailure travelGuard,
+        Action stepWeaponAnimation)
     {
         var framebuffer = renderHelper.MenuHost.Screen;
         var bufs = runtime.Buffers;
@@ -243,21 +250,21 @@ public class LevelPlayTickPhaseHandler(
         if (isFullScreenSubscreen)
         {
             bufs.WorldHudNoCursorPixels.AsSpan().CopyTo(bufs.SavedSubscreenRestorePixels);
-            var backup = new byte[ClassicFramebuffer.PixelCount];
-            framebuffer.Pixels.CopyTo(backup);
-            LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, renderHelper.ResolvePresentViewShake());
             var viewBytes = LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width;
-            framebuffer.Pixels[..viewBytes].CopyTo(bufs.SavedSubscreenRestorePixels);
-            backup.CopyTo(framebuffer.Pixels);
+            bufs.DrawPage.Pixels[..viewBytes].CopyTo(bufs.SavedSubscreenRestorePixels);
             runtime.Core.CursorSave.HasSavedSubscreenRestore = true;
+
+            if (!renderHelper.MenuHost.IsModernUiActive && runtime.Core.CursorFrame.HasRenderedWorldFrame)
+                framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
+
             return false;
         }
 
         var opensInlineModal = uiAction is LevelUiAction.OptionsMenu
             or LevelUiAction.StatusBox
-            or LevelUiAction.CastSpell
             or LevelUiAction.CampRest
-            or LevelUiAction.UseItem
+            || (uiAction == LevelUiAction.CastSpell && session.Player.Identity.CanCastSpells)
+            || (uiAction == LevelUiAction.UseItem && HasAnyUsableInventoryItem())
             || (uiAction == LevelUiAction.WorldMap && travelGuard != TravelGuardFailure.None);
 
         if (!opensInlineModal)
@@ -268,8 +275,13 @@ public class LevelPlayTickPhaseHandler(
         if (render.Renderer3D.DeferFogOverlayToPostPhysics && render.LightEngine.IsFogOverlayActive)
             render.LightEngine.ApplyFogOverlay(bufs.DrawPage, LevelClassic3DRenderer.ViewportHeight - 1);
 
-        stepWeaponAnimation();
-        render.HudRenderer.DrawPreMenuOverlays(bufs.DrawPage);
+        var deferWeaponForHudBarPicker = uiActionFromHudBar
+            && uiAction is LevelUiAction.UseItem or LevelUiAction.CastSpell;
+
+        if (!deferWeaponForHudBarPicker)
+            stepWeaponAnimation();
+
+        render.HudRenderer.DrawPreMenuOverlays(bufs.DrawPage, !uiActionFromHudBar, !deferWeaponForHudBarPicker);
 
         ref var df = ref runtime.Modal.DissolveFlags;
 
@@ -285,12 +297,26 @@ public class LevelPlayTickPhaseHandler(
         if (uiAction is not (LevelUiAction.CastSpell or LevelUiAction.UseItem or LevelUiAction.CampRest or LevelUiAction.StatusBox))
             LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
 
-        var shake = uiAction is LevelUiAction.CastSpell or LevelUiAction.UseItem or LevelUiAction.CampRest
+        var shake = uiAction is LevelUiAction.CastSpell or LevelUiAction.UseItem or LevelUiAction.CampRest or LevelUiAction.StatusBox
             ? 0
             : renderHelper.ResolvePresentViewShake();
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, shake);
+        render.ModernRenderer?.CommitPresentedSnapshot();
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
         return true;
+    }
+
+    private bool HasAnyUsableInventoryItem()
+    {
+        var inv = session.Player.Pack.Inventory;
+
+        for (var i = 0; i < inv.Length; i++)
+        {
+            if (sim.Magic.ItemHasEffect(i))
+                return true;
+        }
+
+        return false;
     }
 }

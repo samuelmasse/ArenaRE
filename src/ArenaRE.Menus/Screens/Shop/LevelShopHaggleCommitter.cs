@@ -9,7 +9,8 @@ public class LevelShopHaggleCommitter(
     WorldHaggle haggle,
     WorldShopQuestBundle quests,
     WorldShopTextContexts textContexts,
-    LevelShopRuntime runtime)
+    LevelShopRuntime runtime,
+    LevelShopTransitions transitions)
 {
     /// <summary>Finalizes an aborted or refused artifact informant negotiation when applicable.</summary>
     public void FinalizeCancelledInformantIfNeeded(uint price)
@@ -105,7 +106,27 @@ public class LevelShopHaggleCommitter(
             nav.StatusMessage = string.Empty;
             nav.ActiveMenuPage = ShopMenuPage.Root;
         }
-        else nav.StatusMessage = tx.Reason;
+        else if (string.Equals(tx.Reason, "Item is too heavy to carry.", StringComparison.Ordinal))
+        {
+            nav.ActiveMenuPage = ShopMenuPage.Root;
+            transitions.DissolveMessageBoxIn("This item will encumber you.", 0x60, false, null, true);
+        }
+        else if (string.Equals(tx.Reason, "Not enough gold.", StringComparison.Ordinal))
+        {
+            nav.ActiveMenuPage = ShopMenuPage.Root;
+            runtime.ShowStripMessage(content.Catalog.Tables.Domains.WorldDomain.Shops.NoGoldMessage);
+        }
+        else if (string.Equals(tx.Reason, "Inventory is full.", StringComparison.Ordinal))
+        {
+            nav.ActiveMenuPage = ShopMenuPage.Root;
+            var invFullMsg = content.Catalog.Tables.Domains.WorldDomain.Quests.Assets.InventoryFullMessage;
+            transitions.DissolveMessageBoxIn(invFullMsg, 0x60, false);
+        }
+        else
+        {
+            nav.ActiveMenuPage = ShopMenuPage.Root;
+            nav.StatusMessage = tx.Reason;
+        }
     }
 
     private void CommitStoreSell(int slotIndex, uint price)
@@ -201,23 +222,23 @@ public class LevelShopHaggleCommitter(
 
         if (shops.Guild.TryBuyStandardSpell(sp.SpellId, price, out var tx))
         {
-            nav.StatusMessage = $"Learned {sp.Spell.Name} for {price} gold!";
+            nav.StatusMessage = string.Empty;
             stock.GuildSpells = shops.GuildStock.GetPurchasableStandardSpells(runtime.Data.BuildingProfile.ShopProfile.ShopLevel);
         }
         else nav.StatusMessage = tx.Reason;
+
+        nav.ActiveMenuPage = ShopMenuPage.Root;
     }
 
     private void CommitGuildMagicItemPurchase(GuildStockCatalog guildStock, int index, uint price)
     {
-        var entry = guildStock.Items[index];
         ref var nav = ref runtime.Data.Nav;
 
         if (shops.Guild.TryBuyGuildMagicItem(guildStock, index, price, out var tx))
-        {
-            var itemName = ItemNamingRules.GetDisplayName(entry.Item, content.Catalog.Tables);
-            nav.StatusMessage = $"Purchased {itemName} for {price} gold.";
-        }
+            nav.StatusMessage = string.Empty;
         else nav.StatusMessage = tx.Reason;
+
+        nav.ActiveMenuPage = ShopMenuPage.Root;
     }
 
     private void CommitGuildIdentify(int slotIndex)

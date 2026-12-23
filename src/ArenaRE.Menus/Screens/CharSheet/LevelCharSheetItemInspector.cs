@@ -26,6 +26,36 @@ public class LevelCharSheetItemInspector(
         return -1;
     }
 
+    /// <summary>Builds the classic bottom-panel inspection description for a Page 2 equipment or quest row.</summary>
+    public string? InspectEquipmentRow(
+        int selectedRow,
+        IReadOnlyList<CharSheetQuestLine> lines,
+        out bool isPlainColor,
+        out bool isSpecialPopup)
+    {
+        isPlainColor = false;
+        isSpecialPopup = false;
+        var p = session.Player;
+        var occupiedCount = ItemQueryRules.CountOccupiedSlots(p.Pack.Inventory);
+
+        if (selectedRow >= occupiedCount)
+        {
+            isPlainColor = true;
+            return InspectQuestRow(selectedRow - occupiedCount, lines);
+        }
+
+        var slotIdx = GetNthOccupiedSlot(p.Pack.Inventory, selectedRow);
+
+        if (slotIdx < 0)
+            return null;
+
+        var item = p.Pack.Inventory[slotIdx];
+        isSpecialPopup = item.IsArtifact;
+        var tables = content.IsLoaded ? content.Catalog.Tables : default;
+        var built = magic.BuildItemDescription(slotIdx).TrimEnd('\r', '\n');
+        return built.Length > 0 ? built : ItemNamingRules.GetDisplayName(item, tables);
+    }
+
     /// <summary>Builds the full modal inspection description for the selected spell, quest line, or inventory item.</summary>
     public string? InspectRow(bool showSpells, int selectedRow, IReadOnlyList<CharSheetQuestLine> lines)
     {

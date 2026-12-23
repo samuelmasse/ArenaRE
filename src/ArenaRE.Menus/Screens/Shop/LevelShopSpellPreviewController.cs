@@ -51,10 +51,12 @@ public class LevelShopSpellPreviewController(
 
         if (clicked && AppMenuHost.ContainsInclusive(ShopServiceLayout.PreviewExitRect, cursorPos))
         {
-            spellmakerTransitions.RestoreWorldPalette();
-            ref var nav = ref runtime.Data.Nav;
-            nav.ActiveMenuPage = ShopMenuPage.Root;
-            nav.ActiveOverlay = ShopOverlayKind.None;
+            spellmakerTransitions.StartSpellPreviewExit(() =>
+            {
+                ref var nav = ref runtime.Data.Nav;
+                nav.ActiveMenuPage = ShopMenuPage.Root;
+                nav.ActiveOverlay = ShopOverlayKind.None;
+            });
             return;
         }
 
@@ -122,29 +124,38 @@ public class LevelShopSpellPreviewController(
 
         if (opt.AlreadyKnown)
         {
-            runtime.Data.Nav.StatusMessage = $"You already know {opt.Spell.Name}.";
-            spellmakerTransitions.RestoreWorldPalette();
-            runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.List;
+            spellmakerTransitions.StartSpellPreviewExit(() =>
+            {
+                runtime.Data.Nav.StatusMessage = $"You already know {opt.Spell.Name}.";
+                runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.List;
+            });
             return;
         }
 
-        spellmakerTransitions.RestoreWorldPalette();
-        ref readonly var id = ref runtime.Data.BuildingIdentity;
-        ref readonly var profile = ref runtime.Data.BuildingProfile;
-        var ctx = textContexts.BuildShopContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName, opt.Spell.Name);
-        var personality = session.Player.Attributes.Attrs256[(int)PlayerAttribute.Personality];
-        haggleController.BeginHaggle(
-            ShopHagglePurpose.GuildBuySpell,
-            optIndex,
-            1,
-            new(
-                HaggleMode.BuyGuild,
-                opt.Price,
-                new(HaggleRules.GuildBug11Quality, HaggleRules.GuildBug11Mood, personality, 0, WorldGeography.BuildingKindMagesGuild),
-                new(profile.MerchantName, opt.Spell.Name, 2, null, 0, ctx),
-                false,
-                false),
-            $"Buy Spell: {opt.Spell.Name}");
+        spellmakerTransitions.StartSpellPreviewExit(() =>
+        {
+            ref readonly var id = ref runtime.Data.BuildingIdentity;
+            ref readonly var profile = ref runtime.Data.BuildingProfile;
+            var ctx = textContexts.BuildShopContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName, opt.Spell.Name);
+            var personality = session.Player.Attributes.Attrs256[(int)PlayerAttribute.Personality];
+            runtime.Data.BuildingProfile.ShopProfile = profile.ShopProfile with
+            {
+                ShopQuality = HaggleRules.GuildBug11Quality,
+                PriceFactor = HaggleRules.GuildBug11Mood,
+            };
+            haggleController.BeginHaggle(
+                ShopHagglePurpose.GuildBuySpell,
+                optIndex,
+                1,
+                new(
+                    HaggleMode.BuyGuild,
+                    opt.Price,
+                    new(HaggleRules.GuildBug11Quality, HaggleRules.GuildBug11Mood, personality, 0, WorldGeography.BuildingKindMagesGuild),
+                    new(profile.MerchantName, opt.Spell.Name, 2, null, 0, ctx),
+                    false,
+                    false),
+                $"Buy Spell: {opt.Spell.Name}");
+        });
     }
 
     private static string ResolveElementName(

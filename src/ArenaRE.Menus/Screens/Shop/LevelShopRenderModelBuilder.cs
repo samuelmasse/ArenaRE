@@ -33,8 +33,10 @@ public class LevelShopRenderModelBuilder(
             menuOptions,
             nav.StatusMessage,
             showGoldLeft,
-            hideCursor,
-            box.Color);
+            hideCursor);
+        ShopMessageBoxView? msgBox = nav.ActiveOverlay is ShopOverlayKind.MessageBox or ShopOverlayKind.StripMessage
+            ? new(box.Text, box.Color, box.StripTextX > 0 ? box.StripTextX : LevelShopModalRenderer.DefaultStripTextX, box.UseFontA)
+            : null;
         var payloads = new ShopOverlayPayloadView(
             listView,
             haggleView,
@@ -42,7 +44,7 @@ public class LevelShopRenderModelBuilder(
             yesNoView,
             previewView,
             smView,
-            nav.ActiveOverlay is ShopOverlayKind.MessageBox or ShopOverlayKind.StripMessage ? box.Text : null,
+            msgBox,
             runtime.Flags.LingeringHaggleButtonsImg);
         return new(chrome, nav.ActiveOverlay, payloads, nav.CursorPos, nav.StackedMenuOpenCursor);
     }
@@ -102,20 +104,19 @@ public class LevelShopRenderModelBuilder(
         var isRepairStrip = yn.Purpose is ShopYesNoPurpose.RepairNewOrOld or ShopYesNoPurpose.ConfirmRepairQuote;
         var isMenuScrnStrip = yn.Purpose is ShopYesNoPurpose.ConfirmTempleHeal or ShopYesNoPurpose.ConfirmGuildIdentify || isRepairStrip;
         var stripImage = isMenuScrnStrip ? (yn.Purpose == ShopYesNoPurpose.RepairNewOrOld ? "NEWOLD.IMG" : "YESNO.IMG") : null;
-        var isStackedQuestPrompt = yn.Purpose is ShopYesNoPurpose.AcceptTavernErrand or ShopYesNoPurpose.AcceptPalaceQuest;
         var body = yn.Purpose == ShopYesNoPurpose.ConfirmGuildIdentify
             ? TextFormattingRules.CollapseTextSpaces(TextFormattingRules.ReplaceNewlinesWithSpaces(yn.Body))
             : isMenuScrnStrip
                 ? TextFormattingRules.CollapseTextSpaces(HaggleRules.CleanAndWrapText(yn.Body, HaggleRules.DefaultWrapWidth))
                 : yn.Body;
         return new(
+            yn.Purpose,
             yn.Title,
             body,
             yn.YesLabel,
             yn.NoLabel,
             yn.ThirdLabel,
             stripImage,
-            isStackedQuestPrompt,
             nav.StackedMenuOpenCursor);
     }
 
@@ -126,13 +127,24 @@ public class LevelShopRenderModelBuilder(
 
         ref readonly var sm = ref runtime.Submodals.SpellmakerEditor;
         var lists = runtime.Submodals.SpellmakerLists;
+        var cc = content.Catalog.Tables.Domains.UiScreens.CharCreation;
+        var subMenuTitle = sm.SubOverlay switch
+        {
+            SpellmakerSubOverlayKind.EffectsActionMenu =>
+                content.Catalog.Tables.Domains.WorldDomain.Spellmaker.Strings.EffectsMenu.Title,
+            SpellmakerSubOverlayKind.ClearConfirmMenu => cc.GenderAndConfirm.ConfirmTitle,
+            _ => null,
+        };
+        IReadOnlyList<string>? subMenuOptions = sm.SubOverlay switch
+        {
+            SpellmakerSubOverlayKind.EffectsActionMenu =>
+                LevelShopMenuListBuilder.BuildSpellmakerEffectsMenuOptions(content, spellmaker),
+            SpellmakerSubOverlayKind.ClearConfirmMenu => cc.Menus.Confirm.Options,
+            _ => null,
+        };
         var picker = new ShopSpellmakerPickerView(
-            sm.SubOverlay == SpellmakerSubOverlayKind.EffectsActionMenu
-                ? content.Catalog.Tables.Domains.WorldDomain.Spellmaker.Strings.EffectsMenu.Title
-                : null,
-            sm.SubOverlay == SpellmakerSubOverlayKind.EffectsActionMenu
-                ? LevelShopMenuListBuilder.BuildSpellmakerEffectsMenuOptions(content, spellmaker)
-                : null,
+            subMenuTitle,
+            subMenuOptions,
             sm.SubOverlay == SpellmakerSubOverlayKind.PickerList ? GetSpellmakerPickerTitle(sm.PickerPurpose) : null,
             sm.SubOverlay == SpellmakerSubOverlayKind.PickerList ? lists.PickerLabels : null,
             lists.ListScroll,
@@ -182,7 +194,9 @@ public class LevelShopRenderModelBuilder(
     private bool ShouldHideCursor(in ShopNavigationState nav) =>
         nav.ActiveOverlay == ShopOverlayKind.MessageBox
         || (nav.ActiveOverlay == ShopOverlayKind.Spellmaker
-            && runtime.Submodals.SpellmakerEditor.SubOverlay == SpellmakerSubOverlayKind.MessageBox)
+            && (runtime.Submodals.SpellmakerEditor.SubOverlay == SpellmakerSubOverlayKind.MessageBox
+                || runtime.Submodals.SpellmakerEditor.EditingName
+                || runtime.Submodals.SpellmakerLists.NameEditExitHideCursor))
         || (nav.ActiveOverlay == ShopOverlayKind.NumericInput && runtime.Submodals.Numeric.IsDosMenuScrnPrompt)
         || (nav.ActiveOverlay == ShopOverlayKind.Haggle
             && HaggleRules.IsStandardDosHaggleMode(haggle.Status.Mode)

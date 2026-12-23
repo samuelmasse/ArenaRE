@@ -42,6 +42,12 @@ public class CharCreationState(
     /// <summary>Gets the number of rolled questions in the active class quiz.</summary>
     public int QuizQuestionCount => quizController.QuestionCount;
 
+    /// <summary>Gets whether a quiz archetype figure movie is actively playing frames.</summary>
+    public bool IsPlayingQuizAnswerMovie => quizController.IsPlayingAnswerMovie;
+
+    /// <summary>Gets the PIT tick delay per frame for the active quiz figure movie.</summary>
+    public int QuizAnswerMovieFrameDelayTicks => quizController.ActiveMovieFrameDelayTicks;
+
     /// <summary>Gets the active class quiz question, or <see langword="null"/> when none is active.</summary>
     public QuizQuestion? CurrentQuizQuestion => quizController.CurrentQuestion;
 
@@ -171,6 +177,12 @@ public class CharCreationState(
         runtime.Edit.CaretBlinkTimer = 0.0;
     }
 
+    /// <summary>Advances the classic 8-poll XOR block caret state machine by one poll.</summary>
+    public void StepClassicCaretPoll() => CharCreationInputHelper.StepClassicCaretPoll(ref runtime.Edit);
+
+    /// <summary>Clears any active stacked-menu cursor warp override after an explicit pointer move.</summary>
+    public void ClearPendingCursorOverride() => transitions.ClearPendingCursorOverride();
+
     /// <summary>Restores the wizard directly to a checkpointed stage and draft without replaying earlier stages.</summary>
     public void RestoreCheckpointStage(
         CharCreationStage stage,
@@ -207,7 +219,7 @@ public class CharCreationState(
             return;
         }
 
-        runtime.Flow.CursorPos = host.CursorPosition;
+        runtime.Flow.CursorPos = transitions.ResolveCursorPos();
 
         if (transitions.StepTimersAndFade(delta))
             return;

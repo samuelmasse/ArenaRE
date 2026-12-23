@@ -69,7 +69,7 @@ public class LevelPlayPickerModalController(
         session.Player.Hud.LastCastSpellSlot = knownIndex;
         sim.Magic.SelectedSpellId = known[knownIndex];
         runtime.Core.Selection.Modal = ActivePlayModal.None;
-        PresentAfterSpellPickerClose(known[knownIndex]);
+        PresentAfterSpellPickerClose(known[knownIndex], null);
     }
 
     /// <summary>Uses inventory slot <paramref name="inventorySlot"/> directly from Modern Use Item Picker.</summary>
@@ -127,7 +127,7 @@ public class LevelPlayPickerModalController(
     }
 
     /// <summary>Polls known-spell selection and commits self-cast or armed targeted casts.</summary>
-    public void UpdateSpellPickerModal()
+    public void UpdateSpellPickerModal(Func<Vec2i, bool> onDeferredActorClick)
     {
         var known = session.Player.Pack.KnownSpellIds;
 
@@ -137,9 +137,11 @@ public class LevelPlayPickerModalController(
             || (menuHost.CanAcceptRawClick && menuHost.Mouse.IsSecondaryPressed())
             || known.Count == 0)
         {
+            var openedFromHudBar = runtime.Core.Selection.PendingPickerFromHudBar;
             runtime.Core.Selection.Modal = ActivePlayModal.None;
             runtime.Core.Selection.PendingPickerFromHudBar = false;
-            FlushPendingPickerClockTick();
+            runtime.Core.LatchedInput.PendingActorClickPos = null;
+            FinishPickerCancelFrame(openedFromHudBar);
             return;
         }
 
@@ -155,7 +157,7 @@ public class LevelPlayPickerModalController(
         session.Player.Hud.LastCastSpellSlot = knownIdx;
         sim.Magic.SelectedSpellId = known[knownIdx];
         runtime.Core.Selection.Modal = ActivePlayModal.None;
-        PresentAfterSpellPickerClose(known[knownIdx]);
+        PresentAfterSpellPickerClose(known[knownIdx], onDeferredActorClick);
     }
 
     /// <summary>Polls usable potion/enchanted-item selection and triggers Oghma Infinium if used.</summary>
@@ -165,9 +167,10 @@ public class LevelPlayPickerModalController(
 
         if (menuHost.Controls.MenuCancel.WasPressed || (menuHost.CanAcceptRawClick && menuHost.Mouse.IsSecondaryPressed()))
         {
+            var cancelFromHudBar = runtime.Core.Selection.PendingPickerFromHudBar;
             runtime.Core.Selection.Modal = ActivePlayModal.None;
             runtime.Core.Selection.PendingPickerFromHudBar = false;
-            FlushPendingPickerClockTick();
+            FinishPickerCancelFrame(cancelFromHudBar);
             return;
         }
 
@@ -180,7 +183,7 @@ public class LevelPlayPickerModalController(
                 slots.Add(i);
         }
 
-        var chosen = PollListSelection(slots.Count, requireDoubleClick: false);
+        var chosen = PollListSelection(slots.Count, requireDoubleClick: true);
 
         if ((uint)chosen >= (uint)slots.Count)
             return;
@@ -212,6 +215,9 @@ public class LevelPlayPickerModalController(
         }
 
         PresentAfterUseItemPickerClose(openedFromHudBar);
+
+        if (openedFromHudBar && !menuHost.IsModernUiActive)
+            renderHelper.RenderHub.Input.LatchHudPickerReturnLeftButton();
     }
 
     private void RestorePreLootModalFrame()
@@ -243,6 +249,28 @@ public class LevelPlayPickerModalController(
 
         runtime.Core.Selection.PendingPickerClockTick = false;
         sim.Simulation.StepDeferredClockMinuteTick();
+
+        if (sim.ClockAndRest.IsResting)
+        {
+            var framebuffer = renderHelper.MenuHost.Screen;
+            var lightEngine = renderHelper.RenderHub.LightEngine;
+            var sky = renderHelper.RenderHub.SkyRenderer;
+            lightEngine.UpdateOutdoorLight(framebuffer);
+
+            if (lightEngine.NeedsSkyObjectRebuild)
+            {
+                sky.RebuildSkyObjects();
+                lightEngine.AcknowledgeSkyObjectRebuild();
+            }
+
+            if (lightEngine.NeedsWaterRelight)
+                lightEngine.AcknowledgeWaterRelight();
+
+            sky.UpdateSkyColors(framebuffer);
+            sky.UpdateOutdoorLight(framebuffer);
+            runtime.Buffers.DrawPage.SetPaletteRgb6(framebuffer.PaletteRgb6);
+        }
+
         session.Clock.AdvancePitTicks(LevelSimulation.PitTicksPerGameFrame);
     }
 
@@ -257,9 +285,13 @@ public class LevelPlayPickerModalController(
         var camTile = new Vec2i(sim.Motor.CameraPosition.X >> 7, sim.Motor.CameraPosition.Y >> 7);
 
         if (openedFromHudBar)
+        {
+            LevelPlayFrameRunner.StepWeaponAnimationFrame(session, sim, render, runtime);
+            render.HudRenderer.DrawFirstPersonOverlay(bufs.DrawPage);
             render.HudRenderer.DrawHudMessage(bufs.DrawPage);
+        }
 
-        render.HudRenderer.DrawPostMenuOverlays(bufs.DrawPage, camTile);
+        render.HudRenderer.DrawPostMenuOverlays(bufs.DrawPage, camTile, true, !sim.ClockAndRest.IsResting);
 
         if (openedFromHudBar)
             sim.Motor.Messages.StepTimers(camTile);
@@ -277,12 +309,30 @@ public class LevelPlayPickerModalController(
             render.HudRenderer.DrawCursorOverlay(bufs.DrawPage, mc.ModalOpenCursorPos, mc.ModalOpenCursorRegion);
 
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, viewShake);
+        render.ModernRenderer?.CommitPresentedSnapshot();
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
         runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
     }
 
-    private void PresentAfterSpellPickerClose(int spellId)
+    private void FinishPickerCancelFrame(bool openedFromHudBar)
+    {
+        renderHelper.RenderHub.HudRenderer.DrawHudPanelAndBars(renderHelper.MenuHost.Screen);
+
+        if (!openedFromHudBar)
+            sim.Motor.Messages.StepHudMessageTimer();
+        else
+            sim.Motor.SetLevitateActive(sim.Motor.IsLevitating);
+
+        FlushPendingPickerClockTick();
+        PresentAfterUseItemPickerClose(openedFromHudBar);
+        renderHelper.RenderHub.Input.ResetTransientState();
+
+        if (!renderHelper.MenuHost.IsModernUiActive && openedFromHudBar)
+            renderHelper.RenderHub.Input.LatchHudPickerReturnLeftButton();
+    }
+
+    private void PresentAfterSpellPickerClose(int spellId, Func<Vec2i, bool>? onDeferredActorClick)
     {
         var render = renderHelper.RenderHub;
         var framebuffer = renderHelper.MenuHost.Screen;
@@ -301,6 +351,7 @@ public class LevelPlayPickerModalController(
 
         if (!string.IsNullOrEmpty(castError))
         {
+            runtime.Core.LatchedInput.PendingActorClickPos = null;
             ref var df = ref runtime.Modal.DissolveFlags;
             df.ModalHasPreSavedVram = false;
             df.ModalDrawHudOnDismiss = false;
@@ -308,14 +359,14 @@ public class LevelPlayPickerModalController(
             df.ModalPresentShakenOnDismiss = false;
             messageBox.OpenMessageBox(
                 castError,
-                PlayMessageBoxOptions.CastError(() => CompleteAfterSpellPickerClose(openedFromHudBar)));
+                PlayMessageBoxOptions.CastError(() => CompleteAfterSpellPickerClose(openedFromHudBar, null)));
             return;
         }
 
-        CompleteAfterSpellPickerClose(openedFromHudBar);
+        CompleteAfterSpellPickerClose(openedFromHudBar, onDeferredActorClick);
     }
 
-    private void CompleteAfterSpellPickerClose(bool openedFromHudBar)
+    private void CompleteAfterSpellPickerClose(bool openedFromHudBar, Func<Vec2i, bool>? onDeferredActorClick)
     {
         var render = renderHelper.RenderHub;
         var framebuffer = renderHelper.MenuHost.Screen;
@@ -332,14 +383,24 @@ public class LevelPlayPickerModalController(
         var camTile = new Vec2i(sim.Motor.CameraPosition.X >> 7, sim.Motor.CameraPosition.Y >> 7);
 
         if (openedFromHudBar)
+        {
+            LevelPlayFrameRunner.StepWeaponAnimationFrame(session, sim, render, runtime);
+            render.HudRenderer.DrawFirstPersonOverlay(bufs.DrawPage);
             render.HudRenderer.DrawHudMessage(bufs.DrawPage);
+        }
 
-        render.HudRenderer.DrawPostMenuOverlays(bufs.DrawPage, camTile);
+        render.HudRenderer.DrawPostMenuOverlays(bufs.DrawPage, camTile, true, !sim.ClockAndRest.IsResting);
 
         if (openedFromHudBar)
             sim.Motor.Messages.StepTimers(camTile);
         else
             sim.Motor.Messages.StepLevelAndEffectTimers(camTile);
+
+        if (!renderHelper.MenuHost.IsModernUiActive && runtime.Core.LatchedInput.PendingActorClickPos is { } deferredClick)
+        {
+            runtime.Core.LatchedInput.PendingActorClickPos = null;
+            onDeferredActorClick?.Invoke(deferredClick);
+        }
 
         var viewShake = renderHelper.ResolvePresentViewShake();
         TryRedrawDirtyHudInterface(framebuffer, bufs.DrawPage, viewShake);
@@ -353,10 +414,14 @@ public class LevelPlayPickerModalController(
             render.HudRenderer.DrawCursorOverlay(bufs.DrawPage, mc.ModalOpenCursorPos, mc.ModalOpenCursorRegion);
 
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, viewShake);
+        render.ModernRenderer?.CommitPresentedSnapshot();
 
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
         runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
+
+        if (openedFromHudBar && !renderHelper.MenuHost.IsModernUiActive)
+            render.Input.LatchHudPickerReturnLeftButton();
     }
 
     private void TryRedrawDirtyHudInterface(ClassicFramebuffer framebuffer, ClassicFramebuffer drawPage, int viewShake)
@@ -371,7 +436,9 @@ public class LevelPlayPickerModalController(
 
         var render = renderHelper.RenderHub;
         runtime.Core.CursorSave.ActiveClipBottom = ClassicFramebuffer.Height;
+        render.HudRenderer.FreezePortraitRecovery = false;
         render.HudRenderer.DrawHudPanelAndBars(framebuffer);
+        render.HudRenderer.FreezePortraitRecovery = sim.ClockAndRest.IsResting;
         render.SkyRenderer.ResetWeatherDrops();
 
         if (viewShake != 0)

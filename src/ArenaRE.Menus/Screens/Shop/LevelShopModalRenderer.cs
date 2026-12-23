@@ -62,7 +62,7 @@ public class LevelShopModalRenderer(AppMenuHost menuHost)
             return;
         }
 
-        if (yn.IsStackedQuestPrompt)
+        if (yn.IsStackedPrompt)
         {
             DrawStackedQuestYesNo(in yn, cursorPos, ref hits);
             return;
@@ -93,8 +93,14 @@ public class LevelShopModalRenderer(AppMenuHost menuHost)
         DrawYesNoButtons(in yn, cursorPos, boxX, boxY + boxH - 20, boxY + boxH - 7, ref hits);
     }
 
+    /// <summary>Default left X pixel coordinate for <c>MENUSCRN.IMG</c> strip messages.</summary>
+    public const int DefaultStripTextX = 35;
+
+    /// <summary>Left X pixel coordinate for <c>MENUSCRN.IMG</c> dialog strip messages.</summary>
+    public const int DialogStripTextX = 32;
+
     /// <summary>Renders a click-to-dismiss message inside the bottom <c>MENUSCRN.IMG</c> strip.</summary>
-    public void DrawStripMessage(string text)
+    public void DrawStripMessage(string text, int textX)
     {
         var dosFont = menuHost.Ui.TeenyFont ?? menuHost.Ui.ArenaFont;
 
@@ -105,7 +111,7 @@ public class LevelShopModalRenderer(AppMenuHost menuHost)
         var count = Math.Min(HaggleRules.DialogLinesPerPage, lines.Length);
 
         for (var i = 0; i < count; i++)
-            menuHost.Screen.DrawText(dosFont, lines[i], new(35, 145 + i * 9), 0xC0);
+            menuHost.Screen.DrawText(dosFont, lines[i], new(textX, 145 + i * 9), 0xC0);
     }
 
     private void DrawMenuScrnYesNoStrip(in ShopYesNoView yn, ref ShopModalHits hits)
@@ -145,7 +151,7 @@ public class LevelShopModalRenderer(AppMenuHost menuHost)
             0xC0,
             5,
             ClassicFramebuffer.Height,
-            leftAlignTitle: true);
+            leftAlignTitle: yn.LeftAlignStackedTitle);
         hits.YesRect = rects.Length > 0 ? rects[0] : default;
         hits.NoRect = rects.Length > 1 ? rects[1] : default;
         hits.ThirdRect = default;

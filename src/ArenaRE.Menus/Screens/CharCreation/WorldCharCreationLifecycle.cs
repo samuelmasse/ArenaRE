@@ -56,8 +56,6 @@ public class WorldCharCreationLifecycle(
     /// <summary>Finalizes the created character into the world session and enters the opening intro vision.</summary>
     public void CommitCharacter(bool instant)
     {
-        audio.StopMusic();
-
         if (instant)
         {
             runtime.Fade.Reset();
@@ -68,6 +66,7 @@ public class WorldCharCreationLifecycle(
 
     private void FinalizeAndEnterIntroVision()
     {
+        audio.StopMusic();
         generator.FinalizeCharacter(runtime.Draft, session.Player);
         session.Quests.Slots.SetPlayerFace(session.Player.Identity);
         session.Clock.SetTotalMinutes(WorldClock.StartingTotalMinutes);

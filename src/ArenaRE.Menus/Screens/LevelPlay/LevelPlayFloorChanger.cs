@@ -25,6 +25,9 @@ public class LevelPlayFloorChanger(
         else return false;
 
         automap.PersistCurrentLevel();
+        var motorCarry = session.State.Carryover.Motor;
+        motorCarry.LastStepX = sim.Motor.Bob.LastStepX;
+        motorCarry.LastStepY = sim.Motor.Bob.LastStepY;
         sim.Doors.ResetForInPlaceFloorChange();
         sim.Magic.ResetForInPlaceFloorChange();
         sim.Ai.ClearActorsForInPlaceFloorChange();

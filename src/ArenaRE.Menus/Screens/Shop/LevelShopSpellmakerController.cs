@@ -106,6 +106,7 @@ public class LevelShopSpellmakerController(
         {
             case SpellmakerSubOverlayKind.MessageBox: UpdateMessageBox(); break;
             case SpellmakerSubOverlayKind.EffectsActionMenu: picker.UpdateActionMenu(); break;
+            case SpellmakerSubOverlayKind.ClearConfirmMenu: UpdateClearConfirmMenu(); break;
             case SpellmakerSubOverlayKind.PickerList: picker.UpdatePickerList(); break;
             case SpellmakerSubOverlayKind.EffectForm: UpdateEffectForm(); break;
             default: UpdateCanvas(); break;
@@ -171,6 +172,8 @@ public class LevelShopSpellmakerController(
         if (runtime.Submodals.SpellmakerEditor.EditingName && !UpdateSpellNameEdit())
             return;
 
+        runtime.Submodals.SpellmakerLists.NameEditExitHideCursor = false;
+
         var controls = menuHost.Controls;
         var keyboard = menuHost.Keyboard;
         var mouse = menuHost.Mouse;
@@ -198,6 +201,7 @@ public class LevelShopSpellmakerController(
         {
             sm.EditingName = false;
             sm.NameDrawnAtEditY = true;
+            runtime.Submodals.SpellmakerLists.NameEditExitHideCursor = !menuHost.IsModernUiActive;
             spellmaker.SetSpellName(inputBuffer.ToString());
             return false;
         }
@@ -226,11 +230,72 @@ public class LevelShopSpellmakerController(
         else if (keyboard.IsKeyPressed(Keys.N) || (clicked && AppMenuHost.ContainsInclusive(ShopServiceLayout.SmNameRect, cursorPos)))
             BeginNameEdit();
         else if (keyboard.IsKeyPressed(Keys.C) || (clicked && AppMenuHost.ContainsInclusive(ShopServiceLayout.SmClearRect, cursorPos)))
-            ModernInvokeAction(4);
+        {
+            if (menuHost.IsModernUiActive)
+                ModernInvokeAction(4);
+            else OpenClearConfirmMenu();
+        }
         else if (keyboard.IsKeyPressed(Keys.B) || (clicked && AppMenuHost.ContainsInclusive(ShopServiceLayout.SmBuyRect, cursorPos)))
             ModernInvokeAction(5);
         else if (clicked && AppMenuHost.ContainsInclusive(ShopServiceLayout.SmExitRect, cursorPos))
             ModernInvokeAction(6);
+    }
+
+    private void OpenClearConfirmMenu()
+    {
+        runtime.Data.Nav.StackedMenuOpenCursor = runtime.Data.Nav.CursorPos;
+        runtime.Submodals.SpellmakerEditor.SubOverlay = SpellmakerSubOverlayKind.ClearConfirmMenu;
+    }
+
+    private void UpdateClearConfirmMenu()
+    {
+        if (menuHost.Controls.MenuCancel.WasPressed || (menuHost.CanAcceptRawClick && menuHost.Mouse.IsSecondaryPressed()))
+        {
+            spellmakerTransitions.StartSpellmakerActionMenuDissolveOut(
+                () => runtime.Submodals.SpellmakerEditor.SubOverlay = SpellmakerSubOverlayKind.None);
+            return;
+        }
+
+        var chosen = ShopInputHelper.PollStackedMenuSelection(
+            menuHost,
+            renderer.Hits.MenuRects,
+            runtime.Data.Nav.CursorPos,
+            runtime.Data.Nav.StackedMenuOpenCursor,
+            2);
+
+        if (chosen < 0)
+        {
+            var kb = menuHost.Keyboard;
+
+            if (kb.IsKeyPressed(Keys.Y))
+                chosen = 0;
+            else if (kb.IsKeyPressed(Keys.N))
+                chosen = 1;
+        }
+
+        if (chosen < 0 || chosen >= 2)
+            return;
+
+        var confirmed = chosen == 0;
+        spellmakerTransitions.StartSpellmakerActionMenuDissolveOut(() => CompleteClearConfirm(confirmed));
+    }
+
+    private void CompleteClearConfirm(bool confirmed)
+    {
+        runtime.Submodals.SpellmakerEditor.SubOverlay = SpellmakerSubOverlayKind.None;
+
+        if (!confirmed)
+            return;
+
+        spellmakerTransitions.HoldSpellmakerPaletteRefresh(
+            () =>
+            {
+                spellmaker.ResetDraft();
+                runtime.Data.InputBuffer.Clear();
+                runtime.Submodals.SpellmakerEditor.NameDrawnAtEditY = false;
+                runtime.Submodals.SpellmakerLists.StatusLine = "Spell draft cleared.";
+            },
+            hideCursor: true);
     }
 
     private void BeginNameEdit()
@@ -277,8 +342,11 @@ public class LevelShopSpellmakerController(
         var form = spellmaker.GetSlotFormDescriptor(sm.FormSlotIndex);
         HandleEffectFormKeyboard(controls, form, ref sm);
 
-        if (canClick && mouse.IsMainPressed())
-            HandleEffectFormMouseClick(form, ref sm);
+        var isEdgePress = mouse.IsMainPressed();
+        var isHeldRepeat = !menuHost.IsModernUiActive && mouse.IsMainDown();
+
+        if (canClick && (isEdgePress || isHeldRepeat))
+            HandleEffectFormMouseClick(form, ref sm, isEdgePress);
     }
 
     private void HandleEffectFormKeyboard(AppControls controls, SpellmakerFormDescriptor form, ref ShopSpellmakerEditorState sm)
@@ -303,14 +371,16 @@ public class LevelShopSpellmakerController(
             spellmaker.StepFormControl(sm.FormSlotIndex, sm.FormSelectedControl, +1);
     }
 
-    private void HandleEffectFormMouseClick(SpellmakerFormDescriptor form, ref ShopSpellmakerEditorState sm)
+    private void HandleEffectFormMouseClick(SpellmakerFormDescriptor form, ref ShopSpellmakerEditorState sm, bool isEdgePress)
     {
         var cursorPos = runtime.Data.Nav.CursorPos;
         ref readonly var formHits = ref renderer.Hits.Form;
 
         if (AppMenuHost.ContainsInclusive(formHits.DoneRect, cursorPos))
         {
-            CloseEffectForm();
+            if (isEdgePress)
+                CloseEffectForm();
+
             return;
         }
 
@@ -322,8 +392,12 @@ public class LevelShopSpellmakerController(
             if (!AppMenuHost.ContainsInclusive(rects[i], cursorPos))
                 continue;
 
-            sm.FormSelectedControl = i;
             var ctrl = form.Controls[i];
+
+            if (ctrl.IsCheckbox && !isEdgePress)
+                return;
+
+            sm.FormSelectedControl = i;
             var dir = ctrl.IsCheckbox ? 1 : (cursorPos.Y - formHits.Origin.Y <= ctrl.CtrlPos.Y + 5 ? +1 : -1);
             var slotIdx = sm.FormSlotIndex;
             var ctrlIdx = i;
@@ -331,7 +405,8 @@ public class LevelShopSpellmakerController(
             return;
         }
 
-        spellmakerTransitions.HoldEffectFormDebounce(null);
+        if (isEdgePress)
+            spellmakerTransitions.HoldEffectFormDebounce(null);
     }
 
     private void CloseEffectForm()

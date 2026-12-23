@@ -38,8 +38,16 @@ public class LevelPlayTickActionCoordinator(
     /// <summary>Dispatches a HUD button or gameplay hotkey action with source metadata.</summary>
     public void HandleUiAction(LevelUiAction action, bool fromHudBar) => uiActions.HandleUiAction(action, fromHudBar);
 
-    /// <summary>Steps one immediate 20-minute camp slice before opening Camp Options via the R hotkey.</summary>
-    public void StepImmediateCampHotkeySlice() => fieldRest.StepImmediateCampHotkeySlice();
+    /// <summary>Steps one field-rest slice before dispatching a same-tick keyboard UI action; returns true if the tick ended early.</summary>
+    public bool TryStepFieldRestBeforeUiAction(LevelUiAction uiAction, bool deferClockMinuteTick)
+    {
+        var consumed = fieldRest.TryStepFieldRestBeforeUiAction(uiAction, deferClockMinuteTick, out var died);
+
+        if (died)
+            postTick.CheckPostTickEvents();
+
+        return consumed;
+    }
 
     /// <summary>Steps one pending tavern bedroom rest tick.</summary>
     public void StepPendingTavernRestTick() => fieldRest.StepPendingTavernRestTick();

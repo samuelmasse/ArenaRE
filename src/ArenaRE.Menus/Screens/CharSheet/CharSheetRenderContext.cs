@@ -16,8 +16,8 @@ public readonly record struct CharSheetRenderContext(
         int bonusPoints,
         int selectedAttr,
         Vec2i cursorPos) => new(
-            new(page, showSpells, selectedRow, scroll, cursorPos, true, false),
+            new(page, showSpells, selectedRow, scroll, cursorPos, true, false, false),
             new(bonusPoints, bonusPoints > 0, selectedAttr),
             new(false, null, 0, false),
-            new(null, CharSheetLayout.SheetTextDesc, CharSheetLayout.SheetTextBright, null, null, null, null));
+            new(null, CharSheetLayout.SheetTextDesc, CharSheetLayout.SheetTextBright, null, 0, null, null, default, null));
 }

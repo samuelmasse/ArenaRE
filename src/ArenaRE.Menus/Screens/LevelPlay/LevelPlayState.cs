@@ -134,7 +134,7 @@ public class LevelPlayState(
 
         if (runtime.Core.Selection.Modal != ActivePlayModal.None)
         {
-            modalDispatcher.StepActiveModal();
+            modalDispatcher.StepActiveModal(frameRunner.TryResolvePostPickerActorClick);
             return;
         }
 

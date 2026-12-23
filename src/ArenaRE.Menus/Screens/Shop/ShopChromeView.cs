@@ -8,7 +8,6 @@ namespace ArenaRE;
 /// <param name="Dialogue">Dialogue or status copy rendered inside <c>MENUSCRN.IMG</c>.</param>
 /// <param name="ShowGoldLeft">Whether to draw <c>Gold left :  N</c> inside <c>MENUSCRN.IMG</c>.</param>
 /// <param name="HideCursor">Whether to suppress mouse cursor rendering.</param>
-/// <param name="MessageBoxColor">Palette index for <see cref="ShopOverlayKind.MessageBox"/> text.</param>
 public readonly record struct ShopChromeView(
     ArenaShopKind Kind,
     string Title,
@@ -16,5 +15,4 @@ public readonly record struct ShopChromeView(
     IReadOnlyList<string> MenuOptions,
     string Dialogue,
     bool ShowGoldLeft,
-    bool HideCursor,
-    byte MessageBoxColor);
+    bool HideCursor);
