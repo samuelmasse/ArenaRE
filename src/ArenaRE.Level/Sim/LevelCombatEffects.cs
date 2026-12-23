@@ -31,7 +31,11 @@ public class LevelCombatEffects(
     }
 
     /// <summary>Spawns a blood splatter effect flat at <paramref name="position"/>.</summary>
-    public void SpawnBloodEffect(Vec3i position, int bloodFlat, int ownerActorSlot)
+    public void SpawnBloodEffect(Vec3i position, int bloodFlat, int ownerActorSlot) =>
+        SpawnBloodEffect(position, bloodFlat, ownerActorSlot, false);
+
+    /// <summary>Spawns a blood splatter effect flat at <paramref name="position"/>, optionally deferring display by one render tick.</summary>
+    public void SpawnBloodEffect(Vec3i position, int bloodFlat, int ownerActorSlot, bool deferOneRenderTick)
     {
         if (ownerActorSlot >= 0)
             RemoveBloodEffectForActorSlot(ownerActorSlot);
@@ -40,7 +44,7 @@ public class LevelCombatEffects(
         fx.Kind = LevelEntKind.StaticFlat;
         fx.Position = new(position.X, position.Y, LevelCombatRules.BloodEffectElevation);
         fx.FlatIndex = bloodFlat;
-        fx.AnimFrame = 0;
+        fx.AnimFrame = deferOneRenderTick ? -1 : 0;
         fx.TimerTicks = LevelCombatRules.BloodEffectDurationTicks;
 
         if (ownerActorSlot >= 0)
@@ -69,6 +73,9 @@ public class LevelCombatEffects(
 
         DisposePending();
     }
+
+    /// <summary>Disposes a deactivated or surrendered actor Ent from the level arena.</summary>
+    public void DisposeActor(EntMutIdx actor) => arena.TryDispose(actor);
 
     /// <summary>Disposes all active projectile Ents when the player dies.</summary>
     public void ClearSpellProjectiles()
@@ -175,6 +182,16 @@ public class LevelCombatEffects(
         var idx = heading & 0x1FF;
         var trig = content.Catalog.TrigTables;
         return (trig.Sine[idx] / 32768.0, trig.Cosine[idx] / 32768.0);
+    }
+
+    /// <summary>Computes per-tick arrow velocity in world units from doubled 0..511 heading <paramref name="headingX2"/>.</summary>
+    public Vec3i ComputeArrowVelocity(ushort headingX2)
+    {
+        var idx = (headingX2 >> 1) & 0x01FF;
+        var trig = content.Catalog.TrigTables;
+        var vx = (trig.Sine[idx] * LevelCombatRules.ArrowStepSpeed) >> 16;
+        var vy = (trig.Cosine[idx] * LevelCombatRules.ArrowStepSpeed) >> 16;
+        return new(vx, vy, 0);
     }
 
     private void DisposePending()

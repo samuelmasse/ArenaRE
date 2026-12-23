@@ -31,6 +31,9 @@ public class LevelRestService(
         state.IsCountdownRest = false;
     }
 
+    /// <summary>Clears only the active resting flag without resetting the 20-minute sub-step counter.</summary>
+    public void CancelRestKeepSubStep() => state.IsResting = false;
+
     /// <summary>Formats the field-rest top banner string from catalog templates.</summary>
     public string FormatActiveRestBanner(bool isCountdown, int hours) =>
         LevelClockRules.FormatActiveRestBanner(
@@ -38,12 +41,26 @@ public class LevelRestService(
             hours,
             content.Catalog.Tables.Domains.LevelSim.RestAndVision.RestBanners);
 
+    /// <summary>Returns whether the player's HP, SP, and fatigue are already at full recovery.</summary>
+    public bool IsRestFullyRecovered() => rest.IsRestFullyRecovered();
+
+    /// <summary>Evaluates main-quest dream eligibility and arms any pending dream spawn.</summary>
+    public RestDreamInfo EvaluateAndArmRiaDream() => rooms.EvaluateAndArmRiaDream();
+
     /// <summary>Advances resting by one full game hour (60 minutes) for tavern room or instant rest.</summary>
-    public RestHoursResult StepRestHour(bool isTavernRoom, int roomTier, bool isIllegalCityRest)
+    public RestHoursResult StepRestHour(bool isTavernRoom, int roomTier, bool isIllegalCityRest) =>
+        StepRestHour(isTavernRoom, roomTier, isIllegalCityRest, false);
+
+    /// <summary>Advances resting by one full game hour (60 minutes), optionally skipping repeated rented-room expiry checks.</summary>
+    public RestHoursResult StepRestHour(
+        bool isTavernRoom,
+        int roomTier,
+        bool isIllegalCityRest,
+        bool skipInitialRoomCheck)
     {
         var restMsgs = content.Catalog.Tables.Domains.LevelSim.RestAndVision.RestMessages;
 
-        if (TryBuildPreRestInterruption(isTavernRoom, roomTier, isIllegalCityRest, out var interrupted))
+        if (TryBuildPreRestInterruption(isTavernRoom, roomTier, isIllegalCityRest, skipInitialRoomCheck, out var interrupted))
             return interrupted;
 
         var clockRes = ticker.AdvanceMinutes(WorldClock.MinutesPerHour, 0, null);
@@ -65,9 +82,9 @@ public class LevelRestService(
         state.ActiveRestHours++;
         var roomExpired = isTavernRoom && rooms.UpdateRentedRoomAfterHour();
         var isFull = rest.IsRestFullyRecovered();
-        var dream = isFull || roomExpired || isTavernRoom ? rooms.EvaluateAndArmRiaDream() : default;
+        var dream = !isTavernRoom && (isFull || roomExpired) ? rooms.EvaluateAndArmRiaDream() : default;
 
-        if (isFull || roomExpired)
+        if (!isTavernRoom && (isFull || roomExpired))
             state.IsResting = false;
 
         var flags = (isFull ? RestOutcomeFlags.FullyRecovered : RestOutcomeFlags.None)
@@ -80,9 +97,11 @@ public class LevelRestService(
         bool isTavernRoom,
         int roomTier,
         bool isIllegalCityRest,
+        bool skipInitialRoomCheck,
         out RestHoursResult result)
     {
         var restMsgs = content.Catalog.Tables.Domains.LevelSim.RestAndVision.RestMessages;
+
         if (isIllegalCityRest)
         {
             state.IsResting = false;
@@ -93,7 +112,7 @@ public class LevelRestService(
         state.IsResting = true;
         state.RegenKind = isTavernRoom ? (byte)Math.Clamp(roomTier, 0, 6) : (byte)0;
 
-        if (isTavernRoom && (!rooms.TryLoadActiveRentedRoom(out _, out var remHours) || remHours <= 0))
+        if (isTavernRoom && !skipInitialRoomCheck && (!rooms.TryLoadActiveRentedRoom(out _, out var remHours) || remHours <= 0))
         {
             state.IsResting = false;
             result = new(0, 0, RestOutcomeFlags.RoomExpired, null, default, restMsgs.RoomExpired);

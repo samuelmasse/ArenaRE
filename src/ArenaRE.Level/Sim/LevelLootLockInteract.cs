@@ -33,7 +33,6 @@ public class LevelLootLockInteract(
 
         if (!locks.IsPilferingArmed)
         {
-            sounds.EnqueueSpatial("LOCK.VOC", chestPos, 0.85f);
             locks.ShowLockedDoorMessage(lockLevel);
             return false;
         }
@@ -48,7 +47,6 @@ public class LevelLootLockInteract(
         }
 
         session.Player.Pack.RecordPickFailedSquare(coord);
-        sounds.EnqueueSpatial("LOCK.VOC", chestPos, 0.85f);
         locks.ShowActionFailMessage(45);
         return false;
     }
@@ -94,7 +92,7 @@ public class LevelLootLockInteract(
         if (grid.Meta.Inf != null && grid.Meta.Inf.ItemFlats.TryGetValue(8, out var openChestFlat))
             lootEnt.FlatIndex = openChestFlat;
 
-        sounds.EnqueueSpatial("OPENDOOR.VOC", chestPos, 0.85f);
+        sounds.EnqueueSpatial("LOCK.VOC", chestPos, 0.85f);
         locks.ShowHudMessage("The chest is now unlocked.", 45);
     }
 }

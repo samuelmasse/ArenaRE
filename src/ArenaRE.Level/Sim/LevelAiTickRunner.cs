@@ -23,6 +23,7 @@ public class LevelAiTickRunner(
         state.Counters.ActiveCreatureCount = 0;
         state.Counters.DosPeopleActiveCount = 0;
         state.Counters.DosCreaturesActiveCount = 0;
+        state.Counters.LatchedNearCreatureCount = 0;
 
         var (nearCreatures, nearPos, nearSound) = slotLoop.StepAllSlots(elapsedMinutes, townsfolk.StepTownsfolk);
 

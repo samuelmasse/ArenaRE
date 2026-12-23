@@ -6,7 +6,6 @@ public class LevelMagicCaster(
     AppArenaContent content,
     WorldSession session,
     LevelVoxelGrid grid,
-    LevelPlayerMotor motor,
     LevelMagicState state,
     LevelMagicWorldSpells worldSpells,
     LevelMagicCastCore castCore)
@@ -29,7 +28,7 @@ public class LevelMagicCaster(
         if (castSlot < 0)
             return false;
 
-        if (selfCast)
+        if (selfCast && resolveImmediately)
             worldSpells.TryApplyImmediateWorldSpellAhead();
         else if (resolveImmediately && state.Cast.PendingCastSlot >= 0)
             castCore.ResolvePendingCastAutoAhead();
@@ -51,10 +50,7 @@ public class LevelMagicCaster(
         var msgs = content.Catalog.Tables.Domains.LevelSim.RestAndVision.MagicMessages;
 
         if (!player.Identity.CanCastSpells)
-        {
-            motor.ShowMessage("Your class cannot cast spells.", 45);
             return false;
-        }
 
         if ((player.Status.TimedSpellFlags & LevelMagicConstants.TimedFlagSilence) != 0
             || (player.Status.StatusFlags & LevelMagicConstants.TimedFlagSilence) != 0)
@@ -90,7 +86,7 @@ public class LevelMagicCaster(
 
         if (castSlot >= 0)
         {
-            if (selfCast)
+            if (selfCast && autoResolve)
                 worldSpells.TryApplyImmediateWorldSpellAhead();
             else if (autoResolve && state.Cast.PendingCastSlot >= 0)
                 castCore.ResolvePendingCastAutoAhead();
@@ -106,8 +102,55 @@ public class LevelMagicCaster(
     /// <summary>Restores player weapon state, clears pending cast, and arms the post-cast cooldown.</summary>
     public void FinishCast() => castCore.FinishCast();
 
+    /// <summary>Cancels any pending targeted cast or armed world spell, refunding spell points when eligible.</summary>
+    public bool CancelArmedSpell()
+    {
+        if (state.World.OpenSpellPower == LevelMagicConstants.OpenSpellAlwaysPower)
+        {
+            worldSpells.SetOpenSpellPower(0);
+            return true;
+        }
+
+        var hasWallOrFloor = state.World.WallSpellCount != 0 || state.World.FloorSpellCount != 0;
+        var hasOtherArmed = state.World.OpenSpellPower != 0
+            || state.World.LockSpellLevel != 0
+            || state.Cast.PendingCastSlot >= 0;
+
+        if (!hasWallOrFloor && !hasOtherArmed)
+            return false;
+
+        if (hasWallOrFloor)
+            state.Cast.LastCastCost = 0;
+
+        worldSpells.ClearWaitingWorldSpells();
+        var refund = state.Cast.LastCastCost;
+
+        if (refund > 0)
+            session.Player.Vitals.Sp = Math.Min(session.Player.Vitals.MaxSp, session.Player.Vitals.Sp + refund);
+
+        state.Cast.LastCastCost = 0;
+        castCore.FinishCast();
+        return true;
+    }
+
     /// <summary>Casts <paramref name="spellId"/> from a creature or humanoid actor.</summary>
-    public bool TryActorCastSpell(EntMutIdx caster, int spellId) => castCore.TryActorCastSpell(caster, spellId);
+    public bool TryActorCastSpell(EntMutIdx caster, int spellId) => castCore.TryActorCastSpell(caster, spellId, out _);
+
+    /// <summary>Casts <paramref name="spellId"/> from a creature or humanoid actor, reporting whether it resolved as a self-cast.</summary>
+    public bool TryActorCastSpell(EntMutIdx caster, int spellId, out bool isSelfCast) =>
+        castCore.TryActorCastSpell(caster, spellId, out isSelfCast);
+
+    /// <summary>Applies Passwall or Create Wall at tile (<paramref name="tx"/>, <paramref name="ty"/>).</summary>
+    public bool TryApplyWallSpellAt(int tx, int ty) => worldSpells.TryApplyWallSpellAt(tx, ty);
+
+    /// <summary>Applies Create Pit or Create Floor at tile (<paramref name="tx"/>, <paramref name="ty"/>).</summary>
+    public bool TryApplyFloorSpellAt(int tx, int ty) => worldSpells.TryApplyFloorSpellAt(tx, ty);
+
+    /// <summary>Attempts to unlock a locked door at tile (<paramref name="tx"/>, <paramref name="ty"/>) with Open Lock.</summary>
+    public bool TryApplyOpenSpellAt(int tx, int ty) => worldSpells.TryApplyOpenSpellAt(tx, ty);
+
+    /// <summary>Locks an unlocked door at tile (<paramref name="tx"/>, <paramref name="ty"/>) with Wizard Lock.</summary>
+    public bool TryApplyLockSpellAt(int tx, int ty) => worldSpells.TryApplyLockSpellAt(tx, ty);
 
     private bool RollCityCrimeSeen()
     {
@@ -122,6 +165,6 @@ public class LevelMagicCaster(
     private void ShowCastError(string message)
     {
         if (message.Length > 0)
-            motor.ShowMessage(message, 45);
+            state.PendingCastErrorMessage = message;
     }
 }

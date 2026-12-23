@@ -15,6 +15,14 @@ public class LevelMagicProjectileStepper(
     /// <summary>Advances all managed spell bolts, detonation animations, and legacy external projectiles.</summary>
     public void UpdateProjectiles()
     {
+        var unassigned = legacy.CollectUnassignedManaged();
+
+        if (unassigned != null)
+        {
+            for (var i = 0; i < unassigned.Count; i++)
+                spawner.AdoptManagedProjectile(unassigned[i]);
+        }
+
         for (var slotIdx = 0; slotIdx < LevelProjectileSlotIndex.SlotCount; slotIdx++)
         {
             var proj = projectileSlots[slotIdx];

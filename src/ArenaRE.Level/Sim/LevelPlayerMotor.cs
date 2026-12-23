@@ -100,8 +100,8 @@ public class LevelPlayerMotor(
     /// <summary>Gets or sets the current water-bob table step (0..15) persisted on <see cref="WorldSession"/>.</summary>
     public int WaterBobStep
     {
-        get => session.State.Carryover.WaterBobStep;
-        set => session.State.Carryover.WaterBobStep = value;
+        get => session.State.Carryover.Motor.WaterBobStep;
+        set => session.State.Carryover.Motor.WaterBobStep = value;
     }
 
     /// <summary>Places the player cleanly at <paramref name="position"/> facing <paramref name="heading"/>.</summary>
@@ -111,8 +111,17 @@ public class LevelPlayerMotor(
         var inWater = position.Z < StandingEyeHeight && grid.GetChasmKind(position.X >> 7, position.Y >> 7) >= 2;
         state.ResetForPlacement(position, heading, inBoat, inWater);
 
-        if (grid.Meta.IsLoadedFromSave && (session.State.Save.Meta.SavedLevelFlags & 0x0001) != 0)
-            state.Physics.SetFlag(PlayerPhysicsFlags.LevitateActive, true);
+        var levitateActive = grid.Meta.IsLoadedFromSave
+            ? (session.State.Save.Meta.SavedLevelFlags & 0x0001) != 0
+            : session.State.Carryover.Motor.LevitateActive;
+        SetLevitateActive(levitateActive);
+    }
+
+    /// <summary>Sets the active levitation bob flag on both local physics state and session carryover.</summary>
+    public void SetLevitateActive(bool active)
+    {
+        state.Physics.SetFlag(PlayerPhysicsFlags.LevitateActive, active);
+        session.State.Carryover.Motor.LevitateActive = active;
     }
 
     /// <summary>Shows a timed top-banner HUD notification for <paramref name="ticks"/> ticks.</summary>
@@ -127,6 +136,10 @@ public class LevelPlayerMotor(
         state.Pose.Position = new(worldX, worldY, state.Pose.Position.Z);
         state.Physics.SetFlag(PlayerPhysicsFlags.HasSteppedPhysics, false);
     }
+
+    /// <summary>Sets the synchronous in-place dungeon floor reload handler invoked on stair wall contact.</summary>
+    public void SetInPlaceFloorChangeHandler(Func<LevelTransitionKind, bool>? handler) =>
+        state.InPlaceFloorChangeHandler = handler;
 
     /// <summary>Applies heading flip, walk-acceleration reset, and floor-text clear during in-place floor changes.</summary>
     public void ApplyInPlaceFloorChange(int newHeading)
@@ -240,13 +253,14 @@ public class LevelPlayerMotor(
         if (!StepJump(isHeld))
             StepAirOrGroundMovement(input, isHeld);
 
+        state.Pose.PreVerticalPhysicsPosition = state.Pose.Position;
         collision.UpdateVerticalPhysics();
 
-        if (PlayerMotorRules.ShouldDecayWalkAccel(input, physics.JumpCounter))
+        if (PlayerMotorRules.ShouldDecayWalkAccel(input.IsLeftMouseDown, session.State.Flags.UiFlags, physics.JumpCounter))
             physics.WalkAccel = Math.Max(0, physics.WalkAccel - PlayerMotorRules.WalkAccelStepDown);
 
         hazards.UpdateWaterAreaFlats();
-        physics.SetFlag(PlayerPhysicsFlags.LevitateActive, IsLevitating);
+        SetLevitateActive(IsLevitating);
         hazards.TickLavaHazard();
 
         if (stepWalkBob)
@@ -254,7 +268,8 @@ public class LevelPlayerMotor(
 
         physics.SetFlag(PlayerPhysicsFlags.HasSteppedPhysics, true);
         state.Pose.FrameParity ^= 1;
-        grid.RevealAutomapAround(TileX, TileY);
+        var cam = CameraPosition;
+        grid.RevealAutomapAround(cam.X >> 7, cam.Y >> 7, content);
     }
 
     private void SyncBoatCarryover()
@@ -315,7 +330,7 @@ public class LevelPlayerMotor(
 
         if (physics.HasFlag(PlayerPhysicsFlags.IsFalling) || physics.JumpCounter != 0)
         {
-            collision.WalkWithAccel(physics.WalkSpeed, state.Pose.Heading, false, isHeld);
+            collision.WalkWithAccel(physics.WalkSpeed, state.Pose.Heading, input.IsLeftMouseDown, isHeld);
             return;
         }
 
@@ -327,6 +342,11 @@ public class LevelPlayerMotor(
 
     private void StepGroundControls(PlayerMotorInput input, bool isHeld)
     {
+        var hasArrowInput = PlayerMotorRules.HasKeyboardArrowInput(input);
+        session.State.Flags.UiFlags = hasArrowInput
+            ? (ushort)(session.State.Flags.UiFlags | PlayerMotorRules.UiFlagArrowKeyActive)
+            : (ushort)(session.State.Flags.UiFlags & ~PlayerMotorRules.UiFlagArrowKeyActive);
+
         var isMouseFraction = input.IsLeftMouseDown || input.IsCoasting;
         var hasForward = MathF.Abs(input.Forward) > 0.001f || (isMouseFraction && input.ViewportCursorRegion is 0 or 1 or 2 or 7);
         var hasStrafe = MathF.Abs(input.Strafe) > 0.001f || (isMouseFraction && input.ViewportCursorRegion is 6 or 8);
@@ -339,15 +359,19 @@ public class LevelPlayerMotor(
         if (mouseTurnFirst && !isHeld && hasTurn)
             ApplyTurn(input.Turn, true);
 
+        var stairTriggered = false;
+        state.Pose.InPlaceFloorChangedThisMove = false;
+
         if (hasForward)
         {
             var (frac, backward, hdg) = PlayerMotorRules.ComputeForwardInput(
                 input.Forward, state.Pose.Heading, isMouseFraction, isMouseFraction && input.ViewportCursorRegion == 7);
             physics.WalkSpeed = ComputeWalkSpeed(frac, backward);
             collision.WalkWithAccel(physics.WalkSpeed, hdg, moveHeld, isHeld);
+            stairTriggered = state.Pose.PendingStairDirection != 0 || state.Pose.InPlaceFloorChangedThisMove;
         }
 
-        if (hasStrafe)
+        if (hasStrafe && !stairTriggered)
         {
             var (frac, hdg) = PlayerMotorRules.ComputeStrafeInput(
                 input.Strafe, state.Pose.Heading, isMouseFraction, isMouseFraction && input.ViewportCursorRegion == 6);
@@ -355,7 +379,7 @@ public class LevelPlayerMotor(
             collision.WalkWithAccel(physics.WalkSpeed, hdg, moveHeld, isHeld);
         }
 
-        if (!mouseTurnFirst && !isHeld && hasTurn)
+        if (!mouseTurnFirst && !isHeld && hasTurn && !stairTriggered)
             ApplyTurn(input.Turn, input.IsLeftMouseDown);
 
         if (PlayerMotorRules.ShouldZeroWalkSpeed(input, physics.WalkAccel))

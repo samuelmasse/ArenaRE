@@ -59,10 +59,16 @@ public class LevelAiEncounterDirector(
             session.State.Carryover.FlatCreatureNumber = flatId;
         }
 
+        if ((session.State.Flags.PendingFlags & QuestRules.PendingFlagQuestFlatPlaced) != 0)
+            session.State.Flags.PendingFlags |= LevelClockRules.PendingFlagQuestScene;
+
         var dist = LevelAiRules.ApproxDist(new(flatWorldX, flatWorldY, 0), motor.CameraPosition);
 
         if (dist >= LevelAiRules.CreatureActiveRadius)
             return false;
+
+        if (grid.Meta.AreaKind != ArenaAreaKind.City && grid.Meta.AreaKind != ArenaAreaKind.Interior)
+            session.State.Flags.PendingFlags |= LevelCombatRules.PendingFlagQuestTarget;
 
         session.State.Flags.GameFlags |= LevelClockRules.GameFlagClearOnEncounter;
 
@@ -78,8 +84,11 @@ public class LevelAiEncounterDirector(
 
         if (ArenaCreatureCatalog.IsHumanoidCreatureType(creatureTypeId))
         {
-            var forceMale = grid.Meta.AreaKind != ArenaAreaKind.StartDungeon
-                && grid.Meta.AreaKind != ArenaAreaKind.Interior;
+            var isHandCraftedDungeon = grid.Meta.AreaKind == ArenaAreaKind.StartDungeon
+                || (grid.Meta.AreaKind == ArenaAreaKind.Dungeon
+                    && !DungeonLocationRules.IsProceduralDungeonMarker(session.Geography.Location.ActiveMifName)
+                    && content.Archive.Contains(session.Geography.Location.ActiveMifName));
+            var forceMale = !isHandCraftedDungeon && grid.Meta.AreaKind != ArenaAreaKind.Interior;
             var spawned = humanoidSpawner.SpawnHumanoidEnemy(
                 creatureTypeId, session.Player.Identity.Level, 1, forceMale, out spawnedEnt);
 

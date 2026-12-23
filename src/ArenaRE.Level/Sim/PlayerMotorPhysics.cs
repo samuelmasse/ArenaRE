@@ -8,7 +8,6 @@ public class PlayerMotorPhysics
     private int walkAccel;
     private int jumpCounter;
     private int climbCounter;
-    private int fallSpeed = PlayerMotorRules.InitialFallSpeed;
     private int rowTableEyeHeight;
     private PlayerPhysicsFlags flags;
 
@@ -49,13 +48,6 @@ public class PlayerMotorPhysics
     {
         get => climbCounter;
         set => climbCounter = value;
-    }
-
-    /// <summary>Gets or sets current exponential vertical fall speed.</summary>
-    public int FallSpeed
-    {
-        get => fallSpeed;
-        set => fallSpeed = value;
     }
 
     /// <summary>Gets or sets the cached eye height last used to rebuild the 3D floor/ceiling row tables.</summary>

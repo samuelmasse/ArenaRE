@@ -131,16 +131,13 @@ public class LevelActiveEffectStepper(
             if (!slot.Identity.IsActive || slot.Identity.Phase == ActiveEffectSlot.FreeSentinel)
                 continue;
 
-            if (slot.Target.Offset != ActiveEffectSlot.PlayerTargetOffset
-                || slot.Target.Segment != ActiveEffectSlot.PlayerTargetSegment)
-            {
-                continue;
-            }
+            var isPlayerTarget = slot.Target.Offset == ActiveEffectSlot.PlayerTargetOffset
+                && slot.Target.Segment == ActiveEffectSlot.PlayerTargetSegment;
 
             if (slot.Timing.RemainingTicks > 0)
-                StepEffectPhaseA(slot, classDef);
+                StepEffectPhaseA(slot, isPlayerTarget, classDef);
             else
-                StepEffectPhaseB(slot, classDef);
+                StepEffectPhaseB(slot, isPlayerTarget, classDef);
         }
     }
 
@@ -162,7 +159,7 @@ public class LevelActiveEffectStepper(
         }
     }
 
-    private void StepEffectPhaseA(ActiveEffectSlot slot, ClassDef? classDef)
+    private void StepEffectPhaseA(ActiveEffectSlot slot, bool isPlayerTarget, ClassDef? classDef)
     {
         var ended = false;
 
@@ -174,13 +171,16 @@ public class LevelActiveEffectStepper(
 
         if (!ended)
         {
-            slot.Timing.TimerMinutes--;
+            var nextTimer = (ushort)(slot.Timing.TimerMinutes - 1);
+            slot.Timing.TimerMinutes = nextTimer;
 
-            if (slot.Timing.TimerMinutes > 0)
+            if (nextTimer != 0)
                 return;
 
-            slot.Timing.TimerMinutes = Math.Max(1, slot.Timing.PeriodMinutes);
-            ApplyActiveEffectPhase(slot, false, classDef);
+            slot.Timing.TimerMinutes = (ushort)slot.Timing.PeriodMinutes;
+
+            if (isPlayerTarget)
+                ApplyActiveEffectPhase(slot, false, classDef);
 
             if (slot.Timing.RemainingTicks > 0)
                 return;
@@ -192,18 +192,18 @@ public class LevelActiveEffectStepper(
         slot.Identity.Phase = 1;
         slot.Timing.RemainingTicks = 0;
 
-        if (slot.Timing.PhaseBModeOrLeft == ActiveEffectSlot.PhaseBFreeAtOnce)
-            ClearActiveEffectSlotAndRefreshFlags(slot);
+        if (isPlayerTarget && slot.Timing.PhaseBModeOrLeft == ActiveEffectSlot.PhaseBFreeAtOnce)
+            RefreshPlayerFlagsWithoutClearing(slot);
     }
 
-    private void StepEffectPhaseB(ActiveEffectSlot slot, ClassDef? classDef)
+    private void StepEffectPhaseB(ActiveEffectSlot slot, bool isPlayerTarget, ClassDef? classDef)
     {
         if (slot.Timing.PhaseBModeOrLeft == ActiveEffectSlot.PhaseBHold)
             return;
 
         if (slot.Timing.PhaseBModeOrLeft == ActiveEffectSlot.PhaseBFreeAtOnce)
         {
-            ClearActiveEffectSlotAndRefreshFlags(slot);
+            ClearActiveEffectSlotAndRefreshFlags(slot, isPlayerTarget);
             return;
         }
 
@@ -212,18 +212,19 @@ public class LevelActiveEffectStepper(
         if (!pulseNow)
         {
             slot.Timing.PhaseBModeOrLeft = (ushort)(slot.Timing.PhaseBModeOrLeft - 1);
-            slot.Timing.PhaseBTimerMinutes--;
-            pulseNow = slot.Timing.PhaseBTimerMinutes <= 0;
+            var nextTimer = (ushort)(slot.Timing.PhaseBTimerMinutes - 1);
+            slot.Timing.PhaseBTimerMinutes = nextTimer;
+            pulseNow = nextTimer == 0;
         }
 
         if (!pulseNow)
             return;
 
-        slot.Timing.PhaseBTimerMinutes = Math.Max(1, slot.Timing.PhaseBPeriodMinutes);
-        var allBounded = ApplyActiveEffectPhase(slot, true, classDef);
+        slot.Timing.PhaseBTimerMinutes = (ushort)slot.Timing.PhaseBPeriodMinutes;
+        var allBounded = !isPlayerTarget || ApplyActiveEffectPhase(slot, true, classDef);
 
         if (allBounded || slot.Timing.PhaseBModeOrLeft == 0)
-            ClearActiveEffectSlotAndRefreshFlags(slot);
+            ClearActiveEffectSlotAndRefreshFlags(slot, isPlayerTarget);
     }
 
     private bool ApplyActiveEffectPhase(ActiveEffectSlot slot, bool restoring, ClassDef? classDef)
@@ -317,11 +318,48 @@ public class LevelActiveEffectStepper(
         return hitBound ? bound : next;
     }
 
-    private void ClearActiveEffectSlotAndRefreshFlags(ActiveEffectSlot slot)
+    private void RefreshPlayerFlagsWithoutClearing(ActiveEffectSlot endingSlot)
+    {
+        var clearedFlags = endingSlot.Identity.Flags;
+        var wasDisease = endingSlot.Identity.DiseaseId >= 0;
+        var player = session.Player;
+        var slots = player.Attributes.ActiveEffects;
+        ushort remainingFlags = 0;
+        var activeDisease = -1;
+
+        for (var i = 0; i < slots.Length; i++)
+        {
+            if (!slots[i].Identity.IsActive || ReferenceEquals(slots[i], endingSlot))
+                continue;
+
+            if (slots[i].Target.Offset != ActiveEffectSlot.PlayerTargetOffset
+                || slots[i].Target.Segment != ActiveEffectSlot.PlayerTargetSegment)
+            {
+                continue;
+            }
+
+            remainingFlags |= slots[i].Identity.Flags;
+
+            if (activeDisease < 0 && slots[i].Identity.DiseaseId >= 0)
+                activeDisease = slots[i].Identity.DiseaseId;
+        }
+
+        var toClear = (ushort)(clearedFlags & ~remainingFlags);
+        player.Status.StatusFlags = (ushort)(player.Status.StatusFlags & ~toClear);
+
+        if (wasDisease)
+            player.Status.ActiveDiseaseId = activeDisease;
+    }
+
+    private void ClearActiveEffectSlotAndRefreshFlags(ActiveEffectSlot slot, bool isPlayerTarget)
     {
         var clearedFlags = slot.Identity.Flags;
         var wasDisease = slot.Identity.DiseaseId >= 0;
         slot.Clear();
+        session.Player.Hud.HudPortraitDirty = true;
+
+        if (!isPlayerTarget)
+            return;
 
         var player = session.Player;
         var slots = player.Attributes.ActiveEffects;
@@ -332,6 +370,12 @@ public class LevelActiveEffectStepper(
         {
             if (!slots[i].Identity.IsActive)
                 continue;
+
+            if (slots[i].Target.Offset != ActiveEffectSlot.PlayerTargetOffset
+                || slots[i].Target.Segment != ActiveEffectSlot.PlayerTargetSegment)
+            {
+                continue;
+            }
 
             remainingFlags |= slots[i].Identity.Flags;
 

@@ -7,6 +7,14 @@ public static class LevelSoundRules
     public const int MaxAttenuation = 0x7F;
     /// <summary>Minimum attenuated volume floor (0x14 = 20).</summary>
     public const int MinAttenuation = 0x14;
+    /// <summary>Maximum gentle stereo panning magnitude in Modern UI mode (0.68).</summary>
+    public const float ModernMaxStereoPan = 0.68f;
+    /// <summary>Tile distance where Modern linear attenuation transitions into smooth fade-out (13).</summary>
+    public const int ModernAttenLinearEndTiles = 13;
+    /// <summary>Tile distance where Modern spatial attenuation smoothly reaches silence (24).</summary>
+    public const int ModernAttenFadeOutEndTiles = 24;
+    /// <summary>Gentle footstep volume trim applied only in Modern UI mode (0.75).</summary>
+    public const float ModernFootstepVolumeScale = 0.75f;
     /// <summary>Simultaneous SFX channel cap enforced by queue arbitration (8).</summary>
     public const int MaxSimultaneousSfxChannels = 8;
     /// <summary>Sentinel priority instructing the queue to classify priority from the .VOC asset name.</summary>
@@ -89,6 +97,9 @@ public static class LevelSoundRules
         };
     }
 
+    /// <summary>Returns whether <paramref name="dosSoundId"/> is a player footstep or swimming stroke sound.</summary>
+    public static bool IsFootstepSoundId(int dosSoundId) => dosSoundId is 0 or 1 or SwimmingSoundId;
+
     /// <summary>Returns whether footsteps are muted by active levitation or timed spell flags.</summary>
     public static bool IsFootstepMuted(ushort timedSpellFlags, bool isLevitating) =>
         isLevitating || (timedSpellFlags & TimedSpellFlagLevitate) != 0;
@@ -144,7 +155,11 @@ public static class LevelSoundRules
         Vec3i sourcePos) =>
         ComputeSpatialMix(listenerPos, forward, sourcePos, 1f);
 
-    /// <summary>Computes normalized spatial volume [0..1] and stereo pan [-0.85..+0.85] via octagonal tile attenuation.</summary>
+    /// <summary>Computes authentic Classic mono DOS attenuation in [20/127..1] with no distance cutoff.</summary>
+    public static float ComputeClassicMix(Vec3i listenerPos, Vec3i sourcePos) =>
+        ComputeDosSoundVolume(listenerPos, sourcePos, 100) / (float)MaxAttenuation;
+
+    /// <summary>Computes normalized Modern spatial volume [0..1] and gentle stereo pan [-0.68..+0.68] with smooth rolloff.</summary>
     public static (float Volume, float Pan) ComputeSpatialMix(
         Vec3i listenerPos,
         (double Fx, double Fy) forward,
@@ -157,13 +172,23 @@ public static class LevelSoundRules
         var maxD = Math.Max(dxTiles, dyTiles);
         var octDist = (minD >> 2) + maxD;
 
-        if (octDist > 16)
+        if (octDist >= ModernAttenFadeOutEndTiles)
             return (0f, 0f);
 
-        var remaining = MaxAttenuation - (octDist << 3);
-        var atten = remaining < 0 ? MinAttenuation : remaining;
-        var volume = Math.Clamp((atten / (float)MaxAttenuation) * volumeScale, 0f, 1f);
+        float attenNorm;
 
+        if (octDist <= ModernAttenLinearEndTiles)
+        {
+            attenNorm = (MaxAttenuation - (octDist << 3)) / (float)MaxAttenuation;
+        }
+        else
+        {
+            var linearEndAtten = (MaxAttenuation - (ModernAttenLinearEndTiles << 3)) / (float)MaxAttenuation;
+            var t = (ModernAttenFadeOutEndTiles - octDist) / (float)(ModernAttenFadeOutEndTiles - ModernAttenLinearEndTiles);
+            attenNorm = linearEndAtten * t;
+        }
+
+        var volume = Math.Clamp(attenNorm * volumeScale, 0f, 1f);
         var dx = sourcePos.X - listenerPos.X;
         var dy = sourcePos.Y - listenerPos.Y;
         var dist = Math.Sqrt((double)dx * dx + (double)dy * dy);
@@ -172,7 +197,7 @@ public static class LevelSoundRules
             return (volume, 0f);
 
         var rightDot = (dx * forward.Fy - dy * forward.Fx) / Math.Max(128.0, dist);
-        var pan = (float)Math.Clamp(rightDot, -0.85, 0.85);
+        var pan = (float)Math.Clamp(rightDot, -ModernMaxStereoPan, ModernMaxStereoPan);
         return (volume, pan);
     }
 

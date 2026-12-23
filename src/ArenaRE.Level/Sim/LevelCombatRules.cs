@@ -42,6 +42,9 @@ public static class LevelCombatRules
     /// <summary>Default blood splatter effect flat index.</summary>
     public const int BloodDefaultSprite = 0x18;
 
+    /// <summary>Self-cast and spell-reflection sparkle effect flat index.</summary>
+    public const int SpellCastSparkleSprite = 0x19;
+
     /// <summary>Duration in ticks for blood splatter effect flats.</summary>
     public const int BloodEffectDurationTicks = 6;
 

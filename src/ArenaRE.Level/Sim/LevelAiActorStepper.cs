@@ -41,7 +41,6 @@ public class LevelAiActorStepper(
         if ((ent.Flags & LevelEntFlags.Humanoid) != 0)
         {
             ent.AnimFrame = 255;
-            ent.ActorFlags &= ~ActorBehaviorFlags.IsAttacking;
             ent.Flags &= ~LevelEntFlags.Invisible;
         }
         else
@@ -310,7 +309,6 @@ public class LevelAiActorStepper(
         if (!isMonster && (ent.Flags & LevelEntFlags.Dead) != 0)
         {
             ent.AnimFrame = 255;
-            ent.ActorFlags &= ~ActorBehaviorFlags.IsAttacking;
             ent.Flags &= ~LevelEntFlags.Invisible;
             return;
         }

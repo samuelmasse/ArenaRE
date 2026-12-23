@@ -202,7 +202,11 @@ public class LevelCombatDamageRoller(
     {
         var level = effects.ResolveActorLevel(attacker, false);
         var classByte = effects.ResolveActorClassByte(attacker);
-        var critMult = RollCriticalMultiplier(classByte, level, false, null);
+        var missileCountdown = profile.HasValue
+            ? LevelCombatInventoryRules.FindMissileCountdown(
+                (byte)profile.Value.WeaponType, content.Catalog.Tables.Combat.MissileWeaponTypes)
+            : null;
+        var critMult = RollCriticalMultiplier(classByte, level, false, missileCountdown);
         var (minDmg, maxDmg, hasMissile, hasExactBounds) = ResolveHumanoidWeaponBounds(level, profile);
         var raceIdx = profile?.RaceIndex ?? 0;
         var racialBonus = raceIdx switch

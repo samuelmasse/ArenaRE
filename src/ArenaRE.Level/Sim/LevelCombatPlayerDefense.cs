@@ -19,6 +19,7 @@ public class LevelCombatPlayerDefense(
         if (player.IsDead || !attacker.IsAlive || (attacker.Flags & LevelEntFlags.Dead) != 0)
             return;
 
+        session.State.Flags.CharSheetPointsOffered = false;
         var hitLoc = roller.RollHitLocation();
         var isCreature = (attacker.Flags & LevelEntFlags.Humanoid) == 0;
         var attLevel = effects.ResolveActorLevel(attacker, isCreature);

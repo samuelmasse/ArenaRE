@@ -83,7 +83,6 @@ public class LevelMagicWorldSpells(
 
             grid.SetFloor(tx, ty, LevelVoxelGrid.ChasmFloorThreshold);
             state.World.FloorSpellCount++;
-            sounds.EnqueueSpatial("BURST5.VOC", new(tx * 128 + 64, ty * 128 + 64, 0), 0.85f);
             return true;
         }
 
@@ -95,7 +94,6 @@ public class LevelMagicWorldSpells(
 
         grid.SetFloor(tx, ty, 0);
         state.World.FloorSpellCount--;
-        sounds.EnqueueSpatial("BURST5.VOC", new(tx * 128 + 64, ty * 128 + 64, 0), 0.85f);
         return true;
     }
 
@@ -122,7 +120,8 @@ public class LevelMagicWorldSpells(
         {
             grid.Annotations.Locks.Remove(coord);
             grid.SetWall(tx, ty, (ushort)(wall | LevelVoxelGrid.DoorOpenBit));
-            sounds.EnqueueSpatial("LOCK.VOC", new(tx * 128 + 64, ty * 128 + 64, 48), 0.90f);
+            doors.RebuildActiveDoorsFromGrid();
+            PlayDoorOpenSound(tx, ty, wall);
             ShowSpellSucceeded();
             return true;
         }
@@ -198,9 +197,7 @@ public class LevelMagicWorldSpells(
         }
 
         state.Events.RaiseTempWallChanged(tx, ty, false, LevelMagicConstants.TempWallAnimTicks);
-        grid.SetWall(tx, ty, 0);
         state.World.WallSpellCount++;
-        sounds.EnqueueSpatial("BURST5.VOC", new(tx * 128 + 64, ty * 128 + 64, 48), 0.88f);
         return true;
     }
 
@@ -220,7 +217,6 @@ public class LevelMagicWorldSpells(
         grid.SetWall(tx, ty, (ushort)((wallByte << 8) | wallByte));
         state.Events.RaiseTempWallChanged(tx, ty, true, LevelMagicConstants.TempWallAnimTicks);
         state.World.WallSpellCount--;
-        sounds.EnqueueSpatial("BURST5.VOC", new(tx * 128 + 64, ty * 128 + 64, 48), 0.88f);
         return true;
     }
 
@@ -275,8 +271,20 @@ public class LevelMagicWorldSpells(
         return false;
     }
 
+    private void PlayDoorOpenSound(int tx, int ty, ushort wall)
+    {
+        var (openSfx, openSoundId) = LevelDoorRules.GetDoorInitialOpenSound(wall);
+
+        if (openSfx == null)
+            return;
+
+        var tileWord = ((ty & 0xFF) << 8) | ((tx & 0x7F) << 1);
+        sounds.EnqueueSpatial(
+            openSfx, new(tx * 128 + 64, ty * 128 + 64, 48), 0.90f, LevelSoundQueue.AutoPriority, openSoundId, tileWord);
+    }
+
     private void ShowSpellFailed() =>
-        motor.ShowMessage(content.Catalog.Tables.Domains.LevelSim.Doors.ActionFailText, 35);
+        motor.ShowMessage(content.Catalog.Tables.Domains.LevelSim.Doors.ActionFailText, 15);
 
     private void ShowSpellSucceeded() =>
         motor.ShowMessage(content.Catalog.Tables.Domains.LevelSim.Doors.ActionSuccessText, 15);

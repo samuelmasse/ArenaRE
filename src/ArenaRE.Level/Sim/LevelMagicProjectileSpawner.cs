@@ -107,7 +107,7 @@ public class LevelMagicProjectileSpawner(
         var flightFlat = (byte)(choice.FlatBase + LevelMagicConstants.FlightFlatOffset);
         var headingNorm = heading & 0x01FF;
         var headingX2 = (ushort)(headingNorm << 1);
-        var launchZ = isCreature ? -((-origin.Z) >> 1) : (origin.Z >> 1);
+        var launchZ = -((-origin.Z) >> 1);
         var startPos = new Vec3i(origin.X, origin.Y, launchZ);
         var lightSlot = pool.AddLight(startPos.X, startPos.Y, LevelMagicConstants.SpellLightRadius);
         var trig = content.Catalog.TrigTables;
@@ -151,9 +151,33 @@ public class LevelMagicProjectileSpawner(
         return proj;
     }
 
-    /// <summary>Frees a managed projectile's dynamic light, decrements active count, and disposes its Ent.</summary>
+    /// <summary>Assigns a managed slot to a newly spawned projectile, or disposes it if all slots are occupied.</summary>
+    public void AdoptManagedProjectile(EntMutIdx proj)
+    {
+        if (proj.HasProjectileSlot)
+            return;
+
+        if (pool.ActiveProjectileCount < LevelMagicConstants.MaxProjectileSlots && projectileSlots.TryFindFirstFree(out var slot))
+        {
+            proj.ProjectileSlot = slot;
+            pool.ActiveProjectileCount++;
+            return;
+        }
+
+        arena.TryDispose(proj);
+    }
+
+    /// <summary>Frees a managed projectile's dynamic light, releases any non-detonating cast record, and disposes its Ent.</summary>
     public void RemoveProjectile(EntMutIdx proj, ProjectileFlight flight)
     {
+        if (!flight.IsArrow
+            && (flight.Flags & ProjectileFlightFlags.IsDetonating) == 0
+            && (uint)flight.CastSlot < (uint)state.CastRecords.Length)
+        {
+            state.CastRecords[flight.CastSlot].Flags =
+                (ushort)(state.CastRecords[flight.CastSlot].Flags & ~LevelMagicConstants.CastFlagInUse);
+        }
+
         if (flight.LightSlot >= 0)
             pool.FreeLight(flight.LightSlot);
 

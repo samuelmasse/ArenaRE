@@ -20,22 +20,34 @@ public class LevelCombatBowService(
         var agility = session.Player.Attributes.Attrs256[(int)PlayerAttribute.Agility];
         state.Cooldowns.BowCooldownTicks = ((0x0100 - agility) >> 4) + 4;
 
-        var aimedHeading = (motor.Heading + ((cursorX - 160) >> 1)) & 0x1FF;
-        var (fx, fy) = effects.LookupHeadingVector(aimedHeading);
-        sounds.Enqueue("ARROWFR.VOC", 0.90f);
-
         if (projectiles.Count >= LevelCombatRules.MaxActiveProjectiles)
             return;
 
+        var halfDelta = (short)(cursorX - 159) >> 1;
+        var aimedHeading = (motor.Heading + halfDelta) & 0x01FF;
+        var headingX2 = (ushort)(aimedHeading << 1);
+        var camPos = motor.CameraPosition;
+        var startPos = new Vec3i(camPos.X, camPos.Y, motor.Position.Z);
+
         var proj = arena.Alloc();
         proj.Kind = LevelEntKind.Projectile;
-        proj.Position = new(motor.Position.X + (int)(fx * 48.0), motor.Position.Y + (int)(fy * 48.0), 44);
-        proj.Velocity = new((int)(fx * LevelCombatRules.ArrowStepSpeed), (int)(fy * LevelCombatRules.ArrowStepSpeed), 0);
+        proj.Position = startPos;
+        proj.Velocity = effects.ComputeArrowVelocity(headingX2);
         proj.Heading = aimedHeading;
         proj.FlatIndex = LevelCombatRules.ArrowMissileFlat;
         proj.SpellId = -1;
         proj.AnimTimer = LevelCombatRules.ArrowRangeSteps;
         proj.Flags = LevelEntFlags.ProjectileFromPlayer;
+        proj.ProjectileFlight = new(
+            -1,
+            0,
+            LevelCombatRules.ArrowRangeSteps,
+            LevelCombatRules.ArrowMissileFlat,
+            headingX2,
+            -1,
+            ProjectileFlightFlags.IsArrow,
+            default);
         proj.IsProjectile = true;
+        sounds.EnqueueSpatial("ARROWFR.VOC", startPos, 0.90f, LevelSoundQueue.AutoPriority, 2, 0);
     }
 }

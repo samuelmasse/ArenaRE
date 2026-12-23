@@ -123,8 +123,8 @@ public class LevelCombatBashService(
         grid.Annotations.Locks.Remove(new(tx, ty));
         var openedTile = (ushort)(wall | LevelVoxelGrid.DoorOpenBit);
         grid.SetWall(tx, ty, openedTile);
+        doors.RebuildActiveDoorsFromGrid();
         PlayDoorBashOpenSound(openedTile, doorPos);
-        motor.ShowMessage("You smash the lock open!", 45);
         return CombatBashObjectOutcome.ForcedDoor;
     }
 
@@ -192,12 +192,9 @@ public class LevelCombatBashService(
 
     private void PlayDoorBashOpenSound(ushort wall, Vec3i position)
     {
-        var voc = ((wall >> 6) & 0x03) switch
-        {
-            2 => "PORTC.VOC",
-            3 => "GRIND.VOC",
-            _ => "OPENDOOR.VOC",
-        };
-        sounds.EnqueueSpatial(voc, position, 0.90f);
+        var (voc, soundId) = LevelDoorRules.GetDoorInitialOpenSound(wall);
+
+        if (voc != null)
+            sounds.EnqueueSpatial(voc, position, 0.90f, LevelSoundQueue.AutoPriority, soundId, 0);
     }
 }

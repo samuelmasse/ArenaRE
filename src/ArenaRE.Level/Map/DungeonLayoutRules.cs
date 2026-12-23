@@ -148,22 +148,6 @@ public static class DungeonLayoutRules
         result = default;
         inf = null;
 
-        if (!archive.TryReadAllBytes(DungeonLocationRules.GetRandomMifFileName(dungeonAssets), out var randomBytes))
-            return false;
-
-        var randomMif = MifMap.Parse(randomBytes);
-
-        if (randomMif.Levels.Count == 0)
-            return false;
-
-        MifMap? blankMif = null;
-
-        if (archive.TryReadAllBytes(DungeonLocationRules.GetBlankMifFileName(dungeonAssets), out var blankBytes))
-            blankMif = MifMap.Parse(blankBytes);
-
-        if (archive.TryReadAllBytes(DungeonLocationRules.GetDungeonInfoFileName(dungeonAssets), out var infBytes))
-            inf = InfDescriptor.Parse(infBytes, name => archive.TryGetEntrySize(name, out var s) ? s : -1);
-
         var workingFlags = gameFlags;
         var levelFlags = (ushort)0;
 
@@ -184,6 +168,37 @@ public static class DungeonLayoutRules
         {
             return false;
         }
+
+        return TryGenerateDungeonFloorFromLayout(archive, dungeonAssets, layout, floorIndex, out result, out inf);
+    }
+
+    /// <summary>Generates one procedural dungeon floor from an existing <paramref name="layout"/>.</summary>
+    public static bool TryGenerateDungeonFloorFromLayout(
+        ArenaArchive archive,
+        DungeonAssetCatalog dungeonAssets,
+        DungeonLayoutPlan layout,
+        int floorIndex,
+        out DungeonFloorResult result,
+        out InfDescriptor? inf)
+    {
+        result = default;
+        inf = null;
+
+        if (!archive.TryReadAllBytes(DungeonLocationRules.GetRandomMifFileName(dungeonAssets), out var randomBytes))
+            return false;
+
+        var randomMif = MifMap.Parse(randomBytes);
+
+        if (randomMif.Levels.Count == 0)
+            return false;
+
+        MifMap? blankMif = null;
+
+        if (archive.TryReadAllBytes(DungeonLocationRules.GetBlankMifFileName(dungeonAssets), out var blankBytes))
+            blankMif = MifMap.Parse(blankBytes);
+
+        if (archive.TryReadAllBytes(DungeonLocationRules.GetDungeonInfoFileName(dungeonAssets), out var infBytes))
+            inf = InfDescriptor.Parse(infBytes, name => archive.TryGetEntrySize(name, out var s) ? s : -1);
 
         var clampedFloor = Math.Clamp(floorIndex, 0, Math.Max(0, layout.LevelCount - 1));
         return DungeonChunkStitcher.TryRunDungeonLevelHook(

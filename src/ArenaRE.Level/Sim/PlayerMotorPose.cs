@@ -5,10 +5,12 @@ public class PlayerMotorPose
 {
     private Vec3i position;
     private Vec3i preResolvePosition;
+    private Vec3i preVerticalPhysicsPosition;
     private Vec2i renderedPlayerTile;
     private int heading;
     private int frameParity;
     private int pendingStairDirection;
+    private bool inPlaceFloorChangedThisMove;
 
     /// <summary>Gets or sets world position (X, Y in 128-unit/tile grid, Z = eye height).</summary>
     public Vec3i Position
@@ -22,6 +24,13 @@ public class PlayerMotorPose
     {
         get => preResolvePosition;
         set => preResolvePosition = value;
+    }
+
+    /// <summary>Gets or sets player position after input movement and bobbing, before vertical floor settling.</summary>
+    public Vec3i PreVerticalPhysicsPosition
+    {
+        get => preVerticalPhysicsPosition;
+        set => preVerticalPhysicsPosition = value;
     }
 
     /// <summary>Gets or sets the last rendered player tile captured during 3D rendering.</summary>
@@ -50,5 +59,12 @@ public class PlayerMotorPose
     {
         get => pendingStairDirection;
         set => pendingStairDirection = value;
+    }
+
+    /// <summary>Gets or sets whether a synchronous in-place floor change occurred during the current move.</summary>
+    public bool InPlaceFloorChangedThisMove
+    {
+        get => inPlaceFloorChangedThisMove;
+        set => inPlaceFloorChangedThisMove = value;
     }
 }

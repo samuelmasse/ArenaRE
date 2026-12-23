@@ -8,6 +8,7 @@ public class LevelCombatState
     private CombatHitTelemetry telemetry = new() { ActiveWeaponClass = LevelCombatRules.WeaponClassHandsMax };
     private CombatRuntimeFlags flags;
     private Action<int, CreatureSpecialAttackOutcome, int>? specialAttackTriggered;
+    private string? pendingSurrenderMessage;
 
     /// <summary>Gets or sets whether a witnessed crime or townsperson murder has alerted city guards.</summary>
     public bool PendingGuardAlert
@@ -37,6 +38,16 @@ public class LevelCombatState
         set => specialAttackTriggered = value;
     }
 
+    /// <summary>Gets or sets the pending quest target surrender message queued during combat.</summary>
+    public string? PendingSurrenderMessage
+    {
+        get => pendingSurrenderMessage;
+        set => pendingSurrenderMessage = value;
+    }
+
+    /// <summary>Gets whether a quest target surrender modal message is queued for presentation.</summary>
+    public bool HasPendingSurrenderMessage => !string.IsNullOrEmpty(pendingSurrenderMessage);
+
     /// <summary>Gets a mutable reference to active combat cooldown counters.</summary>
     public ref CombatCooldowns Cooldowns => ref cooldowns;
 
@@ -56,6 +67,14 @@ public class LevelCombatState
         var alerted = PendingGuardAlert;
         PendingGuardAlert = false;
         return alerted;
+    }
+
+    /// <summary>Gets and clears any pending quest target surrender message queued during combat.</summary>
+    public string? ConsumePendingSurrenderMessage()
+    {
+        var msg = pendingSurrenderMessage;
+        pendingSurrenderMessage = null;
+        return msg;
     }
 
     /// <summary>Raises <see cref="SpecialAttackTriggered"/> if any subscriber is attached.</summary>

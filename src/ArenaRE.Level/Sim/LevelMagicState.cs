@@ -32,6 +32,16 @@ public class LevelMagicState
         set => lastEffectMessage = value;
     }
 
+    /// <summary>Gets or sets a pending spellbook cast error message awaiting modal display.</summary>
+    public string? PendingCastErrorMessage
+    {
+        get => events.PendingCastErrorMessage;
+        set => events.PendingCastErrorMessage = value;
+    }
+
+    /// <summary>Consumes and clears any pending spellbook cast error message.</summary>
+    public string? ConsumePendingCastErrorMessage() => events.ConsumePendingCastErrorMessage();
+
     /// <summary>Gets or sets whether a scheduled city guard encounter timer has fired.</summary>
     public bool GuardAlertPending
     {

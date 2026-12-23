@@ -8,6 +8,7 @@ public class LevelEncounterRoller(
     LevelVoxelGrid grid,
     LevelPlayerMotor motor,
     LevelActorBag actors,
+    LevelAiState aiState,
     LevelClockRestState state)
 {
     private const ushort AmbushRowStride = 0x0045;
@@ -17,6 +18,9 @@ public class LevelEncounterRoller(
     /// <summary>Returns whether any live hostile creature or hostile NPC actor is currently active in the level.</summary>
     public bool HasHostileEnemiesNearby()
     {
+        if (aiState.Counters.LatchedNearCreatureCount > 0)
+            return true;
+
         var ents = actors.Ents;
 
         for (var i = 0; i < ents.Length; i++)
@@ -104,15 +108,18 @@ public class LevelEncounterRoller(
     }
 
     /// <summary>Decrements the quest ambush countdown and rolls a quest ambush when an active sidequest allows one.</summary>
-    public bool CheckQuestAmbush(out RolledEncounterInfo? ambush)
+    public bool CheckQuestAmbush(out RolledEncounterInfo? ambush) => CheckQuestAmbush(null, out ambush);
+
+    /// <summary>Decrements the quest ambush countdown, invoking <paramref name="onAmbushTriggered"/> before re-rolling delay.</summary>
+    public bool CheckQuestAmbush(Action<RolledEncounterInfo>? onAmbushTriggered, out RolledEncounterInfo? ambush)
     {
         ambush = null;
 
         if (!content.IsLoaded || !CanRollQuestAmbush(out var ambushRow))
             return false;
 
-        var nextCountdown = (byte)(state.AmbushCountdown - 1);
-        state.AmbushCountdown = nextCountdown;
+        var nextCountdown = (byte)(session.Quests.Runtime.AmbushCountdown - 1);
+        session.Quests.Runtime.AmbushCountdown = nextCountdown;
 
         if (nextCountdown != 0)
             return false;
@@ -123,7 +130,8 @@ public class LevelEncounterRoller(
         var chanceIndex = state.IsResting ? 1 : 0;
 
         if (!geo.Place.IsBrokenIn
-            && (geo.Place.BuildingKind != WorldGeography.BuildingKindTavern || geo.Location.AreaKind == ArenaAreaKind.City))
+            && (geo.Place.BuildingKind != WorldGeography.BuildingKindTavern
+                || geo.Location.AreaKind is ArenaAreaKind.City or ArenaAreaKind.Wilderness))
         {
             chanceIndex = 2;
             nightFlag = true;
@@ -134,7 +142,11 @@ public class LevelEncounterRoller(
         if (roll <= questsCat.Rolls.AmbushChanceTable[chanceIndex])
             ambush = RollAmbushEntry(questsCat, ambushRow, nightFlag);
 
-        state.AmbushCountdown = session.Rng.Range(LevelClockRules.AmbushCountdownMin, LevelClockRules.AmbushCountdownMaxExclusive);
+        if (ambush.HasValue)
+            onAmbushTriggered?.Invoke(ambush.Value);
+
+        session.Quests.Runtime.AmbushCountdown = (byte)session.Rng.Range(
+            LevelClockRules.AmbushCountdownMin, LevelClockRules.AmbushCountdownMaxExclusive);
         return ambush.HasValue;
     }
 
@@ -160,6 +172,7 @@ public class LevelEncounterRoller(
         ambushRow = 0;
 
         if ((session.State.Flags.PendingFlags & LevelClockRules.PendingFlagQuestScene) != 0
+            || HasActiveTownsfolk()
             || HasHostileEnemiesNearby()
             || IsInBuildingSquare())
         {
@@ -176,15 +189,20 @@ public class LevelEncounterRoller(
             return false;
         }
 
-        var quests = session.Quests.Slots.SideQuests;
+        var quests = session.Quests.Slots.PalaceQuests;
 
-        for (var i = 0; i < quests.Count; i++)
+        for (var i = 0; i < quests.Length; i++)
         {
-            if (!quests[i].IsCompleted)
-            {
-                ambushRow = quests[i].SlotIndex & 0x03;
-                return true;
-            }
+            ref readonly var rec = ref quests[i];
+
+            if (rec.Header.Kind != QuestKind.Active)
+                continue;
+
+            if (rec.Header.Stage == QuestStage.Guard)
+                return false;
+
+            ambushRow = rec.Endpoints.PlaceKind;
+            return true;
         }
 
         return false;

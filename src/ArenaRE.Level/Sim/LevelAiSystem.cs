@@ -12,6 +12,9 @@ public class LevelAiSystem(
     /// <summary>Gets the count of currently active alerted creature slots (0..8).</summary>
     public int ActiveCreatureCount => state.Counters.ActiveCreatureCount;
 
+    /// <summary>Gets the count of living non-surrendered creature slots latched at the most recent AI tick.</summary>
+    public int LatchedNearCreatureCount => state.Counters.LatchedNearCreatureCount;
+
     /// <summary>Gets whether any living hostile actor is currently within melee reach.</summary>
     public bool IsHostileClose => state.IsHostileClose;
 
@@ -106,6 +109,9 @@ public class LevelAiSystem(
 
     /// <summary>Disposes all active actors and clears encounter counters before resting.</summary>
     public void ClearAllActorsForRest() => pool.ClearAllActorsForRest();
+
+    /// <summary>Disposes all active actors on an in-place floor reload while keeping latched presence counts until the next tick.</summary>
+    public void ClearActorsForInPlaceFloorChange() => pool.ClearActorsForInPlaceFloorChange();
 
     /// <summary>Rolls a rest-interruption ambush check and returns whether hostile enemies are nearby.</summary>
     public bool TryRollRestAmbush() => encounters.TryRollRestAmbush();

@@ -12,6 +12,26 @@ public class LevelMagicLegacyProjectiles(
     LevelMagicProjectileHits hits,
     LevelMagicSpellDispatcher dispatcher)
 {
+    /// <summary>Collects any managed projectiles that have not yet been assigned a managed slot.</summary>
+    public List<EntMutIdx>? CollectUnassignedManaged()
+    {
+        var list = projectiles.Ents;
+        List<EntMutIdx>? unassigned = null;
+
+        for (var i = 0; i < list.Length; i++)
+        {
+            var proj = list[i];
+
+            if (proj.IsAlive && proj.HasProjectileFlight && !proj.HasProjectileSlot)
+            {
+                unassigned ??= [];
+                unassigned.Add(proj);
+            }
+        }
+
+        return unassigned;
+    }
+
     /// <summary>Advances all external projectiles lacking a <see cref="ProjectileFlight"/> component.</summary>
     public void StepAll()
     {
@@ -62,8 +82,8 @@ public class LevelMagicLegacyProjectiles(
 
         if (proj.AnimTimer <= 0 || hitWall)
         {
-            if (hitWall)
-                sounds.EnqueueSpatial(proj.SpellId < 0 ? "CLANK.VOC" : "EXPLODE.VOC", nextPos, 0.80f);
+            if (hitWall && proj.SpellId >= 0)
+                sounds.EnqueueSpatial("EXPLODE.VOC", nextPos, 0.80f);
 
             arena.TryDispose(proj);
             return;

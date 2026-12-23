@@ -171,14 +171,10 @@ public class LevelNpcDialogueService(
         return ExpandTalkTemplate(textId, ctx);
     }
 
-    /// <summary>Reseeds RNG from PIT ticks and resolves General or Work rumor text.</summary>
+    /// <summary>Resolves General or Work rumor text using the active rumor RNG state.</summary>
     public NpcRumorResolution ResolveRumor(in NpcTalkIdentity identity, in NpcTalkFlags flags, NpcRumorCategory category)
     {
         EnsureTextEngineLoaded();
-        var tickWord = (ushort)(session.Clock.PitTicks & 0xFFFFu);
-
-        if (tickWord != 0)
-            session.Rng.Seed = tickWord;
 
         if (category is NpcRumorCategory.General or NpcRumorCategory.Local)
             return ResolveGeneralRumor(in identity, in flags, category);
@@ -235,10 +231,27 @@ public class LevelNpcDialogueService(
             return new(category, TextGeneralRumor, generalText, false, true, default, LevelNpcTalkRules.InvalidSentinel);
         }
 
+        if (!TryOfferArtifactQuest())
+        {
+            var noRumor = ExpandTalkTemplate(TextNoGeneralRumor, BuildTextContext(in identity));
+            return new(category, TextNoGeneralRumor, noRumor, false, true, default, LevelNpcTalkRules.InvalidSentinel);
+        }
+
+        ref readonly var art = ref session.Quests.ArtifactQuest;
+        var offerTextId = TextQuestOfferBase + art.Step;
+        var targetTile = new Vec2i((int)(art.TavernSeed & 0xFFu), (int)((art.TavernSeed >> 8) & 0xFFu));
         var ctx = BuildTextContext(in identity);
-        ctx.Place.TargetPlace = default;
+        ctx.Place.TargetPlace = targetTile;
         ctx.Place.PlaceSourceMode = 0;
-        var offerText = ExpandTalkTemplate(TextQuestOfferBase, ctx);
+        ctx.World.DefaultPlaceWords = art.TavernWords;
+        ctx.Artifact.QuestArtifactIndex = art.Step;
+        ctx.Artifact.Informant.Seed = art.TavernSeed != 0u ? art.TavernSeed : 1u;
+        ctx.Artifact.Informant.Price = art.TargetOrPrice;
+        ctx.Artifact.Informant.StartMinutes = art.Timing.StartTime;
+        ctx.Artifact.Informant.WaitDays = art.Timing.WaitDays;
+        ctx.Artifact.MapDungeonProvinceIndex = art.Primary.Province;
+        ctx.Artifact.ArtifactProvinceIndex = art.Second.Province;
+        var offerText = ExpandTalkTemplate(offerTextId, ctx);
         ctx.Place.PlaceSourceMode = 0xFF;
 
         if (offerText.Length == 0 && content.IsLoaded)
@@ -247,7 +260,28 @@ public class LevelNpcDialogueService(
             return new(category, TextNoGeneralRumor, fallback, false, true, default, LevelNpcTalkRules.InvalidSentinel);
         }
 
-        return new(category, TextQuestOfferBase, offerText, true, false, default, LevelNpcTalkRules.InvalidSentinel);
+        return new(category, offerTextId, offerText, true, false, targetTile, LevelNpcTalkRules.InvalidSentinel);
+    }
+
+    private bool TryOfferArtifactQuest()
+    {
+        if (!content.IsLoaded)
+            return false;
+
+        var classes = content.Catalog.Characters.Classes;
+
+        if (classes.Count == 0)
+            return false;
+
+        uint[] taverns = [.. session.Geography.BuildCityBuildingDirectory().Taverns];
+        var classDef = classes[Math.Clamp(session.Player.Identity.ClassIndex, 0, classes.Count - 1)];
+        var rolls = new WorldQuestRolls(content, session.Rng, session.Quests, session.State);
+        var artifactFlow = new WorldArtifactQuestFlow(content, session.Rng, session.Player, session.Quests, rolls);
+        return artifactFlow.TryOfferArtifactQuest(
+            session.Geography.Location.ProvinceIndex,
+            session.Clock.TotalMinutes,
+            taverns,
+            classDef);
     }
 
     private NpcPickpocketResolution TryPickpocketLiveEnt(in NpcTalkIdentity identity)

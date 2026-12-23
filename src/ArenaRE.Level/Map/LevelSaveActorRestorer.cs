@@ -21,6 +21,9 @@ public class LevelSaveActorRestorer(
     private const int RecAttrs = 0x0029;
     private const int RecHp = 0x0059;
     private const int RecMaxHp = 0x005B;
+    private const int RecTierA1 = 0x0060;
+    private const int RecTierB = 0x0062;
+    private const int RecTierC = 0x0064;
     private const int RecSp = 0x0066;
     private const int RecFace = 0x006B;
     private const int RecGold = 0x0407;
@@ -64,6 +67,7 @@ public class LevelSaveActorRestorer(
             }
 
             aiState.Counters.DosCreaturesActiveCount = creatureCount;
+            aiState.Counters.LatchedNearCreatureCount = creatureCount;
         }
 
         LevelSaveSpellTimerCodec.ReadSpellTimers(snap.Blocks.SpellTimers, magicTimedFlags, magicTargets, actorSlots);
@@ -237,10 +241,11 @@ public class LevelSaveActorRestorer(
 
         var timedFlags = BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(RecTimedFlags, 2));
         var shield = BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(RecMagicShield, 2));
+        var magicRec = magicTargets.GetOrCreateCreatureRecord(ent);
+        magicRec.Derived = magicRec.Derived.WithTiers(rec[RecTierA1], rec[RecTierB], rec[RecTierC]);
 
         if (timedFlags != 0 || shield != 0)
         {
-            var magicRec = magicTargets.GetOrCreateCreatureRecord(ent);
             magicRec.TimedSpellFlags = timedFlags;
             magicRec.MagicShield = shield;
             LevelMagicCreatureRecords.SyncCreatureTimedEntFlags(ent, timedFlags);

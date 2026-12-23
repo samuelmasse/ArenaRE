@@ -61,8 +61,16 @@ public class LevelAiActorCombat(
     /// <summary>Casts <paramref name="spellId"/> for hostile actor <paramref name="caster"/>.</summary>
     public void DispatchActorSpell(EntMutIdx caster, int spellId)
     {
-        if (magic.TryActorCastSpell(caster, spellId))
+        if (magic.TryActorCastSpell(caster, spellId, out var isSelfCast))
+        {
+            if (isSelfCast)
+            {
+                var slot = caster.HasActorSlot ? caster.ActorSlot : -1;
+                combat.SpawnActorEffect(caster.Position, LevelCombatRules.SpellCastSparkleSprite, slot);
+            }
+
             return;
+        }
 
         sounds.EnqueueSpatial("SLOWBALL.VOC", caster.Position, 0.90f);
         var dx = motor.CameraPosition.X - caster.Position.X;

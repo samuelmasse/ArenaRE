@@ -300,6 +300,14 @@ public class LevelVoxelGrid
     /// <summary>Reveals the circular 9x9 automap neighborhood around (tileX, tileY).</summary>
     public void RevealAutomapAround(int tx, int ty) => VoxelCollisionRules.RevealAutomapAround(automapSeen, meta.MapSize, tx, ty);
 
+    /// <summary>Reveals the circular 9x9 automap neighborhood around (tileX, tileY) using the loaded catalog visibility table.</summary>
+    public void RevealAutomapAround(int tx, int ty, AppArenaContent content)
+    {
+        if (content.IsLoaded)
+            AutomapRules.MarkAutomapAroundPlayer(automapSeen, tx, ty, content.Catalog.Tables.Domains.UiScreens.Automap);
+        else VoxelCollisionRules.RevealAutomapAround(automapSeen, meta.MapSize, tx, ty);
+    }
+
     private VoxelTileClassification ClassifyCollisionTileCore(
         ushort tileWord,
         int tx,

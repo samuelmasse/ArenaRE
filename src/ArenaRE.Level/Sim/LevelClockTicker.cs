@@ -29,7 +29,7 @@ public class LevelClockTicker(
                 break;
 
             var adv = session.Clock.AdvanceOneMinute();
-            var tick = StepClockTick(adv, exhaustionDepth, suppressRemainingEncounters, false, true);
+            var tick = StepClockTick(adv, exhaustionDepth, suppressRemainingEncounters, false, true, onEncounterTriggered);
 
             if (!string.IsNullOrEmpty(tick.StatusMessage))
                 statusMsg = tick.StatusMessage;
@@ -43,7 +43,10 @@ public class LevelClockTicker(
                 suppressRemainingEncounters = true;
 
             if (onEncounterTriggered != null)
-                onEncounterTriggered(tick.TriggeredEncounter.Value);
+            {
+                if (!tick.TriggeredEncounter.Value.IsQuestAmbush)
+                    onEncounterTriggered(tick.TriggeredEncounter.Value);
+            }
             else
                 break;
         }
@@ -57,7 +60,17 @@ public class LevelClockTicker(
         int exhaustionDepth,
         bool suppressEncounters,
         bool deferLevelUpBonusRoll,
-        bool tickTimedSpellFlags)
+        bool tickTimedSpellFlags) =>
+        StepClockTick(advance, exhaustionDepth, suppressEncounters, deferLevelUpBonusRoll, tickTimedSpellFlags, null);
+
+    /// <summary>Processes day, hour, minute, sky-time, and weekly handlers with an inline quest ambush callback.</summary>
+    public ClockTickResult StepClockTick(
+        ClockAdvanceResult advance,
+        int exhaustionDepth,
+        bool suppressEncounters,
+        bool deferLevelUpBonusRoll,
+        bool tickTimedSpellFlags,
+        Action<RolledEncounterInfo>? onAmbushTriggered)
     {
         if (advance.MinutesElapsed <= 0
             && advance.HoursElapsed <= 0
@@ -79,6 +92,7 @@ public class LevelClockTicker(
             suppressEncounters,
             deferLevelUpBonusRoll,
             tickTimedSpellFlags,
+            onAmbushTriggered,
             ref triggeredEnc,
             ref statusMsg);
 
@@ -156,7 +170,6 @@ public class LevelClockTicker(
             session.State.Flags.UiFlags = (ushort)(session.State.Flags.UiFlags & ~LevelClockRules.UiFlagHolidayShown);
             session.Geography.RollDailyWeather(session.Rng, session.Clock.Month);
             rest.RepairEquippedEquipmentForKnight();
-            CheckDailyHoliday();
         }
     }
 
@@ -184,6 +197,7 @@ public class LevelClockTicker(
         bool suppressEncounters,
         bool deferLevelUpBonusRoll,
         bool tickTimedSpellFlags,
+        Action<RolledEncounterInfo>? onAmbushTriggered,
         ref RolledEncounterInfo? triggeredEnc,
         ref string? statusMsg)
     {
@@ -197,9 +211,11 @@ public class LevelClockTicker(
             effects.ApplyCreatureAuras();
 
             if (tickTimedSpellFlags)
+            {
                 effects.TickTimedSpellFlags();
+                effects.StepActiveEffectSlots();
+            }
 
-            effects.StepActiveEffectSlots();
             effects.CheckAttributeDrainDeath();
             rest.StepDrunkenness(1);
 
@@ -232,7 +248,7 @@ public class LevelClockTicker(
 
             if (!suppressEncounters && !session.Player.IsDead && !triggeredEnc.HasValue)
             {
-                if (encounters.CheckQuestAmbush(out var ambushEnc))
+                if (encounters.CheckQuestAmbush(onAmbushTriggered, out var ambushEnc))
                     triggeredEnc = ambushEnc;
                 else if (encounters.IsPerMinuteEncounterAllowed() && encounters.CheckRandomEncounter(out var minEnc))
                     triggeredEnc = minEnc;
@@ -307,15 +323,6 @@ public class LevelClockTicker(
             else
                 quests[i] = q with { RemainingHours = remaining };
         }
-    }
-
-    private void CheckDailyHoliday()
-    {
-        if (!content.IsLoaded || (session.State.Flags.UiFlags & LevelClockRules.UiFlagHolidayShown) != 0)
-            return;
-
-        if (session.Clock.SearchHoliday(content.Catalog.Calendar, out _))
-            session.State.Flags.UiFlags |= LevelClockRules.UiFlagHolidayShown;
     }
 
     private void PruneExpiredRentedRooms()

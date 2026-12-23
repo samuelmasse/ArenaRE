@@ -46,6 +46,9 @@ public class LevelDoorSystem(
     public static ArenaShopKind BuildingKindToShopKind(int buildingKind) =>
         LevelDoorRules.BuildingKindToShopKind(buildingKind);
 
+    /// <summary>Returns whether a stair transition can reload a dungeon floor in-place rather than exiting.</summary>
+    public bool CanPerformInPlaceFloorChange(LevelTransitionKind kind) => triggers.CanPerformInPlaceFloorChange(kind);
+
     /// <summary>Gets and clears any pending floor, interior, gate, or shop transition.</summary>
     public LevelTransitionRequest? ConsumePendingTransition()
     {
@@ -130,7 +133,7 @@ public class LevelDoorSystem(
             return transit.DispatchWallTrigger(tx, ty, wall) || animator.InteractDoor(tx, ty, wall);
 
         if (kind is VoxelWallKind.SolidWall or VoxelWallKind.EdgeBarrier or VoxelWallKind.Fence or VoxelWallKind.DiagonalWall)
-            return InteractSpecialWall(tx, ty, wall);
+            return transit.DispatchWallTrigger(tx, ty, wall);
 
         return false;
     }

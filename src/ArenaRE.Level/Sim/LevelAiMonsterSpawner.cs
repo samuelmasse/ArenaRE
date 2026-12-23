@@ -90,12 +90,10 @@ public class LevelAiMonsterSpawner(
         var ent = AllocateMonsterEnt(def, worldX, worldY, flyerZ, hp, corpseLootIdx, regen.ResurrectableOnDeath, xpValue);
         ApplyMonsterLightRemap(monsterType);
         pool.RegisterSpawnedCreature(ent, LevelAiRules.PackTileSquare(placedX, placedY), true);
+        placement.InitializeSpawnedCreatureMagic(ent);
 
         if (def.Id is 0x0E or 0x16 or 0x17)
-        {
-            motor.Messages.ShowEffectMessage($"{def.Name} is Regenerating.", 15);
-            session.Player.Hud.HudPortraitDirty = true;
-        }
+            placement.ApplyMonsterRegenerationEffect(ent, def.Id);
 
         return ent;
     }
@@ -189,6 +187,8 @@ public class LevelAiMonsterSpawner(
 
     private void ApplyMonsterLightRemap(int monsterType)
     {
+        session.State.Carryover.Render.LastLoadedMonsterSpriteTypeId = (byte)Math.Clamp(monsterType, 0, 255);
+
         if (monsterType == 12)
         {
             session.State.Carryover.Render.ActiveLightTableRemapPrimary = 0x9E;

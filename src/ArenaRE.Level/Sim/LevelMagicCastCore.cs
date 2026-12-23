@@ -86,7 +86,10 @@ public class LevelMagicCastCore(
         }
 
         var aimHeading = AimCastFromPlayer(cursorX, viewCenterX);
-        spawner.LaunchSpellProjectile(castSlot, false, motor.Position, aimHeading, 0);
+        var launchOrigin = motor.Physics.HasFlag(PlayerPhysicsFlags.HasSteppedPhysics)
+            ? motor.Pose.PreVerticalPhysicsPosition
+            : motor.Position;
+        spawner.LaunchSpellProjectile(castSlot, false, launchOrigin, aimHeading, 0);
         FinishCast();
         return true;
     }
@@ -104,8 +107,13 @@ public class LevelMagicCastCore(
     }
 
     /// <summary>Casts <paramref name="spellId"/> from a creature or humanoid actor (aimed projectile or self-buff).</summary>
-    public bool TryActorCastSpell(EntMutIdx caster, int spellId)
+    public bool TryActorCastSpell(EntMutIdx caster, int spellId) => TryActorCastSpell(caster, spellId, out _);
+
+    /// <summary>Casts <paramref name="spellId"/> from an actor, reporting whether it resolved as a self-targeted spell.</summary>
+    public bool TryActorCastSpell(EntMutIdx caster, int spellId, out bool isSelfCast)
     {
+        isSelfCast = false;
+
         if (!caster.IsAlive || (caster.Flags & LevelEntFlags.Dead) != 0)
             return false;
 
@@ -148,6 +156,7 @@ public class LevelMagicCastCore(
         state.Targets.Active.Clear();
         state.Targets.Active.Add(casterTarget);
         resolver.CastApply(castSlot);
+        isSelfCast = true;
         return true;
     }
 
@@ -164,7 +173,6 @@ public class LevelMagicCastCore(
         state.Targets.Active.Clear();
         state.Targets.Active.Add(resolved.Value);
         resolver.CastApply(castSlot);
-        sounds.Enqueue("BURST5.VOC", 0.88f);
         FinishCast();
         return true;
     }
@@ -197,31 +205,38 @@ public class LevelMagicCastCore(
 
     private bool SetupCastPrompt(int castSlot, SpellDefinition spell)
     {
-        var targetType = (byte)(spell.TargetType & 0xFF);
-
-        if (targetType == 0)
-            return false;
-
         var msgs = content.Catalog.Tables.Domains.LevelSim.RestAndVision.MagicMessages;
+        var targetType = (sbyte)spell.TargetType;
+        string promptText;
+        MagicCastTargetKind targetKind;
+
+        if ((spell.Flags & LevelMagicConstants.SpellFlagLightMissile) != 0)
+        {
+            promptText = msgs.PromptAim;
+            targetKind = MagicCastTargetKind.Aimed;
+        }
+        else if (targetType <= 0)
+            return false;
+        else if (targetType == 1)
+        {
+            promptText = msgs.PromptTouch;
+            targetKind = MagicCastTargetKind.Touch;
+        }
+        else if (targetType is 2 or 4)
+        {
+            promptText = msgs.PromptAim;
+            targetKind = MagicCastTargetKind.Aimed;
+        }
+        else
+        {
+            promptText = msgs.PromptArea;
+            targetKind = MagicCastTargetKind.Area;
+        }
+
         state.Cast.PendingCastSlot = castSlot;
-
-        if (targetType == 1)
-        {
-            state.Cast.PendingTargetKind = MagicCastTargetKind.Touch;
-            ShowPromptMessage(msgs.PromptTouch);
-            return true;
-        }
-
-        if (targetType == 3)
-        {
-            state.Cast.PendingTargetKind = MagicCastTargetKind.Area;
-            ShowPromptMessage(msgs.PromptArea);
-            return true;
-        }
-
-        state.Cast.PendingTargetKind = MagicCastTargetKind.Aimed;
+        state.Cast.PendingTargetKind = targetKind;
         state.CastRecords[castSlot].Flags |= LevelMagicConstants.CastFlagAimed;
-        ShowPromptMessage(msgs.PromptAim);
+        ShowPromptMessage(promptText);
         return true;
     }
 

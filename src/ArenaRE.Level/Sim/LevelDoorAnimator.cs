@@ -156,7 +156,6 @@ public class LevelDoorAnimator(
 
         if (!locks.IsPilferingArmed)
         {
-            sounds.EnqueueSpatial("LOCK.VOC", doorPos, 0.85f);
             locks.ShowLockedDoorMessage(lockLevel);
             return true;
         }
@@ -165,14 +164,12 @@ public class LevelDoorAnimator(
 
         if (player.Pack.HasPickFailedAt(coord))
         {
-            sounds.EnqueueSpatial("LOCK.VOC", doorPos, 0.85f);
             locks.ShowActionFailMessage(40);
             return true;
         }
 
         if (lockLevel >= LevelDoorRules.MagicLockMinLevel)
         {
-            sounds.EnqueueSpatial("LOCK.VOC", doorPos, 0.85f);
             locks.ShowLockedDoorMessage(lockLevel);
             return true;
         }
@@ -185,14 +182,12 @@ public class LevelDoorAnimator(
         if (locks.TryOpenSpell(lockLevel))
         {
             grid.Annotations.Locks.Remove(coord);
-            sounds.EnqueueSpatial("LOCK.VOC", doorPos, 0.90f);
-            locks.ShowActionSuccessMessage(45);
+            locks.ShowActionSuccessMessage(15);
             OpenDoor(coord.X, coord.Y, wall);
             return true;
         }
 
-        sounds.EnqueueSpatial("LOCK.VOC", doorPos, 0.85f);
-        locks.ShowActionFailMessage(45);
+        locks.ShowActionFailMessage(15);
         return true;
     }
 
@@ -209,7 +204,6 @@ public class LevelDoorAnimator(
         }
 
         session.Player.Pack.RecordPickFailedSquare(coord);
-        sounds.EnqueueSpatial("LOCK.VOC", doorPos, 0.85f);
         locks.ShowActionFailMessage(45);
         return true;
     }
@@ -242,12 +236,48 @@ public class LevelDoorAnimator(
     private void StepSingleDoor(List<ActiveDoorEntry> activeDoors, int index, int playerCol, int playerRow)
     {
         var door = activeDoors[index];
+        var stepCount = CountVisibleDoorFaces(door.Tile.X, door.Tile.Y, playerCol, playerRow);
+
+        for (var step = 0; step < stepCount; step++)
+        {
+            if (!StepSingleDoorOnce(activeDoors, index, playerCol, playerRow))
+                return;
+
+            if (step == 0 && stepCount == 2)
+            {
+                var firstProg = (grid.GetWall(door.Tile.X, door.Tile.Y) >> 9) & 0x07;
+                grid.Annotations.SetDoorFirstFaceProgress(door.Tile, firstProg);
+            }
+        }
+    }
+
+    private int CountVisibleDoorFaces(int col, int row, int playerCol, int playerRow)
+    {
+        var nsRow = row >= playerRow ? row - 1 : row + 1;
+        var ewCol = col >= playerCol ? col - 1 : col + 1;
+        var count = 0;
+
+        if (grid.InBounds(col, nsRow) && !IsNeighborOccluding(grid.GetWall(col, nsRow)))
+            count++;
+
+        if (grid.InBounds(ewCol, row) && !IsNeighborOccluding(grid.GetWall(ewCol, row)))
+            count++;
+
+        return Math.Max(1, count);
+    }
+
+    private static bool IsNeighborOccluding(ushort nbWord) =>
+        (nbWord & 0xFF) == (nbWord >> 8) && ((short)nbWord > 0 || (nbWord >> 12) == 0xD);
+
+    private bool StepSingleDoorOnce(List<ActiveDoorEntry> activeDoors, int index, int playerCol, int playerRow)
+    {
+        var door = activeDoors[index];
         var wall = grid.GetWall(door.Tile.X, door.Tile.Y);
 
         if (LevelVoxelGrid.ClassifyWall(wall) != VoxelWallKind.Door)
         {
             activeDoors.RemoveAt(index);
-            return;
+            return false;
         }
 
         var progress = (wall >> 9) & 0x07;
@@ -277,12 +307,13 @@ public class LevelDoorAnimator(
             EnqueueDoorCloseSound(door.Tile, wall);
             WriteDoorProgress(door.Tile.X, door.Tile.Y, wall, 0, false);
             activeDoors.RemoveAt(index);
-            return;
+            return false;
         }
 
         WriteDoorProgress(door.Tile.X, door.Tile.Y, wall, nextProgress, nextClosing);
         door.Closing = nextClosing;
         activeDoors[index] = door;
+        return true;
     }
 
     private void EnqueueDoorStepSound(Vec2i tile, ushort wall)

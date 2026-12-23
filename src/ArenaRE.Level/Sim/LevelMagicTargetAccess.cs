@@ -5,7 +5,6 @@ namespace ArenaRE;
 public class LevelMagicTargetAccess(
     WorldSession session,
     LevelActorMagicIndex actorMagicIndex,
-    LevelMagicState state,
     LevelMagicCreatureRecords creatures)
 {
     /// <summary>Returns or initializes the ECS <see cref="ActorMagicState"/> record for <paramref name="actor"/>.</summary>
@@ -71,6 +70,8 @@ public class LevelMagicTargetAccess(
             if (slots[i].Identity.IsActive && slots[i].Target.Offset == wantOff && slots[i].Target.Segment == wantSeg)
                 ClearEffectSlot(i);
         }
+
+        SetStatusFlags(target, (ushort)(GetStatusFlags(target) & 0xFF00));
     }
 
     /// <summary>Mirrors whether the player's Magic Shield is non-zero into player status flags.</summary>
@@ -107,7 +108,7 @@ public class LevelMagicTargetAccess(
     public void RecomputeDerived(MagicSpellTarget target)
     {
         if (target.IsPlayer)
-            session.Player.RecomputeDerivedStats();
+            creatures.RecomputePlayerDerived();
         else
             creatures.RecomputeDerived(target.Actor);
     }
@@ -228,15 +229,15 @@ public class LevelMagicTargetAccess(
 
     /// <summary>Returns the 16-entry timed duration array for <paramref name="target"/>.</summary>
     public ushort[] GetTimedDurations(MagicSpellTarget target) =>
-        target.IsPlayer ? state.PlayerTimers.TimedDurations : creatures.GetOrCreate(target.Actor).Timers.TimedDurations;
+        target.IsPlayer ? session.Player.SpellTimers.TimedDurations : creatures.GetOrCreate(target.Actor).Timers.TimedDurations;
 
     /// <summary>Returns the 16-entry timed strength array for <paramref name="target"/>.</summary>
     public ushort[] GetTimedStrengths(MagicSpellTarget target) =>
-        target.IsPlayer ? state.PlayerTimers.TimedStrengths : creatures.GetOrCreate(target.Actor).Timers.TimedStrengths;
+        target.IsPlayer ? session.Player.SpellTimers.TimedStrengths : creatures.GetOrCreate(target.Actor).Timers.TimedStrengths;
 
     /// <summary>Returns the 11-entry effect refcount array for <paramref name="target"/>.</summary>
     public byte[] GetEffectCounts(MagicSpellTarget target) =>
-        target.IsPlayer ? state.PlayerTimers.EffectCounts : creatures.GetOrCreate(target.Actor).Timers.EffectCounts;
+        target.IsPlayer ? session.Player.SpellTimers.EffectCounts : creatures.GetOrCreate(target.Actor).Timers.EffectCounts;
 
     /// <summary>Sets timed spell flag bit, duration, and optional strength on <paramref name="target"/>.</summary>
     public void SetTimedFlag(MagicSpellTarget target, ushort flagBit, int bitIndex, ushort duration, ushort? strength)

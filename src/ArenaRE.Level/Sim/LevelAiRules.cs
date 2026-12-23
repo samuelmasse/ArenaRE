@@ -191,7 +191,7 @@ public static class LevelAiRules
     /// <summary>Returns the canonical encounter creature type ID for a monster or humanoid Ent.</summary>
     public static int GetEncounterCreatureType(EntMutIdx ent) =>
         (ent.Flags & LevelEntFlags.Humanoid) != 0
-            ? ArenaCreatureCatalog.FirstHumanoidCreatureType + (ent.NpcClassId & 0x1F)
+            ? (ArenaCreatureCatalog.FirstHumanoidCreatureType + ent.NpcClassId) & 0xFF
             : ent.CreatureTypeId;
 
     /// <summary>Rolls hit points for a humanoid NPC or guard across <c>level + 1</c> hit dice plus 25.</summary>

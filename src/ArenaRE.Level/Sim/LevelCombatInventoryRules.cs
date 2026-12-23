@@ -127,6 +127,18 @@ public static class LevelCombatInventoryRules
         return -1;
     }
 
+    /// <summary>Returns the missile countdown (<c>len - idx</c>) for <paramref name="rawType"/>, or <c>null</c>.</summary>
+    public static int? FindMissileCountdown(byte rawType, byte[] missileWeaponTypes)
+    {
+        for (var i = 0; i < missileWeaponTypes.Length; i++)
+        {
+            if (missileWeaponTypes[i] == rawType)
+                return missileWeaponTypes.Length - i;
+        }
+
+        return null;
+    }
+
     /// <summary>Returns the missile countdown value (<c>len - idx</c>) if a missile weapon is equipped, else <c>null</c>.</summary>
     public static int? FindEquippedMissileCountdown(ReadOnlySpan<InventoryItem> inventory, byte[] missileWeaponTypes)
     {
@@ -135,15 +147,7 @@ public static class LevelCombatInventoryRules
         if (weaponSlot < 0)
             return null;
 
-        var rawType = inventory[weaponSlot].RawType;
-
-        for (var i = 0; i < missileWeaponTypes.Length; i++)
-        {
-            if (missileWeaponTypes[i] == rawType)
-                return missileWeaponTypes.Length - i;
-        }
-
-        return null;
+        return FindMissileCountdown(inventory[weaponSlot].RawType, missileWeaponTypes);
     }
 
     private static int ComputeEquippedAccessoryArmor(ReadOnlySpan<InventoryItem> inv)

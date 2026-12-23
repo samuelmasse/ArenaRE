@@ -3,12 +3,20 @@ namespace ArenaRE;
 /// <summary>Pure humanoid NPC and city guard armor, weapon, and shield equipment generation rules.</summary>
 public static class LevelAiHumanoidEquipRules
 {
+    private const int NpcArmorQualityTableOffset = 0x5D78;
+    private const int CreatureRecordLevelOffset = 6;
+
     /// <summary>Rolls plain armor, weapon (with magic-weapon proc), and shield equipment for a humanoid NPC.</summary>
-    public static HumanoidEquipRoll EquipNpcStats(ExeDataCatalog catalog, byte classByte, int level, ArenaRng rng)
+    public static HumanoidEquipRoll EquipNpcStats(ExeDataCatalog catalog, byte classByte, int level, ArenaRng rng) =>
+        EquipNpcStats(catalog, classByte, level, rng, null);
+
+    /// <summary>Rolls plain armor, weapon, and shield equipment for a humanoid NPC with optional segment-byte lookup.</summary>
+    public static HumanoidEquipRoll EquipNpcStats(
+        ExeDataCatalog catalog, byte classByte, int level, ArenaRng rng, Func<int, byte>? readCreatureSegByte)
     {
         var classIdx = classByte & 0x1F;
         var (armorRating, armorQuality, armorPieceMask, armorPieceRating) =
-            RollNpcArmor(catalog, classIdx, classByte, level, rng);
+            RollNpcArmor(catalog, classIdx, classByte, level, rng, readCreatureSegByte);
         var (weaponType, weaponMinDmg, weaponMaxDmg, dmgBonus) = RollNpcWeapon(catalog, classIdx, rng);
         var (shieldType, shieldRating) = RollNpcShield(catalog, classIdx, weaponType, rng);
         armorRating += shieldRating;
@@ -68,14 +76,14 @@ public static class LevelAiHumanoidEquipRules
     }
 
     private static (int ArmorRating, byte ArmorQuality, byte ArmorPieceMask, byte ArmorPieceRating) RollNpcArmor(
-        ExeDataCatalog catalog, int classIdx, byte classByte, int level, ArenaRng rng)
+        ExeDataCatalog catalog, int classIdx, byte classByte, int level, ArenaRng rng, Func<int, byte>? readCreatureSegByte)
     {
         var classes = catalog.Characters.Classes;
 
         if (classes[Math.Clamp(classIdx, 0, classes.Count - 1)].MinArmorKind == 3)
             return (0, 2, 0, 0);
 
-        var armorQuality = RollNpcArmorQuality(catalog, classByte, level, rng);
+        var armorQuality = RollNpcArmorQuality(catalog, classByte, level, rng, readCreatureSegByte);
         var enc = catalog.Tables.Encounters;
         var armorPieceRating = (byte)(armorQuality == 0 ? 45 : armorQuality == 1 ? 30 : 15);
         var qualityBonus = armorQuality == 0 ? 15 : armorQuality == 1 ? 10 : 5;
@@ -194,30 +202,40 @@ public static class LevelAiHumanoidEquipRules
         return (0xFF, 0);
     }
 
-    private static byte RollNpcArmorQuality(ExeDataCatalog catalog, byte classByte, int level, ArenaRng rng)
+    private static byte RollNpcArmorQuality(
+        ExeDataCatalog catalog, byte classByte, int level, ArenaRng rng, Func<int, byte>? readCreatureSegByte)
     {
         var quality = 2;
+        var effectiveLevel = level;
 
         if (classByte is 0x10 or 0x11)
             quality--;
-        else if (!MatchesArmorQualityClass(catalog.Tables.Encounters.NpcArmorQualityClasses, classByte))
-            return (byte)quality;
+        else
+        {
+            var matchIdx = FindArmorQualityClassIndex(catalog.Tables.Encounters.NpcArmorQualityClasses, classByte);
 
-        if (rng.Next() % 100 < Math.Min(90, level * 5 + 15) && quality > 0)
+            if (matchIdx < 0)
+                return (byte)quality;
+
+            if (readCreatureSegByte != null)
+                effectiveLevel = readCreatureSegByte(NpcArmorQualityTableOffset + matchIdx + CreatureRecordLevelOffset);
+        }
+
+        if ((int)(rng.Next() % 100) <= effectiveLevel * 10 && quality > 0)
             quality--;
 
         return (byte)quality;
     }
 
-    private static bool MatchesArmorQualityClass(byte[] qualityClasses, byte classByte)
+    private static int FindArmorQualityClassIndex(byte[] qualityClasses, byte classByte)
     {
         for (var i = 0; i < qualityClasses.Length; i++)
         {
             if (qualityClasses[i] == classByte)
-                return true;
+                return i;
         }
 
-        return false;
+        return -1;
     }
 
     private static byte RollClassWeaponType(ExeDataCatalog catalog, int classIdx, ArenaRng rng)

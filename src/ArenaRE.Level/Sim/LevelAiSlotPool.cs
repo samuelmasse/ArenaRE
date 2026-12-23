@@ -31,6 +31,24 @@ public class LevelAiSlotPool(
         return false;
     }
 
+    /// <summary>Disposes any actor Ents that surrendered during the prior tick before rebuilding active slots.</summary>
+    public void DisposeSurrenderedActors()
+    {
+        var list = actors.Ents;
+        var toDispose = new List<EntMutIdx>();
+
+        for (var i = 0; i < list.Length; i++)
+        {
+            var ent = list[i];
+
+            if (ent.IsAlive && (ent.Flags & LevelEntFlags.Surrendered) != 0)
+                toDispose.Add(ent);
+        }
+
+        for (var i = 0; i < toDispose.Count; i++)
+            arena.TryDispose(toDispose[i]);
+    }
+
     /// <summary>Assigns free actor slots to any unslotted live actors and latches slot 15's encounter creature type.</summary>
     public void SyncActorSlots()
     {
@@ -248,7 +266,7 @@ public class LevelAiSlotPool(
             DisposeSteppedActor(ent);
         }
 
-        ResetActiveEncounterTracking();
+        ResetActiveEncounterTracking(true);
     }
 
     /// <summary>Clears active street townsfolk slots while preserving corpses and shopkeepers.</summary>
@@ -301,6 +319,19 @@ public class LevelAiSlotPool(
     /// <summary>Disposes all active actors and resets encounter counters before resting.</summary>
     public void ClearAllActorsForRest()
     {
+        DisposeAllActors();
+        ResetActiveEncounterTracking(true);
+    }
+
+    /// <summary>Disposes all active actors on an in-place floor reload while keeping latched presence counts until the next tick.</summary>
+    public void ClearActorsForInPlaceFloorChange()
+    {
+        DisposeAllActors();
+        ResetActiveEncounterTracking(false);
+    }
+
+    private void DisposeAllActors()
+    {
         var list = actors.Ents;
         var pendingDisposals = new List<EntMutIdx>(list.Length);
 
@@ -324,8 +355,6 @@ public class LevelAiSlotPool(
 
             arena.TryDispose(ent);
         }
-
-        ResetActiveEncounterTracking();
     }
 
     /// <summary>Ensures <paramref name="ent"/> has initialized AI components.</summary>
@@ -347,10 +376,23 @@ public class LevelAiSlotPool(
     /// <summary>Clears active effect slots targeting <paramref name="ent"/> and marks the HUD portrait dirty.</summary>
     public void ClearActorActiveEffects(EntMutIdx ent)
     {
-        if (!ent.IsAlive || !ent.HasActorMagic)
+        if (!ent.IsAlive)
             return;
 
-        var recordId = ent.ActorMagic.Profile.RecordId;
+        ushort recordId;
+
+        if (ent.HasActorSlot && ent.ActorSlot >= LevelAiRules.MaxTownsfolkSlots)
+            recordId = (ushort)((ent.ActorSlot - LevelAiRules.MaxTownsfolkSlots) * 0x041E);
+        else if (ent.HasActorMagic)
+            recordId = ent.ActorMagic.Profile.RecordId;
+        else
+            return;
+
+        ClearCreatureEffectSlotsForRecord(recordId);
+    }
+
+    private void ClearCreatureEffectSlotsForRecord(ushort recordId)
+    {
         var slots = session.Player.Attributes.ActiveEffects;
 
         for (var i = 0; i < slots.Length; i++)
@@ -367,10 +409,16 @@ public class LevelAiSlotPool(
         }
     }
 
-    private void ResetActiveEncounterTracking()
+    private void ResetActiveEncounterTracking(bool clearLatchedCounts)
     {
         state.Counters.ActiveCreatureCount = 0;
-        state.Counters.DosCreaturesActiveCount = 0;
+
+        if (clearLatchedCounts)
+        {
+            state.Counters.DosCreaturesActiveCount = 0;
+            state.Counters.LatchedNearCreatureCount = 0;
+        }
+
         state.ActiveFightHumanoidOutfit = default;
         occupancy.ClearActiveSquares();
         state.IsHostileClose = false;

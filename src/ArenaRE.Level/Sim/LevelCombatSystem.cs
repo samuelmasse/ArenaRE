@@ -49,11 +49,17 @@ public class LevelCombatSystem(
         set => state.DeferBloodSteppingToRenderer = value;
     }
 
+    /// <summary>Gets whether a quest target surrender modal message is queued for presentation.</summary>
+    public bool HasPendingSurrenderMessage => state.HasPendingSurrenderMessage;
+
     /// <summary>Gets and clears the count of pending combat level-ups (deferred via clock check).</summary>
     public int ConsumePendingLevelUps() => 0;
 
     /// <summary>Gets and clears whether a crime or murder triggered a city guard alert.</summary>
     public bool ConsumePendingGuardAlert() => state.ConsumePendingGuardAlert();
+
+    /// <summary>Gets and clears any pending quest target surrender message queued during combat.</summary>
+    public string? ConsumePendingSurrenderMessage() => state.ConsumePendingSurrenderMessage();
 
     /// <summary>Starts a melee swing or fires a straight-ahead bow arrow.</summary>
     public void TriggerPlayerAttack(int swingSector) => swing.TriggerPlayerAttack(swingSector, 160);
@@ -64,10 +70,22 @@ public class LevelCombatSystem(
     /// <summary>Advances bow reload, cooldowns, blood flats, guard timer, and melee swings by one tick.</summary>
     public void StepTick() => swing.StepTick();
 
-    /// <summary>Steps a classic weapon draw, sheath, or 16-sector directional swing frame-by-frame.</summary>
+    /// <summary>Steps a classic weapon draw, sheath, bow shot, or 16-sector directional swing frame-by-frame.</summary>
     public int StepDosWeaponFrame(
         ref int dosWeaponFrame, ref bool isSwinging, bool rightButtonDown, int mouseDeltaX, int mouseDeltaY) =>
         swing.StepDosWeaponFrame(ref dosWeaponFrame, ref isSwinging, rightButtonDown, mouseDeltaX, mouseDeltaY);
+
+    /// <summary>Steps a classic weapon draw, sheath, cursor-aimed bow shot, or 16-sector directional swing.</summary>
+    public int StepDosWeaponFrame(
+        ref int dosWeaponFrame,
+        ref bool isSwinging,
+        bool rightButtonDown,
+        int mouseDeltaX,
+        int mouseDeltaY,
+        int cursorX,
+        bool bowAimReady) =>
+        swing.StepDosWeaponFrame(
+            ref dosWeaponFrame, ref isSwinging, rightButtonDown, mouseDeltaX, mouseDeltaY, cursorX, bowAimReady);
 
     /// <summary>Applies a monster melee strike onto the player.</summary>
     public void ResolveCreatureStrikePlayer(EntMutIdx attacker) =>
@@ -80,6 +98,10 @@ public class LevelCombatSystem(
     /// <summary>Resolves a player melee or ranged attack hitting <paramref name="target"/>.</summary>
     public void ResolvePlayerHitActor(EntMutIdx target, bool isRanged) => strike.ResolvePlayerHitActor(target, isRanged);
 
+    /// <summary>Spawns a one-shot actor effect flat such as cast sparkles at <paramref name="position"/>.</summary>
+    public void SpawnActorEffect(Vec3i position, int flatIndex, int ownerActorSlot) =>
+        effects.SpawnBloodEffect(position, flatIndex, ownerActorSlot, false);
+
     /// <summary>Rolls full player strike damage against <paramref name="target"/>.</summary>
     public int ApplyDamageToCreature(EntMutIdx target, bool isRanged) => strike.ApplyDamageToCreature(target, isRanged);
 
@@ -89,6 +111,9 @@ public class LevelCombatSystem(
 
     /// <summary>Kills an actor defeated by magic.</summary>
     public void KillActorFromMagic(EntMutIdx target) => strike.KillActor(target);
+
+    /// <summary>Checks whether a damaged humanoid quest target yields below half HP for a Stage 4 Fetch quest.</summary>
+    public bool TryQuestTargetYield(EntMutIdx target) => strike.TryQuestTargetYield(target);
 
     /// <summary>Removes any active blood effect flat attached to actor slot <paramref name="actorSlot"/>.</summary>
     public void RemoveBloodEffectForActorSlot(int actorSlot) => effects.RemoveBloodEffectForActorSlot(actorSlot);

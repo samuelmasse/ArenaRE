@@ -26,4 +26,7 @@ public struct AiTickCounters
 
     /// <summary>Remaining ticks before scheduled city guards arrive.</summary>
     public int PendingGuardDelayTicks;
+
+    /// <summary>Count of living non-surrendered creature slots latched at the start of the most recent AI tick.</summary>
+    public int LatchedNearCreatureCount;
 }

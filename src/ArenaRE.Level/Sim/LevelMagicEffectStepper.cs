@@ -25,8 +25,11 @@ public class LevelMagicEffectStepper(
 
         if (!targets.TryResolveSlotTarget(slot, out _))
         {
-            targets.ClearEffectSlot(slotIndex);
-            return;
+            if (slot.Target.Segment != LevelMagicConstants.CreatureTargetSegment)
+            {
+                targets.ClearEffectSlot(slotIndex);
+                return;
+            }
         }
 
         if (slot.Timing.RemainingTicks != 0)

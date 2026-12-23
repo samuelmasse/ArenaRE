@@ -17,6 +17,8 @@ public static class PlayerMotorRules
     public const ushort PlayerStateHeld = 0b0000_0000_0100_0000;
     /// <summary>Player status flag bit indicating death.</summary>
     public const ushort PlayerStatusDead = 0b0000_0001_0000_0000;
+    /// <summary>UI flag bit latched while keyboard directional movement is active on grounded ticks.</summary>
+    public const ushort UiFlagArrowKeyActive = 0b0010_0000_0000_0000;
     /// <summary>Pending flag bit suppressing water-entry splash SFX until dry ground is reached.</summary>
     public const ushort PendingFlagSuppressSplash = 0b0000_0000_0000_0100;
     /// <summary>Pending flag bit indicating the player is aboard a boat.</summary>
@@ -42,7 +44,7 @@ public static class PlayerMotorRules
     /// <summary>Per-tick acceleration decay step while stopped (64).</summary>
     public const int WalkAccelStepDown = 64;
     /// <summary>Initial vertical gravity velocity in world units per tick (4).</summary>
-    public const int InitialFallSpeed = 4;
+    public const int InitialFallSpeed = WorldMotorCarryover.InitialFallSpeed;
     /// <summary>Base vertical climb step per tick out of water or pits (6).</summary>
     public const int ClimbBaseStep = 6;
     /// <summary>Additional vertical climb step per tick for Khajiit or Acrobat (18).</summary>
@@ -215,13 +217,16 @@ public static class PlayerMotorRules
         (input.ViewportCursorRegion == 4 && !input.LeftReleasedInViewport)
         || (input.ViewportCursorRegion >= 0 && input.ViewportCursorRegion != 4 && walkAccel == 0 && !input.IsLeftMouseDown);
 
-    /// <summary>Returns whether grounded walk acceleration should decay on the current tick.</summary>
-    public static bool ShouldDecayWalkAccel(PlayerMotorInput input, int jumpCounter)
+    /// <summary>Returns whether keyboard directional keys are actively driving movement on a grounded tick.</summary>
+    public static bool HasKeyboardArrowInput(PlayerMotorInput input)
     {
         var hasMoveAxis = MathF.Abs(input.Forward) > 0.001f || MathF.Abs(input.Strafe) > 0.001f || MathF.Abs(input.Turn) > 0.001f;
-        var hasAnyArrow = !input.IsCoasting && !input.IsLeftMouseDown && hasMoveAxis;
-        return !hasAnyArrow && !input.IsLeftMouseDown && jumpCounter == 0;
+        return !input.IsCoasting && !input.IsLeftMouseDown && hasMoveAxis;
     }
+
+    /// <summary>Returns whether walk acceleration should decay at the end of the current frame.</summary>
+    public static bool ShouldDecayWalkAccel(bool isLeftMouseDown, ushort uiFlags, int jumpCounter) =>
+        !isLeftMouseDown && (uiFlags & UiFlagArrowKeyActive) == 0 && jumpCounter == 0;
 
     /// <summary>Computes the next levitation Z elevation after stepping the 8-step bob table.</summary>
     public static int ComputeNextLevitationZ(int currentZ, int levBobStep)

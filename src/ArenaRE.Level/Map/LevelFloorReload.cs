@@ -15,6 +15,7 @@ public class LevelFloorReload(
     /// <summary>Finalizes a newly generated procedural city or wilderness area by recording history and spawning Ents.</summary>
     public void FinalizeSpecialArea()
     {
+        ClearQuestFlatPlacedFlag();
         floorHistory.RecordLoadedFloor(
             descriptor.AreaKind,
             descriptor.MifName,
@@ -41,6 +42,7 @@ public class LevelFloorReload(
 
         session.Geography.Weather.ConsumePreLevelWeatherDropInitRng(session.Rng);
         LoadOrInitLevelStates();
+        ApplyProceduralDungeonQuestPlacement();
         floorHistory.RecordLoadedFloor(
             descriptor.AreaKind,
             effectiveMifName,
@@ -82,6 +84,7 @@ public class LevelFloorReload(
         session.Geography.Weather.ConsumePreLevelWeatherDropInitRng(session.Rng);
         PopulateCryptCreaturesIfNeeded(inf);
         LoadOrInitLevelStates();
+        ClearQuestFlatPlacedFlag();
         PromotePalaceQueenFlatsIfNeeded();
         session.State.Save.Meta.SavedInfName = infName;
         session.State.Save.Meta.SavedMapSize = mif.GridSize;
@@ -183,6 +186,7 @@ public class LevelFloorReload(
             return false;
 
         LoadOrInitLevelStates();
+        ApplyProceduralDungeonQuestPlacement();
         grid.Meta.EffectFlatsQuarterDepth = false;
         floorHistory.RecordLoadedFloor(
             descriptor.AreaKind,
@@ -220,6 +224,7 @@ public class LevelFloorReload(
 
         ApplyMifFloorToGrid(mif, mifLevel, inf, prevTargets, true);
         LoadOrInitLevelStates();
+        ClearQuestFlatPlacedFlag();
         session.State.Save.Meta.SavedInfName = infName;
         session.State.Save.Meta.SavedMapSize = mif.GridSize;
 
@@ -244,6 +249,20 @@ public class LevelFloorReload(
         MifMap mif, MifLevel mifLevel, InfDescriptor? inf, List<Vec2i>? fallbackTargets, bool isFloorReload)
     {
         grid.Reset(mif.GridSize, descriptor.AreaKind, inf);
+
+        if (descriptor.AreaKind == ArenaAreaKind.City)
+            session.State.Carryover.Render.LastLoadedMonsterSpriteTypeId = 0;
+
+        if (!isFloorReload)
+        {
+            var treeTail = mifLevel.LastLzhufTreeTail.Length > 0 ? mifLevel.LastLzhufTreeTail : mif.LastLzhufTreeTail;
+
+            if (treeTail.Length > 0 && descriptor.AreaKind != ArenaAreaKind.City)
+                session.State.Carryover.Render.CaptureScratchArmorWindow(treeTail, 0);
+        }
+
+        if (inf != null && descriptor.AreaKind is ArenaAreaKind.Dungeon or ArenaAreaKind.Interior or ArenaAreaKind.StartDungeon)
+            session.State.Carryover.Render.CaptureSkyPageTextResidue(inf.BuildPackedTextBytes());
 
         if (isFloorReload)
             grid.Meta.EffectFlatsQuarterDepth = false;
@@ -310,6 +329,64 @@ public class LevelFloorReload(
         }
 
         SaveCurrentLevelStates();
+    }
+
+    private void ClearQuestFlatPlacedFlag() =>
+        session.State.Flags.PendingFlags =
+            (ushort)(session.State.Flags.PendingFlags & ~QuestRules.PendingFlagQuestFlatPlaced);
+
+    private void ApplyProceduralDungeonQuestPlacement()
+    {
+        ClearQuestFlatPlacedFlag();
+        var inf = grid.Meta.Inf;
+        var layout = dungeonGen.ActiveLayout;
+
+        if (descriptor.AreaKind != ArenaAreaKind.Dungeon || inf == null || !layout.HasValue)
+            return;
+
+        Span<byte> itemFlats = stackalloc byte[WorldQuestDungeonPlacement.ItemFlatTableLength];
+        itemFlats.Fill(WorldQuestDungeonPlacement.UnsetFlatSentinel);
+
+        foreach (var (itemId, flatIdx) in inf.ItemFlats)
+        {
+            if ((uint)itemId < (uint)itemFlats.Length)
+                itemFlats[itemId] = (byte)flatIdx;
+        }
+
+        var targets = grid.Annotations.Targets;
+        var targetCount = targets.Count;
+        ushort[] targetCoords = targetCount > 0 ? new ushort[targetCount] : [];
+
+        for (var i = 0; i < targetCount; i++)
+            targetCoords[i] = (ushort)(((targets[i].Y & 0xFF) << 8) | (targets[i].X & 0xFF));
+
+        var placement = new WorldQuestDungeonPlacement(content, session.Quests);
+        var result = placement.OnLevelEnteredQuests(
+            descriptor.AreaKind,
+            session.Geography.Location.LocationKind,
+            descriptor.ProvinceIndex,
+            (byte)(descriptor.LocationId & 0xFF),
+            session.Geography.Place.CurrentFloorLevel,
+            layout.Value.LevelCount,
+            session.State.Flags.GameFlags,
+            targetCoords,
+            ref targetCount,
+            itemFlats,
+            grid.WallPlane,
+            grid.FloorPlane,
+            grid.Meta.MapSize.X,
+            grid.Meta.MapSize.Y,
+            ref session.State.Flags.PendingFlags);
+
+        if (!result.PlacedArtifactChest && !result.PlacedSideQuestFlats)
+            return;
+
+        var updatedTargets = new Vec2i[targetCount];
+
+        for (var i = 0; i < targetCount; i++)
+            updatedTargets[i] = new(targetCoords[i] & 0xFF, targetCoords[i] >> 8);
+
+        grid.Annotations.SetTargets(updatedTargets);
     }
 
     private void PopulateCryptCreaturesIfNeeded(InfDescriptor? inf)

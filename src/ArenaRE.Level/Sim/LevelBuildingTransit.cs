@@ -186,7 +186,6 @@ public class LevelBuildingTransit(
 
         if (!locks.IsPilferingArmed)
         {
-            sounds.EnqueueSpatial("LOCK.VOC", LevelDoorRules.TileCenter(triggerTile.X, triggerTile.Y), 0.85f);
             locks.ShowLockedDoorMessage(lockLevel);
             return BuildingEntryOutcome.LockedMessageShown;
         }
@@ -214,7 +213,6 @@ public class LevelBuildingTransit(
             return BuildingEntryOutcome.GuardsCalled;
         }
 
-        sounds.EnqueueSpatial("LOCK.VOC", LevelDoorRules.TileCenter(triggerTile.X, triggerTile.Y), 0.85f);
         locks.ShowActionFailMessage(35);
         return BuildingEntryOutcome.LockpickFailed;
     }

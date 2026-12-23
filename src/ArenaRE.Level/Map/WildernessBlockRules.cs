@@ -14,6 +14,7 @@ public static class WildernessBlockRules
 
     private const int WorldMaxUnits = LevelVoxelGrid.GridDim * LevelVoxelGrid.TileUnits;
     private const int WildGateNudgeStep = 0x012C;
+    private const ushort OutOfBoundsCeilingMargin = 0xE000;
 
     private static readonly Vec2i[] QuadrantOrigins = [new(0, 0), new(64, 0), new(0, 64), new(64, 64)];
 
@@ -65,6 +66,7 @@ public static class WildernessBlockRules
         ushort[] wallPlane,
         ushort[] ceilPlane,
         Vec2i origin,
+        Vec2i mapSize,
         Span<ushort> blockWords)
     {
         for (var row = 0; row < RmdChunk.ChunkDim; row++)
@@ -73,7 +75,8 @@ public static class WildernessBlockRules
             {
                 var srcWordIdx = ((origin.Y + row) << 7) | (origin.X + col);
                 var dstIdx = (row << 6) | col;
-                TransformExportWallCell(wallPlane[srcWordIdx], ceilPlane, srcWordIdx, out var outWall, out var outCeil);
+                TransformExportWallCell(
+                    wallPlane[srcWordIdx], ceilPlane, srcWordIdx, mapSize, out var outWall, out var outCeil);
 
                 blockWords[dstIdx] = (ushort)(floorPlane[srcWordIdx] & 0x0FFF);
                 blockWords[RmdChunk.PlaneWords + dstIdx] = outWall;
@@ -227,6 +230,7 @@ public static class WildernessBlockRules
         ushort wallWord,
         ushort[] ceilPlane,
         int srcWordIdx,
+        Vec2i mapSize,
         out ushort outWall,
         out ushort outCeil)
     {
@@ -258,8 +262,24 @@ public static class WildernessBlockRules
             default: return;
         }
 
-        var nextWordIdx = (srcWordIdx + 1) & 0x3FFF;
-        outCeil = (ushort)(outCeil | (ceilPlane[nextWordIdx] & 0x8080));
+        var nextCeilWord = ReadNextExportCeilingWord(ceilPlane, srcWordIdx, mapSize);
+        outCeil = (ushort)(outCeil | (nextCeilWord & 0x8080));
+    }
+
+    private static ushort ReadNextExportCeilingWord(ushort[] ceilPlane, int srcWordIdx, Vec2i mapSize)
+    {
+        var nextWordIdx = srcWordIdx + 1;
+
+        if ((uint)nextWordIdx >= (uint)ceilPlane.Length)
+            return 0;
+
+        var nextCol = nextWordIdx & (LevelVoxelGrid.GridDim - 1);
+        var nextRow = nextWordIdx >> 7;
+
+        if (nextCol >= mapSize.X || nextRow >= mapSize.Y)
+            return OutOfBoundsCeilingMargin;
+
+        return ceilPlane[nextWordIdx];
     }
 
     private static bool ScanCompressionRun(

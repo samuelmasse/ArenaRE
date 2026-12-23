@@ -40,7 +40,6 @@ public class LevelAiSlotLoop(
             }
 
             var ownSquare = LevelAiRules.PackTileSquare(ent.Position.X, ent.Position.Y);
-            var wasRegenMonster = (ent.Flags & LevelEntFlags.Humanoid) == 0 && ent.CreatureTypeId is 0x0E or 0x16 or 0x17;
 
             if ((ent.Flags & LevelEntFlags.Dead) == 0)
                 state.RemoveOccupiedSquare(ownSquare);
@@ -52,7 +51,7 @@ public class LevelAiSlotLoop(
             else
                 creatureStepper.StepCreature(ent, elapsedMinutes);
 
-            UpdatePostStepSlotState(slot, ent, wasRegenMonster);
+            UpdatePostStepSlotState(slot, ent);
         }
 
         return (nearCreatures, nearPos, nearSound);
@@ -61,6 +60,7 @@ public class LevelAiSlotLoop(
     private void RebuildOccupiedSquaresAndPoolCap(
         ref int nearCreatures, ref Vec3i nearPos, ref string nearSound)
     {
+        pool.DisposeSurrenderedActors();
         pool.SyncActorSlots();
         state.OccupiedSquares.Clear();
         occupancy.HasActiveSquares = true;
@@ -77,7 +77,12 @@ public class LevelAiSlotLoop(
             state.OccupiedSquares.Add(sq);
 
             if (slot >= LevelAiRules.MaxTownsfolkSlots)
+            {
                 occupancy.SetActiveSquare(slot - LevelAiRules.MaxTownsfolkSlots, sq);
+
+                if ((ent.Flags & LevelEntFlags.Surrendered) == 0)
+                    state.Counters.LatchedNearCreatureCount++;
+            }
 
             if (ent.Kind != LevelEntKind.Creature)
                 continue;
@@ -123,13 +128,10 @@ public class LevelAiSlotLoop(
         }
     }
 
-    private void UpdatePostStepSlotState(int slot, EntMutIdx ent, bool wasRegenMonster)
+    private void UpdatePostStepSlotState(int slot, EntMutIdx ent)
     {
         if (!ent.IsAlive)
         {
-            if (wasRegenMonster)
-                session.Player.Hud.HudPortraitDirty = true;
-
             if (slot >= LevelAiRules.MaxTownsfolkSlots)
                 occupancy.SetActiveSquare(slot - LevelAiRules.MaxTownsfolkSlots, -1);
 

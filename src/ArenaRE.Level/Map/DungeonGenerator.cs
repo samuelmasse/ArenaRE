@@ -37,7 +37,7 @@ public class DungeonGenerator(
 
         var mapSize = ApplyFloorToGrid(floorResult, inf);
         PlacePlayerInProceduralDungeon(floorResult, arrivalDirection);
-        grid.RevealAutomapAround(motor.TileX, motor.TileY);
+        grid.RevealAutomapAround(motor.TileX, motor.TileY, content);
         log.Info(
             $"Generated procedural dungeon '{session.Geography.Location.LocationName}' " +
             $"floor {floorResult.FloorIndex + 1}/{floorResult.Layout.LevelCount} " +
@@ -50,7 +50,7 @@ public class DungeonGenerator(
     /// <summary>Regenerates procedural dungeon floor <paramref name="targetFloor"/> in-place during stair transitions.</summary>
     public bool TryGenerateDungeonFloorInPlace(int targetFloor)
     {
-        if (!TryGenerateFloorForIndex(targetFloor, out var floorResult, out var inf))
+        if (!TryGenerateFloorInPlace(targetFloor, out var floorResult, out var inf))
             return false;
 
         var mapSize = ApplyFloorToGrid(floorResult, inf);
@@ -60,6 +60,32 @@ public class DungeonGenerator(
             $"({mapSize.X}x{mapSize.Y}, seed=0x{floorResult.Layout.DungeonSeed:X8}, group={floorResult.ChunkGroup}, " +
             $"INF='{floorResult.Stairs.InfoFileName}').");
         return true;
+    }
+
+    private bool TryGenerateFloorInPlace(int targetFloor, out DungeonFloorResult floorResult, out InfDescriptor? inf)
+    {
+        if (activeLayout.HasValue)
+        {
+            var layout = activeLayout.Value;
+
+            if (!content.IsLoaded || (uint)targetFloor >= (uint)layout.LevelCount)
+            {
+                floorResult = default;
+                inf = null;
+                return false;
+            }
+
+            var dungeonAssets = content.Catalog.Tables.Domains.LevelSim.WorldGen.DungeonAssets;
+            return DungeonLayoutRules.TryGenerateDungeonFloorFromLayout(
+                content.Archive,
+                dungeonAssets,
+                layout,
+                targetFloor,
+                out floorResult,
+                out inf);
+        }
+
+        return TryGenerateFloorForIndex(targetFloor, out floorResult, out inf);
     }
 
     private bool TryGenerateFloorForIndex(int floorIndex, out DungeonFloorResult floorResult, out InfDescriptor? inf)
@@ -108,6 +134,9 @@ public class DungeonGenerator(
 
         var mapSize = new Vec2i(floorResult.Layout.MapWidth, floorResult.Layout.MapHeight);
         grid.Reset(mapSize, ArenaAreaKind.Dungeon, inf);
+
+        if (inf != null)
+            session.State.Carryover.Render.CaptureSkyPageTextResidue(inf.BuildPackedTextBytes());
         floorResult.Planes.FloorPlane.AsSpan().CopyTo(grid.FloorPlane);
         floorResult.Planes.WallPlane.AsSpan().CopyTo(grid.WallPlane);
         floorResult.Planes.CeilingPlane.AsSpan().CopyTo(grid.CeilingPlane);
@@ -149,33 +178,8 @@ public class DungeonGenerator(
 
     private (byte Q1Prov, byte Q1Local, byte Q2Prov, byte Q2Local) ResolveQuestFourFloorSlots()
     {
-        var q1Prov = DungeonLocationRules.QuestLocalUnset;
-        var q1Local = DungeonLocationRules.QuestLocalUnset;
-        var q2Prov = DungeonLocationRules.QuestLocalUnset;
-        var q2Local = DungeonLocationRules.QuestLocalUnset;
-        var sideQuests = session.Quests.Slots.SideQuests;
-
-        for (var i = 0; i < sideQuests.Count; i++)
-        {
-            var q = sideQuests[i];
-
-            if (q.IsCompleted)
-                continue;
-
-            if (q1Local == DungeonLocationRules.QuestLocalUnset)
-            {
-                q1Prov = (byte)q.TargetProvince;
-                q1Local = (byte)(q.TargetLocationId & 0x1F);
-            }
-            else if (q2Local == DungeonLocationRules.QuestLocalUnset)
-            {
-                q2Prov = (byte)q.TargetProvince;
-                q2Local = (byte)(q.TargetLocationId & 0x1F);
-                break;
-            }
-        }
-
-        return (q1Prov, q1Local, q2Prov, q2Local);
+        ref readonly var art = ref session.Quests.ArtifactQuest;
+        return (art.Primary.Province, art.Primary.Local, art.Second.Province, art.Second.Local);
     }
 
     private void PlacePlayerInProceduralDungeon(DungeonFloorResult floor, int arrivalDirection)

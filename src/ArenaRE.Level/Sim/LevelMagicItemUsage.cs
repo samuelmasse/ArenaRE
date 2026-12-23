@@ -208,17 +208,8 @@ public class LevelMagicItemUsage(
             : LevelMagicItemRules.ResolvePotionSpellId(content.Catalog.Tables.Magic, item.SubType);
 
         if (spellId == 0xFF)
-        {
             session.Player.Vitals.Sp = Math.Min(session.Player.Vitals.MaxSp, session.Player.Vitals.Sp + 25);
-            sounds.Enqueue("BURST5.VOC", 0.78f);
-            motor.ShowMessage("You restore 25 spell points.", 45);
-        }
-        else
-        {
-            caster.CastItemSpell(spellId, 16, true);
-            sounds.Enqueue("BURST5.VOC", 0.78f);
-            motor.ShowMessage($"You drink {ArenaCatalogs.GetPotion(item.SubType).Name}.", 45);
-        }
+        else caster.CastItemSpell(spellId, 16, true);
 
         RemovePlayerItem(slotIndex);
         session.Player.Pack.SortInventory();
@@ -268,12 +259,6 @@ public class LevelMagicItemUsage(
 
         inv[slotIndex].Metrics.WeightOrStack = day;
         worldSpells.SetOpenSpellPower(LevelMagicConstants.OpenSpellAlwaysPower);
-        sounds.Enqueue("BURST5.VOC", 0.85f);
-        var (tx, ty) = worldSpells.GetTileAhead(116);
-
-        if (!worldSpells.TryApplyOpenSpellAt(tx, ty))
-            motor.ShowMessage("The Skeleton's Key is ready to unlock a door.", 45);
-
         return MagicCharmOutcome.Activated;
     }
 

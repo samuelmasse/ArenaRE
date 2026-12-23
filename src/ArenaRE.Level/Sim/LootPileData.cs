@@ -97,6 +97,13 @@ public class LootPileData
         set => SetFlag(LootPileFlags.LockedChest, value);
     }
 
+    /// <summary>Gets or sets whether this map-placed container originated from the floor plane.</summary>
+    public bool IsFloorPlaneFlat
+    {
+        get => (flags & LootPileFlags.FloorPlaneFlat) != 0;
+        set => SetFlag(LootPileFlags.FloorPlaneFlat, value);
+    }
+
     /// <summary>Gets or sets the monster or NPC class display name for corpse empty messages.</summary>
     public string CorpseName
     {

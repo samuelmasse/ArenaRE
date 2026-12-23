@@ -14,6 +14,8 @@ public class LevelWildernessStreamer(
 {
     private const int WildCenterLowBound = 0x1000;
     private const int WildCenterHighBound = 0x3000;
+    private const int DayStartSkyTime = 0x0110;
+    private const int DayEndSkyTime = 0x02F0;
     private const ushort MapFlagOutdoors = 0b0000_0000_0000_0100;
     private const ushort MapFlagFullDaylight = 0b1000_0000_0000_0000;
     private const ushort LevelFlagWilderness = 0b0000_0010_0000_0000;
@@ -52,7 +54,7 @@ public class LevelWildernessStreamer(
         townsfolkSpawner.SpawnWildernessTownsfolk(window);
         window.LastWildPos = new(motor.Position.X, motor.Position.Y);
         window.HasLastWildPos = true;
-        grid.RevealAutomapAround(motor.TileX, motor.TileY);
+        grid.RevealAutomapAround(motor.TileX, motor.TileY, session.Content);
         log.Info(
             $"Generated wilderness outside '{session.Geography.Location.LocationName}' " +
             $"(origin={window.Origin}, INF={infName}, climate={loc.Coords.ClimateCode}).");
@@ -104,7 +106,11 @@ public class LevelWildernessStreamer(
 
         windowLoader.ApplyWindowShift(oldOrigin, nextOrigin, shiftX, shiftY, tileDx, tileDy);
         motor.Position = new(px, py, pos.Z);
-        grid.RevealAutomapAround(motor.TileX, motor.TileY);
+
+        if (session.Clock.SkyTime < DayStartSkyTime || session.Clock.SkyTime > DayEndSkyTime)
+            motor.ResetWalkAcceleration();
+
+        grid.RevealAutomapAround(motor.TileX, motor.TileY, session.Content);
     }
 
     /// <summary>Saves the current wilderness player pose and window origin so returning from interiors restores them.</summary>

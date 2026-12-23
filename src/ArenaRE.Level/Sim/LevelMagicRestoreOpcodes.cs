@@ -37,6 +37,10 @@ public class LevelMagicRestoreOpcodes(
         var cap = (targets.GetAttr(target, 0) + targets.GetAttr(target, 5)) << 6;
         var next = (ushort)(((ushort)quotient << 6) + targets.GetFatigue(target));
         targets.SetFatigue(target, next > cap ? cap : next);
+
+        if (target.IsPlayer)
+            session.Player.Hud.HudPortraitDirty = true;
+
         return true;
     }
 
@@ -57,6 +61,10 @@ public class LevelMagicRestoreOpcodes(
         var maxSp = targets.GetMaxSp(target);
         var nextSp = (ushort)(targets.GetSp(target) + total);
         targets.SetSp(target, nextSp > maxSp ? maxSp : nextSp);
+
+        if (target.IsPlayer)
+            session.Player.Hud.HudPortraitDirty = true;
+
         return true;
     }
 
@@ -77,6 +85,10 @@ public class LevelMagicRestoreOpcodes(
         state.RestoringPhaseB = false;
         targets.SetAttr(target, attrIdx, next);
         targets.RecomputeDerived(target);
+
+        if (target.IsPlayer)
+            session.Player.Hud.HudPortraitDirty = true;
+
         return true;
     }
 }

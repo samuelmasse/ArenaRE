@@ -14,4 +14,6 @@ public enum LootPileFlags : byte
     Corpse = 0b0000_0100,
     /// <summary>Container is a locked chest requiring Open magic or lockpicking.</summary>
     LockedChest = 0b0000_1000,
+    /// <summary>Map-placed container originated from the floor plane rather than the wall plane.</summary>
+    FloorPlaneFlat = 0b0001_0000,
 }

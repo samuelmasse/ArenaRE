@@ -4,27 +4,30 @@ namespace ArenaRE;
 [Level]
 public class LevelClockRestState
 {
-    private bool isResting;
-    private bool isCountdownRest;
+    private const byte RestFlagResting = 0b0000_0001;
+    private const byte RestFlagCountdown = 0b0000_0010;
+
+    private byte restFlags;
     private int activeRestHours;
     private int activeRestSubStep;
     private byte regenKind;
     private int ambushCountdown = LevelClockRules.AmbushCountdownMin;
     private int pendingLevelUpBonusPoints;
     private int pendingDeferredLevelUpCount;
+    private string? pendingAmbushMessage;
 
     /// <summary>Gets or sets whether the player is currently resting.</summary>
     public bool IsResting
     {
-        get => isResting;
-        set => isResting = value;
+        get => (restFlags & RestFlagResting) != 0;
+        set => restFlags = value ? (byte)(restFlags | RestFlagResting) : (byte)(restFlags & ~RestFlagResting);
     }
 
     /// <summary>Gets or sets whether active rest is a fixed-hour countdown.</summary>
     public bool IsCountdownRest
     {
-        get => isCountdownRest;
-        set => isCountdownRest = value;
+        get => (restFlags & RestFlagCountdown) != 0;
+        set => restFlags = value ? (byte)(restFlags | RestFlagCountdown) : (byte)(restFlags & ~RestFlagCountdown);
     }
 
     /// <summary>Gets or sets the active rest hour counter.</summary>
@@ -67,5 +70,12 @@ public class LevelClockRestState
     {
         get => pendingDeferredLevelUpCount;
         set => pendingDeferredLevelUpCount = value;
+    }
+
+    /// <summary>Gets or sets a queued wrapped quest ambush announcement waiting to open over 3D play.</summary>
+    public string? PendingAmbushMessage
+    {
+        get => pendingAmbushMessage;
+        set => pendingAmbushMessage = value;
     }
 }

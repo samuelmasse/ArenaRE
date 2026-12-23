@@ -23,6 +23,15 @@ public class LevelMagicSystem(
     public string LastEffectMessage =>
         state.World.EffectMessageTimerTicks > 0 ? state.LastEffectMessage : string.Empty;
 
+    /// <summary>Gets the armed Open Lock spell power awaiting a targeted door click.</summary>
+    public int OpenSpellPower => state.World.OpenSpellPower;
+
+    /// <summary>Gets the 1-based caster level recorded for the armed Open Lock spell.</summary>
+    public int OpenSpellCasterLevel => state.World.OpenSpellCasterLevel;
+
+    /// <summary>Gets the armed Wizard Lock spell level awaiting a targeted door click.</summary>
+    public int LockSpellLevel => state.World.LockSpellLevel;
+
     /// <summary>Gets or sets the active spell ID selected in the spellbook.</summary>
     public int SelectedSpellId
     {
@@ -71,6 +80,9 @@ public class LevelMagicSystem(
     /// <summary>Consumes and clears whether a scheduled city guard encounter timer has expired.</summary>
     public bool ConsumePendingGuardAlert() => state.ConsumePendingGuardAlert();
 
+    /// <summary>Consumes and clears any pending spellbook cast error message awaiting modal display.</summary>
+    public string? ConsumePendingCastErrorMessage() => state.ConsumePendingCastErrorMessage();
+
     /// <summary>Clears active projectiles, cast records, and waiting world spells on in-place floor change.</summary>
     public void ResetForInPlaceFloorChange() => ticker.ResetForInPlaceFloorChange();
 
@@ -87,13 +99,36 @@ public class LevelMagicSystem(
     public bool ResolvePendingCast(MagicSpellTarget touchTarget) => caster.ResolvePendingCast(touchTarget, 160, 160);
 
     /// <summary>Resolves the currently pending aimed cast using horizontal cursor position <paramref name="cursorX"/>.</summary>
-    public bool ResolvePendingCast(int cursorX) => caster.ResolvePendingCast(null, cursorX, 160);
+    public bool ResolvePendingCast(int cursorX) => caster.ResolvePendingCast(null, cursorX, 159);
+
+    /// <summary>Resolves the currently pending cast using <paramref name="touchTarget"/> for touch spells or <paramref name="cursorX"/> for aimed bolts.</summary>
+    public bool ResolvePendingCast(MagicSpellTarget touchTarget, int cursorX) =>
+        caster.ResolvePendingCast(touchTarget, cursorX, 159);
 
     /// <summary>Restores player weapon state, clears pending cast, and arms the post-cast cooldown.</summary>
     public void FinishCast() => caster.FinishCast();
 
+    /// <summary>Cancels any pending targeted cast or armed world spell, refunding spell points when eligible.</summary>
+    public bool CancelArmedSpell() => caster.CancelArmedSpell();
+
     /// <summary>Casts <paramref name="spellId"/> from a creature or humanoid actor.</summary>
     public bool TryActorCastSpell(EntMutIdx casterEnt, int spellId) => caster.TryActorCastSpell(casterEnt, spellId);
+
+    /// <summary>Casts <paramref name="spellId"/> from a creature or humanoid actor, reporting whether it resolved as a self-cast.</summary>
+    public bool TryActorCastSpell(EntMutIdx casterEnt, int spellId, out bool isSelfCast) =>
+        caster.TryActorCastSpell(casterEnt, spellId, out isSelfCast);
+
+    /// <summary>Applies Passwall or Create Wall at tile (<paramref name="tx"/>, <paramref name="ty"/>).</summary>
+    public bool TryApplyWallSpellAt(int tx, int ty) => caster.TryApplyWallSpellAt(tx, ty);
+
+    /// <summary>Applies Create Pit or Create Floor at tile (<paramref name="tx"/>, <paramref name="ty"/>).</summary>
+    public bool TryApplyFloorSpellAt(int tx, int ty) => caster.TryApplyFloorSpellAt(tx, ty);
+
+    /// <summary>Attempts to unlock a locked door at tile (<paramref name="tx"/>, <paramref name="ty"/>) with Open Lock.</summary>
+    public bool TryApplyOpenSpellAt(int tx, int ty) => caster.TryApplyOpenSpellAt(tx, ty);
+
+    /// <summary>Locks an unlocked door at tile (<paramref name="tx"/>, <paramref name="ty"/>) with Wizard Lock.</summary>
+    public bool TryApplyLockSpellAt(int tx, int ty) => caster.TryApplyLockSpellAt(tx, ty);
 
     /// <summary>Advances projectiles, timers, and per-minute timed flags and active effect slots.</summary>
     public void StepTick(int elapsedMinutes) => ticker.StepTick(elapsedMinutes, true);

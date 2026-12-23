@@ -12,29 +12,30 @@ public class LevelAiTownsfolkStepper(
     LevelAiSlotPool pool,
     LevelAiNavigation nav)
 {
+    private const ushort MapFlagRespawnNonHostile = 0b1000_0000_0000_0000;
+
     /// <summary>Advances one townsperson Ent for the current simulation tick.</summary>
     public void StepTownsfolk(EntMutIdx ent)
     {
         pool.EnsureActorComponents(ent);
-
-        if (grid.Meta.AreaKind == ArenaAreaKind.City && session.Clock.IsNight
-            && (ent.Flags & LevelEntFlags.Shopkeeper) == 0)
-        {
-            pool.DisposeSteppedActor(ent);
-            return;
-        }
-
         StepTownsfolkIntent(ent);
 
         if (LevelAiRules.ApproxDist(ent.Position, motor.CameraPosition) >= LevelAiRules.TownsfolkActiveRadius)
         {
-            if (grid.Meta.AreaKind == ArenaAreaKind.City
-                || (grid.Meta.AreaKind == ArenaAreaKind.Wilderness && nav.IsWildQuarterInhabited()))
+            var canRespawn = (session.State.Save.Meta.SavedMapFlags & MapFlagRespawnNonHostile) != 0
+                && (grid.Meta.AreaKind == ArenaAreaKind.City
+                    || (grid.Meta.AreaKind == ArenaAreaKind.Wilderness && nav.IsWildQuarterInhabited()));
+
+            if (canRespawn)
             {
                 nav.RespawnActorNearPlayer(ent);
                 ent.ActorFlags &= ~(ActorBehaviorFlags.IsFleeing | ActorBehaviorFlags.IsBusy);
             }
-            else return;
+            else
+            {
+                pool.DisposeSteppedActor(ent);
+                return;
+            }
         }
 
         AnimateTownsfolkFrame(ent);

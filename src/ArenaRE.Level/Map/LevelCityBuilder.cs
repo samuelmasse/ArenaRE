@@ -54,7 +54,7 @@ public class LevelCityBuilder(
         UpdateSaveMetadata(infName, mapSize);
         PlacePlayerInCity(baseMif);
         townsfolkSpawner.SpawnCityTownsfolk(15, mapSize);
-        grid.RevealAutomapAround(motor.TileX, motor.TileY);
+        grid.RevealAutomapAround(motor.TileX, motor.TileY, content);
         log.Info(
             $"Generated city '{loc.Identity.LocationName}' (template={loc.Template.TemplateMifName}, INF={infName}, " +
             $"climate={loc.Coords.ClimateCode}, buildings={session.Geography.CityBuildings.Count}).");

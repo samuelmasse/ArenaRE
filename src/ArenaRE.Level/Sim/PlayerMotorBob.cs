@@ -7,7 +7,6 @@ public class PlayerMotorBob
     private int headBobOffset;
     private int waterBobOffset;
     private int waterEyeDelta;
-    private int levBobStep;
     private int lastStepX;
     private int lastStepY;
     private int footstepParity;
@@ -40,13 +39,6 @@ public class PlayerMotorBob
         set => waterEyeDelta = value;
     }
 
-    /// <summary>Gets or sets the 0..7 levitation vertical bob index.</summary>
-    public int LevBobStep
-    {
-        get => levBobStep;
-        set => levBobStep = value;
-    }
-
     /// <summary>Gets or sets the last recorded footstep world X coordinate.</summary>
     public int LastStepX
     {
@@ -75,7 +67,6 @@ public class PlayerMotorBob
         headBobOffset = 0;
         waterBobOffset = 0;
         waterEyeDelta = 0;
-        levBobStep = 0;
         lastStepX = 0;
         lastStepY = 0;
     }

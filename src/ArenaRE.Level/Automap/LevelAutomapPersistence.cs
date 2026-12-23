@@ -12,6 +12,51 @@ public class LevelAutomapPersistence(
     private const ushort LevelFlagWilderness = 0x0200;
     private const ushort GameFlagWildernessEntered = 0x4000;
 
+    private AutomapStorageKind loadedStorageKind;
+    private uint loadedAutomapKey;
+
+    /// <summary>Loads any persisted dungeon visibility grid and map notes for the newly entered level.</summary>
+    public void LoadCurrentLevel()
+    {
+        var isWilderness = IsWildernessArea();
+        var isOutdoors = IsOutdoorsArea();
+        (loadedStorageKind, _) = AutomapRules.GetAutomapStorageKind(grid.Meta.AreaKind, isOutdoors, isWilderness);
+        loadedAutomapKey = ComputeActiveAutomapKey(isOutdoors);
+
+        if (loadedStorageKind == AutomapStorageKind.None || loadedAutomapKey == 0)
+            return;
+
+        if (grid.Meta.IsLoadedFromSave)
+            return;
+
+        var records = session.State.Archive.AutomapRecords;
+
+        for (var i = 0; i < records.Count; i++)
+        {
+            var rec = records[i];
+
+            if (rec.LocationKey != loadedAutomapKey)
+                continue;
+
+            if (loadedStorageKind == AutomapStorageKind.Dungeon && rec.Seen.Length >= DosSaveCodec.AutomapBufferBytes)
+            {
+                Span<byte> packed = stackalloc byte[DosSaveCodec.AutomapPackedBytes];
+                var unpacked = new byte[DosSaveCodec.AutomapBufferBytes];
+                DosAutomapCodec.PackAutomap(rec.Seen, packed);
+                DosAutomapCodec.UnpackAutomap(packed, unpacked, false);
+                MergeSeenCells(unpacked);
+            }
+
+            foreach (var (coord, text) in rec.Notes)
+            {
+                if (!string.IsNullOrWhiteSpace(text))
+                    grid.Annotations.AutomapNotes[coord] = text;
+            }
+
+            break;
+        }
+    }
+
     /// <summary>Returns the unpacked compass pan/center button hitboxes for the automap screen.</summary>
     public AutomapButtonSpec[] GetCompassButtons() =>
         content.IsLoaded ? content.Catalog.Tables.Domains.UiScreens.Automap.CompassButtons : [];
@@ -80,13 +125,19 @@ public class LevelAutomapPersistence(
         AutomapRules.ClampAutomapCenter(grid.Meta.MapSize.X, grid.Meta.MapSize.Y, ref centerX, ref centerY);
     }
 
-    /// <summary>Flushes the active level's automap seen grid and notes into <see cref="WorldSessionState"/> before saving.</summary>
+    /// <summary>Flushes the active level's automap seen grid and notes into <see cref="WorldSessionState"/> before leaving or saving.</summary>
     public void PersistCurrentLevel()
     {
-        var isWilderness = IsWildernessArea();
-        var isOutdoors = IsOutdoorsArea();
-        var (storageKind, _) = AutomapRules.GetAutomapStorageKind(grid.Meta.AreaKind, isOutdoors, isWilderness);
-        var automapKey = ComputeActiveAutomapKey(isOutdoors);
+        var storageKind = loadedStorageKind;
+        var automapKey = loadedAutomapKey;
+
+        if (storageKind == AutomapStorageKind.None || automapKey == 0)
+        {
+            var isWilderness = IsWildernessArea();
+            var isOutdoors = IsOutdoorsArea();
+            (storageKind, _) = AutomapRules.GetAutomapStorageKind(grid.Meta.AreaKind, isOutdoors, isWilderness);
+            automapKey = ComputeActiveAutomapKey(isOutdoors);
+        }
 
         if (storageKind == AutomapStorageKind.None || automapKey == 0)
             return;
@@ -136,9 +187,10 @@ public class LevelAutomapPersistence(
     }
 
     private bool IsOutdoorsArea() =>
-        (session.State.Save.Meta.SavedMapFlags & MapFlagOutdoors) != 0
+        grid.Meta.AreaKind is ArenaAreaKind.City or ArenaAreaKind.Wilderness
         || grid.Meta.IsOutdoorSky
-        || grid.Meta.AreaKind is ArenaAreaKind.City or ArenaAreaKind.Wilderness;
+        || (grid.Meta.AreaKind is not (ArenaAreaKind.Dungeon or ArenaAreaKind.StartDungeon or ArenaAreaKind.Interior)
+            && (session.State.Save.Meta.SavedMapFlags & MapFlagOutdoors) != 0);
 
     private bool IsWildernessArea() =>
         grid.Meta.AreaKind == ArenaAreaKind.Wilderness
@@ -174,9 +226,6 @@ public class LevelAutomapPersistence(
 
                 if (rec.LocationKey != key)
                     continue;
-
-                if (storageKind == AutomapStorageKind.Dungeon)
-                    MergeSeenCells(rec.Seen);
 
                 MergeNoteDictionary(notes, rec.Notes);
                 break;

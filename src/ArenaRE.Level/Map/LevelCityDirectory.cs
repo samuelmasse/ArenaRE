@@ -38,6 +38,7 @@ public class LevelCityDirectory(
         var depth = Math.Clamp(mapSize.Y, 1, LevelVoxelGrid.GridDim);
         ClearOutOfBoundsWallMargins(width, depth);
 
+        var clampedSize = new Vec2i(width, depth);
         var blockWords = new ushort[RmdChunk.TotalWords];
         var origins = WildernessBlockRules.WildQuadrantOrigins;
 
@@ -48,6 +49,7 @@ public class LevelCityDirectory(
                 grid.WallPlane,
                 grid.CeilingPlane,
                 origins[blockIdx],
+                clampedSize,
                 blockWords);
             var compressed = WildernessBlockRules.CompressWildernessBlock(
                 blockWords,
@@ -67,12 +69,17 @@ public class LevelCityDirectory(
         headerStores = 0;
         headerTemples = 0;
 
-        if (location.Template.IsImperial)
-            return;
-
         var worldTables = content.Catalog.Tables.World;
         Span<byte> infoPlan = stackalloc byte[CityPlanRules.CityPlanCells];
-        CityPlanRules.ReserveCityBlocks(infoPlan, location.Template.ReserveListIndex, worldTables);
+        var reserveListIndex = location.Template.IsImperial
+            ? session.Geography.LastCityReserveListIndex
+            : location.Template.ReserveListIndex;
+
+        if (!location.Template.IsImperial)
+            session.Geography.LastCityReserveListIndex = reserveListIndex;
+
+        if (reserveListIndex >= 0)
+            CityPlanRules.ReserveCityBlocks(infoPlan, reserveListIndex, worldTables);
         var dim = location.Identity.GridDimension;
         var cellCount = dim * dim;
 

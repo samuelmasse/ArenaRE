@@ -50,6 +50,14 @@ public class LevelFloorTriggerService(
 
             if (grid.Meta.Inf != null && grid.Meta.Inf.RawTextEntries.TryGetValue(trig.TextIndex, out var rawText))
                 HandleTriggerText(pt, rawText);
+            else if (grid.Meta.Inf != null
+                && session.State.Carryover.Render.TryReadCarriedLevelText(trig.TextIndex, out var carriedText)
+                && carriedText.Length > 0)
+            {
+                HandleTriggerText(pt, carriedText);
+            }
+            else if (grid.Meta.Inf != null)
+                motor.Messages.ShowLevelText(string.Empty, pt);
         }
 
         if (trig.SoundIndex >= 0 && trig.SoundIndex != doorState.LastTriggerSoundId)
@@ -101,6 +109,21 @@ public class LevelFloorTriggerService(
             TriggerStairsDown(new(nx, ny));
     }
 
+    /// <summary>Returns whether a stair transition can reload a dungeon floor in-place rather than exiting.</summary>
+    public bool CanPerformInPlaceFloorChange(LevelTransitionKind kind)
+    {
+        if (kind == LevelTransitionKind.StairsUp)
+            return session.Geography.Place.CurrentFloorLevel > 0;
+
+        if (kind == LevelTransitionKind.StairsDown)
+        {
+            return (session.State.Save.Meta.SavedLevelFlags & LevelDoorRules.LevelFlagNoDescend) == 0
+                && session.Geography.Place.CurrentFloorLevel + 1 < ResolveMaxFloorCount();
+        }
+
+        return false;
+    }
+
     /// <summary>Triggers ascending stairs or exiting floor 0 to the overworld, outside, or Travel Map.</summary>
     public bool TriggerStairsUp(Vec2i stairTile)
     {
@@ -110,6 +133,24 @@ public class LevelFloorTriggerService(
             return true;
         }
 
+        return TriggerFloorExit(stairTile);
+    }
+
+    /// <summary>Triggers descending stairs or exiting the bottom floor of an inverted dungeon.</summary>
+    public bool TriggerStairsDown(Vec2i stairTile)
+    {
+        if ((session.State.Save.Meta.SavedLevelFlags & LevelDoorRules.LevelFlagNoDescend) != 0)
+            return false;
+
+        if (session.Geography.Place.CurrentFloorLevel + 1 >= ResolveMaxFloorCount())
+            return TriggerFloorExit(stairTile);
+
+        doorState.PendingTransition = LevelTransitionRequest.Simple(LevelTransitionKind.StairsDown, stairTile);
+        return true;
+    }
+
+    private bool TriggerFloorExit(Vec2i stairTile)
+    {
         if (grid.Meta.AreaKind == ArenaAreaKind.StartDungeon)
         {
             doorState.PendingTransition = LevelTransitionRequest.Simple(LevelTransitionKind.ExitToOverworld, stairTile);
@@ -130,19 +171,6 @@ public class LevelFloorTriggerService(
         doorState.PendingTransition = LevelTransitionRequest.Simple(
             returnToWild ? LevelTransitionKind.ExitBuilding : LevelTransitionKind.OpenTravelMap,
             stairTile);
-        return true;
-    }
-
-    /// <summary>Triggers descending stairs if descent is enabled and another floor exists below.</summary>
-    public bool TriggerStairsDown(Vec2i stairTile)
-    {
-        if ((session.State.Save.Meta.SavedLevelFlags & LevelDoorRules.LevelFlagNoDescend) != 0)
-            return false;
-
-        if (session.Geography.Place.CurrentFloorLevel + 1 >= ResolveMaxFloorCount())
-            return false;
-
-        doorState.PendingTransition = LevelTransitionRequest.Simple(LevelTransitionKind.StairsDown, stairTile);
         return true;
     }
 

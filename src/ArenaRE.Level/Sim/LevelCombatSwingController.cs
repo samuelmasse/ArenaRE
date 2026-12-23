@@ -87,14 +87,31 @@ public class LevelCombatSwingController(
             motor.Feedback.WeaponSwingFrame = 0;
     }
 
-    /// <summary>Steps a classic weapon draw, sheath, or 16-sector directional swing frame-by-frame.</summary>
+    /// <summary>Steps a classic weapon draw, sheath, bow shot, or 16-sector directional swing frame-by-frame.</summary>
     public int StepDosWeaponFrame(
-        ref int dosWeaponFrame, ref bool isSwinging, bool rightButtonDown, int mouseDeltaX, int mouseDeltaY)
+        ref int dosWeaponFrame, ref bool isSwinging, bool rightButtonDown, int mouseDeltaX, int mouseDeltaY) =>
+        StepDosWeaponFrame(ref dosWeaponFrame, ref isSwinging, rightButtonDown, mouseDeltaX, mouseDeltaY, 160, true);
+
+    /// <summary>Steps a classic weapon draw, sheath, cursor-aimed bow shot, or 16-sector directional swing.</summary>
+    public int StepDosWeaponFrame(
+        ref int dosWeaponFrame,
+        ref bool isSwinging,
+        bool rightButtonDown,
+        int mouseDeltaX,
+        int mouseDeltaY,
+        int cursorX,
+        bool bowAimReady)
     {
         var weaponClass = scanner.UpdateWeaponClass();
 
         if (motor.IsInBoat || motor.IsInWater)
             return -1;
+
+        var player = session.Player;
+        var inhibited = player.IsDead || (player.Status.StatusFlags & LevelCombatRules.StatusFlagParalyzed) != 0;
+
+        if (weaponClass == LevelCombatRules.WeaponClassBow)
+            return StepBowFrame(ref isSwinging, rightButtonDown, inhibited, cursorX, bowAimReady);
 
         if (!motor.IsWeaponDrawn)
             return dosWeaponFrame < 30 ? -1 : dosWeaponFrame--;
@@ -104,9 +121,6 @@ public class LevelCombatSwingController(
 
         if (isSwinging && TryStepActiveSwing(ref dosWeaponFrame, ref isSwinging, out var swingFrame))
             return swingFrame;
-
-        var player = session.Player;
-        var inhibited = player.IsDead || (player.Status.StatusFlags & LevelCombatRules.StatusFlagParalyzed) != 0;
 
         if (rightButtonDown && !inhibited && LevelCombatMath.ApproxDistance(0, 0, mouseDeltaX, mouseDeltaY) >= 64)
         {
@@ -122,6 +136,23 @@ public class LevelCombatSwingController(
 
         dosWeaponFrame = 32;
         return 32;
+    }
+
+    private int StepBowFrame(
+        ref bool isSwinging, bool rightButtonDown, bool inhibited, int cursorX, bool bowAimReady)
+    {
+        isSwinging = false;
+
+        if (!motor.IsWeaponDrawn)
+            return -1;
+
+        if (!rightButtonDown || inhibited)
+            return state.Cooldowns.BowCooldownTicks > 0 ? -1 : 30;
+
+        if (bowAimReady && state.Cooldowns.BowCooldownTicks == 0)
+            bow.FirePlayerArrow(cursorX);
+
+        return -1;
     }
 
     private bool TryStepActiveSwing(ref int dosWeaponFrame, ref bool isSwinging, out int drawn)

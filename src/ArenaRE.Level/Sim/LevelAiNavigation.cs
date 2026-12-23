@@ -195,8 +195,7 @@ public class LevelAiNavigation(
         if (wordOffset < 0x4008)
             return (wordOffset & 7) is not (0 or 2 or 6 or 7);
 
-        var floorIdx = wordOffset - 0x4008;
-        return grid.InBounds(floorIdx & 0x7F, floorIdx >> 7);
+        return true;
     }
 
     /// <summary>Tests whether tile (<paramref name="tx"/>, <paramref name="ty"/>) has a wall or chasm.</summary>

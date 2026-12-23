@@ -71,6 +71,10 @@ public class LevelAiHumanoidBuilder(AppArenaContent content)
     public HumanoidEquipRoll EquipNpcStats(byte classByte, int level, ArenaRng rng) =>
         LevelAiHumanoidEquipRules.EquipNpcStats(content.Catalog, classByte, level, rng);
 
+    /// <summary>Rolls plain armor, weapon, and shield equipment for a humanoid NPC with optional segment-byte lookup.</summary>
+    public HumanoidEquipRoll EquipNpcStats(byte classByte, int level, ArenaRng rng, Func<int, byte>? readCreatureSegByte) =>
+        LevelAiHumanoidEquipRules.EquipNpcStats(content.Catalog, classByte, level, rng, readCreatureSegByte);
+
     /// <summary>Rolls armor, weapon bonus, and shield equipment for a city guard of <paramref name="rank"/>.</summary>
     public HumanoidEquipRoll EquipGuardStats(int rank, ArenaRng rng) =>
         LevelAiHumanoidEquipRules.EquipGuardStats(content.Catalog, rank, rng);

@@ -141,11 +141,20 @@ public class LevelMagicResistAndVitals(
         if ((flags & LevelMagicConstants.StatusFlagDrainsMax) != 0)
         {
             if (maxHp > 0 && hp > 0)
+            {
+                combat.TryQuestTargetYield(actor);
                 return false;
+            }
 
             targets.ClearAllEffectsOnTarget(target);
         }
         else if (hp > 0)
+        {
+            combat.TryQuestTargetYield(actor);
+            return false;
+        }
+
+        if (combat.TryQuestTargetYield(actor))
             return false;
 
         KillCreatureByMagic(actor);
@@ -203,7 +212,13 @@ public class LevelMagicResistAndVitals(
 
     private void KillCreatureByMagic(EntMutIdx target)
     {
-        targets.ClearAllEffectsOnTarget(MagicSpellTarget.ForActor(target));
+        var isResurrectableFirstDeath = (target.Flags & LevelEntFlags.Humanoid) == 0
+            && target.CreatureTypeId is 0x0E or 0x16
+            && target.MaxHp > 0;
+
+        if (!isResurrectableFirstDeath)
+            targets.ClearAllEffectsOnTarget(MagicSpellTarget.ForActor(target));
+
         combat.KillActorFromMagic(target);
     }
 

@@ -120,7 +120,7 @@ public class LevelLockService(
         if (power == LevelDoorRules.OpenSpellAlwaysPower)
             return lockOrKind < LevelDoorRules.OpenSpellAlwaysMaxLock;
 
-        var levelDiff = (sbyte)(byte)(session.Player.Identity.Level - lockOrKind);
+        var levelDiff = (sbyte)(byte)(session.Player.Identity.Level + 1 - lockOrKind);
         var threshold = (short)(levelDiff * 5 + (short)power);
         var roll = (short)(session.Rng.Next() % 100u);
         return roll <= threshold;
@@ -174,7 +174,6 @@ public class LevelLockService(
                 sounds.Enqueue(guardVoc.ToUpperInvariant(), 0.95f);
         }
 
-        sounds.EnqueueSpatial("LOCK.VOC", LevelDoorRules.TileCenter(triggerTile.X, triggerTile.Y), 0.85f);
         ShowActionFailMessage(45);
         pendingGuardAlert = true;
     }

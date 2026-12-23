@@ -62,20 +62,23 @@ public class LevelEntSpawner(
         Dictionary<int, int> flatToItem,
         bool addStaticLights)
     {
-        if (flatToItem.TryGetValue(flatIdx, out var itemId))
+        if (flatToItem.TryGetValue(flatIdx, out var itemId) && itemId is >= 1 and <= 8)
         {
-            if (itemId is >= 1 and <= 8)
-            {
-                lootRegistry.SpawnUnrolledMapLootPile(tx, ty, itemId, flatIdx);
-                grid.FloorPlane[cellIdx] &= 0xFF00;
-                return;
-            }
+            var idx = lootRegistry.SpawnUnrolledMapLootPile(tx, ty, itemId, flatIdx);
 
-            if (itemId is >= 32 and <= 81)
-            {
-                grid.FloorPlane[cellIdx] &= 0xFF00;
-                return;
-            }
+            if (lootRegistry.TryGetRaw(idx) is { } floorPile)
+                floorPile.IsFloorPlaneFlat = true;
+
+            grid.FloorPlane[cellIdx] &= 0xFF00;
+            return;
+        }
+
+        if (grid.Meta.AreaKind is ArenaAreaKind.StartDungeon or ArenaAreaKind.Dungeon or ArenaAreaKind.Interior
+            && flatToItem.TryGetValue(flatIdx + 1, out var rawCreatureItemId)
+            && rawCreatureItemId is >= 32 and < 96)
+        {
+            grid.FloorPlane[cellIdx] &= 0xFF00;
+            return;
         }
 
         var wallWord = grid.WallPlane[cellIdx];

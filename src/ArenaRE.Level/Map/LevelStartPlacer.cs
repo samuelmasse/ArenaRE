@@ -95,7 +95,7 @@ public class LevelStartPlacer(
     }
 
     /// <summary>Reveals the automap neighborhood around the player's current tile.</summary>
-    public void RevealAutomapAtPlayer() => grid.RevealAutomapAround(motor.TileX, motor.TileY);
+    public void RevealAutomapAtPlayer() => grid.RevealAutomapAround(motor.TileX, motor.TileY, session.Content);
 
     private bool TryPlacePlayerAtStair(InfDescriptor? inf, bool isLevelUpStair, Vec2i? preferredNearTile)
     {

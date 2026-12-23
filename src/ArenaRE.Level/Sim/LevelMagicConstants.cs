@@ -4,7 +4,7 @@ namespace ArenaRE;
 public static class LevelMagicConstants
 {
     /// <summary>Maximum concurrent in-flight cast records.</summary>
-    public const int CastRecordCount = 8;
+    public const int CastRecordCount = 16;
 
     /// <summary>Maximum concurrent managed spell/light projectiles.</summary>
     public const int MaxProjectileSlots = 12;
@@ -192,8 +192,8 @@ public static class LevelMagicConstants
     /// <summary>Offset added to impact flat base to obtain the in-flight bolt flat.</summary>
     public const int FlightFlatOffset = 12;
 
-    /// <summary>Duration in ticks for Passwall and Create Wall animations.</summary>
-    public const int TempWallAnimTicks = 16;
+    /// <summary>Duration in rendered frames for Passwall and Create Wall fade animations.</summary>
+    public const int TempWallAnimTicks = 13;
 
     /// <summary>Default guard response countdown in ticks after a city magic crime.</summary>
     public const int DefaultGuardTimerTicks = 15;

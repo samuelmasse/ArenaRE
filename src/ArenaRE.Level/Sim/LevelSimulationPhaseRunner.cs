@@ -76,9 +76,16 @@ public class LevelSimulationPhaseRunner(
     /// <summary>Applies minute-boundary progression, rest, and encounter rolls for <paramref name="clockAdvance"/>.</summary>
     public void ApplyClockMinuteAdvance(ClockAdvanceResult clockAdvance)
     {
-        var tickResult = clockAndRest.StepClockTick(clockAdvance, true);
+        var tickResult = clockAndRest.StepClockTick(
+            clockAdvance,
+            true,
+            ambush =>
+            {
+                ai.StartQuestEncounter(ambush.Count, ambush.CreatureType, ambush.Level);
+                clockAndRest.SetPendingAmbushMessage(LevelQuestAmbushText.ExpandAndWrap(session.Content, session, in ambush));
+            });
 
-        if (tickResult.TriggeredEncounter is { } enc)
+        if (tickResult.TriggeredEncounter is { IsQuestAmbush: false } enc)
             ai.StartQuestEncounter(enc.Count, enc.CreatureType, enc.Level);
     }
 

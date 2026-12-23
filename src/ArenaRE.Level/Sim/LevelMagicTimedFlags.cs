@@ -13,7 +13,7 @@ public class LevelMagicTimedFlags(
     public void EndPlayerNormalInvisibility()
     {
         var player = session.Player;
-        var timers = state.PlayerTimers;
+        var timers = player.SpellTimers;
 
         if ((player.Status.TimedSpellFlags & LevelMagicConstants.TimedFlagInvisibility) == 0 || timers.TimedStrengths[1] != 0)
             return;
@@ -89,13 +89,13 @@ public class LevelMagicTimedFlags(
 
     /// <summary>Captures the 16-entry player timed-spell duration and strength tables.</summary>
     public (ushort[] Durations, ushort[] Strengths) CapturePlayerTimedState() =>
-        ([.. state.PlayerTimers.TimedDurations], [.. state.PlayerTimers.TimedStrengths]);
+        ([.. session.Player.SpellTimers.TimedDurations], [.. session.Player.SpellTimers.TimedStrengths]);
 
     /// <summary>Restores the 16-entry player timed-spell duration and strength tables.</summary>
     public void RestorePlayerTimedState(ReadOnlySpan<ushort> durations, ReadOnlySpan<ushort> strengths)
     {
-        var dstDurations = state.PlayerTimers.TimedDurations;
-        var dstStrengths = state.PlayerTimers.TimedStrengths;
+        var dstDurations = session.Player.SpellTimers.TimedDurations;
+        var dstStrengths = session.Player.SpellTimers.TimedStrengths;
         dstDurations.AsSpan().Clear();
         dstStrengths.AsSpan().Clear();
 

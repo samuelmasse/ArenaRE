@@ -274,6 +274,7 @@ public class LevelMagicSupportOpcodes(
             return false;
 
         targets.SetTimedFlag(target, flagBit, bitIndex, duration.Value, strength);
+        session.Player.Hud.HudPortraitDirty = true;
         return true;
     }
 
@@ -289,11 +290,11 @@ public class LevelMagicSupportOpcodes(
     }
 
     private void ShowSpellFailed() =>
-        motor.ShowMessage(content.Catalog.Tables.Domains.LevelSim.Doors.ActionFailText, 35);
+        motor.ShowMessage(content.Catalog.Tables.Domains.LevelSim.Doors.ActionFailText, 15);
 
     private void ShowSpellSucceeded() =>
         motor.ShowMessage(content.Catalog.Tables.Domains.LevelSim.Doors.ActionSuccessText, 15);
 
     private void ShowDrained() =>
-        motor.ShowMessage(content.Catalog.Tables.Domains.LevelSim.RestAndVision.MagicMessages.AttrDrained, 35);
+        motor.ShowMessage(content.Catalog.Tables.Domains.LevelSim.RestAndVision.MagicMessages.AttrDrained, 15);
 }

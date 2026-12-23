@@ -27,7 +27,14 @@ public class LevelClockAndRestSystem(
 
     /// <summary>Processes world clock events with optional deferred level-up bonus rolling.</summary>
     public ClockTickResult StepClockTick(ClockAdvanceResult advance, bool deferLevelUpBonusRoll) =>
-        ticker.StepClockTick(advance, 0, false, deferLevelUpBonusRoll, false);
+        ticker.StepClockTick(advance, 0, false, deferLevelUpBonusRoll, false, null);
+
+    /// <summary>Processes world clock events with deferred level-up bonus rolling and an inline quest ambush callback.</summary>
+    public ClockTickResult StepClockTick(
+        ClockAdvanceResult advance,
+        bool deferLevelUpBonusRoll,
+        Action<RolledEncounterInfo>? onAmbushTriggered) =>
+        ticker.StepClockTick(advance, 0, false, deferLevelUpBonusRoll, false, onAmbushTriggered);
 
     /// <summary>Checks pending XP level-up eligibility and applies HP and bonus-point gains.</summary>
     public bool RunLevelUpCheck(out int levelsGained, out int hpGained, out int bonusPoints, bool deferBonusRoll) =>
@@ -42,6 +49,20 @@ public class LevelClockAndRestSystem(
 
     /// <summary>Gets whether a deferred or rolled level-up notice is waiting to open at the end of this tick.</summary>
     public bool HasPendingLevelUp => state.PendingDeferredLevelUpCount > 0 || state.PendingLevelUpBonusPoints > 0;
+
+    /// <summary>Gets whether a quest ambush announcement is queued to open over 3D play.</summary>
+    public bool HasPendingAmbushMessage => !string.IsNullOrEmpty(state.PendingAmbushMessage);
+
+    /// <summary>Queues a wrapped quest ambush announcement to open over 3D play.</summary>
+    public void SetPendingAmbushMessage(string? message) => state.PendingAmbushMessage = message;
+
+    /// <summary>Consumes and clears any queued quest ambush announcement.</summary>
+    public string? ConsumePendingAmbushMessage()
+    {
+        var msg = state.PendingAmbushMessage;
+        state.PendingAmbushMessage = null;
+        return msg;
+    }
 
     /// <summary>Consumes any pending level-up bonus points rolled during clock ticking.</summary>
     public int ConsumePendingLevelUpBonusPoints()
@@ -88,9 +109,23 @@ public class LevelClockAndRestSystem(
     public string FormatActiveRestBanner(bool isCountdown, int hours) =>
         restService.FormatActiveRestBanner(isCountdown, hours);
 
+    /// <summary>Returns whether the player's HP, SP, and fatigue are at full recovery.</summary>
+    public bool IsRestFullyRecovered() => restService.IsRestFullyRecovered();
+
+    /// <summary>Evaluates main-quest dream eligibility and arms any pending dream spawn.</summary>
+    public RestDreamInfo EvaluateAndArmRiaDream() => restService.EvaluateAndArmRiaDream();
+
     /// <summary>Advances resting by one full game hour (60 minutes).</summary>
     public RestHoursResult StepRestHour(bool isTavernRoom, int roomTier, bool isIllegalCityRest) =>
         restService.StepRestHour(isTavernRoom, roomTier, isIllegalCityRest);
+
+    /// <summary>Advances resting by one full game hour (60 minutes), optionally skipping repeated rented-room expiry checks.</summary>
+    public RestHoursResult StepRestHour(
+        bool isTavernRoom,
+        int roomTier,
+        bool isIllegalCityRest,
+        bool skipInitialRoomCheck) =>
+        restService.StepRestHour(isTavernRoom, roomTier, isIllegalCityRest, skipInitialRoomCheck);
 
     /// <summary>Advances one 20-minute field-camping slice.</summary>
     public RestHoursResult StepCamp20MinSlice(bool isCountdownMode) =>
@@ -102,4 +137,7 @@ public class LevelClockAndRestSystem(
 
     /// <summary>Ends active resting and clears resting counters.</summary>
     public void EndRest() => restService.EndRest();
+
+    /// <summary>Clears only the active resting flag without resetting the 20-minute sub-step counter.</summary>
+    public void CancelRestKeepSubStep() => restService.CancelRestKeepSubStep();
 }

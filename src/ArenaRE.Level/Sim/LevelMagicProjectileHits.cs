@@ -33,7 +33,7 @@ public class LevelMagicProjectileHits(
                 return new(true, packedSq);
 
             var (bottom, top) = grid.GetRaisedBlockSpan(wallWord);
-            var heightAbove = Math.Max(0, posZ);
+            var heightAbove = (ushort)posZ;
             return new(heightAbove >= bottom && heightAbove <= top, (ushort)((wallWord >> 11) & 0x0F));
         }
 
@@ -96,13 +96,8 @@ public class LevelMagicProjectileHits(
             return;
         }
 
-        if (flight.IsArrow)
-        {
-            if (hitKind != 0 && hitActor != null)
-                combat.ResolvePlayerHitActor(hitActor.Value, true);
-            else
-                sounds.EnqueueSpatial("CLANK.VOC", proj.Position, 0.80f);
-        }
+        if (flight.IsArrow && hitKind != 0 && hitActor != null)
+            combat.ResolvePlayerHitActor(hitActor.Value, true);
 
         spawner.RemoveProjectile(proj, flight);
     }

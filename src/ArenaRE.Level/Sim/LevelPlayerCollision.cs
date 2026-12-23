@@ -112,12 +112,10 @@ public class LevelPlayerCollision(
 
         var floorWord = grid.GetFloor(tx, ty);
         var isWaterWalking = physics.HasFlag(PlayerPhysicsFlags.LevitateActive);
+        var isWaterWalkSupported = isWaterWalking && curHeight >= 0 && curHeight <= PlayerMotorRules.WaterWalkMaxHeight;
 
-        if (floorWord < LevelVoxelGrid.ChasmFloorThreshold
-            || (isWaterWalking && curHeight <= PlayerMotorRules.WaterWalkMaxHeight))
-        {
+        if (floorWord < LevelVoxelGrid.ChasmFloorThreshold || isWaterWalkSupported)
             return PlayerMotorRules.StandingEyeHeight;
-        }
 
         if ((floorWord >> 8) == 0x0C)
             return PitFloorHeight;
@@ -138,14 +136,15 @@ public class LevelPlayerCollision(
         var pose = state.Pose;
         var physics = state.Physics;
         physics.SetFlag(PlayerPhysicsFlags.IsFalling, true);
-        var fallSpeed = physics.FallSpeed;
+        var motorCarry = session.State.Carryover.Motor;
+        var fallSpeed = motorCarry.FallSpeed;
         var nextHeight = heightNow - fallSpeed;
 
         if (targetFloor >= nextHeight)
             return false;
 
         if ((pose.FrameParity & 1) != 0)
-            physics.FallSpeed = Math.Min(0x7FFF, fallSpeed << 1);
+            motorCarry.FallSpeed = Math.Min(0x7FFF, fallSpeed << 1);
 
         if (heightNow == nextHeight)
             return true;
@@ -171,6 +170,7 @@ public class LevelPlayerCollision(
     {
         var pose = state.Pose;
         var physics = state.Physics;
+        var motorCarry = session.State.Carryover.Motor;
 
         if (pose.Position.Z != targetFloor)
         {
@@ -179,17 +179,17 @@ public class LevelPlayerCollision(
             if (targetFloor > 0)
                 physics.RowTableEyeHeight = targetFloor;
 
-            physics.FallSpeed = PlayerMotorRules.InitialFallSpeed;
+            motorCarry.FallSpeed = PlayerMotorRules.InitialFallSpeed;
         }
 
         if (!inWater)
             return;
 
         physics.SetFlag(PlayerPhysicsFlags.InWater, true);
-        var bobStep = session.State.Carryover.WaterBobStep;
+        var bobStep = motorCarry.WaterBobStep;
 
         if ((pose.FrameParity & 1) != 0)
-            session.State.Carryover.WaterBobStep = (bobStep + 1) & 0x0F;
+            motorCarry.WaterBobStep = (bobStep + 1) & 0x0F;
 
         state.Bob.WaterBobOffset = PlayerMotorRules.WaterBobTable[bobStep];
         state.Bob.WaterEyeDelta = PlayerMotorRules.WaterEyeTable[bobStep];
@@ -204,11 +204,14 @@ public class LevelPlayerCollision(
             return 3;
         }
 
+        var levelChangedThisMove = false;
+        state.Pose.InPlaceFloorChangedThisMove = false;
+
         for (var cand = 0; cand < 3; cand++)
         {
             var candX = cand == 2 ? oldX : newX;
             var candY = cand == 1 ? oldY : newY;
-            var decision = TestMoveCandidate(candX, candY, oldX, oldY);
+            var decision = TestMoveCandidate(candX, candY, oldX, oldY, ref levelChangedThisMove);
 
             if (decision == 0)
             {
@@ -230,7 +233,7 @@ public class LevelPlayerCollision(
         return 3;
     }
 
-    private int TestMoveCandidate(int candX, int candY, int oldX, int oldY)
+    private int TestMoveCandidate(int candX, int candY, int oldX, int oldY, ref bool levelChangedThisMove)
     {
         if (candX < 0 || candY < 0 || !grid.InBounds(candX >> 7, candY >> 7))
             return 2;
@@ -251,7 +254,7 @@ public class LevelPlayerCollision(
 
         if ((sampled.CellValue & 0x80) == 0 && pose.Position.Z >= PlayerMotorRules.StandingEyeHeight)
         {
-            CheckMoveTrigger(sampled.CellValue);
+            CheckMoveTrigger(sampled.CellValue, ref levelChangedThisMove);
             physics.SetFlag(PlayerPhysicsFlags.IsClimbing, false);
             return 2;
         }
@@ -273,11 +276,11 @@ public class LevelPlayerCollision(
         return TryClimbOut(deltaY < 0, pose.Heading, candX, candY);
     }
 
-    private void CheckMoveTrigger(byte cellByte)
+    private void CheckMoveTrigger(byte cellByte, ref bool levelChangedThisMove)
     {
         var inf = grid.Meta.Inf;
 
-        if (inf == null)
+        if (inf == null || levelChangedThisMove)
             return;
 
         var meta = inf.Metadata;
@@ -288,7 +291,14 @@ public class LevelPlayerCollision(
         if (meta.LevelUpTextureId > 0 && cellByte == (byte)meta.LevelUpTextureId)
         {
             if (grid.IsFacingWallByte(tx, ty, pose.Heading, cellByte))
-                pose.PendingStairDirection = -1;
+            {
+                if (state.InPlaceFloorChangeHandler?.Invoke(LevelTransitionKind.StairsUp) == true)
+                {
+                    levelChangedThisMove = true;
+                    pose.InPlaceFloorChangedThisMove = true;
+                }
+                else pose.PendingStairDirection = -1;
+            }
 
             return;
         }
@@ -296,7 +306,14 @@ public class LevelPlayerCollision(
         if (meta.LevelDownTextureId > 0 && cellByte == (byte)meta.LevelDownTextureId)
         {
             if (!grid.Meta.IsNoDescend && grid.IsFacingWallByte(tx, ty, pose.Heading, cellByte))
-                pose.PendingStairDirection = 1;
+            {
+                if (state.InPlaceFloorChangeHandler?.Invoke(LevelTransitionKind.StairsDown) == true)
+                {
+                    levelChangedThisMove = true;
+                    pose.InPlaceFloorChangedThisMove = true;
+                }
+                else pose.PendingStairDirection = 1;
+            }
         }
     }
 

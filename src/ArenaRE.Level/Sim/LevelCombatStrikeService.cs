@@ -24,6 +24,7 @@ public class LevelCombatStrikeService(
             return;
         }
 
+        session.State.Flags.CharSheetPointsOffered = false;
         var player = session.Player;
         var isCreature = (target.Flags & LevelEntFlags.Humanoid) == 0;
         var hitLoc = roller.RollHitLocation();
@@ -51,13 +52,11 @@ public class LevelCombatStrikeService(
 
         if (!CanPlayerWeaponHurtTarget(target, isCreature))
         {
-            sounds.EnqueueSpatial("CLANK.VOC", target.Position, 0.90f);
-            motor.ShowMessage("This creature is unaffected by your weapon!", 45);
+            sounds.EnqueueSpatial("NHIT.VOC", target.Position, 0.80f, LevelSoundQueue.AutoPriority, 4, 0);
             return;
         }
 
-        sounds.EnqueueSpatial(
-            isRanged ? "ARROWHT.VOC" : "EHIT.VOC", target.Position, 0.95f, LevelSoundQueue.AutoPriority, isRanged ? 8 : 9, 0);
+        sounds.EnqueueSpatial("EHIT.VOC", target.Position, 0.95f, LevelSoundQueue.AutoPriority, 9, 0);
         ApplyDamageToCreature(target, isRanged);
     }
 
@@ -71,7 +70,10 @@ public class LevelCombatStrikeService(
         person.LootBagIndex = -1;
 
         effects.SpawnBloodEffect(
-            person.Position, LevelCombatRules.BloodDefaultSprite, person.HasActorSlot ? person.ActorSlot : -1);
+            person.Position,
+            LevelCombatRules.BloodDefaultSprite,
+            person.HasActorSlot ? person.ActorSlot : -1,
+            isRanged && state.DeferBloodSteppingToRenderer);
         sounds.EnqueueSpatial((person.Flags & LevelEntFlags.Female) != 0 ? "FDIE.VOC" : "MDIE.VOC", person.Position, 0.95f);
 
         string? goldBanner = null;
@@ -87,7 +89,7 @@ public class LevelCombatStrikeService(
         if (LevelCombatMath.CheckCrimeSeen(session.Player.Identity.Level, session.Rng))
             state.ScheduleGuardAlert();
 
-        sounds.EnqueueSpatial(isRanged ? "ARROWHT.VOC" : "EHIT.VOC", person.Position, 0.95f);
+        sounds.EnqueueSpatial("EHIT.VOC", person.Position, 0.95f, LevelSoundQueue.AutoPriority, 9, 0);
 
         if (!isRanged && !string.IsNullOrEmpty(goldBanner))
             motor.ShowMessage(goldBanner, LevelCombatRules.GoldBannerTicks);
@@ -104,7 +106,8 @@ public class LevelCombatStrikeService(
         effects.SpawnBloodEffect(
             target.Position,
             effects.ResolveBloodFlat(target.CreatureTypeId, isCreature),
-            target.HasActorSlot ? target.ActorSlot : -1);
+            target.HasActorSlot ? target.ActorSlot : -1,
+            isRanged && state.DeferBloodSteppingToRenderer);
 
         var missileCountdown = LevelCombatInventoryRules.FindEquippedMissileCountdown(
             player.Pack.Inventory, content.Catalog.Tables.Combat.MissileWeaponTypes);
@@ -151,8 +154,44 @@ public class LevelCombatStrikeService(
             target.Position = new(target.Position.X, target.Position.Y, 0);
 
         MoveCorpseOffDoor(target);
+        UpdateGuardQuestOnCreatureKill(target, isCreature);
         AwardXp(effects.ComputeActorXpReward(target, isCreature));
         session.State.Flags.PendingFlags |= LevelCombatRules.PendingFlagKillOccurred;
+    }
+
+    /// <summary>Checks whether a damaged humanoid quest target yields below half HP for a Stage 4 Fetch quest.</summary>
+    public bool TryQuestTargetYield(EntMutIdx target)
+    {
+        if (!target.IsAlive
+            || (target.Flags & (LevelEntFlags.Dead | LevelEntFlags.Surrendered)) != 0
+            || (session.State.Flags.PendingFlags & LevelCombatRules.PendingFlagQuestTarget) == 0
+            || (target.Flags & LevelEntFlags.Humanoid) == 0
+            || (short)(target.MaxHp >> 1) <= (short)target.Hp)
+        {
+            return false;
+        }
+
+        var palaceQuests = new WorldPalaceQuests(
+            content, session.Quests, new WorldQuestRolls(content, session.Rng, session.Quests, session.State));
+        var yieldResult = palaceQuests.CheckPalaceQuestProgressOnNpcYield(
+            (byte)target.NpcClassId,
+            (short)target.Hp,
+            (short)target.MaxHp,
+            (byte)session.Geography.Location.ProvinceIndex,
+            true);
+
+        if (!yieldResult.Matched)
+            return false;
+
+        session.Player.Hud.HudPortraitDirty = true;
+        session.Quests.Slots.SyncSideQuestsView(session.Clock.TotalMinutes, session.ActiveCityData);
+        ClearActiveEffectsOnTarget(target);
+
+        var surrenderMessage = FormatSurrenderMessage(yieldResult.SlotIndex, target);
+        target.Flags |= LevelEntFlags.Surrendered;
+        target.Flags &= ~(LevelEntFlags.Hostile | LevelEntFlags.Solid);
+        state.PendingSurrenderMessage = surrenderMessage;
+        return true;
     }
 
     /// <summary>Awards <paramref name="xp"/> and marks deferred level-up checking on the next rest or minute tick.</summary>
@@ -282,20 +321,63 @@ public class LevelCombatStrikeService(
         KillActor(target);
     }
 
-    private bool TryQuestTargetYield(EntMutIdx target)
+    private void UpdateGuardQuestOnCreatureKill(EntMutIdx target, bool isCreature)
     {
-        if ((session.State.Flags.PendingFlags & LevelCombatRules.PendingFlagQuestTarget) == 0
-            || (target.Flags & LevelEntFlags.Humanoid) == 0
-            || (target.MaxHp >> 1) <= target.Hp)
-        {
-            return false;
-        }
+        if (!isCreature || (session.State.Flags.PendingFlags & LevelCombatRules.PendingFlagQuestTarget) == 0)
+            return;
 
-        target.Flags |= LevelEntFlags.Surrendered;
-        target.Flags &= ~LevelEntFlags.Hostile;
+        var palaceQuests = new WorldPalaceQuests(
+            content, session.Quests, new WorldQuestRolls(content, session.Rng, session.Quests, session.State));
+        var progress = palaceQuests.CheckPalaceQuestProgressOnCreatureKill((byte)target.CreatureTypeId, true);
+
+        if (!progress.Matched)
+            return;
+
         session.State.Flags.PendingFlags =
             (ushort)(session.State.Flags.PendingFlags & ~LevelCombatRules.PendingFlagQuestTarget);
-        motor.ShowMessage($"The {effects.ResolveActorDisplayName(target)} surrenders!", 60);
-        return true;
+        session.Quests.Slots.SyncSideQuestsView(session.Clock.TotalMinutes, session.ActiveCityData);
+    }
+
+    private void ClearActiveEffectsOnTarget(EntMutIdx target)
+    {
+        if (target.HasActorMagic)
+        {
+            var recordId = target.ActorMagic.Profile.RecordId;
+            var activeSlots = session.Player.Attributes.ActiveEffects;
+
+            for (var i = 0; i < activeSlots.Length; i++)
+            {
+                var slot = activeSlots[i];
+
+                if (slot.Identity.IsActive
+                    && slot.Target.Offset == recordId
+                    && slot.Target.Segment == LevelMagicConstants.CreatureTargetSegment)
+                {
+                    slot.Clear();
+                }
+            }
+
+            target.ActorMagic.StatusFlags = (ushort)(target.ActorMagic.StatusFlags & 0xFF00);
+        }
+
+        target.Flags &= ~(LevelEntFlags.Paralyzed | LevelEntFlags.Silenced | LevelEntFlags.Invisible);
+    }
+
+    private string FormatSurrenderMessage(int slotIndex, EntMutIdx target)
+    {
+        var rawTemplate = content.Catalog.Tables.Domains.LevelSim.CombatAndAi.SurrenderTemplate;
+
+        if (string.IsNullOrEmpty(rawTemplate))
+            return $"The {effects.ResolveActorDisplayName(target)} surrenders!";
+
+        var ctx = new TextExpansionContext();
+        ctx.Npc.SubjectGender = session.Player.Identity.IsFemale ? SubjectGender.Female : SubjectGender.Male;
+        ctx.World.CityRulerSeed = session.Geography.Place.LocationNameSeed != 0
+            ? session.Geography.Place.LocationNameSeed
+            : session.Geography.Location.LocationSeed;
+        ctx.World.ClockTotalMinutes = session.Clock.TotalMinutes;
+        var binder = new WorldQuestTextBinder(content, session.Rng, session.Quests, session.TextEngine);
+        binder.PopulatePalaceQuestTextContext(ctx, slotIndex, session.Clock.TotalMinutes, null);
+        return session.TextEngine.ExpandMacros(rawTemplate, ctx, session.Rng);
     }
 }

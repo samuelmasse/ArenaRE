@@ -33,10 +33,12 @@ public class LevelAiHumanoidSpawner(
             : Math.Clamp(creatureTypeId, ArenaCreatureCatalog.FirstHumanoidCreatureType,
                 ArenaCreatureCatalog.LastHumanoidCreatureType) - ArenaCreatureCatalog.FirstHumanoidCreatureType;
         var template = builder.BuildHumanoidTemplate(classIdx, level, rng, true);
+        placement.ApplyHumanoidPortraitRngWallSideEffect();
         var effectiveSex = forceMale ? (byte)0 : template.Stats.Sex;
         var goldPerActor = new int[spawnCount];
         goldPerActor[0] = builder.RollCreatureGold(template.Stats.ClassByte, rng);
-        var equipRoll = builder.EquipNpcStats(template.Stats.ClassByte, template.Stats.Level, rng);
+        var equipRoll = builder.EquipNpcStats(
+            template.Stats.ClassByte, template.Stats.Level, rng, placement.ReadCreatureSegmentByte);
 
         for (var c = 1; c < spawnCount; c++)
             goldPerActor[c] = builder.RollCreatureGold(template.Stats.ClassByte, rng);
@@ -51,6 +53,7 @@ public class LevelAiHumanoidSpawner(
             lastSpawned = AllocateHumanoidEnt(
                 template, equipRoll, effectiveSex, goldPerActor[i], placeX, placeY, wasEmptyBeforeSpawn);
             pool.RegisterSpawnedCreature(lastSpawned, LevelAiRules.PackTileSquare(placeX, placeY), false);
+            placement.InitializeSpawnedCreatureMagic(lastSpawned);
             spawned++;
         }
 
@@ -83,7 +86,9 @@ public class LevelAiHumanoidSpawner(
         var rng = session.Rng;
         var rank = builder.RollGuardRank(rng);
         var level = builder.RollGuardLevel(clampedSize, rank, rng);
+        session.State.Flags.CharSheetPointsOffered = false;
         var template = builder.BuildHumanoidTemplate(LevelAiRules.GuardClassByte & 0x1F, level, rng, false);
+        placement.ApplyHumanoidPortraitRngWallSideEffect();
         var equipRoll = builder.EquipGuardStats(rank, rng);
         var guardAttrs = builder.ReadGuardAttributes(clampedSize, rank);
 
@@ -103,6 +108,7 @@ public class LevelAiHumanoidSpawner(
         var rng = session.Rng;
         var rank = builder.RollGuardRank(rng);
         var level = builder.RollGuardLevel(settlementSize, rank, rng);
+        session.State.Flags.CharSheetPointsOffered = false;
         var guardCount = rng.RollExclusive(3) + 1;
         var templates = new HumanoidTemplate[guardCount];
         var equips = new HumanoidEquipRoll[guardCount];
@@ -110,6 +116,7 @@ public class LevelAiHumanoidSpawner(
         for (var i = 0; i < guardCount; i++)
         {
             templates[i] = builder.BuildHumanoidTemplate(LevelAiRules.GuardClassByte & 0x1F, level, rng, false);
+            placement.ApplyHumanoidPortraitRngWallSideEffect();
             equips[i] = builder.EquipGuardStats(rank, rng);
         }
 
@@ -187,6 +194,7 @@ public class LevelAiHumanoidSpawner(
         ent.ActorSpawnOrigin = default;
 
         pool.RegisterSpawnedCreature(ent, LevelAiRules.PackTileSquare(placeX, placeY), false);
+        placement.InitializeSpawnedCreatureMagic(ent);
         return ent;
     }
 

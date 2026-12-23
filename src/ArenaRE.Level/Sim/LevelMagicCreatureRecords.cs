@@ -8,6 +8,23 @@ public class LevelMagicCreatureRecords(
     LevelVoxelGrid grid,
     LevelMagicState state)
 {
+    /// <summary>Recomputes derived stat tiers and class-scaled max spell points for the player.</summary>
+    public void RecomputePlayerDerived()
+    {
+        ClassDef? classDef = null;
+
+        if (content.IsLoaded)
+        {
+            var classes = content.Catalog.Characters.Classes;
+            var classIdx = session.Player.Identity.ClassIndex;
+
+            if ((uint)classIdx < (uint)classes.Count)
+                classDef = classes[classIdx];
+        }
+
+        session.Player.RecomputeDerived(classDef);
+    }
+
     /// <summary>Returns or initializes the ECS <see cref="ActorMagicState"/> record for <paramref name="actor"/>.</summary>
     public ActorMagicState GetOrCreate(EntMutIdx actor)
     {
@@ -15,7 +32,9 @@ public class LevelMagicCreatureRecords(
             return actor.ActorMagic;
 
         var def = ArenaCreatureCatalog.GetCreature(actor.CreatureTypeId);
-        var recId = state.PlayerTimers.AllocateCreatureRecordId();
+        var recId = actor.HasActorSlot && actor.ActorSlot >= LevelAiRules.MaxTownsfolkSlots
+            ? (ushort)((actor.ActorSlot - LevelAiRules.MaxTownsfolkSlots) * 0x041E)
+            : state.PlayerTimers.AllocateCreatureRecordId();
         var isHumanoid = (actor.Flags & LevelEntFlags.Humanoid) != 0;
         var attrs = new byte[WorldPlayer.AttributeCount];
         ushort spellFlags = 0;
@@ -145,34 +164,76 @@ public class LevelMagicCreatureRecords(
         }
 
         var derived = PlayerDerivedStats.Compute(attrs256);
-        var tierA = ReadCreatureTierByte(0x47D2 + tableIndex);
+        var tierA = ReadCreatureSegmentByte(0x47D2 + tableIndex);
 
         if (preserveModifierTiers)
             return derived.WithTierA(tierA);
 
         var tierB = classByte == PlayerDerivedStats.BarbarianClassByte
             ? (byte)0
-            : ReadCreatureTierByte(0x47EA + tableIndex);
-        var tierC = ReadCreatureTierByte(0x4802 + tableIndex);
+            : ReadCreatureSegmentByte(0x47EA + tableIndex);
+        var tierC = ReadCreatureSegmentByte(0x4802 + tableIndex);
         return derived.WithTiers(tierA, tierB, tierC);
     }
 
-    private byte ReadCreatureTierByte(int creatureSegOffset)
+    /// <summary>Reads a byte from the active creature record segment layout, accounting for map-plane overlap.</summary>
+    public byte ReadCreatureSegmentByte(int creatureSegOffset)
     {
-        if (grid.Meta.AreaKind == ArenaAreaKind.Wilderness
-            || (grid.Meta.AreaKind is ArenaAreaKind.Dungeon or ArenaAreaKind.StartDungeon
-                && session.Geography.Place.CurrentFloorLevel == 0))
+        var isFloorZero = session.Geography.Place.CurrentFloorLevel == 0;
+        var isProceduralNonZeroFloor = grid.Meta.AreaKind == ArenaAreaKind.Dungeon
+            && !isFloorZero
+            && DungeonLocationRules.IsProceduralDungeonMarker(session.Geography.Location.ActiveMifName);
+        var renderCarry = session.State.Carryover.Render;
+        var scratchAtBase = !renderCarry.SpellPreviewPinnedBlock
+            && ((grid.Meta.AreaKind != ArenaAreaKind.City && !isProceduralNonZeroFloor)
+                || renderCarry.SubscreenRelocatedPlanes);
+        var scratchIdx = creatureSegOffset - 0x47D2;
+
+        if (scratchAtBase
+            && renderCarry.HasScratchTierWindow
+            && (uint)scratchIdx < (uint)WorldRenderCarryover.ScratchTierWindowBytes)
         {
-            return 0x70;
+            return renderCarry.ReadScratchTierByte(scratchIdx);
         }
+
+        var armorIdx = creatureSegOffset - 0x5D7E;
+
+        if (scratchAtBase
+            && grid.Meta.AreaKind != ArenaAreaKind.City
+            && (uint)armorIdx < (uint)WorldRenderCarryover.ScratchArmorWindowBytes)
+        {
+            if (renderCarry.HasScratchArmorWindow)
+                return renderCarry.ReadScratchArmorByte(armorIdx);
+
+            if (grid.Meta.AreaKind is ArenaAreaKind.Wilderness or ArenaAreaKind.Dungeon or ArenaAreaKind.StartDungeon)
+            {
+                var entryOff = creatureSegOffset - 0x5B54;
+                var tableWord = (ushort)(entryOff & ~1);
+                return (entryOff & 1) == 0 ? (byte)(tableWord & 0xFF) : (byte)(tableWord >> 8);
+            }
+        }
+
+        if (grid.Meta.AreaKind == ArenaAreaKind.StartDungeon
+            && isFloorZero
+            && session.Geography.Location.ActiveMifName.Equals(LevelDoorRules.ImperialPalaceMif, StringComparison.OrdinalIgnoreCase))
+        {
+            return renderCarry.SpellPreviewPinnedBlock ? (byte)0x70 : (byte)0;
+        }
+
+        if (grid.Meta.AreaKind is ArenaAreaKind.Dungeon or ArenaAreaKind.StartDungeon && isFloorZero)
+            return 0x70;
 
         var wallSegByteOffset = creatureSegOffset - 0x2100;
         var tx = (wallSegByteOffset & 0xFF) >> 1;
         var ty = (wallSegByteOffset >> 8) & 0x7F;
         var word = grid.WallPlane[(ty << 7) | tx];
 
-        if (word == 0 && (tx >= grid.Meta.MapSize.X || ty >= grid.Meta.MapSize.Y))
+        if (word == 0
+            && (!renderCarry.SubscreenRelocatedPlanes || renderCarry.SpellPreviewPinnedBlock)
+            && (tx >= grid.Meta.MapSize.X || ty >= grid.Meta.MapSize.Y))
+        {
             word = 0xE000;
+        }
 
         return (wallSegByteOffset & 1) == 0 ? (byte)(word & 0xFF) : (byte)(word >> 8);
     }

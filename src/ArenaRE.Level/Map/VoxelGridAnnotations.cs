@@ -8,7 +8,7 @@ public class VoxelGridAnnotations
     private readonly HashSet<Vec2i> firedTriggers = [];
     private readonly List<MifLight> staticLights = [];
     private readonly Dictionary<Vec2i, string> automapNotes = [];
-    private readonly List<Vec2i>[] doorTrackingLists = [[], []];
+    private readonly List<Vec2i>[] doorTrackingLists = [[], [], []];
     private IReadOnlyList<Vec2i> targets = [];
     private byte[] textPayload = [];
 
@@ -38,6 +38,7 @@ public class VoxelGridAnnotations
         automapNotes.Clear();
         doorTrackingLists[0].Clear();
         doorTrackingLists[1].Clear();
+        doorTrackingLists[2].Clear();
         textPayload = [];
     }
 
@@ -59,6 +60,9 @@ public class VoxelGridAnnotations
         staticLights.Clear();
         staticLights.AddRange(lights);
     }
+
+    /// <summary>Replaces the active floor teleport/spawn target list after quest flat placement consumes slots.</summary>
+    public void SetTargets(IReadOnlyList<Vec2i> updatedTargets) => targets = updatedTargets;
 
     /// <summary>Replaces active locks and triggers with persisted floor-state snapshots while preserving targets and lights.</summary>
     public void ApplyPersistedStates(IReadOnlyList<MifLock> savedLocks, IReadOnlyList<MifTrigger> savedTriggers)
@@ -116,8 +120,35 @@ public class VoxelGridAnnotations
         pending.Clear();
     }
 
-    /// <summary>Clears the per-tick list of doors that transitioned from opening step 1 to 0.</summary>
-    public void ClearJustClosedDoors() => doorTrackingLists[1].Clear();
+    /// <summary>Clears the per-tick lists of just-closed doors and dual-stepped first-face door progress.</summary>
+    public void ClearJustClosedDoors()
+    {
+        doorTrackingLists[1].Clear();
+        doorTrackingLists[2].Clear();
+    }
+
+    /// <summary>Records the post-first-step progress of a door whose two faces both step on the current tick.</summary>
+    public void SetDoorFirstFaceProgress(Vec2i doorTile, int progress) =>
+        doorTrackingLists[2].Add(new((doorTile.X & 0xFF) | ((doorTile.Y & 0xFF) << 8), progress));
+
+    /// <summary>Looks up the post-first-step progress recorded for a dual-stepped door at (<paramref name="col"/>, <paramref name="row"/>).</summary>
+    public bool TryGetDoorFirstFaceProgress(int col, int row, out int progress)
+    {
+        var key = (col & 0xFF) | ((row & 0xFF) << 8);
+        var entries = doorTrackingLists[2];
+
+        for (var i = 0; i < entries.Count; i++)
+        {
+            if (entries[i].X == key)
+            {
+                progress = entries[i].Y;
+                return true;
+            }
+        }
+
+        progress = 0;
+        return false;
+    }
 
     /// <summary>Records a door tile that just transitioned from opening step 1 to 0 on this tick.</summary>
     public void AddJustClosedDoor(Vec2i doorTile) => doorTrackingLists[1].Add(doorTile);

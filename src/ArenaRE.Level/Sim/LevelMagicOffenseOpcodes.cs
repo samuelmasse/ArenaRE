@@ -197,7 +197,7 @@ public class LevelMagicOffenseOpcodes(
     }
 
     private void ShowSpellFailed() =>
-        motor.ShowMessage(content.Catalog.Tables.Domains.LevelSim.Doors.ActionFailText, 35);
+        motor.ShowMessage(content.Catalog.Tables.Domains.LevelSim.Doors.ActionFailText, 15);
 
     private void ShowSpellSucceeded() =>
         motor.ShowMessage(content.Catalog.Tables.Domains.LevelSim.Doors.ActionSuccessText, 15);

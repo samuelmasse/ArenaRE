@@ -12,8 +12,9 @@ public class LevelPlayerHazards(
     /// <summary>Advances the 8-step vertical levitation bob while Levitation is active.</summary>
     public void ApplyLevitationBob()
     {
-        state.Bob.LevBobStep = (state.Bob.LevBobStep + 1) & 7;
-        var nextZ = PlayerMotorRules.ComputeNextLevitationZ(state.Pose.Position.Z, state.Bob.LevBobStep);
+        var motorCarry = session.State.Carryover.Motor;
+        motorCarry.LevBobStep = (motorCarry.LevBobStep + 1) & 7;
+        var nextZ = PlayerMotorRules.ComputeNextLevitationZ(state.Pose.Position.Z, motorCarry.LevBobStep);
         state.Pose.Position = new(state.Pose.Position.X, state.Pose.Position.Y, nextZ);
 
         if (state.Physics.ClimbCounter == 0 && nextZ <= PlayerMotorRules.LevitationBobClimbThreshold)
@@ -226,7 +227,7 @@ public class LevelPlayerHazards(
 
         var weather = session.Geography.Weather.ActiveWeatherCode;
         var defaultStep = weather is WorldGeography.WeatherHeavySnow or WorldGeography.WeatherDrySnow
-            ? "SNOW.VOC"
+            ? "SNOWL.VOC"
             : "DIRTL.VOC";
         var voc = PlayerMotorRules.FindInfSound(inf, 0)
             ?? PlayerMotorRules.FindInfSound(inf, bob.FootstepParity)

@@ -19,18 +19,17 @@ public class LevelActorMagicIndex
     /// <summary>Synchronizes record-ID lookup when an actor's <c>MagicRecordId</c> component changes.</summary>
     public void Update(EntMutIdx ent, in EntChange<ushort> change)
     {
-        if (change.WasPresent && change.Before != 0 && byRecordId.TryGetValue(change.Before, out var prev) && prev == ent)
+        if (change.WasPresent && byRecordId.TryGetValue(change.Before, out var prev) && prev == ent)
             byRecordId.Remove(change.Before);
 
-        if (change.IsPresent && change.After != 0)
+        if (change.IsPresent)
             byRecordId[change.After] = ent;
     }
 
     /// <summary>Removes an actor's record ID on clear or disposal.</summary>
     public void Remove(EntMutIdx ent)
     {
-        if (ent.HasMagicRecordId && ent.MagicRecordId != 0
-            && byRecordId.TryGetValue(ent.MagicRecordId, out var prev) && prev == ent)
+        if (ent.HasMagicRecordId && byRecordId.TryGetValue(ent.MagicRecordId, out var prev) && prev == ent)
             byRecordId.Remove(ent.MagicRecordId);
     }
 }

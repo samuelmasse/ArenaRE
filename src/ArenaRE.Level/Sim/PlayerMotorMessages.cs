@@ -3,6 +3,9 @@ namespace ArenaRE;
 /// <summary>Timed top-banner HUD message, bottom-viewport level trigger text, and status effect message state.</summary>
 public class PlayerMotorMessages
 {
+    /// <summary>Sticky message duration sentinel refreshed every input tick while a targeted world spell is armed.</summary>
+    public const int StickyMessageTicks = 0xFFFE;
+
     private string? hudMessage;
     private int messageTicks;
     private string? levelText;
@@ -32,6 +35,22 @@ public class PlayerMotorMessages
     {
         hudMessage = text;
         messageTicks = Math.Max(1, ticks);
+    }
+
+    /// <summary>Clears any prior sticky prompt and re-arms <paramref name="promptText"/> while <paramref name="active"/> is set.</summary>
+    public void SyncStickyPrompt(bool active, string promptText)
+    {
+        if (messageTicks is StickyMessageTicks or (StickyMessageTicks - 1))
+        {
+            hudMessage = null;
+            messageTicks = 0;
+        }
+
+        if (active && promptText.Length > 0)
+        {
+            hudMessage = promptText;
+            messageTicks = StickyMessageTicks;
+        }
     }
 
     /// <summary>Displays bottom-viewport level trigger text using the default 40-tick duration.</summary>
@@ -98,6 +117,27 @@ public class PlayerMotorMessages
             return true;
 
         return cameraTile.X == levelTextTile.X && cameraTile.Y == levelTextTile.Y;
+    }
+
+    /// <summary>Decrements only the top-banner HUD message timer.</summary>
+    public void StepHudMessageTimer()
+    {
+        if (messageTicks > 0)
+            messageTicks--;
+    }
+
+    /// <summary>Decrements only bottom-viewport level trigger text and status effect message timers.</summary>
+    public void StepLevelAndEffectTimers(Vec2i cameraTile)
+    {
+        if (levelTextTicks > 0 && (cameraTile.X != levelTextTile.X || cameraTile.Y != levelTextTile.Y))
+        {
+            levelTextTicks--;
+
+            if (levelTextTicks == 0)
+                levelTextFixedStartY = null;
+        }
+
+        StepEffectMessageTimer();
     }
 
     /// <summary>Decrements HUD message, level trigger text, and effect message timers.</summary>
