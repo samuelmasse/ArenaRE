@@ -130,12 +130,13 @@ public class LevelShopServiceRenderer(
     {
         var ui = menuHost.Ui;
         var list = model.Payloads.List;
-        var nonTavernTitledFont = list.Kind == ArenaListKind.TitledPopup && model.Chrome.Kind != ArenaShopKind.Tavern
+        var titledFont = list.Kind == ArenaListKind.TitledPopup
+            && model.Chrome.Kind != ArenaShopKind.Tavern
             ? ui.ArenaFont
             : null;
         var isStoreTeenPop = model.Chrome.Kind == ArenaShopKind.EquipmentStore && list.Title != "REPAIR TERMS";
         var useTeenyNewPop = list.Kind == ArenaListKind.NewPopList && (model.Chrome.Kind == ArenaShopKind.MagesGuild || isStoreTeenPop);
-        var listFontOverride = nonTavernTitledFont ?? (useTeenyNewPop ? ui.TeenyFont : null);
+        var listFontOverride = titledFont ?? (useTeenyNewPop ? ui.TeenyFont : null);
         hits.ListLayout = ui.DrawListWindow(
             menuHost.Screen,
             list.Kind,
@@ -145,6 +146,6 @@ public class LevelShopServiceRenderer(
             list.Selected,
             model.CursorPos,
             fontOverride: listFontOverride,
-            titleFontOverride: nonTavernTitledFont);
+            titleFontOverride: titledFont);
     }
 }

@@ -50,6 +50,8 @@ public class LevelCharSheetItemInspector(
             return null;
 
         var item = p.Pack.Inventory[slotIdx];
+        isPlainColor = item.DosCategory is InventoryItem.DosCategoryArmor or InventoryItem.DosCategoryWeapon
+            || (item.DosCategory == InventoryItem.DosCategoryStack && !item.IsUnidentified);
         isSpecialPopup = item.IsArtifact;
         var tables = content.IsLoaded ? content.Catalog.Tables : default;
         var built = magic.BuildItemDescription(slotIdx).TrimEnd('\r', '\n');

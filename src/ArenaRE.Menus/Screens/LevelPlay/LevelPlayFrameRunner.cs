@@ -513,7 +513,10 @@ public class LevelPlayFrameRunner(
             return false;
 
         if (!renderHelper.MenuHost.IsModernUiActive)
+        {
             runtime.Core.ModernHold.HoldOpaqueVramUntilNextTick = true;
+            runtime.Core.ModernHold.HoldOpaqueVramDuringModal = true;
+        }
 
         return true;
     }

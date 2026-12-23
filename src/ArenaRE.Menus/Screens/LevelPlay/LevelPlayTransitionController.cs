@@ -46,7 +46,11 @@ public class LevelPlayTransitionController(
                 break;
             case LevelTransitionKind.EnterWildDungeon:
                 CaptureStaleColumnListActors();
-                BeginWildDungeonTransition();
+                BeginWildDungeonTransition(false);
+                break;
+            case LevelTransitionKind.EnterWildDungeonFromFlat:
+                CaptureStaleColumnListActors();
+                BeginWildDungeonTransition(true);
                 break;
             case LevelTransitionKind.OpenTravelMap:
                 CaptureStaleColumnListActors();
@@ -425,9 +429,11 @@ public class LevelPlayTransitionController(
             ClassicPaletteFade.FastFadeRetraces);
     }
 
-    private void BeginWildDungeonTransition()
+    private void BeginWildDungeonTransition(bool clearViewport)
     {
-        ClearViewportForTransitionFade();
+        if (clearViewport && !renderHelper.MenuHost.IsModernUiActive)
+            ClearViewportForTransitionFade();
+
         renderHelper.FadeTo(lifecycle.EnterWildernessDungeon, ClassicPaletteFade.DefaultFadeInSteps, 0);
     }
 

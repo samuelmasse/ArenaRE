@@ -47,26 +47,26 @@ public class LevelPlayModernPresenter(
         var effectiveModalOpen = isModalOpen || holdModalOverlay;
         ReadOnlySpan<byte> modalSource = useMessageBoxBuffers ? runtime.ModalBuffers.ModalBoxPixels : framebuffer.Pixels;
         ReadOnlySpan<byte> preModalWorld = useBackdropBuffer ? bufs.ModalBackdropPixels : bufs.WorldHudNoCursorPixels;
-        var blankViewport = holdOpaqueVram
+        var baseBlankViewport = holdOpaqueVram
             || holdBlankWithOverlays
-            || isFullModal
             || ((effectiveModalOpen || isDissolving)
                 ? IsViewportBlanked(preModalWorld)
                 : (fade.IsBlackHold || IsViewportBlanked(bufs.WorldHudNoCursorPixels)));
+        var blankViewport = baseBlankViewport || isFullModal;
         var interpAlpha = effectiveModalOpen || holdOpaqueVram || isDissolving || fade.IsFading || fade.IsFadingOut
             ? 0f
             : Math.Clamp((float)(runtime.Core.Timing.FrameAccumulatorSeconds / LevelSimulation.SecondsPerGameFrame), 0f, 1f);
 
         if (menuHost.Overlay.IsModernUiOwningScreen)
         {
-            var isRestingOrBlank = blankViewport || sim.ClockAndRest.IsResting;
+            var isRestingOrBlank = baseBlankViewport || sim.ClockAndRest.IsResting;
             var drawLive = !fade.IsBlackHold && !isRestingOrBlank;
-            var drawWeapon = !isFullModal && ShouldDrawFirstPersonOverlay(isRestingOrBlank);
+            var drawWeapon = ShouldDrawFirstPersonOverlay(isRestingOrBlank);
             modern.RenderModernUiScene(
                 palette,
                 render.Renderer3D.DetailRings,
                 interpAlpha,
-                blankViewport,
+                baseBlankViewport,
                 drawLive,
                 drawWeapon,
                 sim.Motor.IsInBoat);
@@ -136,8 +136,10 @@ public class LevelPlayModernPresenter(
             effectiveCursorPos,
             effectiveViewportCursorPos,
             isModalOpen ? -1 : cursorRegion,
-            DrawLiveOverlays: !fade.IsBlackHold && (!isRestingOrBlank || holdBlankWithOverlays),
-            DrawWeapon: !deferHudBarPickerWeapon && ShouldDrawFirstPersonOverlay(isRestingOrBlank && !holdBlankWithOverlays),
+            DrawLiveOverlays: !fade.IsBlackHold && !fade.IsFadingIn && (!isRestingOrBlank || holdBlankWithOverlays),
+            DrawWeapon: !fade.IsFadingIn
+                && !deferHudBarPickerWeapon
+                && ShouldDrawFirstPersonOverlay(isRestingOrBlank && !holdBlankWithOverlays),
             DrawCursor: effectiveDrawCursor,
             ExtendBoatEdges: sim.Motor.IsInBoat,
             IsModalOpen: isModalOpen,

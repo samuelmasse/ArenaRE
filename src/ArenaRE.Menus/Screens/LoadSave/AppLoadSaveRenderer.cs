@@ -2,7 +2,7 @@ namespace ArenaRE;
 
 /// <summary>Renders the classic 10-slot Load/Save overlay, slot text rows, XOR caret, and disk-access banner dissolve.</summary>
 [App]
-public class AppLoadSaveRenderer(AppArenaContent content, AppMenuHost host)
+public class AppLoadSaveRenderer(AppArenaContent content, AppMenuHost host, AppScopeMount scopeMount)
 {
     private const int SlotCount = DosSaveCodec.SlotCount;
     private const int SlotRowMinX = 5;
@@ -26,6 +26,24 @@ public class AppLoadSaveRenderer(AppArenaContent content, AppMenuHost host)
 
         if (host.Overlay.IsModernUiOwningScreen)
         {
+            if (!uiState.ReturnToTitle && host.RenderSettings.IsModern && scopeMount.ActiveLevel is { } level)
+            {
+                var modern = level.Get<LevelModernRenderer>();
+
+                if (modern is { CanRender: true })
+                {
+                    var detailRings = level.Get<LevelClassic3DRenderer>().DetailRings;
+                    modern.RenderModernUiScene(
+                        screen.PaletteRgba8,
+                        detailRings,
+                        0f,
+                        blankViewport: false,
+                        drawLiveOverlays: true,
+                        drawWeapon: modern.IsWeaponDrawn);
+                    return;
+                }
+            }
+
             screen.Clear(0);
             host.Presenter.Present(screen, buffers.Fade);
             return;

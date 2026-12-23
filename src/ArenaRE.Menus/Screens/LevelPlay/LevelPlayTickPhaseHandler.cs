@@ -165,8 +165,23 @@ public class LevelPlayTickPhaseHandler(
 
             if (!string.IsNullOrEmpty(castError))
             {
+                var framebuffer = renderHelper.MenuHost.Screen;
+                var bufs = runtime.Buffers;
                 ref var df = ref runtime.Modal.DissolveFlags;
-                df.ModalHasPreSavedVram = false;
+
+                if (runtime.Core.CursorFrame.HasRenderedWorldFrame)
+                {
+                    runtime.ModalBuffers.PreTickVramPixels.AsSpan().CopyTo(bufs.ModalDissolveFromPixels);
+                    df.ModalHasPreSavedVram = true;
+                }
+                else df.ModalHasPreSavedVram = false;
+
+                renderHelper.RenderHub.HudRenderer.DrawPreMenuOverlays(bufs.DrawPage, !uiActionFromHudBar, true);
+                LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, renderHelper.ResolvePresentViewShake());
+                renderHelper.RenderHub.ModernRenderer?.CommitPresentedSnapshot();
+                renderHelper.RenderHub.HudRenderer.DrawHudPanelAndBars(framebuffer);
+                framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
+                runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
                 df.ModalDrawHudOnDismiss = true;
                 df.ModalSuppressCursorOnDismiss = true;
                 messageBox.OpenMessageBox(castError, PlayMessageBoxOptions.CastError(null));

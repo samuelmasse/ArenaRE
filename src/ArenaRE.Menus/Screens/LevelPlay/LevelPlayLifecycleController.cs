@@ -487,9 +487,7 @@ public class LevelPlayLifecycleController(
             {
                 renderHelper.RenderHudOverlaysPreservingWeapon(
                     framebuffer, render.Input.CursorPosition, true, cs.SavedFadeCursorRegion, HudRenderOptions.OverlaysOnly);
-
-                if (!skipHudBars)
-                    LevelPlayWorldLookup.ClearRow146(framebuffer);
+                LevelPlayWorldLookup.ClearRow146(framebuffer);
             }
         }
 

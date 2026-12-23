@@ -296,9 +296,9 @@ public class LevelShopMenuListBuilder(
 
             case ShopListPurpose.TempleCures:
                 for (var i = 0; i < stock.TempleCures.Count; i++)
-                    items.Add($"{stock.TempleCures[i].Name} - {stock.TempleCures[i].Cost}g");
+                    items.Add($"\t190{stock.TempleCures[i].Cost} gp\n{stock.TempleCures[i].Name}");
 
-                return ("CURE AFFLICTIONS", ArenaListKind.TitledPopup, items);
+                return ($"Curing {session.Player.Identity.Name}...", ArenaListKind.TitledPopup, items);
 
             default:
                 return ("LIST", ArenaListKind.NewPopList, items);

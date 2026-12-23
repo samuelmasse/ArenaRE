@@ -13,12 +13,12 @@ public class LevelPlayViewportClickController(
     /// <summary>Processes a physics-phase left click or Modern interact against walls, doors, and sprites.</summary>
     public bool HandlePhysicsPhaseViewportClick(Vec2i clickPos, bool fromModernInteract)
     {
-        if ((session.Player.Status.StatusFlags & WorldPlayer.StatusFlagParalyzed) != 0)
-            return false;
-
         if (sim.Magic.HasPendingCast
             && sim.Magic.PendingTargetKind != MagicCastTargetKind.Touch
             && sim.Magic.ResolvePendingCast(renderHelper.RenderHub.Input.ResolveAimCursorX(clickPos.X)))
+            return false;
+
+        if ((session.Player.Status.StatusFlags & WorldPlayer.StatusFlagParalyzed) != 0)
             return false;
 
         var r3d = renderHelper.RenderHub.Renderer3D;
@@ -79,6 +79,7 @@ public class LevelPlayViewportClickController(
             if (r3d.TryPickFloorTileAt(clickPos, out var floorTile))
                 return sim.Magic.TryApplyWallSpellAt(floorTile.X, floorTile.Y);
 
+            sim.Magic.ShowSpellFailed();
             return false;
         }
 
@@ -87,6 +88,7 @@ public class LevelPlayViewportClickController(
             if (r3d.TryPickFloorTileAt(clickPos, out var floorTile))
                 return sim.Magic.TryApplyFloorSpellAt(floorTile.X, floorTile.Y);
 
+            sim.Magic.ShowSpellFailed();
             return false;
         }
 

@@ -554,6 +554,7 @@ public class CharSheetState(
 
         levelUp.FinalizeAllocation(false);
         handoff.PreserveHudPortraitOnNextResume = true;
+        handoff.SkipHudBarsOnNextResume = true;
         runtime.Fade.StartFadeOut(() =>
         {
             runtime.Page.ShowClearedBlack = true;
