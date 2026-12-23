@@ -62,7 +62,7 @@ internal static class ModernCharGenProvincePanel
                     .TextPaddingV((10f, 0f, 8f, 0f))
                     .TextF(() => data.GetRaceLabel(raceIdx))
                     .OnClickF(() => data.ClickProvince(raceIdx));
-                style.Parchment.ParchmentRow(row, raceIdx, () => data.SelectedIndex == raceIdx);
+                style.Parchment.ParchmentSelectionRow(row, raceIdx, () => data.SelectedIndex == raceIdx);
                 row.Mutate().FontSizeV(15);
             }
 

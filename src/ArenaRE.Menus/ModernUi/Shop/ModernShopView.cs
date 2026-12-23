@@ -254,7 +254,9 @@ public class ModernShopView(
                 .FontV(style.Fonts.Body)
                 .FontSizeV(18)
                 .TextAlignmentV(Alignment.Left | Alignment.Vertical)
-                .TextColorF(() => data.SelectedSlot == slot ? ArenaRetroPalette.BrightGold : ArenaRetroPalette.FocusText)
+                .TextColorF(() => style.IsHighlighted(row, () => data.SelectedSlot == slot)
+                    ? ArenaRetroPalette.BrightGold
+                    : ArenaRetroPalette.FocusText)
                 .TextShadowOffsetV((2f, 2f))
                 .TextShadowColorV(ArenaRetroPalette.Black)
                 .TextF(() => data.GetRow(slot).Name);

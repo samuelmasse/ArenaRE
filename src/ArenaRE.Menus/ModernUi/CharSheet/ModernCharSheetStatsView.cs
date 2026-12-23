@@ -116,7 +116,7 @@ public class ModernCharSheetStatsView(ArenaRetroStyle style, ModernCharSheetData
                 .FontV(style.Fonts.Heading)
                 .FontSizeV(16)
                 .TextAlignmentV(Alignment.Left | Alignment.Vertical)
-                .TextColorF(() => data.InLevelUpMode && data.SelectedAttr == index
+                .TextColorF(() => style.ShowFocusHighlight && data.InLevelUpMode && data.SelectedAttr == index
                     ? ArenaRetroPalette.BrightGold
                     : ArenaRetroPalette.GoldText)
                 .TextV(ModernCharSheetData.GetAttrName(index));

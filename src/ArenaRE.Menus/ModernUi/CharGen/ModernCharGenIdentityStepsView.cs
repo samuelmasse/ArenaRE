@@ -96,7 +96,7 @@ public class ModernCharGenIdentityStepsView(
                             .TextF(() => data.GetClassRowLabel(slot))
                             .TooltipF(() => data.GetClassRowLabel(slot))
                             .OnClickF(() => data.ClickClassSlot(slot));
-                        style.Parchment.ParchmentRow(row, slot, () => data.IsClassSlotSelected(slot));
+                        style.Parchment.ParchmentSelectionRow(row, slot, () => data.IsClassSlotSelected(slot));
                         row.Mutate().FontV(style.Fonts.Heading).FontSizeV(16);
                     }
                 }
@@ -165,7 +165,7 @@ public class ModernCharGenIdentityStepsView(
                 style.Parchment.ParchmentButton(back, 2, () => false, isDanger: false);
                 back.Mutate().FontSizeV(16);
 
-                AddFlexBtn(btns, "SELECT CLASS", 0, true, 17, data.ConfirmSelectedClass);
+                AddFlexBtn(btns, "SELECT CLASS", 0, false, 17, data.ConfirmSelectedClass);
             }
         }
     }

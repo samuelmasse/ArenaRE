@@ -11,7 +11,7 @@ public class ModernTitleView(
     ArenaRetroStyle style,
     ArenaRetroSprites sprites,
     AppModernControls modernControls,
-    RootUiCursor uiCursor,
+    ModernMenuFocus menuFocus,
     ModernOverlayCoordinator overlays)
 {
     private const int ButtonCount = 5;
@@ -24,7 +24,7 @@ public class ModernTitleView(
     public void Update(TitleMenuState title, bool pollInput = true)
     {
         snap.State = title;
-        snap.IsGamepad = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
+        snap.IsGamepad = menuFocus.IsGamepadActive;
         snap.ShowLowDisk = title.IsLowDiskWarningShown;
         snap.LowDiskText = title.LowDiskMessage;
 
@@ -54,12 +54,10 @@ public class ModernTitleView(
 
         var stepY = modernControls.MenuNavigate.DigitalStep.Y;
 
-        if (stepY < 0)
-            snap.SelectedIndex = (snap.SelectedIndex + ButtonCount - 1) % ButtonCount;
-        else if (stepY > 0)
-            snap.SelectedIndex = (snap.SelectedIndex + 1) % ButtonCount;
+        if (stepY != 0)
+            snap.SelectedIndex = menuFocus.StepWrapping(snap.SelectedIndex, stepY, ButtonCount);
 
-        if (modernControls.MenuConfirm.WasPressed)
+        if (modernControls.MenuConfirm.WasPressed && menuFocus.ShowFocusHighlight)
             Activate(snap.SelectedIndex);
         else if (modernControls.MenuCancel.WasPressed)
             snap.ShowExitConfirm = true;

@@ -18,6 +18,7 @@ internal static class ModernShopInputHelper
         ModernShopData data,
         AppModernControls modernControls,
         RootKeyboard keyboard,
+        ModernMenuFocus menuFocus,
         in ShopRenderModel model,
         ref ModernShopSnap snap)
     {
@@ -44,10 +45,10 @@ internal static class ModernShopInputHelper
         }
 
         var navY = modernControls.MenuNavigate.DigitalStep.Y;
-        var moved = (navY != 0 && snap.ListScroll.StepSelection(navY))
+        var moved = (navY != 0 && menuFocus.StepList(ref snap.ListScroll, navY))
             | snap.ListScroll.ScrollByStick(modernControls.MenuScroll.Value.Y, 1f / 60f);
 
-        if (modernControls.MenuConfirm.WasPressed && snap.ListScroll.VisibleCount > 0)
+        if (modernControls.MenuConfirm.WasPressed && menuFocus.ShowFocusHighlight && snap.ListScroll.VisibleCount > 0)
             data.ActivateRow(snap.ListScroll.SelectedSlot);
 
         return moved;

@@ -8,7 +8,7 @@ namespace ArenaRE;
 public class ModernSpellmakerData(
     AppWorldLifecycle lifecycle,
     AppModernControls modernControls,
-    RootUiCursor uiCursor)
+    ModernMenuFocus menuFocus)
 {
     /// <summary>Maximum visible rows in the Spellmaker picker list modal.</summary>
     public const int MaxPickerRows = 9;
@@ -89,7 +89,7 @@ public class ModernSpellmakerData(
     public void Update(ShopServiceState shop, bool pollInput = true)
     {
         snap.Shop = shop;
-        snap.IsGamepadActive = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
+        snap.IsGamepadActive = menuFocus.IsGamepadActive;
         var session = lifecycle.ActiveWorld?.Get<WorldSession>();
         snap.GoldText = session != null ? $"Gold: {session.Player.Status.Gold:N0} GP" : "Gold: 0 GP";
 
@@ -277,11 +277,11 @@ public class ModernSpellmakerData(
             if (modernControls.MenuCancel.WasPressed) { CancelSubOverlay(); return; }
 
             var navY = modernControls.MenuNavigate.DigitalStep.Y;
-            var moved = (navY != 0 && snap.PickerScroll.StepSelection(navY))
+            var moved = (navY != 0 && menuFocus.StepList(ref snap.PickerScroll, navY))
                 | snap.PickerScroll.ScrollByStick(modernControls.MenuScroll.Value.Y, 1f / 60f);
 
             if (moved) PopulatePicker(in sm);
-            if (modernControls.MenuConfirm.WasPressed && snap.PickerScroll.VisibleCount > 0)
+            if (modernControls.MenuConfirm.WasPressed && menuFocus.ShowFocusHighlight && snap.PickerScroll.VisibleCount > 0)
                 ActivatePickerSlot(snap.PickerScroll.SelectedSlot);
 
             return;
@@ -325,10 +325,10 @@ public class ModernSpellmakerData(
         if (nav.Y != 0)
         {
             var maxRows = snap.WorkbenchCol == 0 ? 7 : SpellmakerDraft.MaxEffectSlots;
-            snap.WorkbenchRow = (snap.WorkbenchRow + nav.Y + maxRows) % maxRows;
+            snap.WorkbenchRow = menuFocus.StepWrapping(snap.WorkbenchRow, nav.Y, maxRows);
         }
 
-        if (!modernControls.MenuConfirm.WasPressed)
+        if (!modernControls.MenuConfirm.WasPressed || !menuFocus.ShowFocusHighlight)
             return;
 
         if (snap.WorkbenchCol == 1)

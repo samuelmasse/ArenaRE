@@ -8,23 +8,23 @@ namespace ArenaRE;
 public class ArenaRetroStyle(
     ArenaRetroTextures textures,
     ArenaRetroSprites sprites,
-    ArenaRetroFonts fonts)
+    ArenaRetroFonts fonts,
+    ModernMenuFocus focus)
 {
     private const float PixelScale = 0.5f;
 
-    private readonly ArenaRetroParchmentStyle parchment = new(textures, sprites, fonts);
+    private readonly ArenaRetroParchmentStyle parchment = new(textures, sprites, fonts, focus);
 
     /// <summary>Gets the shared retro typography service.</summary>
     public ArenaRetroFonts Fonts => fonts;
-
     /// <summary>Gets the shared seamless procedural texture service.</summary>
     public ArenaRetroTextures Textures => textures;
-
     /// <summary>Gets the unpacked classic BSA sprite service.</summary>
     public ArenaRetroSprites Sprites => sprites;
-
     /// <summary>Gets the illuminated parchment controls and ornate Celtic gold filigree decorator helper.</summary>
     public ArenaRetroParchmentStyle Parchment => parchment;
+    /// <summary>Gets whether keyboard or gamepad focus highlights should render instead of pointer hover.</summary>
+    public bool ShowFocusHighlight => focus.ShowFocusHighlight;
 
     /// <summary>Applies an ornate dark-indigo or teal marble window framed with 1994 Celtic gold filigree and gold corners.</summary>
     public void OrnateMarbleWindow(EntMut node, bool tealVariant = false)
@@ -109,7 +109,6 @@ public class ArenaRetroStyle(
         var offset = ComputeStaggerOffset(staggerIndex);
         node.Mutate()
             .IsSelectableV(true)
-            .IsFocusableV(true)
             .CursorF(() => CursorShape.Hand)
             .TextureF(() => IsHighlighted(node, isPrimaryFocus) ? textures.BtnGoldSelected : textures.BtnSlate)
             .TextureSubSizeRelativeV((PixelScale, PixelScale))
@@ -133,7 +132,6 @@ public class ArenaRetroStyle(
         var offset = ComputeStaggerOffset(staggerIndex);
         node.Mutate()
             .IsSelectableV(true)
-            .IsFocusableV(true)
             .CursorF(() => CursorShape.Hand)
             .TextureF(() => IsHighlighted(node, isSelected) ? textures.BtnGoldSelected : textures.IndigoMarble)
             .TextureSubSizeRelativeV((PixelScale, PixelScale))
@@ -157,7 +155,6 @@ public class ArenaRetroStyle(
         var offset = ComputeStaggerOffset(staggerIndex);
         node.Mutate()
             .IsSelectableV(true)
-            .IsFocusableV(true)
             .CursorF(() => CursorShape.Hand)
             .TextureF(() => isActive() ? textures.GoldPlaque : textures.BtnSlate)
             .TextureSubSizeRelativeV((PixelScale, PixelScale))
@@ -178,15 +175,19 @@ public class ArenaRetroStyle(
     }
 
     /// <summary>Applies the recessed solid-black box with classic crisp gold border (nameplate, values, save slots).</summary>
-    public void GoldFramedBox(EntMut node, Func<bool> isHighlighted)
+    public void GoldFramedBox(EntMut node, Func<bool> isHighlighted) =>
+        GoldFramedBox(node, isHighlighted, () => false);
+
+    /// <summary>Applies a recessed black box with gold fill when selected and bright gold border on hover.</summary>
+    public void GoldFramedBox(EntMut node, Func<bool> isSelected, Func<bool> isHovered)
     {
         node.Mutate()
-            .ColorF(() => isHighlighted() ? Vec4.Zero : ArenaRetroPalette.RecessedBlack)
-            .TextureF(() => isHighlighted() ? textures.BtnGoldSelected : null)
+            .ColorF(() => isSelected() ? Vec4.Zero : ArenaRetroPalette.RecessedBlack)
+            .TextureF(() => isSelected() ? textures.BtnGoldSelected : null)
             .TextureSubSizeRelativeV((PixelScale, PixelScale));
         AddReactiveSolidBorder(
             node,
-            () => isHighlighted() ? ArenaRetroPalette.FocusGoldLight : ArenaRetroPalette.SlotGoldBorder,
+            () => isSelected() || isHovered() ? ArenaRetroPalette.FocusGoldLight : ArenaRetroPalette.SlotGoldBorder,
             2f);
     }
 
@@ -329,10 +330,11 @@ public class ArenaRetroStyle(
         Node(node).IsFloatingV(true).IsPostSizedV(true).AlignmentV(alignment).OffsetV(offset)
             .SizeRelativeV(Vec2.Zero).SizeV((14f, 14f)).TextureF(() => sprites.GetRivet(corner));
 
-    private static bool IsHighlighted(EntMut node, Func<bool> externalHighlight) =>
-        externalHighlight() || node.IsHoveredR || node.IsFocusedR;
+    /// <summary>Returns whether <paramref name="node"/> should highlight from active focus nav or pointer hover.</summary>
+    public bool IsHighlighted(EntMut node, Func<bool> externalHighlight) =>
+        focus.ShowFocusHighlight ? externalHighlight() : node.IsHoveredR;
 
-    private static Vec4 ResolveButtonTextColor(EntMut node, Func<bool> externalHighlight, bool isDanger) =>
+    private Vec4 ResolveButtonTextColor(EntMut node, Func<bool> externalHighlight, bool isDanger) =>
         IsHighlighted(node, externalHighlight)
             ? ArenaRetroPalette.FocusText
             : (isDanger ? ArenaRetroPalette.DangerRed : ArenaRetroPalette.GoldText);

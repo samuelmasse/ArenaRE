@@ -9,7 +9,7 @@ public class ModernDisplayAudioView(
     ArenaRetroStyle style,
     AppDisplaySettingsActions actions,
     AppModernControls modernControls,
-    RootUiCursor uiCursor,
+    ModernMenuFocus menuFocus,
     ModernOverlayCoordinator overlays)
 {
     private const int DisplayRowCount = 5;
@@ -22,7 +22,7 @@ public class ModernDisplayAudioView(
     /// <summary>Updates active input device hint and polls keyboard/controller navigation across all settings.</summary>
     public void Update(bool pollInput = true)
     {
-        nav.IsGamepad = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
+        nav.IsGamepad = menuFocus.IsGamepadActive;
 
         if (!pollInput)
             return;
@@ -34,18 +34,21 @@ public class ModernDisplayAudioView(
         }
 
         if (modernControls.MenuTabPrev.WasPressed || modernControls.MenuTabNext.WasPressed)
-            nav.FocusIndex = nav.FocusIndex < DisplayRowCount ? DisplayRowCount : 0;
+        {
+            nav.FocusIndex = menuFocus.ShowFocusHighlight && nav.FocusIndex >= DisplayRowCount ? 0 : DisplayRowCount;
+            menuFocus.ActivateKeyboardNavigation();
+        }
 
         var step = modernControls.MenuNavigate.DigitalStep;
         var adj = modernControls.MenuAdjust.DigitalStep;
 
         if (step.Y != 0)
-            nav.FocusIndex = (nav.FocusIndex + step.Y + TotalRowCount) % TotalRowCount;
+            nav.FocusIndex = menuFocus.StepWrapping(nav.FocusIndex, step.Y, TotalRowCount);
 
         if (step.X != 0 || adj != 0)
             AdjustFocusedRow(step.X != 0 ? step.X : adj);
 
-        if (modernControls.MenuConfirm.WasPressed)
+        if (modernControls.MenuConfirm.WasPressed && menuFocus.ShowFocusHighlight)
             ActivateFocusedRow();
     }
 
@@ -224,7 +227,7 @@ public class ModernDisplayAudioView(
         AddStepBtn(row, "-", 0, () => { nav.FocusIndex = idx; dec(); });
         Node(row, out var val).SizeRelativeV((0f, 1f)).SizeWeightV(1f).FontV(style.Fonts.Mono).FontSizeV(16)
             .TextAlignmentV(Alignment.Center).TextColorV(ArenaRetroPalette.ArenaGreen).TextF(() => value());
-        style.GoldFramedBox(val, () => nav.FocusIndex == idx);
+        style.GoldFramedBox(val, () => IsRowFocused(idx));
         AddStepBtn(row, "+", 1, () => { nav.FocusIndex = idx; inc(); });
     }
 
@@ -232,14 +235,16 @@ public class ModernDisplayAudioView(
     {
         Node(col, out var row).SizeRelativeV((1f, 0f)).SizeV((0f, 40f)).PaddingV((4f, 0f, 4f, 0f))
             .InnerLayoutV(InnerLayout.HorizontalList).InnerSizingV(InnerSizing.HorizontalWeight).InnerSpacingV(spacing);
-        ArenaRetroStyle.AddReactiveSolidBorder(row, () => nav.FocusIndex == idx ? ArenaRetroPalette.FocusGoldLight : Vec4.Zero, 1.5f);
+        ArenaRetroStyle.AddReactiveSolidBorder(row, () => IsRowFocused(idx) ? ArenaRetroPalette.FocusGoldLight : Vec4.Zero, 1.5f);
         return row;
     }
 
     private void AddRowLabel(EntMut row, string label, int idx) =>
         Node(row).SizeWeightTypeV(SizeWeightType.Self).SizeRelativeV(Vec2.Zero).SizeV((124f, 40f))
             .FontV(style.Fonts.Heading).FontSizeV(14).TextAlignmentV(Alignment.Left | Alignment.Vertical)
-            .TextColorF(() => nav.FocusIndex == idx ? ArenaRetroPalette.FocusText : ArenaRetroPalette.GoldText).TextV(label);
+            .TextColorF(() => IsRowFocused(idx) ? ArenaRetroPalette.FocusText : ArenaRetroPalette.GoldText).TextV(label);
+
+    private bool IsRowFocused(int idx) => style.ShowFocusHighlight && nav.FocusIndex == idx;
 
     private void AddChoiceTab(EntMut row, int idx, ChoiceOption opt, int stagger)
     {

@@ -189,7 +189,7 @@ public class ModernCharSheetView(
 
     private Vec4 ResolveRowColor(EntMut row, int slot)
     {
-        if (data.SelectedSlot == slot || row.IsHoveredR)
+        if (style.IsHighlighted(row, () => data.SelectedSlot == slot))
             return ArenaRetroPalette.FocusText;
 
         if (data.IsRowEquipped(slot))

@@ -153,7 +153,7 @@ public class ModernSaveLoadView(
                     data.ActivateSelected();
                 else data.SelectRow(row);
             });
-        style.GoldFramedBox(card, () => data.SelectedRow == row || card.IsHoveredR);
+        style.GoldFramedBox(card, () => data.SelectedRow == row, () => !style.ShowFocusHighlight && card.IsHoveredR);
         {
             Node(card)
                 .SizeRelativeV((1f, 0f))
@@ -239,7 +239,7 @@ public class ModernSaveLoadView(
                         data.ResolveEdit(true);
                     else data.ActivateSelected();
                 });
-            style.StoneButton(primaryBtn, 0, () => true, isDanger: false);
+            style.StoneButton(primaryBtn, 0, () => data.IsEditingLabel, isDanger: false);
 
             Node(detail, out var cancelBtn)
                 .SizeWeightTypeV(SizeWeightType.Self)

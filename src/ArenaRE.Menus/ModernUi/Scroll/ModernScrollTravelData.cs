@@ -9,6 +9,7 @@ public class ModernScrollTravelData(
     AppWorldLifecycle lifecycle,
     AppFramebuffer appFramebuffer,
     AppModernControls modernControls,
+    ModernMenuFocus menuFocus,
     ArenaRetroDynamicSprites dynamicSprites)
 {
     /// <summary>Maximum visible Tamriel province or city rows in the Travel sidebar.</summary>
@@ -98,13 +99,13 @@ public class ModernScrollTravelData(
         if (modernControls.MenuTabNext.WasPressed) { switchTab(ModernScrollTab.Journal); return; }
 
         var nav = modernControls.MenuNavigate.DigitalStep;
-        var listChanged = (nav.Y != 0 && listScroll.StepSelection(nav.Y))
+        var listChanged = (nav.Y != 0 && menuFocus.StepList(ref listScroll, nav.Y))
             | listScroll.ScrollByStick(modernControls.MenuScroll.Value.Y, 1f / 60f);
 
         if (listChanged)
             BuildRows(rt);
 
-        if (modernControls.MenuConfirm.WasPressed && listScroll.VisibleCount > 0)
+        if (modernControls.MenuConfirm.WasPressed && menuFocus.ShowFocusHighlight && listScroll.VisibleCount > 0)
             ActivateRow(listScroll.SelectedSlot);
         else if (state.IsInProvinceView && modernControls.MenuSecondary.WasPressed)
             travel.ModernBeginSearch();

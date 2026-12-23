@@ -8,7 +8,7 @@ namespace ArenaRE;
 public class ModernCharSheetData(
     AppFramebuffer appFramebuffer,
     AppModernControls modernControls,
-    RootUiCursor uiCursor,
+    ModernMenuFocus menuFocus,
     ArenaRetroDynamicSprites dynamicSprites,
     ModernCharSheetListBuilder listBuilder)
 {
@@ -99,7 +99,7 @@ public class ModernCharSheetData(
     public void Update(CharSheetState sheet, bool pollInput = true)
     {
         snap.Sheet = sheet;
-        snap.IsGamepadActive = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
+        snap.IsGamepadActive = menuFocus.IsGamepadActive;
         RefreshPlayerStats(sheet);
         snap.FeedbackText = sheet.Runtime.PanelLines.Count > 0 ? string.Join("  ", sheet.Runtime.PanelLines) : string.Empty;
         snap.QuestSummary = sheet.BuildQuestProgressText();
@@ -301,7 +301,7 @@ public class ModernCharSheetData(
             var adj = modernControls.MenuAdjust.DigitalStep;
 
             if (navLvl.Y != 0)
-                snap.SelectedAttr = Math.Clamp(snap.SelectedAttr + navLvl.Y, 0, WorldPlayer.AttributeCount - 1);
+                snap.SelectedAttr = menuFocus.StepClamped(snap.SelectedAttr, navLvl.Y, WorldPlayer.AttributeCount);
 
             if (navLvl.X > 0 || adj > 0)
                 AdjustBonusAttr(snap.SelectedAttr, 1);
@@ -319,13 +319,13 @@ public class ModernCharSheetData(
             CycleTab(-1);
 
         var nav = modernControls.MenuNavigate.DigitalStep;
-        var moved = (nav.Y != 0 && snap.ListScroll.StepSelection(nav.Y))
+        var moved = (nav.Y != 0 && menuFocus.StepList(ref snap.ListScroll, nav.Y))
             | snap.ListScroll.ScrollByStick(modernControls.MenuScroll.Value.Y, 1f / 60f);
 
         if (moved)
             listBuilder.PopulateRows(sheet, snap.ActiveTab, ref snap.ListScroll, rowLabels, rowEquipped, rowMagic, rowRawIndices);
 
-        if (modernControls.MenuConfirm.WasPressed)
+        if (modernControls.MenuConfirm.WasPressed && menuFocus.ShowFocusHighlight)
             ActivateSlot(SelectedSlot);
         else if (modernControls.MenuSecondary.WasPressed)
             UseSelected();

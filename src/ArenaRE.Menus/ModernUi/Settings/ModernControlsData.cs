@@ -8,7 +8,7 @@ namespace ArenaRE;
 public class ModernControlsData(
     RootControlsMenu controlsMenu,
     AppModernControls modernControls,
-    RootUiCursor uiCursor,
+    ModernMenuFocus menuFocus,
     ModernOverlayCoordinator overlays)
 {
     /// <summary>Number of binding rows displayed per column (2 columns = 14 rows per page).</summary>
@@ -74,7 +74,7 @@ public class ModernControlsData(
     /// <summary>Initializes active device sub-tab on first open and updates capture/list/controls each frame.</summary>
     public void Update(bool pollInput = true)
     {
-        snap.IsGamepadActive = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
+        snap.IsGamepadActive = menuFocus.IsGamepadActive;
 
         if (!snap.Initialized)
         {
@@ -304,11 +304,12 @@ public class ModernControlsData(
 
         var nav = modernControls.MenuNavigate.DigitalStep;
 
-        if (nav.Y != 0 && snap.VisibleCount > 0) snap.SelectedSlot = (snap.SelectedSlot + nav.Y + snap.VisibleCount) % snap.VisibleCount;
+        if (nav.Y != 0 && snap.VisibleCount > 0) snap.SelectedSlot = menuFocus.StepWrapping(snap.SelectedSlot, nav.Y, snap.VisibleCount);
         else if (nav.X != 0 && snap.VisibleCount > RowsPerColumn) StepColumn(nav.X);
 
         if (modernControls.MenuAdjust.DigitalStep is var pageAdj and not 0) StepPage(pageAdj);
-        else if (modernControls.MenuConfirm.WasPressed && snap.VisibleCount > 0) BeginRebindSlot(snap.SelectedSlot);
+        else if (modernControls.MenuConfirm.WasPressed && menuFocus.ShowFocusHighlight && snap.VisibleCount > 0)
+            BeginRebindSlot(snap.SelectedSlot);
         else if (modernControls.MenuSecondary.WasPressed) StepPage(1);
         else if (modernControls.MenuTertiary.WasPressed) RequestResetDefaults();
     }

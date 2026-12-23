@@ -9,7 +9,7 @@ public class ModernShopData(
     AppWorldLifecycle lifecycle,
     AppModernControls modernControls,
     RootKeyboard keyboard,
-    RootUiCursor uiCursor)
+    ModernMenuFocus menuFocus)
 {
     /// <summary>Maximum visible service or catalog rows per page.</summary>
     public const int MaxVisibleRows = 9;
@@ -81,7 +81,7 @@ public class ModernShopData(
     public void Update(ShopServiceState shop, bool pollInput = true)
     {
         snap.Shop = shop;
-        snap.IsGamepadActive = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
+        snap.IsGamepadActive = menuFocus.IsGamepadActive;
         var session = lifecycle.ActiveWorld?.Get<WorldSession>();
         snap.GoldText = session != null ? $"{session.Player.Status.Gold:N0} GP" : "0 GP";
 
@@ -105,7 +105,7 @@ public class ModernShopData(
 
         var canPoll = pollInput && !shop.IsTransitioning;
 
-        if (canPoll && ModernShopInputHelper.PollControls(this, modernControls, keyboard, in model, ref snap))
+        if (canPoll && ModernShopInputHelper.PollControls(this, modernControls, keyboard, menuFocus, in model, ref snap))
         {
             var refreshed = shop.BuildModernRenderModel();
             PopulateRows(in refreshed);

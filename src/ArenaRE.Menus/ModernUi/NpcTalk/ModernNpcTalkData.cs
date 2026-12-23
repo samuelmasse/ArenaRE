@@ -2,7 +2,7 @@ namespace ArenaRE;
 
 /// <summary>Live data model and KBM/Controller input controller for Modern NPC Dialogue over the 3D street.</summary>
 [App]
-public class ModernNpcTalkData(AppModernControls modernControls, RootUiCursor uiCursor)
+public class ModernNpcTalkData(AppModernControls modernControls, ModernMenuFocus menuFocus)
 {
     /// <summary>Maximum visible choices displayed simultaneously in the stacked marble menu.</summary>
     public const int MaxVisibleChoices = 7;
@@ -134,7 +134,7 @@ public class ModernNpcTalkData(AppModernControls modernControls, RootUiCursor ui
     private void SyncFromTalk(NpcTalkState talk)
     {
         view.Talk = talk;
-        view.IsGamepadActive = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
+        view.IsGamepadActive = menuFocus.IsGamepadActive;
         view.SpeakerName = !string.IsNullOrWhiteSpace(talk.NpcDisplayName) ? talk.NpcDisplayName : "Citizen";
         view.MenuTitle = Clean(talk.ModernGetMenuTitle()).ToUpperInvariant();
         var cleanBody = Clean(talk.DialogueText);
@@ -198,7 +198,10 @@ public class ModernNpcTalkData(AppModernControls modernControls, RootUiCursor ui
 
         if (nav.Y != 0 && scroll.TotalCount > 0)
         {
-            StepSelection(nav.Y);
+            if (menuFocus.JustActivatedKeyboardNav)
+                scroll.SelectedSlot = nav.Y > 0 ? 0 : Math.Max(0, scroll.VisibleCount - 1);
+            else StepSelection(nav.Y);
+
             changed = true;
         }
 
@@ -216,7 +219,7 @@ public class ModernNpcTalkData(AppModernControls modernControls, RootUiCursor ui
         }
         else scroll.StickAccum = 0f;
 
-        if (modernControls.MenuConfirm.WasPressed && scroll.VisibleCount > 0)
+        if (modernControls.MenuConfirm.WasPressed && scroll.VisibleCount > 0 && (IsTextReply || menuFocus.ShowFocusHighlight))
         {
             ActivateSlot(scroll.SelectedSlot);
             return true;

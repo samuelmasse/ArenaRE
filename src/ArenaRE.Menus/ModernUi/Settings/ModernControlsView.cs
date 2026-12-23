@@ -168,7 +168,7 @@ public class ModernControlsView(
             .InnerSpacingV(10f)
             .TooltipF(() => data.GetRowTooltip(slot))
             .OnClickF(() => data.BeginRebindSlot(slot));
-        style.GoldFramedBox(row, () => data.SelectedSlot == slot || row.IsHoveredR);
+        style.GoldFramedBox(row, () => style.IsHighlighted(row, () => data.SelectedSlot == slot));
         {
             Node(row)
                 .SizeRelativeV((0f, 1f))

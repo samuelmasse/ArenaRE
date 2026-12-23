@@ -9,7 +9,7 @@ public class ModernCharGenData(
     AppArenaContent content,
     AppMenuHost host,
     AppModernControls modernControls,
-    RootUiCursor uiCursor,
+    ModernMenuFocus menuFocus,
     ArenaRetroDynamicSprites dynamicSprites)
 {
     /// <summary>Number of visible class rows shown in the scrollable 18-class picker.</summary>
@@ -91,7 +91,7 @@ public class ModernCharGenData(
         snap.State = state;
         snap.Stage = state.CurrentStage;
         snap.Overlay = state.CurrentOverlay;
-        snap.IsGamepad = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
+        snap.IsGamepad = menuFocus.IsGamepadActive;
         snap.StepIndex = ModernCharGenSnap.ComputeStepIndex(snap.Stage);
 
         if (snap.Stage != snap.PrevStage)
@@ -115,7 +115,7 @@ public class ModernCharGenData(
         PopulateStageData(state);
 
         if (pollInput)
-            ModernCharGenInputDriver.Poll(state, content, modernControls, ref snap, ConfirmSelectedClass);
+            ModernCharGenInputDriver.Poll(state, content, modernControls, menuFocus, ref snap, ConfirmSelectedClass);
     }
 
     /// <summary>Clicks or activates a visible class slot (first click selects, second confirms).</summary>

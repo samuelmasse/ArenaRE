@@ -20,10 +20,8 @@ public class AppModernUiHost(
 
     /// <summary>Gets whether a Modern UI modal or overlay is currently capturing keyboard/gamepad focus.</summary>
     public bool IsModalCapturingInput => menuViews.Overlays.IsOpen;
-
     /// <summary>Gets whether the radial Quick Menu (<c>Tab</c> / <c>B</c>) is currently open in live gameplay.</summary>
     public bool IsQuickMenuOpen => playViews.GameplayInput.IsQuickMenuOpen;
-
     /// <summary>Gets whether a Modern UI view is currently mounted and owning the active screen.</summary>
     public bool IsOwningScreen => layers.IsOwningScreen;
 
@@ -33,6 +31,7 @@ public class AppModernUiHost(
     /// <summary>Synchronizes the persistent base and floating overlay UI layers with <see cref="RootState.Current"/>.</summary>
     public void Update(double delta)
     {
+        theme.Focus.Update();
         var before = CaptureSyncKey();
         RunSync(delta, pollInput: true);
 
@@ -147,6 +146,7 @@ public class AppModernUiHost(
 
         if (modal == ActivePlayModal.None)
         {
+            theme.Focus.ClearKeyboardNavigation();
             state.LastPlay = play;
             layers.UnmountOverlay();
 
@@ -323,6 +323,7 @@ public class AppModernUiHost(
 
     private void UnmountAll(bool resetPitch)
     {
+        theme.Focus.ClearKeyboardNavigation();
         ReleaseGameplayInput(resetPitch);
         layers.UnmountAll();
 

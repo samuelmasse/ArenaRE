@@ -141,7 +141,7 @@ public class ModernPlayModalsView(
                     .SizeWeightV(1f)
                     .TextF(() => data.IsGamepadActive ? "TAKE ALL (X)" : "TAKE ALL [X]")
                     .OnClickF(data.TakeAllLoot);
-                style.StoneButton(takeAll, 0, () => true, isDanger: false);
+                style.StoneButton(takeAll, 0, () => false, isDanger: false);
                 takeAll.Mutate().FontSizeV(17);
 
                 Node(btns, out var close)

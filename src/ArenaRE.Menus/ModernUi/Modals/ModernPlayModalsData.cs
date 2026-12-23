@@ -8,7 +8,7 @@ namespace ArenaRE;
 public class ModernPlayModalsData(
     AppArenaContent content,
     AppModernControls modernControls,
-    RootUiCursor uiCursor)
+    ModernMenuFocus menuFocus)
 {
     /// <summary>Maximum visible picker rows rendered at once.</summary>
     public const int MaxVisibleRows = 9;
@@ -70,7 +70,7 @@ public class ModernPlayModalsData(
     {
         snap.Play = play;
         snap.Modal = play.CurrentModal;
-        snap.IsGamepadActive = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
+        snap.IsGamepadActive = menuFocus.IsGamepadActive;
 
         if (snap.Modal != snap.LastModal)
         {
@@ -300,13 +300,13 @@ public class ModernPlayModalsData(
             }
 
             var navY = modernControls.MenuNavigate.DigitalStep.Y;
-            var moved = (navY != 0 && listScroll.StepSelection(navY))
+            var moved = (navY != 0 && menuFocus.StepList(ref listScroll, navY))
                 | listScroll.ScrollByStick(modernControls.MenuScroll.Value.Y, 1f / 60f);
 
             if (moved)
                 PopulatePicker(play);
 
-            if (modernControls.MenuConfirm.WasPressed && listScroll.VisibleCount > 0)
+            if (modernControls.MenuConfirm.WasPressed && menuFocus.ShowFocusHighlight && listScroll.VisibleCount > 0)
                 ActivatePickerRow(listScroll.SelectedSlot);
 
             return;

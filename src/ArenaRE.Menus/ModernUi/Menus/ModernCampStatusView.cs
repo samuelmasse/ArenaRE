@@ -9,7 +9,7 @@ public class ModernCampStatusView(
     ArenaRetroStyle style,
     ArenaRetroScrollText scrollText,
     AppModernControls modernControls,
-    RootUiCursor uiCursor)
+    ModernMenuFocus menuFocus)
 {
     private readonly ModernTextScroll statusScroll = new();
     private CampStatusSnap snap = new()
@@ -25,7 +25,7 @@ public class ModernCampStatusView(
     {
         snap.Play = play;
         snap.Modal = play.CurrentModal;
-        snap.IsGamepadActive = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
+        snap.IsGamepadActive = menuFocus.IsGamepadActive;
 
         if (snap.Modal == ActivePlayModal.StatusDetail)
         {
@@ -54,9 +54,9 @@ public class ModernCampStatusView(
             var navY = modernControls.MenuNavigate.DigitalStep.Y;
 
             if (navY != 0)
-                snap.SelectedCampRow = (snap.SelectedCampRow + navY + 3) % 3;
+                snap.SelectedCampRow = menuFocus.StepWrapping(snap.SelectedCampRow, navY, 3);
 
-            if (modernControls.MenuConfirm.WasPressed)
+            if (modernControls.MenuConfirm.WasPressed && menuFocus.ShowFocusHighlight)
                 ActivateCampChoice(snap.SelectedCampRow);
 
             return;

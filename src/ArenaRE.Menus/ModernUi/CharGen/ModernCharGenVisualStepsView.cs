@@ -91,7 +91,9 @@ public class ModernCharGenVisualStepsView(ArenaRetroStyle style, ModernCharGenDa
                 .FontV(style.Fonts.Heading)
                 .FontSizeV(16)
                 .TextAlignmentV(Alignment.Left | Alignment.Vertical)
-                .TextColorF(() => data.SelectedAttr == attrIdx ? ArenaRetroPalette.BrightGold : ArenaRetroPalette.FocusText)
+                .TextColorF(() => style.IsHighlighted(row, () => data.SelectedAttr == attrIdx)
+                    ? ArenaRetroPalette.BrightGold
+                    : ArenaRetroPalette.FocusText)
                 .TextV(ModernCharGenData.GetAttrName(attrIdx));
 
             Node(row)
@@ -142,7 +144,7 @@ public class ModernCharGenVisualStepsView(ArenaRetroStyle style, ModernCharGenDa
         style.StoneButton(reroll, 1, () => false, isDanger: false);
         reroll.Mutate().FontSizeV(16);
 
-        AddActionBtn(bar, "KEEP & CONTINUE", 0, true, 16, data.TriggerKeepStats);
+        AddActionBtn(bar, "KEEP & CONTINUE", 0, false, 16, data.TriggerKeepStats);
     }
 
     private void BuildPortraitStage(EntMut root)

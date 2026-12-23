@@ -264,7 +264,8 @@ public class ModernEscapeView(ArenaRetroStyle style, ModernEscapeData data)
         }
     }
 
-    private bool IsQuickRowFocused(int quickIdx) => data.IsQuickOptionsFocused && data.QuickOptionIndex == quickIdx;
+    private bool IsQuickRowFocused(int quickIdx) =>
+        style.ShowFocusHighlight && data.IsQuickOptionsFocused && data.QuickOptionIndex == quickIdx;
 
     private void BuildFooterBar(EntMut shell)
     {

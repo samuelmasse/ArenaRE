@@ -9,7 +9,7 @@ public class ModernEscapeData(
     AppAudio audio,
     AppRenderSettings renderSettings,
     AppModernControls modernControls,
-    RootUiCursor uiCursor,
+    ModernMenuFocus menuFocus,
     ModernOverlayCoordinator overlays)
 {
     /// <summary>Total stacked menu buttons in the left granite column.</summary>
@@ -70,7 +70,7 @@ public class ModernEscapeData(
     public void Update(LevelPlayState play, bool pollInput = true)
     {
         snap.Play = play;
-        snap.IsGamepadActive = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
+        snap.IsGamepadActive = menuFocus.IsGamepadActive;
         snap.IsQuitConfirm = play.CurrentModal == ActivePlayModal.QuitConfirm;
         snap.SfxText = ((audio.SfxVolumeLevel + 5) / 10).ToString(CultureInfo.InvariantCulture);
         snap.MusicText = ((audio.MusicVolumeLevel + 5) / 10).ToString(CultureInfo.InvariantCulture);
@@ -171,7 +171,10 @@ public class ModernEscapeData(
         }
 
         if (modernControls.MenuTabPrev.WasPressed || modernControls.MenuTabNext.WasPressed)
-            snap.FocusCol = snap.FocusCol == 0 ? 1 : 0;
+        {
+            snap.FocusCol = menuFocus.ShowFocusHighlight && snap.FocusCol == 1 ? 0 : 1;
+            menuFocus.ActivateKeyboardNavigation();
+        }
 
         var nav = modernControls.MenuNavigate.DigitalStep;
         var adj = modernControls.MenuAdjust.DigitalStep;
@@ -179,13 +182,13 @@ public class ModernEscapeData(
         if (snap.FocusCol == 0)
         {
             if (nav.X > 0) { snap.FocusCol = 1; return; }
-            if (nav.Y != 0) snap.SelectedIndex = (snap.SelectedIndex + nav.Y + ButtonCount) % ButtonCount;
-            if (modernControls.MenuConfirm.WasPressed) ActivateButton(snap.SelectedIndex);
+            if (nav.Y != 0) snap.SelectedIndex = menuFocus.StepWrapping(snap.SelectedIndex, nav.Y, ButtonCount);
+            if (modernControls.MenuConfirm.WasPressed && menuFocus.ShowFocusHighlight) ActivateButton(snap.SelectedIndex);
             return;
         }
 
         if (nav.Y != 0)
-            snap.QuickIndex = (snap.QuickIndex + nav.Y + QuickOptionCount) % QuickOptionCount;
+            snap.QuickIndex = menuFocus.StepWrapping(snap.QuickIndex, nav.Y, QuickOptionCount);
 
         if (nav.X < 0 && snap.QuickIndex >= 3)
         {
@@ -197,7 +200,7 @@ public class ModernEscapeData(
 
         if (step != 0)
             AdjustQuickOption(step);
-        else if (modernControls.MenuConfirm.WasPressed)
+        else if (modernControls.MenuConfirm.WasPressed && menuFocus.ShowFocusHighlight)
             AdjustQuickOption(1);
     }
 

@@ -157,7 +157,10 @@ public class ModernSpellmakerView(
                 .TextPaddingV((12f, 0f, 12f, 0f))
                 .TextF(() => data.SpellNameDisplay)
                 .OnClickF(() => data.InvokeAction(3));
-            style.Parchment.ParchmentRow(nameBtn, 0, () => data.IsEditingName || (data.WorkbenchCol == 0 && data.WorkbenchRow == 0));
+            style.Parchment.ParchmentSelectionRow(
+                nameBtn,
+                0,
+                () => data.IsEditingName || (style.ShowFocusHighlight && data.WorkbenchCol == 0 && data.WorkbenchRow == 0));
 
             AddParchmentBtn(left, () => data.TargetLabel, 1, 1, () => data.InvokeAction(1));
             AddParchmentBtn(left, () => data.ElementLabel, 2, 2, () => data.InvokeAction(2));
@@ -228,7 +231,7 @@ public class ModernSpellmakerView(
             .OnClickF(() => data.ClickSlot(slot));
         ArenaRetroStyle.AddReactiveSolidBorder(
             card,
-            () => (data.WorkbenchCol == 1 && data.WorkbenchRow == slot)
+            () => (style.ShowFocusHighlight && data.WorkbenchCol == 1 && data.WorkbenchRow == slot)
                 ? ArenaRetroPalette.FocusGoldLight
                 : (card.IsHoveredR || data.IsSlotOccupied(slot)
                     ? ArenaRetroPalette.ParchmentHeading

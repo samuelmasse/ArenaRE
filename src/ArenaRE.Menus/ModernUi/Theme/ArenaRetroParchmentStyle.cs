@@ -7,7 +7,8 @@ namespace ArenaRE;
 public class ArenaRetroParchmentStyle(
     ArenaRetroTextures textures,
     ArenaRetroSprites sprites,
-    ArenaRetroFonts fonts)
+    ArenaRetroFonts fonts,
+    ModernMenuFocus focus)
 {
     private const float PixelScale = 0.5f;
 
@@ -33,7 +34,6 @@ public class ArenaRetroParchmentStyle(
         var offset = ComputeStagger(staggerIndex);
         node.Mutate()
             .IsSelectableV(true)
-            .IsFocusableV(true)
             .CursorF(() => CursorShape.Hand)
             .TextureV(textures.Parchment)
             .TextureSubSizeRelativeV((PixelScale, PixelScale))
@@ -60,7 +60,6 @@ public class ArenaRetroParchmentStyle(
         var offset = ComputeStagger(staggerIndex);
         node.Mutate()
             .IsSelectableV(true)
-            .IsFocusableV(true)
             .CursorF(() => CursorShape.Hand)
             .TextureF(() => isActive() ? textures.GoldPlaque : textures.Parchment)
             .TextureSubSizeRelativeV((PixelScale, PixelScale))
@@ -87,7 +86,6 @@ public class ArenaRetroParchmentStyle(
         var offset = ComputeStagger(staggerIndex);
         node.Mutate()
             .IsSelectableV(true)
-            .IsFocusableV(true)
             .CursorF(() => CursorShape.Hand)
             .TextureV(textures.Parchment)
             .TextureSubSizeRelativeV((PixelScale, PixelScale))
@@ -102,6 +100,33 @@ public class ArenaRetroParchmentStyle(
         ArenaRetroStyle.AddReactiveSolidBorder(
             node,
             () => IsHighlighted(node, isSelected) ? ArenaRetroPalette.OrnateCrimsonLine : ArenaRetroPalette.ParchmentBorder,
+            2f);
+    }
+
+    /// <summary>Applies a master-detail parchment row whose active selection stays distinct from pointer hover.</summary>
+    public void ParchmentSelectionRow(EntMut node, int staggerIndex, Func<bool> isSelected)
+    {
+        var offset = ComputeStagger(staggerIndex);
+        node.Mutate()
+            .IsSelectableV(true)
+            .CursorF(() => CursorShape.Hand)
+            .TextureV(textures.Parchment)
+            .TextureSubSizeRelativeV((PixelScale, PixelScale))
+            .TextureSubPositionV(offset)
+            .TextureColorF(() => isSelected() ? ParchmentRowTintActive : ParchmentRowTintIdle)
+            .FontV(fonts.Body)
+            .FontSizeV(18)
+            .TextAlignmentV(Alignment.Left | Alignment.Vertical)
+            .TextColorF(() => isSelected() || (!focus.ShowFocusHighlight && node.IsHoveredR)
+                ? ArenaRetroPalette.ParchmentHeading
+                : ArenaRetroPalette.DarkInk)
+            .TextShadowOffsetV((1f, 1f))
+            .TextShadowColorV(ArenaRetroPalette.ParchmentBevelLight);
+        ArenaRetroStyle.AddReactiveSolidBorder(
+            node,
+            () => isSelected()
+                ? ArenaRetroPalette.OrnateCrimsonLine
+                : (!focus.ShowFocusHighlight && node.IsHoveredR ? ArenaRetroPalette.ParchmentHeading : ArenaRetroPalette.ParchmentBorder),
             2f);
     }
 
@@ -221,10 +246,10 @@ public class ArenaRetroParchmentStyle(
             .SizeV(size)
             .ColorV(color);
 
-    private static bool IsHighlighted(EntMut node, Func<bool> externalHighlight) =>
-        externalHighlight() || node.IsHoveredR || node.IsFocusedR;
+    private bool IsHighlighted(EntMut node, Func<bool> externalHighlight) =>
+        focus.ShowFocusHighlight ? externalHighlight() : node.IsHoveredR;
 
-    private static Vec4 ResolveParchmentInk(EntMut node, Func<bool> externalHighlight, bool isDanger)
+    private Vec4 ResolveParchmentInk(EntMut node, Func<bool> externalHighlight, bool isDanger)
     {
         if (isDanger)
             return ArenaRetroPalette.ParchmentDangerInk;

@@ -7,6 +7,7 @@ internal static class ModernCharGenInputDriver
         CharCreationState state,
         AppArenaContent content,
         AppModernControls modernControls,
+        ModernMenuFocus menuFocus,
         ref ModernCharGenSnap snap,
         Action confirmSelectedClass)
     {
@@ -30,17 +31,18 @@ internal static class ModernCharGenInputDriver
         switch (snap.Stage)
         {
             case CharCreationStage.ChooseMode:
-                PollChooseMode(state, ref snap, step.Y, confirm, cancel);
+                PollChooseMode(state, menuFocus, ref snap, step.Y, confirm, cancel);
                 break;
             case CharCreationStage.Quiz:
-                PollQuiz(state, ref snap, step.Y, confirm, cancel);
+                PollQuiz(state, menuFocus, ref snap, step.Y, confirm, cancel);
                 break;
             case CharCreationStage.SelectClass:
                 PollClassList(state, content, modernControls, ref snap, step.Y, confirm, cancel, confirmSelectedClass);
                 break;
             case CharCreationStage.SelectGender:
-                if (step.Y != 0 || step.X != 0) snap.SelectedIndex = (snap.SelectedIndex + 1) & 1;
-                if (confirm) state.ModernSelectGender(snap.SelectedIndex == 1);
+                if (step.Y != 0 || step.X != 0)
+                    snap.SelectedIndex = menuFocus.StepWrapping(snap.SelectedIndex, step.Y != 0 ? step.Y : step.X, 2);
+                if (confirm && menuFocus.ShowFocusHighlight) state.ModernSelectGender(snap.SelectedIndex == 1);
                 else if (cancel) state.ModernBackFromIdentity();
                 break;
             case CharCreationStage.SelectProvince:
@@ -51,7 +53,7 @@ internal static class ModernCharGenInputDriver
                 else if (cancel) state.ModernStepBio(-1);
                 break;
             case CharCreationStage.AllocateStats:
-                PollStats(state, modernControls, in snap, step, confirm, cancel);
+                PollStats(state, modernControls, menuFocus, in snap, step, confirm, cancel);
                 break;
             case CharCreationStage.SelectPortrait:
                 if (step.X != 0) state.ModernStepFace(step.X);
@@ -61,12 +63,13 @@ internal static class ModernCharGenInputDriver
         }
     }
 
-    private static void PollChooseMode(CharCreationState state, ref ModernCharGenSnap snap, int stepY, bool confirm, bool cancel)
+    private static void PollChooseMode(
+        CharCreationState state, ModernMenuFocus menuFocus, ref ModernCharGenSnap snap, int stepY, bool confirm, bool cancel)
     {
         if (stepY != 0)
-            snap.SelectedIndex = (snap.SelectedIndex + (stepY > 0 ? 1 : 2)) % 3;
+            snap.SelectedIndex = menuFocus.StepWrapping(snap.SelectedIndex, stepY, 3);
 
-        if (confirm)
+        if (confirm && menuFocus.ShowFocusHighlight)
         {
             if (snap.SelectedIndex == 0) state.ModernChooseQuiz();
             else if (snap.SelectedIndex == 1) state.ModernChooseClassList();
@@ -75,7 +78,8 @@ internal static class ModernCharGenInputDriver
         else if (cancel) state.ModernCancelToTitle();
     }
 
-    private static void PollQuiz(CharCreationState state, ref ModernCharGenSnap snap, int stepY, bool confirm, bool cancel)
+    private static void PollQuiz(
+        CharCreationState state, ModernMenuFocus menuFocus, ref ModernCharGenSnap snap, int stepY, bool confirm, bool cancel)
     {
         if (snap.Overlay == CharCreationOverlayKind.QuizConfirmClass)
         {
@@ -86,9 +90,9 @@ internal static class ModernCharGenInputDriver
         }
 
         if (stepY != 0)
-            snap.SelectedIndex = (snap.SelectedIndex + (stepY > 0 ? 1 : 2)) % 3;
+            snap.SelectedIndex = menuFocus.StepWrapping(snap.SelectedIndex, stepY, 3);
 
-        if (confirm) state.ModernPickQuizOption(Math.Clamp(snap.SelectedIndex, 0, 2));
+        if (confirm && menuFocus.ShowFocusHighlight) state.ModernPickQuizOption(Math.Clamp(snap.SelectedIndex, 0, 2));
         else if (cancel) state.ModernChooseClassList();
     }
 
@@ -141,6 +145,7 @@ internal static class ModernCharGenInputDriver
     private static void PollStats(
         CharCreationState state,
         AppModernControls modernControls,
+        ModernMenuFocus menuFocus,
         in ModernCharGenSnap snap,
         Vec2i step,
         bool confirm,
@@ -153,7 +158,7 @@ internal static class ModernCharGenInputDriver
         }
 
         if (step.Y != 0)
-            state.Runtime.Sheet.SelectedAttr = Math.Clamp(state.Runtime.Sheet.SelectedAttr + step.Y, 0, WorldPlayer.AttributeCount - 1);
+            state.Runtime.Sheet.SelectedAttr = menuFocus.StepClamped(state.Runtime.Sheet.SelectedAttr, step.Y, WorldPlayer.AttributeCount);
 
         if (step.X != 0)
             state.ModernAdjustStat(state.Runtime.Sheet.SelectedAttr, step.X);

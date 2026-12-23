@@ -170,7 +170,7 @@ public class ModernSpellmakerModalsView(
                     .SizeV((0f, 44f))
                     .TextF(() => data.IsGamepadActive ? "DONE (A)" : "DONE [Enter]")
                     .OnClickF(() => data.InvokeAction(7));
-                style.StoneButton(done, 0, () => true, isDanger: false);
+                style.StoneButton(done, 0, () => false, isDanger: false);
             }
         }
     }
