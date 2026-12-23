@@ -154,25 +154,32 @@ public static class ClassicUiTextFormatter
         }
     }
 
-    /// <summary>Draws left-aligned lines inside <paramref name="rect"/> honoring inline color escapes.</summary>
-    public static void DrawLeftAlignedLines(
-        ClassicFramebuffer fb, ArenaFont font, List<string> lines, Box2i rect,
+    /// <summary>Draws lines inside <paramref name="rect"/> left-aligned by default, centering standalone CR-terminated lines.</summary>
+    public static void DrawLeftAlignedLines(ClassicFramebuffer fb, ArenaFont font, string rawText, List<string> lines, Box2i rect,
         int margin, int boxW, int rawW, int boxH, int rawH, byte color)
     {
         var textY = rect.Min.Y + margin + ((boxH - rawH + 1) >> 1);
         var step = font.Height + 1;
         var textLeft = (159 - (rawW >> 1)) + margin + ((boxW - rawW) >> 1);
+        var centerX = (rect.Min.X + rect.Max.X) >> 1;
+        var scanPos = 0;
 
         for (var i = 0; i < lines.Count; i++)
         {
             var line = lines[i];
+            var endPos = scanPos + line.Length;
+            var centered = endPos < rawText.Length && rawText[endPos] == '\r'
+                && (endPos + 1 >= rawText.Length || rawText[endPos + 1] != '\n');
+            scanPos = endPos + (endPos + 1 < rawText.Length && rawText[endPos] == '\r' && rawText[endPos + 1] == '\n' ? 2 : 1);
 
             if (line.Length == 0)
                 continue;
 
+            var drawX = centered ? centerX - (MeasureWidthIgnoringColorCodes(font, line) >> 1) : textLeft;
+
             if (!line.Contains('\x09'))
-                fb.DrawText(font, line, new(textLeft, textY + i * step), color);
-            else DrawColorCodedLine(fb, font, line, textLeft, textY + i * step, color);
+                fb.DrawText(font, line, new(drawX, textY + i * step), color);
+            else DrawColorCodedLine(fb, font, line, drawX, textY + i * step, color);
         }
     }
 

@@ -9,4 +9,5 @@ public struct LevelLightFogFlagsState
     public ushort FogScrollX;
     public ushort FogScrollY;
     public bool SuppressSkyGradientForStaleFog;
+    public bool PreserveDrawPageForStaleFog;
 }

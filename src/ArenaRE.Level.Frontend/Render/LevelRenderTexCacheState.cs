@@ -13,4 +13,10 @@ public struct LevelRenderTexCacheState
     public int LastMappedTexBank;
     /// <summary>Active floor chasm backdrop animation state (0 dry pit, 1 water, 2 lava).</summary>
     public byte FloorAnimState;
+    /// <summary>Actual chasm backdrop kind drawn on the most recent frame (0 none/dry, 1 water, 2 lava).</summary>
+    public byte LastBackdropChasmKind;
+    /// <summary>Actual horizontal ceiling plane height used on the most recent frame (including frame-0 interior height).</summary>
+    public short LastCeilingPlaneHeight;
+    /// <summary>True when an indoor foggy floor rendered its horizontal plane with <c>NORMAL.LGT</c> before fog built.</summary>
+    public bool LastFrameFloorUsedClearLightTable;
 }

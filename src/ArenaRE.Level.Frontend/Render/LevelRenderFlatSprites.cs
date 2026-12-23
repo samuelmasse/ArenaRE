@@ -183,6 +183,8 @@ public class LevelRenderFlatSprites(
                     new(false, true, false, false, !asset.IsPackedDfa && asset.BitsPerPixel != 8),
                     new(0, state.Frame.World.LightTable, 0, 0, 0));
                 rasterizer.DrawScaledSprite(framebuffer, spriteFrame.Pixels, in blit);
+                picker.RecordSpritePickHit(
+                    Classic3DPickKind.None, -1, new(ent.Position.X >> 7, ent.Position.Y >> 7), ent.FlatIndex, ent.Position, rotZ, in projRect);
             }
         }
 
@@ -308,6 +310,8 @@ public class LevelRenderFlatSprites(
                     new(false, fullbright, false, false, !asset.IsPackedDfa && asset.BitsPerPixel != 8),
                     new(shadeRow, state.Frame.World.LightTable, 0, 0, 0));
                 rasterizer.DrawScaledSprite(framebuffer, spriteFrame.Pixels, in blit);
+                picker.RecordSpritePickHit(
+                    Classic3DPickKind.None, -1, new(ent.Position.X >> 7, ent.Position.Y >> 7), ent.FlatIndex, ent.Position, rotZ, in projRect);
             }
         }
 

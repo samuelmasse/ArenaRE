@@ -15,9 +15,15 @@ public class LevelRenderPlanes(
     /// <summary>Builds row tables for the current camera pose.</summary>
     public void BuildRowTables() => rowTables.BuildRowTables();
 
+    /// <summary>Projects <paramref name="cursorPos"/> below the horizon onto its world floor map tile.</summary>
+    public bool TryPickFloorTileAt(Vec2i cursorPos, out Vec2i tile) =>
+        rowTables.TryPickFloorTileAt(cursorPos, out tile);
+
     /// <summary>Draws the indoor horizon band, textured floor scanlines, and optional indoor ceiling scanlines.</summary>
     public void RenderHorizontalPlanes(ClassicFramebuffer framebuffer)
     {
+        state.TexCache.LastFrameFloorUsedClearLightTable = false;
+
         if (state.Frame.Pose.EyeHeight <= 0)
             return;
 
@@ -40,6 +46,8 @@ public class LevelRenderPlanes(
 
         if (!lightEngine.IsOutdoor && lightEngine.LevelFogFlags != 0)
         {
+            state.TexCache.LastFrameFloorUsedClearLightTable =
+                ReferenceEquals(state.Frame.World.LightTable, lightEngine.NormalLightTable);
             lightEngine.StepOutdoorFog(framebuffer, true, state.Frame.Pose.HorizonY);
             state.Frame.World.LightTable = lightEngine.ActiveLightTable;
             state.Frame.World.FogFillColor = lightEngine.FogFillColor;

@@ -11,6 +11,13 @@ public class LevelFogOverlayRenderer(
     private const long SkyPlaneNeg = -((long)(0x0300 + 0x003C) << 18);
     private const int ColIntervals = 39;
 
+    private readonly byte[] lastFogGridQuantized =
+        new byte[LevelLightConstants.FogGridColumns * LevelLightConstants.FogGridRows];
+    private bool hasCapturedFogGrid;
+
+    /// <summary>Gets the last captured 40x25 fog grid quantized to 4.4 shade-row precision (1/16th row).</summary>
+    public ReadOnlySpan<byte> LastFogGridQuantized => hasCapturedFogGrid ? lastFogGridQuantized : [];
+
     /// <summary>Advances fog scroll coordinates and applies the scrolling fog pass when active.</summary>
     public bool ApplyFogOverlay(ClassicFramebuffer fb, int clipBottom)
     {
@@ -71,6 +78,11 @@ public class LevelFogOverlayRenderer(
 
         ref var fog = ref state.Fog;
         fog.Grid.AsSpan(9 * LevelLightConstants.FogGridColumns, LevelLightConstants.FogGridColumns).Clear();
+
+        for (var i = 0; i < lastFogGridQuantized.Length && i < fog.Grid.Length; i++)
+            lastFogGridQuantized[i] = (byte)Math.Clamp(fog.Grid[i] >> 4, 0, 255);
+
+        hasCapturedFogGrid = true;
         var pixels = fb.Pixels;
         var activeTable = tables.ActiveLightTable;
         var lut = activeTable.Entries;

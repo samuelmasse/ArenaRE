@@ -134,6 +134,10 @@ public class LevelClassic3DRenderer(
     public bool TryPickWallOrDoorAt(Vec2i cursorPos, out Classic3DPickHit hit) =>
         picker.TryPickWallOrDoorAt(cursorPos, out hit);
 
+    /// <summary>Projects <paramref name="cursorPos"/> below the horizon onto its world floor tile for floor-targeted spells.</summary>
+    public bool TryPickFloorTileAt(Vec2i cursorPos, out Vec2i tile) =>
+        pipeline.TryPickFloorTileAt(cursorPos, out tile);
+
     /// <summary>Returns the projected screen bounding rectangle of a rendered loot pile at <paramref name="tile"/>.</summary>
     public bool TryGetRenderedLootScreenRect(Vec2i tile, out Box2i screenRect) =>
         picker.TryGetRenderedLootScreenRect(tile, out screenRect);

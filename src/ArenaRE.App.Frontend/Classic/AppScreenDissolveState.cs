@@ -17,4 +17,7 @@ public struct AppScreenDissolveState
 
     /// <summary>Whether a dissolve animation is currently running.</summary>
     public bool IsActive;
+
+    /// <summary>Whether the source framebuffer's 320x147 classic 3D viewport was blanked to index 0 at dissolve start.</summary>
+    public bool IsSourceViewportBlanked;
 }

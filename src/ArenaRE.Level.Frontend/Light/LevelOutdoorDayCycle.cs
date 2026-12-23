@@ -12,6 +12,8 @@ public class LevelOutdoorDayCycle(
     LevelLightEvaluator evaluator)
 {
     private const ushort MapFlagFullDaylight = 0b1000_0000_0000_0000;
+    private const ushort GameFlagDayActive = 0b0000_0010_0000_0000;
+    private const ushort GameFlagNightActive = 0b0000_0100_0000_0000;
 
     private bool IsOutdoor => grid.Meta.IsOutdoorSky || grid.Meta.AreaKind is ArenaAreaKind.City or ArenaAreaKind.Wilderness;
     private bool IsWilderness => grid.Meta.AreaKind == ArenaAreaKind.Wilderness;
@@ -38,6 +40,7 @@ public class LevelOutdoorDayCycle(
         fogFlags.FogScrollX = renderCarry.FogScrollX;
         fogFlags.FogScrollY = renderCarry.FogScrollY;
         fogFlags.SuppressSkyGradientForStaleFog = false;
+        fogFlags.PreserveDrawPageForStaleFog = false;
 
         if (grid.Meta.Inf is { Metadata.CeilingTextureId: >= 0 })
             renderCarry.CarriedLevelFogFlags = grid.Meta.HasFog ? (byte)0x01 : (byte)0x00;
@@ -57,7 +60,9 @@ public class LevelOutdoorDayCycle(
             tables.RestoreLightTable(LevelLightConstants.FogFillColorValue, true);
         else tables.ResetLightTableClear(fb, true);
 
-        sources.RebuildFlatLights(flatLightInfOverride);
+        if (grid.Meta.IsLoadedFromSave)
+            sources.LoadStaticLightsOnly();
+        else sources.RebuildFlatLights(flatLightInfOverride);
 
         if (IsOutdoor)
             UpdateOutdoorLight(fb);
@@ -98,6 +103,12 @@ public class LevelOutdoorDayCycle(
         {
             UpdateOutdoorLight(fb);
             sources.UpdatePlayerLightRadius();
+        }
+        else if (IsWilderness
+            && state.DayCycle.IsNightSwitchActive
+            && (session.State.Flags.GameFlags & GameFlagNightActive) == 0)
+        {
+            NightSwitch(fb);
         }
 
         var renderCarry = session.State.Carryover.Render;
@@ -207,6 +218,7 @@ public class LevelOutdoorDayCycle(
     public void DaySwitch()
     {
         state.DayCycle.IsNightSwitchActive = false;
+        session.State.Flags.GameFlags = (ushort)((session.State.Flags.GameFlags | GameFlagDayActive) & ~GameFlagNightActive);
         state.Lists.LevelLightCount = 0;
 
         if (!IsWilderness)
@@ -219,12 +231,14 @@ public class LevelOutdoorDayCycle(
     /// <summary>Switches from day to night once, rebuilding flat lights and igniting city street lamps.</summary>
     public void NightSwitch(ClassicFramebuffer? fb)
     {
-        if (state.DayCycle.IsNightSwitchActive)
+        if (state.DayCycle.IsNightSwitchActive
+            && (session.State.Flags.GameFlags & GameFlagNightActive) != 0)
             return;
 
         tables.ResetLightTableClear(fb);
         state.DayCycle.IsNightSwitchActive = true;
         state.DayCycle.IsDaySwitchActive = false;
+        session.State.Flags.GameFlags = (ushort)((session.State.Flags.GameFlags | GameFlagNightActive) & ~GameFlagDayActive);
         sources.RebuildFlatLights(null);
 
         if (!IsWilderness)
@@ -288,6 +302,7 @@ public class LevelOutdoorDayCycle(
         if (activeFog)
         {
             fogFlags.SuppressSkyGradientForStaleFog = false;
+            fogFlags.PreserveDrawPageForStaleFog = false;
             renderCarry.StaleFogActiveFromPreviousArea = true;
             renderCarry.CarriedFogLightRadius = true;
             ResetLightRowLimitsAndSync();
@@ -303,14 +318,25 @@ public class LevelOutdoorDayCycle(
             return true;
         }
 
-        if (renderCarry.StaleFogActiveFromPreviousArea
-            && !motor.Physics.HasFlag(PlayerPhysicsFlags.HasSteppedPhysics))
+        if (renderCarry.StaleFogActiveFromPreviousArea)
         {
+            var hasStepped = motor.Physics.HasFlag(PlayerPhysicsFlags.HasSteppedPhysics);
             fogFlags.SuppressSkyGradientForStaleFog = IsOutdoor;
+            fogFlags.PreserveDrawPageForStaleFog = IsOutdoor && hasStepped;
+
+            if (hasStepped)
+            {
+                renderCarry.StaleFogActiveFromPreviousArea = false;
+
+                if (state.IsFogActive)
+                    tables.ResetLightTableClear(fb);
+            }
+
             return false;
         }
 
         fogFlags.SuppressSkyGradientForStaleFog = false;
+        fogFlags.PreserveDrawPageForStaleFog = false;
         renderCarry.StaleFogActiveFromPreviousArea = false;
 
         if (state.IsFogActive)
@@ -347,7 +373,15 @@ public class LevelOutdoorDayCycle(
         NightSwitch(fb);
 
         if (day.SkyLightLevel == LevelLightConstants.NightSkyLightLevel)
+        {
+            if (!session.State.Carryover.Render.WaterBackdropCached)
+            {
+                UpdateWaterRelightCarryover(LevelLightConstants.NightSkyLightLevel >> 8);
+                day.NeedsWaterRelight = true;
+            }
+
             return;
+        }
 
         day.SkyLightLevel = LevelLightConstants.NightSkyLightLevel;
         UpdateWaterRelightCarryover(LevelLightConstants.NightSkyLightLevel >> 8);
@@ -369,7 +403,15 @@ public class LevelOutdoorDayCycle(
         var level = state.Tables.TwilightLightLevels[stepIndex];
 
         if (level == day.SkyLightLevel)
+        {
+            if (!session.State.Carryover.Render.WaterBackdropCached)
+            {
+                UpdateWaterRelightCarryover(level >> 8);
+                day.NeedsWaterRelight = true;
+            }
+
             return;
+        }
 
         day.SkyLightLevel = level;
         UpdateWaterRelightCarryover(level >> 8);
@@ -411,7 +453,7 @@ public class LevelOutdoorDayCycle(
         ref var day = ref state.DayCycle;
         day.SkyLightLevel = LevelLightConstants.FullDayLightLevel;
 
-        if (day.IsDaySwitchActive)
+        if (day.IsDaySwitchActive && (session.State.Flags.GameFlags & GameFlagDayActive) != 0)
             return;
 
         day.IsDaySwitchActive = true;

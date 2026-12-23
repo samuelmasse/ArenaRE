@@ -7,4 +7,5 @@ public struct LevelHudDisplayState
     public HudPortraitStatus? LastDrawnPortraitStatus;
     public bool FreezePortraitRecovery;
     public int? ExplicitDosWeaponFrame;
+    public int? ExplicitDosWeaponType;
 }

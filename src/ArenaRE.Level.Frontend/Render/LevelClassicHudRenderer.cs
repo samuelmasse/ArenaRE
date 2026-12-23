@@ -97,6 +97,13 @@ public class LevelClassicHudRenderer(
         set => state.Display.ExplicitDosWeaponFrame = value;
     }
 
+    /// <summary>Gets or sets an explicit base weapon type override (or -1 for unarmed) while <see cref="ExplicitDosWeaponFrame"/> is active.</summary>
+    public int? ExplicitDosWeaponType
+    {
+        get => state.Display.ExplicitDosWeaponType;
+        set => state.Display.ExplicitDosWeaponType = value;
+    }
+
     /// <summary>Gets or sets remaining bow reload cooldown ticks during which the bow sprite is hidden.</summary>
     public int BowReloadTicks
     {
@@ -241,6 +248,10 @@ public class LevelClassicHudRenderer(
     public void DrawModernWeaponOnly(ClassicFramebuffer target, bool drawLiveOverlays) =>
         firstPerson.DrawFirstPersonOverlayReadOnly(target, drawLiveOverlays);
 
+    /// <summary>Draws the active first-person weapon or hand sprite onto <paramref name="target"/> without stepping animations.</summary>
+    public void DrawFirstPersonWeaponReadOnly(ClassicFramebuffer target) =>
+        firstPerson.DrawFirstPersonOverlayReadOnly(target, true);
+
     /// <summary>Draws only the centered renderer-mode toggle notice banner onto <paramref name="target"/>.</summary>
     public void DrawNoticeBanner(ClassicFramebuffer target, string noticeText) =>
         banners.DrawNoticeBanner(target, noticeText);
@@ -261,26 +272,45 @@ public class LevelClassicHudRenderer(
     public void DrawEffectMessage(ClassicFramebuffer target, Vec2i? prePhysicsCameraTile) =>
         banners.DrawEffectMessage(target, prePhysicsCameraTile);
 
+    /// <summary>Draws the active first-person weapon or spell-casting hands onto <paramref name="target"/>.</summary>
+    public void DrawFirstPersonOverlay(ClassicFramebuffer target) => firstPerson.DrawFirstPersonOverlay(target, true);
+
     /// <summary>Draws pre-menu HUD viewport overlays (weapon/spell hands, held keys, spell counters, banners, and level text).</summary>
-    public void DrawPreMenuOverlays(ClassicFramebuffer target)
+    public void DrawPreMenuOverlays(ClassicFramebuffer target) => DrawPreMenuOverlays(target, true, true);
+
+    /// <summary>Draws pre-menu HUD viewport overlays with optional top HUD banner and weapon deferral for HUD-bar clicks.</summary>
+    public void DrawPreMenuOverlays(ClassicFramebuffer target, bool drawHudMessage, bool drawFirstPerson)
     {
-        firstPerson.DrawFirstPersonOverlay(target, true);
+        if (drawFirstPerson)
+            firstPerson.DrawFirstPersonOverlay(target, true);
+
         banners.DrawHeldKeys(target);
         banners.DrawSpellCounters(target);
-        banners.DrawHudMessage(target);
+
+        if (drawHudMessage)
+            banners.DrawHudMessage(target);
+
         banners.DrawLevelText(target);
     }
 
     /// <summary>Draws post-menu HUD viewport overlays (party faces, compass, and optional bottom status effect message).</summary>
     public void DrawPostMenuOverlays(ClassicFramebuffer target, Vec2i? prePhysicsCameraTile) =>
-        DrawPostMenuOverlays(target, prePhysicsCameraTile, true);
+        DrawPostMenuOverlays(target, prePhysicsCameraTile, true, true);
 
     /// <summary>Draws post-menu HUD viewport overlays (party faces, compass, and conditionally bottom status effect message).</summary>
-    public void DrawPostMenuOverlays(ClassicFramebuffer target, Vec2i? prePhysicsCameraTile, bool drawEffectMessage)
+    public void DrawPostMenuOverlays(ClassicFramebuffer target, Vec2i? prePhysicsCameraTile, bool drawEffectMessage) =>
+        DrawPostMenuOverlays(target, prePhysicsCameraTile, drawEffectMessage, true);
+
+    /// <summary>Draws post-menu HUD viewport overlays with explicit toggles for effect message and compass visibility.</summary>
+    public void DrawPostMenuOverlays(
+        ClassicFramebuffer target,
+        Vec2i? prePhysicsCameraTile,
+        bool drawEffectMessage,
+        bool drawCompass)
     {
         banners.DrawPartyFaces(target);
 
-        if (state.Display.CompassVisible)
+        if (drawCompass && state.Display.CompassVisible)
             banners.DrawCompass(target);
 
         if (drawEffectMessage)

@@ -12,23 +12,17 @@ public static class LevelHudPortraitRules
     {
         var flags = player.Status.StatusFlags;
 
-        if (player.IsDead || player.Vitals.Hp <= 0 || (flags & WorldPlayer.StatusFlagDead) != 0)
-            return HudPortraitStatus.Dead;
-
-        if ((flags & WorldPlayer.StatusFlagParalyzed) != 0)
-            return HudPortraitStatus.Paralyzed;
-
-        if ((flags & WorldPlayer.StatusFlagDiseased) != 0 || player.Status.ActiveDiseaseId >= 0)
-            return HudPortraitStatus.Diseased;
-
-        if ((flags & WorldPlayer.StatusFlagPoisoned) != 0)
-            return HudPortraitStatus.Poisoned;
+        if ((uint)(ushort)player.Vitals.Hp <= (uint)(Math.Max(0, player.Vitals.MaxHp) / 10))
+            return HudPortraitStatus.LowHp;
 
         if ((flags & WorldPlayer.StatusFlagDrunk) != 0)
             return HudPortraitStatus.Drunk;
 
-        if (player.Vitals.MaxHp > 0 && player.Vitals.Hp <= player.Vitals.MaxHp / 10)
-            return HudPortraitStatus.LowHp;
+        if ((flags & WorldPlayer.StatusFlagPoisoned) != 0)
+            return HudPortraitStatus.Poisoned;
+
+        if ((flags & WorldPlayer.StatusFlagDiseased) != 0 || player.Status.ActiveDiseaseId >= 0)
+            return HudPortraitStatus.Diseased;
 
         if (HasActiveSpellForPortrait(player))
             return HudPortraitStatus.ActiveSpell;

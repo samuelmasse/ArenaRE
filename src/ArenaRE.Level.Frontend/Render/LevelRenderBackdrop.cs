@@ -24,6 +24,7 @@ public class LevelRenderBackdrop(
 
         var horizonY = state.Frame.Pose.HorizonY;
         var lowerHeight = LevelRenderConstants.ViewportHeight - horizonY;
+        state.TexCache.LastBackdropChasmKind = 0;
 
         if (lowerHeight > 0)
         {
@@ -34,7 +35,12 @@ public class LevelRenderBackdrop(
                 _ => state.Frame.World.IsOutdoor ? LevelRenderConstants.ChasmWaterKind : LevelRenderConstants.ChasmLavaKind,
             };
 
-            if (chasmBackdropKind == 0 || !DrawAnimatedChasmBackdrop(framebuffer, chasmBackdropKind, horizonY))
+            if (chasmBackdropKind != 0 && DrawAnimatedChasmBackdrop(framebuffer, chasmBackdropKind, horizonY))
+            {
+                state.TexCache.LastBackdropChasmKind =
+                    chasmBackdropKind == LevelRenderConstants.ChasmLavaKind ? (byte)2 : (byte)1;
+            }
+            else
             {
                 rasterizer.FillRect(
                     framebuffer, 0, horizonY, LevelRenderConstants.ViewportWidth, lowerHeight, state.Frame.World.FogFillColor);
@@ -50,7 +56,8 @@ public class LevelRenderBackdrop(
                 framebuffer,
                 horizonY,
                 lightEngine.SuppressSkyGradientForStaleFog,
-                config.DeferOutdoorLightToPostRender);
+                config.DeferOutdoorLightToPostRender,
+                lightEngine.PreserveDrawPageForStaleFog);
         }
         else if (state.Frame.Pose.EyeHeight < 0)
         {

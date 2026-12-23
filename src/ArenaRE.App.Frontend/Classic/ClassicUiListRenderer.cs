@@ -37,8 +37,8 @@ public static class ClassicUiListRenderer
                 new(new(66, 30), new(72, 110)),
                 new(new(84, 45), new(234, 111))),
             false),
-        new("POPUP7.IMG", 1, 0xFD, NoTitle, WideStoreRects, true),
-        new("POPUP8.IMG", 0, 0xEE, NoTitle, StandardPopupRects, false),
+        new("POPUP7.IMG", 3, 0xFD, NoTitle, WideStoreRects, true),
+        new("POPUP8.IMG", 3, 0xEE, NoTitle, StandardPopupRects, false),
         new(
             "POPUP11.IMG",
             3,

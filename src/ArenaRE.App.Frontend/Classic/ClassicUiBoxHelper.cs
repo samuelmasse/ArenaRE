@@ -89,11 +89,12 @@ public static class ClassicUiBoxHelper
         var rawW = Math.Max(minWidth, measured.X + margin * 2);
         var rawH = Math.Max(font.Height + 1, measured.Y) + margin * 2;
         var boxW = Math.Min(ClassicFramebuffer.Width, Math.Max(tw * 2, ((rawW + tw - 1) / tw) * tw));
-        var boxH = Math.Min(maxClipHeight, Math.Max(th * 2, ((rawH + th - 1) / th) * th));
+        var snappedH = Math.Min(maxClipHeight, ((rawH + th - 1) / th) * th);
+        var boxH = Math.Min(maxClipHeight, Math.Max(th * 2, snappedH));
         var x = centerX ? Math.Max(0, 159 - (boxW >> 1)) : posX;
-        var y = centerY ? Math.Max(0, ((maxClipHeight - 1) >> 1) - (boxH >> 1)) : posY;
+        var y = centerY ? Math.Max(0, ((maxClipHeight - 1) >> 1) - (snappedH >> 1)) : posY;
         var rect = DrawNineSliceBox(fb, tiles, x, y, boxW, boxH);
-        var textTop = rect.Min.Y + margin + Math.Max(0, (boxH - rawH + 1) >> 1);
+        var textTop = rect.Min.Y + margin + Math.Max(0, (snappedH - rawH + 1) >> 1);
         var bounds = new Box2i(new(rect.Min.X + margin, textTop), new(rect.Max.X - margin, rect.Max.Y - margin + 1));
         ClassicUiTextFormatter.DrawFormattedMessageText(fb, font, text, bounds, color, 0, true, 1);
         return rect;
@@ -140,7 +141,7 @@ public static class ClassicUiBoxHelper
         if (leftAlignTitle)
         {
             ClassicUiTextFormatter.DrawLeftAlignedLines(
-                fb, font, titleLines, tRect, margin, titleW, titleRawW, titleH, titleRawH, textColor);
+                fb, font, title, titleLines, tRect, margin, titleW, titleRawW, titleH, titleRawH, textColor);
         }
         else ClassicUiTextFormatter.DrawCenteredLines(fb, font, titleLines, tRect, margin, titleH, titleRawH, textColor);
 
@@ -172,7 +173,7 @@ public static class ClassicUiBoxHelper
         var inside = rawPos.X >= minX && rawPos.X <= maxX && rawPos.Y >= minY && rawPos.Y <= maxY;
 
         if (!inside && rawPos == openedRawPos)
-            return new((minX + maxX) >> 2, (minY + maxY) >> 1);
+            return new(Math.Clamp((minX + maxX) >> 2, minX, maxX), Math.Clamp((minY + maxY) >> 1, minY, Math.Max(minY, maxY - 1)));
 
         return new(Math.Clamp(rawPos.X, minX, maxX), Math.Clamp(rawPos.Y, minY, Math.Max(minY, maxY - 1)));
     }

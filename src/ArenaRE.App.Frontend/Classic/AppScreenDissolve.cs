@@ -24,8 +24,10 @@ public class AppScreenDissolve
 
     private const double RetraceDurationSeconds = 1.0 / VgaRetraceHz;
     private const double RetraceEpsilon = 1e-9;
+    private const int ClassicViewportPixels = 147 * ClassicFramebuffer.Width;
 
     private readonly byte[] compositePixels = new byte[ClassicFramebuffer.PixelCount];
+    private readonly byte[] sourcePixels = new byte[ClassicFramebuffer.PixelCount];
     private readonly byte[] targetPixels = new byte[ClassicFramebuffer.PixelCount];
     private readonly byte[] revealMask = new byte[ClassicFramebuffer.PixelCount];
     private AppScreenDissolveState state = new() { LcgState = InitialDissolveSeed };
@@ -34,8 +36,14 @@ public class AppScreenDissolve
     /// <summary>Gets whether a pixel dissolve animation is currently running.</summary>
     public bool IsActive => state.IsActive;
 
+    /// <summary>Gets whether the dissolve started from an all-zero 320x147 classic viewport.</summary>
+    public bool IsSourceViewportBlanked => state.IsSourceViewportBlanked;
+
     /// <summary>Gets the per-pixel reveal mask (<c>1</c> = switched to target, <c>0</c> = still source).</summary>
     public ReadOnlySpan<byte> RevealMask => revealMask;
+
+    /// <summary>Gets the initial source framebuffer captured when the active dissolve started.</summary>
+    public ReadOnlySpan<byte> SourcePixels => sourcePixels;
 
     /// <summary>Gets any sub-frame time in seconds carried past the final dissolve retrace.</summary>
     public double OverflowSeconds => state.OverflowSeconds;
@@ -67,8 +75,10 @@ public class AppScreenDissolve
         int height)
     {
         sourcePixels[..ClassicFramebuffer.PixelCount].CopyTo(compositePixels);
+        sourcePixels[..ClassicFramebuffer.PixelCount].CopyTo(this.sourcePixels);
         destinationPixels[..ClassicFramebuffer.PixelCount].CopyTo(targetPixels);
         revealMask.AsSpan().Clear();
+        state.IsSourceViewportBlanked = sourcePixels[..ClassicViewportPixels].IndexOfAnyExcept((byte)0) < 0;
 
         var clampedX = Math.Clamp(dstX, 0, ClassicFramebuffer.Width);
         var clampedY = Math.Clamp(dstY, 0, ClassicFramebuffer.Height);

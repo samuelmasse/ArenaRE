@@ -17,4 +17,6 @@ public struct LevelRenderTempWallState
     public bool HasPendingTempWallShade;
     /// <summary>Pending flat shade row latched by the most recently visited dissolving temporary wall side.</summary>
     public int PendingTempWallShade;
+    /// <summary>Non-temp wall faces that consumed a leaked pending temp-wall flat shade override on the current frame.</summary>
+    public List<TempWallShadeLeak> LeakedShades;
 }

@@ -136,7 +136,16 @@ public class LevelClassicSkyRenderer(
         ClassicFramebuffer fb,
         int horizonY,
         bool suppressSkyGradient,
-        bool deferOutdoorLight)
+        bool deferOutdoorLight) =>
+        RenderSkyAndHorizon(fb, horizonY, suppressSkyGradient, deferOutdoorLight, false);
+
+    /// <summary>Renders the outdoor sky and horizon with optional sky-gradient suppression and draw-page preservation.</summary>
+    public void RenderSkyAndHorizon(
+        ClassicFramebuffer fb,
+        int horizonY,
+        bool suppressSkyGradient,
+        bool deferOutdoorLight,
+        bool preserveDrawPageOnSuppress)
     {
         palette.EnsureExeTablesLoaded();
         EnsureAreaInitialized(fb);
@@ -159,7 +168,8 @@ public class LevelClassicSkyRenderer(
 
         if (suppressSkyGradient)
         {
-            LevelSkyMath.FillSkyRect(fb, 0, 0, LevelSkyConstants.ScreenWidth, clampedHorizon, 0);
+            if (!preserveDrawPageOnSuppress)
+                LevelSkyMath.FillSkyRect(fb, 0, 0, LevelSkyConstants.ScreenWidth, clampedHorizon, 0);
         }
         else
         {

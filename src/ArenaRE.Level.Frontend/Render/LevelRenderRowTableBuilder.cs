@@ -33,9 +33,13 @@ public class LevelRenderRowTableBuilder(
         }
 
         if (!grid.Meta.HasCeiling)
+        {
+            state.TexCache.LastCeilingPlaneHeight = 0;
             return;
+        }
 
         var rowCeilHeight = ResolveRowCeilingHeight();
+        state.TexCache.LastCeilingPlaneHeight = (short)rowCeilHeight;
         var ceilDelta = (ushort)(rowCeilHeight - rowEyeHeight);
 
         if (rowEyeHeight == (rowCeilHeight >> 1))
@@ -63,7 +67,8 @@ public class LevelRenderRowTableBuilder(
             return state.Frame.World.CeilingHeight;
         }
 
-        if (grid.Meta.AreaKind == ArenaAreaKind.Dungeon && session.State.Carryover.PreviousAreaCeilingHeight > 0)
+        if (grid.Meta.AreaKind is ArenaAreaKind.Dungeon or ArenaAreaKind.Interior
+            && session.State.Carryover.PreviousAreaCeilingHeight > 0)
             return session.State.Carryover.PreviousAreaCeilingHeight;
 
         if (grid.Meta.AreaKind == ArenaAreaKind.Interior)
@@ -87,5 +92,52 @@ public class LevelRenderRowTableBuilder(
             var (rx, rz) = rasterizer.RotateXZ(turnAngle, xRight, (short)dist);
             table[i] = new((short)(lx >> 1), (short)(lz >> 1), (short)(rx >> 1), (short)(rz >> 1));
         }
+    }
+
+    /// <summary>Projects a classic viewport cursor position below the horizon onto its world floor map tile.</summary>
+    public bool TryPickFloorTileAt(Vec2i cursorPos, out Vec2i tile)
+    {
+        tile = default;
+        var screenX = (ushort)(cursorPos.X + 4);
+        var screenY = (ushort)(cursorPos.Y + 4);
+        var horizon = (ushort)state.Frame.Pose.HorizonY;
+
+        if ((short)screenY <= (short)horizon)
+            return false;
+
+        var rowsBelow = (ushort)(screenY - horizon);
+
+        if ((short)rowsBelow >= LevelRenderConstants.ViewportHeight)
+            return false;
+
+        var eyeHeight = (uint)(ushort)motor.Position.Z;
+        var depthQuot = (eyeHeight * (uint)LevelRenderConstants.ProjScaleY) / (uint)rowsBelow;
+
+        if (depthQuot > 0xFFFFu)
+            return false;
+
+        var depth = (ushort)depthQuot;
+        var colDelta = (short)(ushort)(screenX - (ushort)LevelRenderConstants.ViewCenterX);
+        var lateralQuot = ((long)(short)depth * (long)colDelta) / (long)LevelRenderConstants.ProjScaleX;
+
+        if (lateralQuot < short.MinValue || lateralQuot > short.MaxValue)
+            return false;
+
+        var invAngle = (0x01FF - motor.Heading) & 0x01FF;
+        var (rotX, rotZ) = rasterizer.RotateXZ(invAngle, (short)lateralQuot, (short)depth);
+        var worldX = (ushort)(rotX + motor.Position.X);
+        var worldY = (ushort)(rotZ + motor.Position.Y);
+
+        if ((short)worldX < 0 || (short)worldY < 0)
+            return false;
+
+        var tx = worldX >> 7;
+        var ty = worldY >> 7;
+
+        if (!grid.InBounds(tx, ty))
+            return false;
+
+        tile = new(tx, ty);
+        return true;
     }
 }

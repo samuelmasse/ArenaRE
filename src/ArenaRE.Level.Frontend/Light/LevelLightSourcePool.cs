@@ -56,8 +56,8 @@ public class LevelLightSourcePool(
         RebuildNearLights(false);
     }
 
-    /// <summary>Rebuilds the static level light list from static lights and light-emitting flats across floor and wall planes.</summary>
-    public void RebuildFlatLights(InfDescriptor? flatLightInfOverride)
+    /// <summary>Loads static level lights directly from level annotations without rescanning map flats.</summary>
+    public void LoadStaticLightsOnly()
     {
         ref var lists = ref state.Lists;
         lists.LevelLightCount = 0;
@@ -70,6 +70,14 @@ public class LevelLightSourcePool(
             if (ml.Radius > 0)
                 lists.LevelLights[lists.LevelLightCount++] = new((ushort)ml.X, (ushort)ml.Y, (ushort)ml.Radius);
         }
+
+        state.Range.NearLightCoarseKey = LevelLightState.InvalidKey;
+    }
+
+    /// <summary>Rebuilds the static level light list from static lights and light-emitting flats across floor and wall planes.</summary>
+    public void RebuildFlatLights(InfDescriptor? flatLightInfOverride)
+    {
+        LoadStaticLightsOnly();
 
         var flats = (flatLightInfOverride ?? grid.Meta.Inf)?.Flats;
 

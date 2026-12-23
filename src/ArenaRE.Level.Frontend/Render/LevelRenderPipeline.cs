@@ -14,6 +14,10 @@ public class LevelRenderPipeline(
     /// <summary>Renders the full 320x147 3D world view into <paramref name="framebuffer"/> with zero per-frame allocations.</summary>
     public void RenderWorld(ClassicFramebuffer framebuffer) => RenderWorld(framebuffer, false);
 
+    /// <summary>Projects <paramref name="cursorPos"/> below the horizon onto its world floor map tile.</summary>
+    public bool TryPickFloorTileAt(Vec2i cursorPos, out Vec2i tile) =>
+        planes.TryPickFloorTileAt(cursorPos, out tile);
+
     /// <summary>Renders the 320x147 3D world view, optionally deferring outdoor daylight updates until post-render.</summary>
     public void RenderWorld(ClassicFramebuffer framebuffer, bool deferOutdoorLight)
     {
@@ -21,6 +25,7 @@ public class LevelRenderPipeline(
         sync.SyncLevelChangeState();
         sync.SyncImplicitPitTicks();
         state.TempWalls.SteppedThisFrame = false;
+        state.TempWalls.LeakedShades?.Clear();
         prep.PrepareFrameState(framebuffer, deferOutdoorLight);
         planes.BuildRowTables();
         state.TempWalls.PendingEffectRemovalCount = 0;

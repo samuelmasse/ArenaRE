@@ -20,14 +20,14 @@ public class LevelRenderState
     public LevelRenderTempWallState TempWalls;
 
     /// <summary>Initializes all preallocated rendering workspaces for zero-allocation frame rendering.</summary>
-    public LevelRenderState()
+    public LevelRenderState(WorldSession session)
     {
         Rows = new()
         {
             FloorRowTable = new RowSpanEntry[LevelRenderConstants.ViewportHeight + 8],
             CeilRowTable = new RowSpanEntry[LevelRenderConstants.ViewportHeight + 8],
             RowLightsScratch = new int[9],
-            LastCeilingTopRowLights = new int[9],
+            LastCeilingTopRowLights = session.State.Carryover.Render.GetLastCeilingTopRowLights(),
             LastFloorRowEndShade88 = -1,
         };
         Buckets = new()
@@ -61,6 +61,7 @@ public class LevelRenderState
         {
             TempWalls = new TempWallEntry[LevelRenderConstants.MaxTempWallAnims],
             PendingEffectRemovals = new EntMutIdx[64],
+            LeakedShades = [],
         };
     }
 

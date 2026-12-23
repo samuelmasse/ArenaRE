@@ -195,7 +195,14 @@ public class LevelRenderWallFaceDrawer(
 
         if (state.TempWalls.HasPendingTempWallShade)
         {
-            effectiveTempShade ??= state.TempWalls.PendingTempWallShade;
+            if (!effectiveTempShade.HasValue)
+            {
+                effectiveTempShade = state.TempWalls.PendingTempWallShade;
+                var cellIdx = (p.Placement.Row << 7) | p.Placement.Col;
+                var shade = (byte)Math.Clamp(state.TempWalls.PendingTempWallShade, 0, LevelLightConstants.MaxShadeRow);
+                state.TempWalls.LeakedShades?.Add(new(cellIdx, p.Placement.FaceSide, shade));
+            }
+
             state.TempWalls.HasPendingTempWallShade = false;
         }
 

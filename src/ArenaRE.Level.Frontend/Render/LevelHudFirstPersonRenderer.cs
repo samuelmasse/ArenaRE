@@ -108,8 +108,10 @@ public class LevelHudFirstPersonRenderer(
             return;
 
         var weapon = session.Player.Pack.GetEquippedWeapon();
-        var isUnarmed = !weapon.IsOccupied;
-        var weaponType = isUnarmed ? -1 : weapon.ResolveBaseType();
+        var weaponType = state.Display.ExplicitDosWeaponFrame is >= 0 && state.Display.ExplicitDosWeaponType is { } explicitType
+            ? explicitType
+            : (weapon.IsOccupied ? weapon.ResolveBaseType() : -1);
+        var isUnarmed = weaponType < 0;
 
         if (!isUnarmed && weaponType is 16 or 17)
             DrawBowOverlay(framebuffer, weaponType);
@@ -141,8 +143,10 @@ public class LevelHudFirstPersonRenderer(
             return;
 
         var weapon = session.Player.Pack.GetEquippedWeapon();
-        var isUnarmed = !weapon.IsOccupied;
-        var weaponType = isUnarmed ? -1 : weapon.ResolveBaseType();
+        var weaponType = state.Display.ExplicitDosWeaponFrame is >= 0 && state.Display.ExplicitDosWeaponType is { } explicitType
+            ? explicitType
+            : (weapon.IsOccupied ? weapon.ResolveBaseType() : -1);
+        var isUnarmed = weaponType < 0;
 
         if (!isUnarmed && weaponType is 16 or 17)
             DrawBowOverlay(framebuffer, weaponType);

@@ -30,7 +30,24 @@ public class AppPaperdollRenderer(AppArenaContent content, AppAssetCache assets)
     {
         Span<int> uniformAcs = stackalloc int[ArmorLocationCount];
         uniformAcs.Fill(baseArmorClass);
-        DrawPaperdoll(fb, raceIndex, isFemale, isCaster, faceIndex, equipped, drawAcNumbers, uniformAcs, acFont);
+        DrawPaperdollInternal(fb, raceIndex, isFemale, isCaster, faceIndex, equipped, drawAcNumbers, uniformAcs, acFont, true);
+    }
+
+    /// <summary>Renders paperdoll layers over an existing backdrop without clearing the framebuffer first.</summary>
+    public void DrawPaperdollOverBackdrop(
+        ClassicFramebuffer fb,
+        int raceIndex,
+        bool isFemale,
+        bool isCaster,
+        int faceIndex,
+        ReadOnlySpan<PaperdollEquipEntry> equipped,
+        bool drawAcNumbers,
+        int baseArmorClass,
+        ArenaFont? acFont)
+    {
+        Span<int> uniformAcs = stackalloc int[ArmorLocationCount];
+        uniformAcs.Fill(baseArmorClass);
+        DrawPaperdollInternal(fb, raceIndex, isFemale, isCaster, faceIndex, equipped, drawAcNumbers, uniformAcs, acFont, false);
     }
 
     /// <summary>Renders body, face, base clothes, equipped gear, helmet overlays, recoloring, and 7-location AC numbers.</summary>
@@ -43,7 +60,20 @@ public class AppPaperdollRenderer(AppArenaContent content, AppAssetCache assets)
         ReadOnlySpan<PaperdollEquipEntry> equipped,
         bool drawAcNumbers,
         ReadOnlySpan<int> armorClasses,
-        ArenaFont? acFont)
+        ArenaFont? acFont) =>
+        DrawPaperdollInternal(fb, raceIndex, isFemale, isCaster, faceIndex, equipped, drawAcNumbers, armorClasses, acFont, true);
+
+    private void DrawPaperdollInternal(
+        ClassicFramebuffer fb,
+        int raceIndex,
+        bool isFemale,
+        bool isCaster,
+        int faceIndex,
+        ReadOnlySpan<PaperdollEquipEntry> equipped,
+        bool drawAcNumbers,
+        ReadOnlySpan<int> armorClasses,
+        ArenaFont? acFont,
+        bool clearBeforeDraw)
     {
         var paperdollTables = content.Catalog.Tables.Domains.Media.Paperdoll;
         var race = Math.Clamp(raceIndex, 0, 7);
@@ -53,7 +83,8 @@ public class AppPaperdollRenderer(AppArenaContent content, AppAssetCache assets)
         if (pal != null)
             fb.SetPalette(pal);
 
-        fb.Clear(0);
+        if (clearBeforeDraw)
+            fb.Clear(0);
 
         if (bg != null)
             fb.DrawImage(bg);

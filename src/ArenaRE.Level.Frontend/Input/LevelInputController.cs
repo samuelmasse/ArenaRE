@@ -83,21 +83,16 @@ public class LevelInputController(
     public bool LastUiActionWasHudBarClick => actions.LastUiActionWasHudBarClick;
 
     /// <summary>Injects synthetic raw mouse mickeys for deterministic right-drag swings.</summary>
-    public void InjectMouseDelta(int dx, int dy)
-    {
-        latch.RawDeltaX += dx;
-        latch.RawDeltaY += dy;
-    }
+    public void InjectMouseDelta(int dx, int dy) =>
+        latch.RawDelta = new(latch.RawDelta.X + dx, latch.RawDelta.Y + dy);
 
     /// <summary>Consumes and returns accumulated classic mouse delta since the last weapon-frame step.</summary>
     public (int Dx, int Dy) ConsumeRawMouseDelta()
     {
         actions.Overrides.ViewCenterCursorHold = null;
-        var dx = latch.RawDeltaX;
-        var dy = latch.RawDeltaY;
-        latch.RawDeltaX = 0;
-        latch.RawDeltaY = 0;
-        return (dx, dy);
+        var delta = latch.RawDelta;
+        latch.RawDelta = default;
+        return (delta.X, delta.Y);
     }
 
     /// <summary>Arms a one-tick view-center cursor restore for the next building-service return to gameplay.</summary>
@@ -117,9 +112,22 @@ public class LevelInputController(
     public void LatchPreviousMouseButton(MouseButton button)
     {
         if (button == MouseButton.Left)
+        {
             latch.PrevLeftDown = true;
+            latch.HoldLeftLatchMode = 1;
+        }
         else if (button == MouseButton.Right)
             latch.PrevRightDown = true;
+    }
+
+    /// <summary>
+    /// Latches a held left button after a HUD-bar picker closes so motor release checks see it without firing
+    /// a synthetic HUD or viewport interact click on the next world tick.
+    /// </summary>
+    public void LatchHudPickerReturnLeftButton()
+    {
+        latch.PrevLeftDown = true;
+        latch.HoldLeftLatchMode = 2;
     }
 
     /// <summary>Clears any active temporary cursor coordinate override.</summary>
@@ -197,11 +205,25 @@ public class LevelInputController(
         LevelInputHotkeys.ReleaseUnheldHotkeys(controls, keyboard, ref actions.HotkeyLatchedMask);
         var leftDown = !blockMouseClicks && mouse.IsMainDown();
         var rightDown = !blockMouseClicks && mouse.IsSecondaryDown();
-        var leftReleased = latch.PrevLeftDown && !leftDown;
+        bool leftReleased;
+        byte heldLatchMode = 0;
+
+        if (latch.HoldLeftLatchMode != 0 && (!allowWorldInput || !willStepTick))
+        {
+            leftReleased = false;
+            latch.PrevLeftDown = true;
+        }
+        else
+        {
+            heldLatchMode = latch.HoldLeftLatchMode;
+            latch.HoldLeftLatchMode = 0;
+            leftReleased = latch.PrevLeftDown && !leftDown;
+            latch.PrevLeftDown = leftDown;
+        }
+
         var rightPressed = rightDown && !latch.PrevRightDown;
         var rightReleased = latch.PrevRightDown && !rightDown;
         var bothDown = leftDown && rightDown;
-        latch.PrevLeftDown = leftDown;
         latch.PrevRightDown = rightDown;
         latch.LeftReleased = leftReleased;
 
@@ -209,17 +231,28 @@ public class LevelInputController(
         {
             ClearRightDrag();
 
-            if (allowViewportCursor
-                && motor.Physics.WalkAccel > 0
-                && pointer.ActiveCursorRegion is 0 or 1 or 2 or 6 or 7 or 8)
+            if (allowViewportCursor)
             {
-                var coastForward = 0f;
-                var coastStrafe = 0f;
-                var ignoredTurn = 0f;
-                var regionPos = IsModernWidescreenActive ? actions.Widescreen.RegionPos : pointer.CursorPos;
-                LevelInputHotkeys.ApplyMouseRegionMovement(
-                    pointer.ActiveCursorRegion, regionPos, ref coastForward, ref coastStrafe, ref ignoredTurn);
-                return (new(new(coastForward, coastStrafe, 0f, -1, false, false, false, false, true), false), LevelUiAction.None);
+                var forward = 0f;
+                var strafe = 0f;
+                var turn = 0f;
+                var isCoasting = false;
+                var keyMoveActive = !leftDown && PollKeyboardMovement(keyboard, ref forward, ref strafe, ref turn);
+
+                if (!keyMoveActive
+                    && motor.Physics.WalkAccel > 0
+                    && pointer.ActiveCursorRegion is 0 or 1 or 2 or 6 or 7 or 8)
+                {
+                    var ignoredTurn = 0f;
+                    var regionPos = IsModernWidescreenActive ? actions.Widescreen.RegionPos : pointer.CursorPos;
+                    LevelInputHotkeys.ApplyMouseRegionMovement(
+                        pointer.ActiveCursorRegion, regionPos, ref forward, ref strafe, ref ignoredTurn);
+                    isCoasting = true;
+                }
+
+                actions.LastUiActionWasHudBarClick = false;
+                var restHotkey = LevelInputHotkeys.PollHotkeys(controls, keyboard, ref actions.HotkeyLatchedMask);
+                return (new(new(forward, strafe, turn, -1, false, false, false, false, isCoasting), false), restHotkey);
             }
 
             return (default, LevelUiAction.None);
@@ -231,13 +264,13 @@ public class LevelInputController(
             latch.RightDraggedAsSwing = false;
         }
 
-        var movement = PollMovementAndInteract(keyboard, leftDown, leftReleased, bothDown);
+        var movement = PollMovementAndInteract(keyboard, leftDown, leftReleased && heldLatchMode < 2, bothDown);
         var swingTriggered = PollRightDragSwing(rightDown);
 
         if (swingTriggered)
             latch.RightDraggedAsSwing = true;
 
-        var action = PollHotkeysAndMouse(keyboard, leftReleased, rightReleased, swingTriggered);
+        var action = PollHotkeysAndMouse(keyboard, leftReleased && heldLatchMode == 0, rightReleased, swingTriggered);
         return (movement, action);
     }
 
@@ -303,8 +336,9 @@ public class LevelInputController(
         {
             if (latch.PrevRightDown && mouse.IsSecondaryDown())
             {
-                latch.RawDeltaX += (deltaPos.X - pointer.PrevCursorForDelta.X) * 4;
-                latch.RawDeltaY += (deltaPos.Y - pointer.PrevCursorForDelta.Y) * 4;
+                latch.RawDelta = new(
+                    latch.RawDelta.X + (deltaPos.X - pointer.PrevCursorForDelta.X) * 4,
+                    latch.RawDelta.Y + (deltaPos.Y - pointer.PrevCursorForDelta.Y) * 4);
             }
         }
         else latch.HasPrevCursor = true;
