@@ -10,7 +10,7 @@ public class ModernSfxVoicePool(int slotCount)
     private readonly SlotEntry[] entries = new SlotEntry[slotCount];
 
     /// <summary>Clears all tracked slot metadata.</summary>
-    public void Clear() => Array.Clear(entries);
+    public void Clear() => entries.AsSpan().Clear();
 
     /// <summary>
     /// Selects a playback voice for Modern UI SFX while enforcing per-VOC cooldown, creature ambient caps,

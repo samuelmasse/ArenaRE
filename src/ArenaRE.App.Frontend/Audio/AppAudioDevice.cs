@@ -130,28 +130,21 @@ public class AppAudioDevice(
             return;
 
         var upperVoc = vocName.ToUpperInvariant();
-        state.Emit(new("sfx", upperVoc, dosSoundId, dosTilePos));
+        var sfxPct = ClampVolumePercent(state.Volumes.SfxLevel);
+        var musicPct = ClampVolumePercent(state.Volumes.MusicLevel);
+        var isDirectVoc = dosSoundId < 0;
+        var dosVol = isDirectVoc ? (byte)127 : (byte)Math.Clamp((int)Math.Round(volume * 127f * sfxPct / 100f), 0, 127);
+        state.Emit(new(isDirectVoc ? "voc" : "sfx", upperVoc, dosSoundId, dosTilePos, dosVol, sfxPct, musicPct));
 
         if (handles.Mixer == null || handles.SfxBus == null || !content.IsLoaded)
             return;
 
-        if (!TrySelectSfxVoice(upperVoc, dosSoundId, pan, out var voice, out var effectivePan))
+        if (!TrySelectSfxVoice(upperVoc, dosSoundId, pan, out var voice, out var effectivePan) || !TryGetVoc(vocName, out var decoded))
             return;
 
-        if (!TryGetVoc(vocName, out var decoded))
-            return;
-
-        var wavBytes = decoded.WavBytes;
-        var opts = new AudioPlayOptions(volume, effectivePan, 1f, false, 0, decoded.FrameCount, false, handles.SfxBus);
-
-        bool OpenSfx([NotNullWhen(true)] out IPcmStream? stream, out string error)
-        {
-            stream = new ArenaMemoryWavStream(wavBytes);
-            error = string.Empty;
-            return true;
-        }
-
-        voice.TryPlay(OpenSfx, opts, out _);
+        var playVolume = !renderSettings.IsModernUiActive && isDirectVoc ? 1f : volume;
+        var opts = new AudioPlayOptions(playVolume, effectivePan, 1f, false, 0, decoded.FrameCount, false, handles.SfxBus);
+        PlayWavOnVoice(voice, decoded.WavBytes, opts);
     }
 
     /// <summary>Plays a narration or vision .VOC clip on the dedicated speech voice.</summary>
@@ -170,27 +163,23 @@ public class AppAudioDevice(
             sfxVoices[0]?.Stop();
 
         if (handles.Mixer.Silent)
-            state.Fade.HeadlessSpeechRemainingSeconds = Math.Max(0.25, decoded.FrameCount / (double)Math.Max(1, decoded.SampleRate));
+            state.Fade.HeadlessSpeechRemainingSeconds = double.PositiveInfinity;
 
         state.Emit(new("speech", vocName.ToUpperInvariant()));
-        var wavBytes = decoded.WavBytes;
         var opts = new AudioPlayOptions(volume, 0f, 1f, false, 0, decoded.FrameCount, false, handles.SfxBus);
-
-        bool OpenSpeech([NotNullWhen(true)] out IPcmStream? stream, out string error)
-        {
-            stream = new ArenaMemoryWavStream(wavBytes);
-            error = string.Empty;
-            return true;
-        }
-
-        return handles.SpeechVoice.TryPlay(OpenSpeech, opts, out _);
+        return PlayWavOnVoice(handles.SpeechVoice, decoded.WavBytes, opts);
     }
 
     /// <summary>Stops any active speech playback immediately.</summary>
     public void StopSpeech()
     {
+        var wasPlaying = (handles.SpeechVoice != null && handles.SpeechVoice.IsPlaying)
+            || state.Fade.HeadlessSpeechRemainingSeconds > 0.0;
         state.Fade.HeadlessSpeechRemainingSeconds = 0.0;
         handles.SpeechVoice?.Stop();
+
+        if (wasPlaying)
+            state.Emit(new("speech_stop", string.Empty));
     }
 
     /// <summary>Holds headless speech state active indefinitely so silent playback waits for manual advance.</summary>
@@ -269,7 +258,18 @@ public class AppAudioDevice(
         {
             var classicVoice = sfxVoices[0];
 
-            if (classicVoice == null || classicVoice.IsPlaying || IsSpeechVoicePlaying)
+            if (classicVoice == null)
+                return false;
+
+            if (dosSoundId < 0)
+            {
+                classicVoice.Stop();
+                handles.SpeechVoice?.Stop();
+                voice = classicVoice;
+                return true;
+            }
+
+            if (classicVoice.IsPlaying || IsSpeechVoicePlaying)
                 return false;
 
             voice = classicVoice;
@@ -286,15 +286,8 @@ public class AppAudioDevice(
         }
 
         if (!modernPool.TryAcquire(
-            sfxVoices,
-            upperVoc,
-            dosSoundId,
-            state.Volumes.AudioClockSeconds,
-            ref state.Volumes.NextSfxSlot,
-            out voice))
-        {
+                sfxVoices, upperVoc, dosSoundId, state.Volumes.AudioClockSeconds, ref state.Volumes.NextSfxSlot, out voice))
             return false;
-        }
 
         effectivePan = pan;
         return true;
@@ -332,5 +325,22 @@ public class AppAudioDevice(
 
         vocCache[key] = sound;
         return true;
+    }
+
+    private byte ClampVolumePercent(int level) => (byte)Math.Clamp(
+        state.Volumes.Initialized ? level : AppAudio.MaxVolumePercent,
+        AppAudio.MinVolumePercent,
+        AppAudio.MaxVolumePercent);
+
+    private static bool PlayWavOnVoice(AudioVoice voice, byte[] wavBytes, AudioPlayOptions opts)
+    {
+        bool Open([NotNullWhen(true)] out IPcmStream? stream, out string error)
+        {
+            stream = new ArenaMemoryWavStream(wavBytes);
+            error = string.Empty;
+            return true;
+        }
+
+        return voice.TryPlay(Open, opts, out _);
     }
 }

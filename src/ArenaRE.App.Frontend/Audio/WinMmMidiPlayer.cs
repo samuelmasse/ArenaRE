@@ -42,7 +42,7 @@ public partial class WinMmMidiPlayer : IDisposable
         return true;
     }
 
-    /// <summary>Starts playing <paramref name="sequence"/> on the General MIDI output device, looping when <paramref name="loop"/> is true.</summary>
+    /// <summary>Starts playing <paramref name="sequence"/> on General MIDI, looping when <paramref name="loop"/> is true.</summary>
     public void Play(XmiSequence sequence, bool loop)
     {
         if (Volatile.Read(ref state.Disposed))

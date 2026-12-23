@@ -206,6 +206,7 @@ public class AppAudioMusicController(AppArenaContent content, AppAudioState stat
         song.IsTownArrivalSongActive = false;
         state.ClearFadeState();
         device.ApplyVolumes();
+        state.Emit(new("music_stop", string.Empty));
     }
 
     private void BeginFadeOut(string? pendingSong, bool pendingLoop, double fadeOutSeconds)

@@ -145,6 +145,20 @@ public class AppAudio(
     /// <summary>Restores <see cref="ActiveSongName"/> silently when resuming from a mid-gameplay checkpoint.</summary>
     public void RestoreActiveSongSilent(string? songName) => music.RestoreActiveSongSilent(songName);
 
+    /// <summary>Snapshots the active song name so return-to-level visions can resume it when finished.</summary>
+    public void SavePreVisionSong() => state.SavedVisionSong = state.Song.ActiveSong;
+
+    /// <summary>Gets the saved pre-vision song name without clearing it.</summary>
+    public string? SavedPreVisionSong => state.SavedVisionSong;
+
+    /// <summary>Consumes and clears the saved pre-vision song name, if any.</summary>
+    public string? ConsumePreVisionSong()
+    {
+        var saved = state.SavedVisionSong;
+        state.SavedVisionSong = null;
+        return saved;
+    }
+
     /// <summary>Adjusts SFX volume level by <paramref name="delta"/> and updates the SFX bus.</summary>
     public void AdjustSfxVolume(int delta)
     {

@@ -26,6 +26,7 @@ public class LevelSoundQueue
     private int totalMutedFootsteps;
     private int activePriority;
     private int boatStrokeParity = 1;
+    private ushort classicListenerTilePos;
 
     /// <summary>Gets total sound events accepted into the queue since this level loaded.</summary>
     public int TotalEmitted => totalEmitted;
@@ -39,6 +40,16 @@ public class LevelSoundQueue
     public int QueuedCount => queue.Count;
     /// <summary>Gets the highest priority among currently queued sounds.</summary>
     public int ActivePriority => activePriority;
+    /// <summary>Gets the packed classic listener tile word captured before simulation steps.</summary>
+    public ushort ClassicListenerTilePos => classicListenerTilePos;
+
+    /// <summary>Packs world coordinates into Arena's 16-bit tile word ((row &lt;&lt; 8) | (col &lt;&lt; 1)).</summary>
+    public static ushort PackTileWord(Vec3i worldPosition) =>
+        (ushort)((((worldPosition.Y >> 7) & 0xFF) << 8) | (((worldPosition.X >> 7) & 0x7F) << 1));
+
+    /// <summary>Snapshots the active classic listener tile coordinate for enqueue-time attenuation.</summary>
+    public void SetClassicListenerPosition(Vec3i worldPosition) =>
+        classicListenerTilePos = PackTileWord(worldPosition);
 
     /// <summary>Enqueues a player-centered sound effect at full volume with auto-classified priority.</summary>
     public void Enqueue(string vocName) =>
@@ -56,7 +67,39 @@ public class LevelSoundQueue
 
         var resolvedPriority = priority < 0 ? LevelSoundRules.ClassifyPriority(vocName) : Math.Clamp(priority, 0, 255);
         var resolvedSoundId = dosSoundId >= 0 ? dosSoundId : LevelSoundRules.InferDosSoundId(vocName);
-        TryEnqueueEvent(new(vocName, default, false, Math.Clamp(volumeScale, 0f, 1.5f), resolvedPriority, resolvedSoundId, dosTilePos));
+        var tileWord = dosTilePos != 0 ? dosTilePos : (resolvedSoundId >= 0 ? classicListenerTilePos : 0);
+        TryEnqueueEvent(new(
+            vocName,
+            default,
+            false,
+            Math.Clamp(volumeScale, 0f, 1.5f),
+            resolvedPriority,
+            resolvedSoundId,
+            tileWord,
+            classicListenerTilePos));
+    }
+
+    /// <summary>Enqueues a world-positioned sound played at the player's square in Classic mode and spatialized in Modern.</summary>
+    public void EnqueueAtPlayer(string vocName, Vec3i worldPosition, float volumeScale) =>
+        EnqueueAtPlayer(vocName, worldPosition, volumeScale, AutoPriority, -1);
+
+    /// <summary>Enqueues a world-positioned sound played at the player's square in Classic mode with explicit priority and ID.</summary>
+    public void EnqueueAtPlayer(string vocName, Vec3i worldPosition, float volumeScale, int priority, int dosSoundId)
+    {
+        if (string.IsNullOrEmpty(vocName))
+            return;
+
+        var resolvedPriority = priority < 0 ? LevelSoundRules.ClassifyPriority(vocName) : Math.Clamp(priority, 0, 255);
+        var resolvedSoundId = dosSoundId >= 0 ? dosSoundId : LevelSoundRules.InferDosSoundId(vocName);
+        TryEnqueueEvent(new(
+            vocName,
+            worldPosition,
+            true,
+            Math.Clamp(volumeScale, 0f, 1.5f),
+            resolvedPriority,
+            resolvedSoundId,
+            classicListenerTilePos,
+            classicListenerTilePos));
     }
 
     /// <summary>Enqueues a world-space sound effect at full volume with auto-classified priority.</summary>
@@ -83,8 +126,16 @@ public class LevelSoundQueue
         var resolvedSoundId = dosSoundId >= 0 ? dosSoundId : LevelSoundRules.InferDosSoundId(vocName);
         var tileWord = dosTilePos != 0
             ? dosTilePos
-            : (((worldPosition.Y >> 7) & 0xFF) << 8) | (((worldPosition.X >> 7) & 0x7F) << 1);
-        TryEnqueueEvent(new(vocName, worldPosition, true, Math.Clamp(volumeScale, 0f, 1.5f), resolvedPriority, resolvedSoundId, tileWord));
+            : PackTileWord(worldPosition);
+        TryEnqueueEvent(new(
+            vocName,
+            worldPosition,
+            true,
+            Math.Clamp(volumeScale, 0f, 1.5f),
+            resolvedPriority,
+            resolvedSoundId,
+            tileWord,
+            classicListenerTilePos));
     }
 
     /// <summary>Enqueues a dry-ground player footstep applying levitation and boat-stroke cadence rules.</summary>
@@ -136,7 +187,15 @@ public class LevelSoundQueue
         }
 
         var soundId = LevelSoundRules.InferDosSoundId(effectiveVoc);
-        return TryEnqueueEvent(new(effectiveVoc, worldPos, true, Math.Clamp(volumeScale, 0f, 1.5f), PriorityFootstep, soundId, 0));
+        return TryEnqueueEvent(new(
+            effectiveVoc,
+            worldPos,
+            true,
+            Math.Clamp(volumeScale, 0f, 1.5f),
+            PriorityFootstep,
+            soundId,
+            classicListenerTilePos,
+            classicListenerTilePos));
     }
 
     /// <summary>Moves all queued sound events into <paramref name="destination"/> and clears the queue.</summary>

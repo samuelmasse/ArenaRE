@@ -46,7 +46,10 @@ public class LevelPlayAudioController(
 
             if (!isModern)
             {
-                var classicVol = ev.IsSpatial ? LevelSoundRules.ComputeClassicMix(listenerPos, ev.WorldPosition) : 1f;
+                var classicVol = ev.IsSpatial
+                    ? (LevelSoundRules.ComputeDosSoundVolume((ushort)ev.DosTilePos, ev.EnqueuedListenerTilePos, 100) ?? 0)
+                        / (float)LevelSoundRules.MaxAttenuation
+                    : 1f;
                 audio.PlaySfx(ev.VocName, classicVol, 0f, ev.DosSoundId, ev.DosTilePos);
                 continue;
             }
@@ -67,8 +70,8 @@ public class LevelPlayAudioController(
         }
     }
 
-    /// <summary>Starts or stops arrival music on level load according to area kind and save-restore flags.</summary>
-    public void PlayArrivalMusic(bool wasJustLoadedFromSave)
+    /// <summary>Starts or stops arrival music on level load, optionally deferring classic town jingles until palette upload.</summary>
+    public bool PlayArrivalMusic(bool wasJustLoadedFromSave, bool deferClassicTownJingle)
     {
         var isModern = renderSettings.IsModernUiActive;
         var areaKind = sim.Grid.Meta.AreaKind;
@@ -79,40 +82,70 @@ public class LevelPlayAudioController(
         if (areaKind == ArenaAreaKind.City && !sim.Motor.IsSwimming && !wasJustLoadedFromSave)
         {
             if (!isModern)
+            {
                 audio.StopMusic();
 
-            audio.PlayTownArrivalJingle(
-                session.Geography.Location.LocationKind,
-                AppAudio.IsDesertClimateTerrain(session.Geography.Weather.ClimateCode),
-                fadeOutPrevious: isModern);
-            return;
+                if (deferClassicTownJingle)
+                    return true;
+            }
+
+            PlayTownArrivalJingle();
+            return false;
         }
 
         if (areaKind is ArenaAreaKind.StartDungeon or ArenaAreaKind.Dungeon or ArenaAreaKind.Interior)
         {
-            if (isModern)
+            if (isModern || wasJustLoadedFromSave)
                 UpdateDynamicMusic();
             else audio.StopMusic();
 
-            return;
+            return false;
         }
 
         if (!isModern && (wasJustLoadedFromSave || areaKind == ArenaAreaKind.Wilderness))
             audio.StopMusic();
         else UpdateDynamicMusic();
+
+        return false;
     }
+
+    /// <summary>Starts or stops arrival music on level load according to area kind and save-restore flags.</summary>
+    public void PlayArrivalMusic(bool wasJustLoadedFromSave) => PlayArrivalMusic(wasJustLoadedFromSave, false);
+
+    /// <summary>Plays the settlement arrival jingle for the current city, town, or village.</summary>
+    public void PlayTownArrivalJingle() => audio.PlayTownArrivalJingle(
+        session.Geography.Location.LocationKind,
+        AppAudio.IsDesertClimateTerrain(session.Geography.Weather.ClimateCode),
+        fadeOutPrevious: renderSettings.IsModernUiActive);
 
     /// <summary>Updates the active area XMI track for the current tick.</summary>
     public void UpdateDynamicMusic()
     {
-        var isOutdoor = sim.Grid.Meta.AreaKind is ArenaAreaKind.City or ArenaAreaKind.Wilderness;
+        var areaKind = sim.Grid.Meta.AreaKind;
+        var isOutdoor = areaKind is ArenaAreaKind.City or ArenaAreaKind.Wilderness;
         audio.ClearCombatMusicHold();
 
         if (isOutdoor && audio.IsTownArrivalSongActive && !sim.Motor.IsSwimming)
             return;
 
-        audio.PlayMusicWithHold(ResolveAreaMusicTrack(), fadeOut: renderSettings.IsModernUiActive);
+        var targetTrack = ResolveAreaMusicTrack();
+
+        if (!renderSettings.IsModernUiActive
+            && areaKind is ArenaAreaKind.StartDungeon or ArenaAreaKind.Dungeon
+            && IsDungeonMusicTrack(audio.ActiveSongName)
+            && IsDungeonMusicTrack(targetTrack))
+        {
+            return;
+        }
+
+        audio.PlayMusicWithHold(targetTrack, fadeOut: renderSettings.IsModernUiActive);
     }
+
+    private static bool IsDungeonMusicTrack(string? trackName) =>
+        trackName is { Length: 12 }
+        && trackName.StartsWith("DUNGEON", StringComparison.OrdinalIgnoreCase)
+        && trackName[7] is >= '1' and <= '5'
+        && trackName.EndsWith(".XMI", StringComparison.OrdinalIgnoreCase);
 
     private string ResolveAreaMusicTrack()
     {

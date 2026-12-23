@@ -7,6 +7,7 @@ public class AppAudioState
     private AppAudioSongState song;
     private AppAudioFadeState fade;
     private AppAudioVolumeState volumes;
+    private string? savedVisionSong;
 
     /// <summary>Gets a mutable reference to active song playback state.</summary>
     public ref AppAudioSongState Song => ref song;
@@ -16,6 +17,13 @@ public class AppAudioState
 
     /// <summary>Gets a mutable reference to volume and SFX cursor state.</summary>
     public ref AppAudioVolumeState Volumes => ref volumes;
+
+    /// <summary>Gets or sets the active music track saved before entering a return-to-level vision.</summary>
+    public string? SavedVisionSong
+    {
+        get => savedVisionSong;
+        set => savedVisionSong = value;
+    }
 
     /// <summary>Raised whenever a sound effect, speech clip, or music track is triggered.</summary>
     public event Action<ArenaAudioEvent>? OnAudioEvent;
@@ -56,5 +64,6 @@ public class AppAudioState
         song = default;
         fade = default;
         volumes = default;
+        savedVisionSong = null;
     }
 }
