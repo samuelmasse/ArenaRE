@@ -6,4 +6,7 @@ public struct LevelHudSpellHandState
     public int SpellCastElement;
     public int SpellCastFrame;
     public int SpellCastAnimTicks;
+    public int LastDrawnElement;
+    public int LastDrawnFrame;
+    public bool DrewSpellHandsOnLastDraw;
 }

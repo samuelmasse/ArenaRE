@@ -144,7 +144,7 @@ public class LevelVulkanActorSpriteEmitter(
             {
                 LevelVulkanClassicSpriteProjection.TryEmitFlat(
                     dst, snapshot, in ctx, (int)pos.X, (int)pos.Y, relBaseY,
-                    frame.Size.X, frame.Size.Y, false, false, false, false,
+                    frame.Size.X, frame.Size.Y, false, false, false, false, true,
                     LevelRasterConstants.ViewportHeight - 1, 0f, texId, flags);
             }
             else

@@ -47,6 +47,9 @@ public class LevelClassicRasterizer(
     /// <summary>Records whether active indoor map planes have been relocated by a full-screen subscreen.</summary>
     public void SetSubscreenRelocatedPlanes(bool relocated) => state.Spans.SubscreenRelocatedPlanes = relocated;
 
+    /// <summary>Sets the previous column-major wall texture slot in the active EMS bank for negative starting V offsets.</summary>
+    public void SetPrevWallTexture(byte[]? prevColMajorTexture) => state.Spans.PrevWallColMajorTexture = prevColMajorTexture;
+
     /// <summary>Loads the 512-entry Q15 sine and cosine lookup tables from loaded catalog data.</summary>
     public void LoadTrigTables(AppArenaContent content) => projection.LoadTrigTables(content);
 

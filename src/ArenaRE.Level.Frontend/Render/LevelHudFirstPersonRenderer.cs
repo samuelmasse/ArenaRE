@@ -2,11 +2,7 @@ namespace ArenaRE;
 
 /// <summary>Renders first-person weapons, bows, bare/gauntleted hands, dual spell-casting hands, and boat prow.</summary>
 [Level]
-public class LevelHudFirstPersonRenderer(
-    WorldSession session,
-    LevelPlayerMotor motor,
-    LevelTextureBank textures,
-    LevelHudState state)
+public class LevelHudFirstPersonRenderer(WorldSession session, LevelPlayerMotor motor, LevelTextureBank textures, LevelHudState state)
 {
     private const int HandsFrameOffsetDelta = 0x14;
     private const int RaiseStepPixels = 20;
@@ -37,12 +33,10 @@ public class LevelHudFirstPersonRenderer(
     {
         var clamped = Math.Clamp(elementIndex, 0, 4);
         var asset = textures.GetSpellHandAsset(clamped);
-        var frameCount = asset != null && asset.Frames.Count > 0 ? asset.Frames.Count : 8;
         ref var hands = ref state.SpellHands;
         hands.SpellCastElement = clamped;
         hands.SpellCastFrame = 0;
-        hands.SpellCastAnimTicks = frameCount;
-        state.Weapon.HoldFirstFrame = true;
+        hands.SpellCastAnimTicks = (asset != null && asset.Frames.Count > 0 ? asset.Frames.Count : 8) + 1;
     }
 
     /// <summary>Advances weapon draw/sheathe, bow reload, and spell-casting hand animations by one tick.</summary>
@@ -61,23 +55,7 @@ public class LevelHudFirstPersonRenderer(
             return;
         }
 
-        if (motor.IsInBoat)
-        {
-            weapon.WeaponFrame = 0;
-            return;
-        }
-
-        if (motor.IsWeaponDrawn)
-        {
-            if (motor.Feedback.WeaponSwingFrame > 0)
-                weapon.WeaponFrame = LevelClassicHudRenderer.WeaponFrameReady;
-            else if (weapon.WeaponFrame < LevelClassicHudRenderer.WeaponFrameDrawStart)
-                weapon.WeaponFrame = LevelClassicHudRenderer.WeaponFrameDrawStart;
-            else if (weapon.WeaponFrame < LevelClassicHudRenderer.WeaponFrameReady)
-                weapon.WeaponFrame++;
-        }
-        else if (weapon.WeaponFrame >= LevelClassicHudRenderer.WeaponFrameDrawStart)
-            weapon.WeaponFrame--;
+        StepWeaponDrawSheatheTick();
     }
 
     /// <summary>Draws the active first-person overlay (spell hands, boat prow, bow, melee weapon, or hands).</summary>
@@ -88,37 +66,25 @@ public class LevelHudFirstPersonRenderer(
         if (!drawLiveOverlays)
             return;
 
-        if (state.SpellHands.SpellCastAnimTicks > 0)
+        if (state.SpellHands.SpellCastAnimTicks > 1)
         {
-            DrawSpellCastHands(framebuffer);
-
-            if (advanceAfterDraw)
-                StepAnimationTick();
-
+            ref var hands = ref state.SpellHands;
+            hands.LastDrawnElement = hands.SpellCastElement;
+            hands.LastDrawnFrame = hands.SpellCastFrame;
+            hands.DrewSpellHandsOnLastDraw = true;
+            DrawSpellCastHands(framebuffer, hands.SpellCastElement, hands.SpellCastFrame);
+            hands.SpellCastFrame++;
+            hands.SpellCastAnimTicks--;
             return;
         }
 
-        if (motor.IsInBoat)
-        {
-            DrawBoatProw(framebuffer);
-            return;
-        }
+        state.SpellHands.DrewSpellHandsOnLastDraw = false;
 
-        if (motor.IsInWater)
-            return;
+        if (state.SpellHands.SpellCastAnimTicks == 1)
+            state.SpellHands.SpellCastAnimTicks = 0;
 
-        var weapon = session.Player.Pack.GetEquippedWeapon();
-        var weaponType = state.Display.ExplicitDosWeaponFrame is >= 0 && state.Display.ExplicitDosWeaponType is { } explicitType
-            ? explicitType
-            : (weapon.IsOccupied ? weapon.ResolveBaseType() : -1);
-        var isUnarmed = weaponType < 0;
-
-        if (!isUnarmed && weaponType is 16 or 17)
-            DrawBowOverlay(framebuffer, weaponType);
-        else DrawMeleeOrHandsOverlay(framebuffer, isUnarmed, weaponType);
-
-        if (advanceAfterDraw)
-            StepAnimationTick();
+        if (DrawActiveWeaponOrProw(framebuffer) && advanceAfterDraw)
+            StepClockNonCastTick();
     }
 
     /// <summary>Draws the active first-person overlay without advancing animation ticks or mutating HUD state.</summary>
@@ -127,20 +93,21 @@ public class LevelHudFirstPersonRenderer(
         if (!drawLiveOverlays)
             return;
 
-        if (state.SpellHands.SpellCastAnimTicks > 0)
-        {
-            DrawSpellCastHands(framebuffer);
-            return;
-        }
+        if (state.SpellHands.DrewSpellHandsOnLastDraw)
+            DrawSpellCastHands(framebuffer, state.SpellHands.LastDrawnElement, state.SpellHands.LastDrawnFrame);
+        else DrawActiveWeaponOrProw(framebuffer);
+    }
 
+    private bool DrawActiveWeaponOrProw(ClassicFramebuffer framebuffer)
+    {
         if (motor.IsInBoat)
         {
             DrawBoatProw(framebuffer);
-            return;
+            return false;
         }
 
         if (motor.IsInWater)
-            return;
+            return false;
 
         var weapon = session.Player.Pack.GetEquippedWeapon();
         var weaponType = state.Display.ExplicitDosWeaponFrame is >= 0 && state.Display.ExplicitDosWeaponType is { } explicitType
@@ -151,6 +118,8 @@ public class LevelHudFirstPersonRenderer(
         if (!isUnarmed && weaponType is 16 or 17)
             DrawBowOverlay(framebuffer, weaponType);
         else DrawMeleeOrHandsOverlay(framebuffer, isUnarmed, weaponType);
+
+        return true;
     }
 
     private void SyncWeaponToggleAndClock(bool drawLiveOverlays, out bool advanceAfterDraw)
@@ -232,18 +201,53 @@ public class LevelHudFirstPersonRenderer(
     private void AdvanceTicks(int count)
     {
         for (var i = 0; i < count; i++)
-            StepAnimationTick();
+            StepClockNonCastTick();
     }
 
-    private void DrawSpellCastHands(ClassicFramebuffer framebuffer)
+    private void StepClockNonCastTick()
     {
-        var hands = state.SpellHands;
-        var asset = textures.GetSpellHandAsset(hands.SpellCastElement);
+        ref var weapon = ref state.Weapon;
+
+        if (weapon.BowReloadTicks > 0)
+            weapon.BowReloadTicks--;
+
+        if (state.SpellHands.SpellCastAnimTicks > 0)
+            return;
+
+        StepWeaponDrawSheatheTick();
+    }
+
+    private void StepWeaponDrawSheatheTick()
+    {
+        ref var weapon = ref state.Weapon;
+
+        if (motor.IsInBoat)
+        {
+            weapon.WeaponFrame = 0;
+            return;
+        }
+
+        if (motor.IsWeaponDrawn)
+        {
+            if (motor.Feedback.WeaponSwingFrame > 0)
+                weapon.WeaponFrame = LevelClassicHudRenderer.WeaponFrameReady;
+            else if (weapon.WeaponFrame < LevelClassicHudRenderer.WeaponFrameDrawStart)
+                weapon.WeaponFrame = LevelClassicHudRenderer.WeaponFrameDrawStart;
+            else if (weapon.WeaponFrame < LevelClassicHudRenderer.WeaponFrameReady)
+                weapon.WeaponFrame++;
+        }
+        else if (weapon.WeaponFrame >= LevelClassicHudRenderer.WeaponFrameDrawStart)
+            weapon.WeaponFrame--;
+    }
+
+    private void DrawSpellCastHands(ClassicFramebuffer framebuffer, int element, int frameIndex)
+    {
+        var asset = textures.GetSpellHandAsset(element);
 
         if (asset == null || asset.Frames.Count == 0)
             return;
 
-        var frame = asset.Frames[Math.Clamp(hands.SpellCastFrame, 0, asset.Frames.Count - 1)];
+        var frame = asset.Frames[Math.Clamp(frameIndex, 0, asset.Frames.Count - 1)];
         LevelHudPortraitRules.BlitViewportClipped(framebuffer, frame.Pixels, frame.Size, asset.Offset, false);
         var mirrorPos = new Vec2i(LevelClassicHudRenderer.CastHandsMirrorX, asset.Offset.Y);
         LevelHudPortraitRules.BlitViewportClipped(framebuffer, frame.Pixels, frame.Size, mirrorPos, true);
@@ -251,9 +255,7 @@ public class LevelHudFirstPersonRenderer(
 
     private void DrawBoatProw(ClassicFramebuffer framebuffer)
     {
-        var prow = textures.GetBoatProwImage();
-
-        if (prow != null)
+        if (textures.GetBoatProwImage() is { } prow)
             LevelHudPortraitRules.BlitViewportClipped(framebuffer, prow.Pixels, prow.Size, prow.Offset, false);
     }
 
@@ -328,9 +330,7 @@ public class LevelHudFirstPersonRenderer(
         if (motor.IsWeaponDrawn)
         {
             dosFrame = Math.Clamp(
-                weapon.WeaponFrame,
-                LevelClassicHudRenderer.WeaponFrameDrawStart,
-                LevelClassicHudRenderer.WeaponFrameReady);
+                weapon.WeaponFrame, LevelClassicHudRenderer.WeaponFrameDrawStart, LevelClassicHudRenderer.WeaponFrameReady);
             return true;
         }
 
@@ -340,7 +340,8 @@ public class LevelHudFirstPersonRenderer(
             return false;
         }
 
-        dosFrame = Math.Clamp(weapon.WeaponFrame, LevelClassicHudRenderer.WeaponFrameDrawStart, LevelClassicHudRenderer.WeaponFrameReady);
+        dosFrame = Math.Clamp(
+            weapon.WeaponFrame, LevelClassicHudRenderer.WeaponFrameDrawStart, LevelClassicHudRenderer.WeaponFrameReady);
         return true;
     }
 }

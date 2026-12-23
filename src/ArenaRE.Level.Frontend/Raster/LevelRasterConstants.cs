@@ -46,7 +46,7 @@ public static class LevelRasterConstants
     /// <summary>Number of entries in the 512-angle sine and cosine lookup tables.</summary>
     public const int TrigTableEntries = 512;
     /// <summary>Maximum homogeneous frustum clipping passes.</summary>
-    public const int ClipMaxPasses = 3;
+    public const int ClipMaxPasses = 4;
     /// <summary>Initial top-vertex sentinel Y for polygon edge scanning.</summary>
     public const short PolyInitialMinY = 0x0500;
     /// <summary>Maximum vertices permitted in homogeneous clip scratch buffers.</summary>

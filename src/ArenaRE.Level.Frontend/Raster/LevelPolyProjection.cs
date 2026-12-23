@@ -230,7 +230,7 @@ public class LevelPolyProjection(LevelRasterState state)
                 return false;
         }
 
-        return true;
+        return orOutcodes == 0;
     }
 
     private static bool TryClipPlane(

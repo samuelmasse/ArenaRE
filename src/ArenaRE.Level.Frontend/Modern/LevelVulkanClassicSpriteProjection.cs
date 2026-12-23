@@ -20,6 +20,7 @@ public static class LevelVulkanClassicSpriteProjection
         bool isDoubleScale,
         bool isPackedDfa,
         bool applyWideCull,
+        bool allowRadialDepthPush,
         int clipBottom,
         float extraDepthPull,
         uint texId,
@@ -74,7 +75,8 @@ public static class LevelVulkanClassicSpriteProjection
         var relCol = (wx >> 7) - ctx.PlayerTile.X;
         var relRow = (wz >> 7) - ctx.PlayerTile.Y;
 
-        if (((relCol != 0 && relRow != 0) || (relCol == 0 && relRow < 0))
+        if (allowRadialDepthPush
+            && ((relCol != 0 && relRow != 0) || (relCol == 0 && relRow < 0))
             && Math.Abs(rotX) > rotZ * 1.5f
             && dstWidth > LevelRasterConstants.ViewportWidth)
         {

@@ -15,4 +15,6 @@ public struct RasterSpanScratch
     public bool SubscreenRelocatedPlanes;
     /// <summary>Projected destination height of the most recently drawn billboard sprite surviving viewport culling.</summary>
     public ushort LastSpriteDstHeight;
+    /// <summary>Column-major previous texture slot in the active EMS bank for negative starting wall V offsets.</summary>
+    public byte[]? PrevWallColMajorTexture;
 }

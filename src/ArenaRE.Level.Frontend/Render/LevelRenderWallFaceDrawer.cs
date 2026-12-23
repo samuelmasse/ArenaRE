@@ -269,6 +269,16 @@ public class LevelRenderWallFaceDrawer(
         var screen = proj.Screen;
         var nearStartZ = screen.ScreenX0 > screen.ScreenX1 ? cam.CamZ1 : cam.CamZ0;
         var fullDay = state.Frame.Light.IsFullDaylight && !usedTempShade;
+        byte[]? prevWallTex = null;
+
+        if (p.Geometry.TexStartRow < 0
+            && p.Placement.TextureId > 1
+            && ((p.Placement.TextureId - 1) % LevelRenderConstants.TexturesPerEmsBank) != 0)
+        {
+            prevWallTex = GetColumnMajorTexture64(p.Placement.TextureId - 1);
+        }
+
+        rasterizer.SetPrevWallTexture(prevWallTex);
 
         if ((ushort)nearStartZ <= LevelRenderConstants.NearSpanDepthThreshold)
         {

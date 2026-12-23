@@ -46,7 +46,7 @@ public unsafe class LevelModernRenderer(
         var light = CaptureCurrentLightSnapshot(
             chasmFrame, waterShadeRow, backdropChasmKind, ceilingPlaneHeight, floorUsedNormalLight);
         snapshot.StagePreTick(
-            in light, tempWalls, activeTempWallCount, worldBuilder.LiveLeakedWallShades,
+            in light, tempWalls, activeTempWallCount, worldBuilder.LiveLeakedWallShades, worldBuilder.LiveClassicSolidCaps,
             spriteBuilder.LiveFlats, spriteBuilder.LiveLoot, spriteBuilder.LiveAnimTick);
     }
 

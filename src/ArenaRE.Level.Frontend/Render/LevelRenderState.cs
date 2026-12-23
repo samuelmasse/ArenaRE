@@ -18,6 +18,8 @@ public class LevelRenderState
     public LevelRenderLevelSyncState Sync;
     /// <summary>Active temporary wall dissolve slots and deferred effect flat disposals.</summary>
     public LevelRenderTempWallState TempWalls;
+    /// <summary>Solid MAP1 wall cells whose horizontal top caps were drawn on the current frame.</summary>
+    public List<ClassicSolidCapRecord> ClassicSolidCaps;
 
     /// <summary>Initializes all preallocated rendering workspaces for zero-allocation frame rendering.</summary>
     public LevelRenderState(WorldSession session)
@@ -63,6 +65,7 @@ public class LevelRenderState
             PendingEffectRemovals = new EntMutIdx[64],
             LeakedShades = [],
         };
+        ClassicSolidCaps = [];
     }
 
     private static byte[][] CreateColMajorCache()

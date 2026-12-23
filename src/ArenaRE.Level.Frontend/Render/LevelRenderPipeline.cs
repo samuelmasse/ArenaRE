@@ -26,6 +26,7 @@ public class LevelRenderPipeline(
         sync.SyncImplicitPitTicks();
         state.TempWalls.SteppedThisFrame = false;
         state.TempWalls.LeakedShades?.Clear();
+        state.ClassicSolidCaps?.Clear();
         prep.PrepareFrameState(framebuffer, deferOutdoorLight);
         planes.BuildRowTables();
         state.TempWalls.PendingEffectRemovalCount = 0;
@@ -43,6 +44,7 @@ public class LevelRenderPipeline(
         {
             ringWalker.WalkConcentricRings(framebuffer, false);
             planes.RenderHorizontalPlanes(framebuffer);
+            state.TexCache.LastMappedTexBank = 0;
             ringWalker.WalkConcentricRings(framebuffer, true);
         }
 

@@ -66,8 +66,7 @@ public class LevelClassicHudRenderer(
     public int SpellCastAnimTicks => state.SpellHands.SpellCastAnimTicks;
 
     /// <summary>Returns whether the upcoming render call for the current tick will still draw spell-casting hands.</summary>
-    public bool WillDrawSpellCastHandsThisTick =>
-        state.SpellHands.SpellCastAnimTicks > 1 || (state.SpellHands.SpellCastAnimTicks == 1 && state.Weapon.HoldFirstFrame);
+    public bool WillDrawSpellCastHandsThisTick => state.SpellHands.SpellCastAnimTicks > 1;
 
     /// <summary>Gets the active elemental spell-casting hand index (0..4).</summary>
     public int SpellCastElement => state.SpellHands.SpellCastElement;

@@ -30,12 +30,16 @@ public class LevelRenderWallPass(
             ? (ushort)((wallWord & 0xF1FF) | ((firstDoorProg & 0x07) << 9))
             : wallWord;
         var sideResult = DrawMap1Side(
-            framebuffer, col, row, nsWallWord, tempSlot, col, nsRow, nsSide, out var raisedBottom, out var raisedTop, out var capTexSlot);
+            framebuffer, col, row, nsWallWord, tempSlot, col, nsRow, nsSide,
+            out var raisedBottom, out var raisedTop, out var capTexSlot, out var nsDrewWall);
+        var drewWall = nsDrewWall;
 
         if (sideResult != 1)
         {
             var ewResult = DrawMap1Side(
-                framebuffer, col, row, wallWord, tempSlot, ewCol, row, ewSide, out var ewBot, out var ewTop, out var ewCapSlot);
+                framebuffer, col, row, wallWord, tempSlot, ewCol, row, ewSide,
+                out var ewBot, out var ewTop, out var ewCapSlot, out var ewDrewWall);
+            drewWall |= ewDrewWall;
 
             if (ewResult > sideResult)
             {
@@ -46,7 +50,7 @@ public class LevelRenderWallPass(
             }
         }
 
-        DrawMap1HorizontalCaps(framebuffer, col, row, wallWord, sideResult, raisedBottom, raisedTop, capTexSlot);
+        DrawMap1HorizontalCaps(framebuffer, col, row, wallWord, sideResult, drewWall, raisedBottom, raisedTop, capTexSlot);
     }
 
     /// <summary>Draws MAP2 multi-story upper outdoor wall tiers and roof caps for one cell.</summary>
@@ -66,14 +70,13 @@ public class LevelRenderWallPass(
         var highestTop = Math.Max(
             DrawUpperMap2Side(framebuffer, col, row, curTier, texId, col, nsRow, nsSide),
             DrawUpperMap2Side(framebuffer, col, row, curTier, texId, ewCol, row, ewSide));
-        var roofHeight = highestTop > 0 ? highestTop : (curTier + 2) * LevelRenderConstants.UpperTierHeight;
 
-        if (state.Frame.Pose.EyeHeight > roofHeight)
+        if (highestTop > 0 && state.Frame.Pose.EyeHeight > highestTop)
         {
-            var topTex = textures.GetTopTexture64() ?? textures.GetTexture64(texId);
+            var topTex = ResolveDefaultTopCapTexture(out _);
 
             if (topTex != null)
-                faceDrawer.DrawHorizontalCap(framebuffer, col, row, roofHeight, 0, topTex);
+                faceDrawer.DrawHorizontalCap(framebuffer, col, row, highestTop, 0, topTex);
         }
     }
 
@@ -98,14 +101,8 @@ public class LevelRenderWallPass(
     }
 
     private void DrawMap1HorizontalCaps(
-        ClassicFramebuffer framebuffer,
-        int col,
-        int row,
-        ushort wallWord,
-        int sideResult,
-        int raisedBottom,
-        int raisedTop,
-        int capTexSlot)
+        ClassicFramebuffer framebuffer, int col, int row, ushort wallWord, int sideResult, bool drewWall,
+        int raisedBottom, int raisedTop, int capTexSlot)
     {
         if (sideResult > 1)
         {
@@ -115,40 +112,42 @@ public class LevelRenderWallPass(
                 return;
 
             if (state.Frame.Pose.EyeHeight > raisedTop)
+            {
+                RecordBoxCapTexBank(capTexSlot);
                 faceDrawer.DrawHorizontalCap(framebuffer, col, row, raisedTop, 0, capTex);
+            }
             else if (state.Frame.Pose.EyeHeight < raisedBottom)
+            {
+                RecordBoxCapTexBank(capTexSlot);
                 faceDrawer.DrawHorizontalCap(framebuffer, col, row, raisedBottom + 2, 1, capTex);
+            }
 
             return;
         }
 
-        if ((wallWord & 0x8000) == 0
+        if (drewWall
+            && (wallWord & 0x8000) == 0
             && (wallWord & 0xFF) == (wallWord >> 8)
             && state.Frame.Pose.EyeHeight > state.Frame.World.CeilingHeight)
         {
-            var topTex = textures.GetTopTexture64() ?? textures.GetTexture64(wallWord & 0x3F);
+            var topTex = ResolveDefaultTopCapTexture(out var topTexId);
 
             if (topTex != null)
+            {
+                state.ClassicSolidCaps?.Add(new((row << 7) | col, topTexId));
                 faceDrawer.DrawHorizontalCap(framebuffer, col, row, state.Frame.World.CeilingHeight, 0, topTex);
+            }
         }
     }
 
     private int DrawMap1Side(
-        ClassicFramebuffer framebuffer,
-        int col,
-        int row,
-        ushort wallWord,
-        int tempSlot,
-        int nbCol,
-        int nbRow,
-        int sideDir,
-        out int raisedBottom,
-        out int raisedTop,
-        out int capTexSlot)
+        ClassicFramebuffer framebuffer, int col, int row, ushort wallWord, int tempSlot, int nbCol, int nbRow, int sideDir,
+        out int raisedBottom, out int raisedTop, out int capTexSlot, out bool drewWall)
     {
         raisedBottom = 0;
         raisedTop = 0;
         capTexSlot = 0;
+        drewWall = false;
         var nbWord = grid.InBounds(nbCol, nbRow) ? grid.WallPlane[(nbRow << 7) | nbCol] : (ushort)0;
 
         if (LevelRenderMath.IsNeighborOccluding(nbWord))
@@ -164,15 +163,10 @@ public class LevelRenderWallPass(
                 if (tempSlot >= 0)
                     picker.StepTempWallDrawn(tempSlot);
 
+                drewWall = true;
                 var solid = LevelWallFaceBuilder.BuildSolidWall(
-                    col,
-                    row,
-                    loByte & 0x3F,
-                    sideDir,
-                    state.Frame.World.CeilingHeight,
-                    state.Frame.Pose.EyeHeight,
-                    tempSlot,
-                    state.TempWalls.TempWalls);
+                    col, row, loByte & 0x3F, sideDir, state.Frame.World.CeilingHeight, state.Frame.Pose.EyeHeight,
+                    tempSlot, state.TempWalls.TempWalls);
                 faceDrawer.DrawStandardWallFace(framebuffer, in solid);
                 return 0;
             }
@@ -182,20 +176,9 @@ public class LevelRenderWallPass(
         }
 
         if (LevelWallFaceBuilder.TryBuildSpecialMap1(
-                col,
-                row,
-                wallWord,
-                nbWord,
-                loByte,
-                hiByte,
-                sideDir,
-                state.Frame.World.CeilingHeight,
-                state.Frame.Pose.EyeHeight,
-                state.Frame.World.IsOutdoor,
-                state.Frame.World.IsWilderness,
-                grid.Annotations.WasDoorJustClosed(col, row),
-                out var special,
-                out var result))
+                col, row, wallWord, nbWord, loByte, hiByte, sideDir, state.Frame.World.CeilingHeight, state.Frame.Pose.EyeHeight,
+                state.Frame.World.IsOutdoor, state.Frame.World.IsWilderness, grid.Annotations.WasDoorJustClosed(col, row),
+                out var special, out var result))
         {
             faceDrawer.DrawStandardWallFace(framebuffer, in special);
             return result;
@@ -221,7 +204,7 @@ public class LevelRenderWallPass(
         var bank = !state.Frame.World.IsOutdoor ? 0 : state.Frame.World.IsWilderness ? 2 : 1;
         var texVOff = voxels.RaisedTexVTable[bank * 8 + bottomSlot] & 0x3F;
         var texH = voxels.RaisedTexHTable[heightSlot];
-        var texStartV = (LevelRasterConstants.TextureDim - (texH + texVOff)) & 0x3F;
+        var texStartV = LevelRasterConstants.TextureDim - (texH + texVOff);
         raisedBottom = grid.WallBottomTable[bottomSlot];
         raisedTop = raisedBottom + grid.WallTopTable[heightSlot];
         capTexSlot = (loByte >> 4) & 0x0F;
@@ -278,11 +261,44 @@ public class LevelRenderWallPass(
         if ((wallWord & 0x8000) != 0 || wallWord == 0 || (wallWord & 0xFF) != (wallWord >> 8))
             return;
 
-        var fallbackTopTexId = (state.TexCache.LastMappedTexBank * LevelRenderConstants.TexturesPerEmsBank) + 1;
-        var topTex = textures.GetTopTexture64() ?? textures.GetTexture64(fallbackTopTexId) ?? textures.GetTexture64(1);
+        var topTex = ResolveDefaultTopCapTexture(out _);
 
         if (topTex != null)
             faceDrawer.DrawHorizontalCap(framebuffer, col, row, 0, 1, topTex);
+    }
+
+    private byte[]? ResolveDefaultTopCapTexture(out int resolvedTexId)
+    {
+        var topId = grid.Meta.Inf?.Metadata.TopTextureId ?? -1;
+
+        if (topId > 0)
+        {
+            state.TexCache.LastMappedTexBank = (topId - 1) / LevelRenderConstants.TexturesPerEmsBank;
+            resolvedTexId = topId;
+            return textures.GetTexture64(topId);
+        }
+
+        var fallbackTopTexId = (state.TexCache.LastMappedTexBank * LevelRenderConstants.TexturesPerEmsBank) + 1;
+        var fallback = textures.GetTexture64(fallbackTopTexId);
+
+        if (fallback != null)
+        {
+            resolvedTexId = fallbackTopTexId;
+            return fallback;
+        }
+
+        resolvedTexId = 1;
+        return textures.GetTexture64(1);
+    }
+
+    private void RecordBoxCapTexBank(int capTexSlot)
+    {
+        var capIds = grid.Meta.Inf?.Metadata.BoxCapTextureIds;
+        var slot = capTexSlot & 0x0F;
+        var capId = capIds != null && (uint)slot < (uint)capIds.Length ? capIds[slot] : -1;
+
+        if (capId > 0)
+            state.TexCache.LastMappedTexBank = (capId - 1) / LevelRenderConstants.TexturesPerEmsBank;
     }
 
     private void DrawChasmBorderIfChasm(

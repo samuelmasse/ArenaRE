@@ -7,13 +7,15 @@ public readonly ref struct ModernVoxelPlanes(
     ReadOnlySpan<ushort> ceilingPlane,
     ReadOnlySpan<TempWallEntry> tempWalls,
     int activeTempWallCount,
-    ReadOnlySpan<TempWallShadeLeak> leakedWallShades)
+    ReadOnlySpan<TempWallShadeLeak> leakedWallShades,
+    ReadOnlySpan<ClassicSolidCapRecord> solidWallCaps)
 {
     private readonly ReadOnlySpan<ushort> wallPlane = wallPlane;
     private readonly ReadOnlySpan<ushort> floorPlane = floorPlane;
     private readonly ReadOnlySpan<ushort> ceilingPlane = ceilingPlane;
     private readonly ReadOnlySpan<TempWallEntry> tempWalls = tempWalls;
     private readonly ReadOnlySpan<TempWallShadeLeak> leakedWallShades = leakedWallShades;
+    private readonly ReadOnlySpan<ClassicSolidCapRecord> solidWallCaps = solidWallCaps;
 
     /// <summary>Gets the active MAP1 wall plane span.</summary>
     public ReadOnlySpan<ushort> WallPlane => wallPlane;
@@ -33,6 +35,9 @@ public readonly ref struct ModernVoxelPlanes(
     /// <summary>Gets Classic wall faces that consumed a leaked pending temp-wall flat shade override.</summary>
     public ReadOnlySpan<TempWallShadeLeak> LeakedWallShades => leakedWallShades;
 
+    /// <summary>Gets Classic solid MAP1 wall cells whose top caps were drawn on the active frame.</summary>
+    public ReadOnlySpan<ClassicSolidCapRecord> SolidWallCaps => solidWallCaps;
+
     /// <summary>Looks up a leaked Classic pending temp-wall shade override for a cell face.</summary>
     public bool TryGetLeakedWallShade(int cellIdx, int side, out byte shade)
     {
@@ -48,6 +53,24 @@ public readonly ref struct ModernVoxelPlanes(
         }
 
         shade = 0;
+        return false;
+    }
+
+    /// <summary>Looks up the resolved Classic texture ID for a solid wall cell whose top cap was drawn.</summary>
+    public bool TryGetSolidWallCapTexId(int cellIdx, out int texId)
+    {
+        for (var i = 0; i < solidWallCaps.Length; i++)
+        {
+            var cap = solidWallCaps[i];
+
+            if (cap.CellIndex == cellIdx)
+            {
+                texId = cap.TextureId;
+                return true;
+            }
+        }
+
+        texId = 0;
         return false;
     }
 }

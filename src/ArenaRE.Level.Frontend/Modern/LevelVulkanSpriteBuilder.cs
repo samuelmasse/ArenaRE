@@ -219,10 +219,11 @@ public class LevelVulkanSpriteBuilder(
             var cornerPull = ctx.AllowClassicHorizontalCull
                 ? LevelVulkanSpriteDepthHelper.ComputeCardinalFlatCornerPull(grid, wallPlane, in ctx, col, row, wx, wz)
                 : 0f;
+            var allowRadialPush = LevelVulkanSpriteDepthHelper.HasNearbyOccludingWallForWideFlat(grid, wallPlane, in ctx, col, row);
             LevelVulkanClassicSpriteProjection.TryEmitFlat(
                 dst, snapshot, in ctx, wx, wz, -baseUp + yDelta + (int)ctx.EyeUp,
                 frame.Size.X, frame.Size.Y, def.IsQuarterDepth, def.IsDoubleScale, asset.IsPackedDfa,
-                true, LevelRasterConstants.ViewportHeight - 2, cornerPull, texId, flags);
+                true, allowRadialPush, LevelRasterConstants.ViewportHeight - 2, cornerPull, texId, flags);
             return;
         }
 
@@ -317,7 +318,7 @@ public class LevelVulkanSpriteBuilder(
             LevelVulkanClassicSpriteProjection.TryEmitFlat(
                 dst, snapshot, in ctx, position.X, position.Y, -position.Z + yDelta + (int)ctx.EyeUp,
                 frame.Size.X, frame.Size.Y, def?.IsQuarterDepth ?? false, def?.IsDoubleScale ?? false, asset.IsPackedDfa,
-                false, LevelRasterConstants.ViewportHeight - 2, 0f, texId, flags);
+                false, true, LevelRasterConstants.ViewportHeight - 2, 0f, texId, flags);
             return;
         }
 

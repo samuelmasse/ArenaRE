@@ -31,6 +31,9 @@ public class LevelVulkanWorldBuilder(
     /// <summary>Gets non-temp Classic wall faces that consumed a leaked pending temp-wall flat shade override.</summary>
     public IReadOnlyList<TempWallShadeLeak>? LiveLeakedWallShades => renderState.TempWalls.LeakedShades;
 
+    /// <summary>Gets solid MAP1 wall cells whose top caps were drawn on the current Classic frame.</summary>
+    public IReadOnlyList<ClassicSolidCapRecord>? LiveClassicSolidCaps => renderState.ClassicSolidCaps;
+
     /// <summary>Gets the virtual world elevation of the water or lava surface aligned to the area's chasm banks.</summary>
     public float ActiveChasmSurfaceUp =>
         !grid.Meta.HasCeiling || grid.Meta.IsOutdoorSky || grid.Meta.AreaKind is ArenaAreaKind.City or ArenaAreaKind.Wilderness
@@ -308,13 +311,7 @@ public class LevelVulkanWorldBuilder(
         }
 
         if (ctx.Camera.EyeUp > ctx.Area.CeilH)
-        {
-            var x0 = col * (float)LevelVoxelGrid.TileUnits;
-            var z0 = row * (float)LevelVoxelGrid.TileUnits;
-            var capTex = textures.GetTopTexture64() != null ? ctx.Surface.TopTexId : texId;
-            opaqueVerts.AddHorizontalTile(
-                x0, x0 + 128f, z0, z0 + 128f, ctx.Area.CeilH, 0f, 64f, 0f, 64f, swapUvAxes: false, capTex, 0u);
-        }
+            structures.EmitSolidWallTopCap(opaqueVerts, in ctx, in planes, col, row, texId);
     }
 
     private static int FindTempWallSlot(in ModernVoxelPlanes planes, int cellIdx)

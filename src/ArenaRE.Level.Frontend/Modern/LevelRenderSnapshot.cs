@@ -95,6 +95,7 @@ public class LevelRenderSnapshot(
         ReadOnlySpan<TempWallEntry> tempWalls,
         int activeTempWallCount,
         IReadOnlyList<TempWallShadeLeak>? leakedWallShades,
+        IReadOnlyList<ClassicSolidCapRecord>? solidWallCaps,
         ReadOnlySpan<EntMutIdx> flats,
         ReadOnlySpan<EntMutIdx> loot,
         uint animTick)
@@ -115,7 +116,7 @@ public class LevelRenderSnapshot(
 
         staged.HasPreDrawEntities = false;
         LevelRenderSnapshotCapture.CaptureOpenDoors(grid, staged.DoorProgress);
-        CaptureVoxelPlanes(ref staged.Voxels, tempWalls, activeTempWallCount, leakedWallShades);
+        CaptureVoxelPlanes(ref staged.Voxels, tempWalls, activeTempWallCount, leakedWallShades, solidWallCaps);
         staged.Valid = true;
     }
 
@@ -154,10 +155,11 @@ public class LevelRenderSnapshot(
                 slot.Voxels.CeilingPlane,
                 slot.Voxels.TempWalls,
                 slot.Voxels.ActiveTempWallCount,
-                slot.Voxels.LeakedWallShades.AsSpan(0, slot.Voxels.LeakedWallShadeCount));
+                CollectionsMarshal.AsSpan(slot.Voxels.LeakedWallShades),
+                CollectionsMarshal.AsSpan(slot.Voxels.SolidWallCaps));
         }
 
-        return new(grid.WallPlane, grid.FloorPlane, grid.CeilingPlane, liveTempWalls, liveTempWallCount, []);
+        return new(grid.WallPlane, grid.FloorPlane, grid.CeilingPlane, liveTempWalls, liveTempWallCount, [], []);
     }
 
     /// <summary>Returns the active MAP1 wall plane matching <paramref name="alpha"/>.</summary>
@@ -258,27 +260,16 @@ public class LevelRenderSnapshot(
         slot.Voxels.FloorPlane ??= new ushort[grid.FloorPlane.Length];
         slot.Voxels.CeilingPlane ??= new ushort[grid.CeilingPlane.Length];
         slot.Voxels.TempWalls ??= new TempWallEntry[LevelRenderConstants.MaxTempWallAnims];
-        slot.Voxels.LeakedWallShades ??= new TempWallShadeLeak[LevelRenderConstants.MaxTempWallAnims];
+        slot.Voxels.LeakedWallShades ??= [];
+        slot.Voxels.SolidWallCaps ??= [];
     }
 
     private void CaptureVoxelPlanes(
         ref VoxelPlaneSnapshot dst, ReadOnlySpan<TempWallEntry> tempWalls, int activeTempWallCount,
-        IReadOnlyList<TempWallShadeLeak>? leakedWallShades)
-    {
-        grid.WallPlane.AsSpan().CopyTo(dst.WallPlane);
-        grid.FloorPlane.AsSpan().CopyTo(dst.FloorPlane);
-        grid.CeilingPlane.AsSpan().CopyTo(dst.CeilingPlane);
-        dst.ActiveTempWallCount = Math.Clamp(activeTempWallCount, 0, dst.TempWalls.Length);
-
-        if (tempWalls.Length > 0)
-            tempWalls[..Math.Min(tempWalls.Length, dst.TempWalls.Length)].CopyTo(dst.TempWalls);
-        else dst.TempWalls.AsSpan().Clear();
-
-        dst.LeakedWallShadeCount = leakedWallShades != null ? Math.Min(leakedWallShades.Count, dst.LeakedWallShades.Length) : 0;
-
-        for (var i = 0; i < dst.LeakedWallShadeCount; i++)
-            dst.LeakedWallShades[i] = leakedWallShades![i];
-    }
+        IReadOnlyList<TempWallShadeLeak>? leakedWallShades, IReadOnlyList<ClassicSolidCapRecord>? solidWallCaps) =>
+        LevelRenderSnapshotCapture.CaptureVoxelPlaneBuffers(
+            grid, dst.WallPlane, dst.FloorPlane, dst.CeilingPlane, dst.TempWalls, tempWalls, activeTempWallCount,
+            out dst.ActiveTempWallCount, dst.LeakedWallShades, leakedWallShades, dst.SolidWallCaps, solidWallCaps);
 
     private CameraPoseState ReadCurrentCameraPose()
     {
@@ -332,8 +323,8 @@ public class LevelRenderSnapshot(
         public ushort[] CeilingPlane;
         public TempWallEntry[] TempWalls;
         public int ActiveTempWallCount;
-        public TempWallShadeLeak[] LeakedWallShades;
-        public int LeakedWallShadeCount;
+        public List<TempWallShadeLeak> LeakedWallShades;
+        public List<ClassicSolidCapRecord> SolidWallCaps;
     }
 
     private struct SnapshotSlot

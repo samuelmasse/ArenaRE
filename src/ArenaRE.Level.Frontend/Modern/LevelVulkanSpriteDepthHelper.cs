@@ -254,6 +254,37 @@ public static class LevelVulkanSpriteDepthHelper
         return minEarlierZ < myZ ? (myZ - minEarlierZ) + 0.5f : 0f;
     }
 
+    /// <summary>Returns whether an occluding wall sits near the player or flat so radial push avoids open-terrain floor clipping.</summary>
+    public static bool HasNearbyOccludingWallForWideFlat(
+        LevelVoxelGrid grid, ReadOnlySpan<ushort> wallPlane, in SpriteBuildContext ctx, int col, int row)
+    {
+        for (var dr = -1; dr <= 1; dr++)
+        {
+            for (var dc = -1; dc <= 1; dc++)
+            {
+                if (dc == 0 && dr == 0)
+                    continue;
+
+                var pc = ctx.PlayerTile.X + dc;
+                var pr = ctx.PlayerTile.Y + dr;
+
+                if (grid.InBounds(pc, pr) && LevelRenderMath.IsNeighborOccluding(wallPlane[(pr << 7) | pc]))
+                    return true;
+            }
+        }
+
+        for (var side = 0; side < 4; side++)
+        {
+            var fc = side switch { 1 => col + 1, 3 => col - 1, _ => col };
+            var fr = side switch { 0 => row - 1, 2 => row + 1, _ => row };
+
+            if (grid.InBounds(fc, fr) && LevelRenderMath.IsNeighborOccluding(wallPlane[(fr << 7) | fc]))
+                return true;
+        }
+
+        return false;
+    }
+
     /// <summary>Returns whether a MAP1 flat at <c>(col, row)</c> is hidden behind two opaque neighbors facing the player.</summary>
     public static bool IsWallFlatOccludedByNeighbors(
         LevelVoxelGrid grid, ReadOnlySpan<ushort> wallPlane, in SpriteBuildContext ctx, int col, int row)

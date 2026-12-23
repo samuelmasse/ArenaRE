@@ -9,6 +9,29 @@ public class LevelVulkanWorldStructureEmitter(
     LevelVulkanAssets assets,
     LevelRenderSnapshot snapshot)
 {
+    /// <summary>Emits the horizontal top cap of a solid MAP1 wall when viewed from above <c>CeilH</c>.</summary>
+    public void EmitSolidWallTopCap(
+        GpuWorldVertexBuffer opaqueVerts, in WorldBuildContext ctx, in ModernVoxelPlanes planes, int col, int row, uint fallbackTexId)
+    {
+        uint capTex;
+        uint capFlags = 0u;
+
+        if (ctx.Camera.UseClassicFaceCull)
+        {
+            if (!planes.TryGetSolidWallCapTexId((row << 7) | col, out var classicTexId))
+                return;
+
+            capTex = assets.ResolveWorldTexId(classicTexId);
+            capFlags = GpuWorldVertex.FlagFullbright;
+        }
+        else capTex = textures.GetTopTexture64() != null ? ctx.Surface.TopTexId : fallbackTexId;
+
+        var x0 = col * (float)LevelVoxelGrid.TileUnits;
+        var z0 = row * (float)LevelVoxelGrid.TileUnits;
+        opaqueVerts.AddHorizontalTile(
+            x0, x0 + 128f, z0, z0 + 128f, ctx.Area.CeilH, 0f, 64f, 0f, 64f, swapUvAxes: true, capTex, capFlags);
+    }
+
     /// <summary>Emits a raised MAP1 block (sides + top/bottom caps) for <c>(col, row)</c>.</summary>
     public void EmitRaisedBlockCell(
         GpuWorldVertexBuffer opaqueVerts,

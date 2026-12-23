@@ -92,6 +92,41 @@ public static class LevelRenderSnapshotCapture
         }
     }
 
+    /// <summary>Copies voxel planes, temp wall slots, leaked shades, and Classic solid caps into snapshot storage.</summary>
+    public static void CaptureVoxelPlaneBuffers(
+        LevelVoxelGrid grid,
+        ushort[] dstWallPlane,
+        ushort[] dstFloorPlane,
+        ushort[] dstCeilingPlane,
+        TempWallEntry[] dstTempWalls,
+        ReadOnlySpan<TempWallEntry> tempWalls,
+        int activeTempWallCount,
+        out int clampedTempWallCount,
+        List<TempWallShadeLeak> dstLeakedShades,
+        IReadOnlyList<TempWallShadeLeak>? leakedWallShades,
+        List<ClassicSolidCapRecord> dstSolidCaps,
+        IReadOnlyList<ClassicSolidCapRecord>? solidWallCaps)
+    {
+        grid.WallPlane.AsSpan().CopyTo(dstWallPlane);
+        grid.FloorPlane.AsSpan().CopyTo(dstFloorPlane);
+        grid.CeilingPlane.AsSpan().CopyTo(dstCeilingPlane);
+        clampedTempWallCount = Math.Clamp(activeTempWallCount, 0, dstTempWalls.Length);
+
+        if (tempWalls.Length > 0)
+            tempWalls[..Math.Min(tempWalls.Length, dstTempWalls.Length)].CopyTo(dstTempWalls);
+        else dstTempWalls.AsSpan().Clear();
+
+        dstLeakedShades.Clear();
+
+        if (leakedWallShades != null)
+            dstLeakedShades.AddRange(leakedWallShades);
+
+        dstSolidCaps.Clear();
+
+        if (solidWallCaps != null)
+            dstSolidCaps.AddRange(solidWallCaps);
+    }
+
     /// <summary>Linearly interpolates two world positions unless any axis jumps past <paramref name="snapThreshold"/>.</summary>
     public static Vec3 LerpWithinThreshold(Vec3i prev, Vec3i cur, float t, float snapThreshold)
     {

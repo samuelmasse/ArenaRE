@@ -318,18 +318,17 @@ public class LevelOutdoorDayCycle(
             return true;
         }
 
-        if (renderCarry.StaleFogActiveFromPreviousArea)
+        var hasStepped = motor.Physics.HasFlag(PlayerPhysicsFlags.HasSteppedPhysics);
+
+        if (renderCarry.StaleFogActiveFromPreviousArea && (!hasStepped || state.IsFogActive))
         {
-            var hasStepped = motor.Physics.HasFlag(PlayerPhysicsFlags.HasSteppedPhysics);
             fogFlags.SuppressSkyGradientForStaleFog = IsOutdoor;
             fogFlags.PreserveDrawPageForStaleFog = IsOutdoor && hasStepped;
 
             if (hasStepped)
             {
                 renderCarry.StaleFogActiveFromPreviousArea = false;
-
-                if (state.IsFogActive)
-                    tables.ResetLightTableClear(fb);
+                tables.ResetLightTableClear(fb);
             }
 
             return false;

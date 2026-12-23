@@ -41,28 +41,29 @@ public class LevelWallColumnRasterizer(LevelRasterState state)
 
         var texHeight = p.Texture.TextureHeight > 0 ? p.Texture.TextureHeight : LevelRasterConstants.TextureDim;
         var texStep = (uint)(((ulong)(uint)texHeight << 16) / (uint)rawHeight);
-        var texPos = (uint)p.Texture.TextureStartRow << 16;
+        var colBase = (p.Texture.TextureColumn & (LevelRasterConstants.TextureDim - 1)) * LevelRasterConstants.TextureDim;
+        var texPos = (uint)(colBase + p.Texture.TextureStartRow) << 16;
 
         if (p.TopY < state.Viewport.ClipTop)
             texPos += texStep * (uint)(state.Viewport.ClipTop - p.TopY);
 
-        var colBase = (p.Texture.TextureColumn & (LevelRasterConstants.TextureDim - 1)) * LevelRasterConstants.TextureDim;
         var dst = curTop * LevelRasterConstants.ScreenStride + p.ScreenX;
         var useDissolve = p.Texture.DissolveFrame >= 0 && p.Texture.DissolveFrame < LevelRasterConstants.DissolveFrameCount;
+        ReadOnlySpan<byte> prevTex = state.Spans.PrevWallColMajorTexture;
 
         if (p.Shading.ShadingMode == PolyShadingMode.Unshaded || p.Shading.LightTable == null)
         {
-            DrawUnshadedColumn(fb.Pixels, colMajorTexture, colBase, dst, curTop, rowCount, texPos, texStep, useDissolve, in p);
+            DrawUnshadedColumn(fb.Pixels, colMajorTexture, prevTex, dst, curTop, rowCount, texPos, texStep, useDissolve, in p);
             return;
         }
 
         if (p.Shading.ShadingMode == PolyShadingMode.Translucent)
         {
-            DrawTranslucentColumn(fb.Pixels, colMajorTexture, colBase, dst, curTop, rowCount, texPos, texStep, useDissolve, in p);
+            DrawTranslucentColumn(fb.Pixels, colMajorTexture, prevTex, dst, curTop, rowCount, texPos, texStep, useDissolve, in p);
             return;
         }
 
-        DrawShadedColumn(fb.Pixels, colMajorTexture, colBase, dst, curTop, rowCount, texPos, texStep, useDissolve, in p);
+        DrawShadedColumn(fb.Pixels, colMajorTexture, prevTex, dst, curTop, rowCount, texPos, texStep, useDissolve, in p);
     }
 
     /// <summary>Rasterizes a vertically repeating multi-story upper wall column with checkerboard shading parity.</summary>
@@ -121,7 +122,7 @@ public class LevelWallColumnRasterizer(LevelRasterState state)
     private static void DrawUnshadedColumn(
         Span<byte> pixels,
         ReadOnlySpan<byte> colMajorTexture,
-        int colBase,
+        ReadOnlySpan<byte> prevColMajorTexture,
         int dst,
         int curTop,
         int rowCount,
@@ -134,8 +135,7 @@ public class LevelWallColumnRasterizer(LevelRasterState state)
         {
             if (!useDissolve || LevelDoorTextureBuilder.TestPasswallDissolvePixel(p.ScreenX, curTop + i, p.Texture.DissolveFrame))
             {
-                var rowIdx = (int)(texPos >> 16) & (LevelRasterConstants.TextureDim - 1);
-                var texel = colMajorTexture[colBase + rowIdx];
+                var texel = SampleWallTexel(colMajorTexture, prevColMajorTexture, texPos);
 
                 if (!p.Shading.TransparentZero || texel != 0)
                     pixels[dst] = texel;
@@ -149,7 +149,7 @@ public class LevelWallColumnRasterizer(LevelRasterState state)
     private static void DrawTranslucentColumn(
         Span<byte> pixels,
         ReadOnlySpan<byte> colMajorTexture,
-        int colBase,
+        ReadOnlySpan<byte> prevColMajorTexture,
         int dst,
         int curTop,
         int rowCount,
@@ -167,8 +167,7 @@ public class LevelWallColumnRasterizer(LevelRasterState state)
 
             if (!useDissolve || LevelDoorTextureBuilder.TestPasswallDissolvePixel(p.ScreenX, y, p.Texture.DissolveFrame))
             {
-                var rowIdx = (int)(texPos >> 16) & (LevelRasterConstants.TextureDim - 1);
-                var texel = colMajorTexture[colBase + rowIdx];
+                var texel = SampleWallTexel(colMajorTexture, prevColMajorTexture, texPos);
 
                 if (!p.Shading.TransparentZero || texel != 0)
                 {
@@ -185,7 +184,7 @@ public class LevelWallColumnRasterizer(LevelRasterState state)
     private static void DrawShadedColumn(
         Span<byte> pixels,
         ReadOnlySpan<byte> colMajorTexture,
-        int colBase,
+        ReadOnlySpan<byte> prevColMajorTexture,
         int dst,
         int curTop,
         int rowCount,
@@ -203,8 +202,7 @@ public class LevelWallColumnRasterizer(LevelRasterState state)
         {
             if (!useDissolve || LevelDoorTextureBuilder.TestPasswallDissolvePixel(p.ScreenX, curTop + i, p.Texture.DissolveFrame))
             {
-                var rowIdx = (int)(texPos >> 16) & (LevelRasterConstants.TextureDim - 1);
-                var texel = colMajorTexture[colBase + rowIdx];
+                var texel = SampleWallTexel(colMajorTexture, prevColMajorTexture, texPos);
 
                 if (!p.Shading.TransparentZero || texel != 0)
                     pixels[dst] = lut[curShadeOff + texel];
@@ -214,6 +212,23 @@ public class LevelWallColumnRasterizer(LevelRasterState state)
             texPos += texStep;
             dst += LevelRasterConstants.ScreenStride;
         }
+    }
+
+    private static byte SampleWallTexel(
+        ReadOnlySpan<byte> colMajorTexture,
+        ReadOnlySpan<byte> prevColMajorTexture,
+        uint texPos)
+    {
+        var rawIdx = (short)(texPos >> 16);
+
+        if (rawIdx < 0)
+        {
+            return prevColMajorTexture.Length >= LevelRasterConstants.TexturePixelCount
+                ? prevColMajorTexture[(LevelRasterConstants.TexturePixelCount + rawIdx) & (LevelRasterConstants.TexturePixelCount - 1)]
+                : (byte)0;
+        }
+
+        return colMajorTexture[rawIdx & (LevelRasterConstants.TexturePixelCount - 1)];
     }
 
     private static void DrawUnshadedTopColumn(
