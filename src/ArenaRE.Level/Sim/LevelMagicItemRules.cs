@@ -42,7 +42,10 @@ public static class LevelMagicItemRules
 
         if (item.DosCategory == InventoryItem.DosCategoryStack)
         {
-            sb.Append(item.IsUnidentified ? "Unidentified Potion" : ArenaCatalogs.GetPotion(item.SubType).Name).Append('\r');
+            if (item.IsUnidentified)
+                sb.Append("Unidentified Potion\r");
+            else sb.Append("1 use left    Weight: n/a\rCondition: Fragile\r");
+
             return sb.ToString();
         }
 

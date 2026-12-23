@@ -99,7 +99,7 @@ public class AppOverlayScript(
         var modalOpen = displaySettings.IsOpen;
         var isModern = renderSettings.IsModernUiActive;
         var modernModal = isModern && modernUi.IsModalCapturingInput;
-        var gameplayActive = !modalOpen && !modernModal && IsActive3DGameplay(current);
+        var gameplayActive = !modalOpen && !modernModal && IsActive3DGameplay(current, !isModern);
         var automapActive = !modalOpen && !modernModal && current is AutomapState;
         var menuActive = !modalOpen && (modernModal || (!gameplayActive && !automapActive));
 
@@ -113,10 +113,12 @@ public class AppOverlayScript(
         SyncLease(ref leases.ModernMenu, modernControls.MenuContext, isModern && (menuActive || automapActive));
     }
 
-    private static bool IsActive3DGameplay(State state) =>
+    private static bool IsActive3DGameplay(State state) => IsActive3DGameplay(state, false);
+
+    private static bool IsActive3DGameplay(State state, bool allowFieldRest) =>
         state is LevelPlayState play
         && play.CurrentModal == ActivePlayModal.None
-        && !play.IsFieldResting
+        && (allowFieldRest || !play.IsFieldResting)
         && !play.IsModalDissolving;
 
     private static void SyncLease(ref InputContextLease lease, InputContext context, bool shouldBeActive)

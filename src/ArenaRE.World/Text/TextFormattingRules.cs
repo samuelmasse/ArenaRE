@@ -228,6 +228,19 @@ public static class TextFormattingRules
         return space >= 0 ? text[..space] : text;
     }
 
+    /// <summary>
+    /// Extracts the leading word like classic <c>%fn</c>/<c>%fq</c> (<c>repne scasb</c> over <c>strlen</c> bytes),
+    /// trimming the final character when no space is present.
+    /// </summary>
+    public static string ExtractFirstWordTruncating(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return string.Empty;
+
+        var space = text.IndexOf(' ');
+        return space >= 0 ? text[..space] : text[..^1];
+    }
+
     /// <summary>Returns a clamped entry from <paramref name="table"/>, or empty string if null or empty.</summary>
     public static string GetIndexed(string[]? table, int index) =>
         table == null || table.Length == 0 ? string.Empty : table[Math.Clamp(index, 0, table.Length - 1)];

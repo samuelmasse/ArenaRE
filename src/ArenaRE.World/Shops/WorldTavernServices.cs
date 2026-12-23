@@ -209,25 +209,44 @@ public class WorldTavernServices(
             new(hoursLeft, rec.ExpiresAtMinute));
     }
 
+    /// <summary>Formats the classic bottom-viewport effect banner displayed when alcohol causes intoxication.</summary>
+    public string FormatDrunkEffectMessage()
+    {
+        if (content.IsLoaded)
+        {
+            var magic = content.Catalog.Tables.Magic;
+
+            if (magic.EffectMessageNames.Length > 5 && !string.IsNullOrEmpty(magic.EffectYouAreFormat))
+                return magic.EffectYouAreFormat.Replace("%s", magic.EffectMessageNames[5], StringComparison.Ordinal);
+        }
+
+        return "You are drunk.";
+    }
+
     private bool ApplyDrunkEffect(ushort drinkBasePrice)
     {
-        var slot = FindOrAllocateDrunkSlot();
+        var slot = AllocateFreeEffectSlot();
 
         if (slot == null)
             return false;
 
+        var wasFree = !slot.Identity.IsActive || slot.Identity.Phase == ActiveEffectSlot.FreeSentinel;
         var drunkFactors = content.Catalog.Tables.Domains.WorldDomain.Shops.DrunkFactors;
         var period = player.Identity.RaceIndex != 0 ? 60 : 120;
-        slot.Clear();
+        player.SpellTimers.EffectCounts[5] = (byte)(player.SpellTimers.EffectCounts[5] + 1);
+
+        if (wasFree)
+            slot.Clear();
+
         slot.Identity.IsActive = true;
         slot.Identity.Flags = WorldPlayer.StatusFlagDrunk;
         slot.Identity.EffectKind = 5;
         slot.Identity.Phase = 0;
-        slot.Timing.TimerMinutes = period;
+        slot.Timing.TimerMinutes = 1;
         slot.Timing.PeriodMinutes = period;
         slot.Timing.RemainingTicks = period;
         slot.Timing.DurationMinutes = period;
-        slot.Timing.PhaseBTimerMinutes = period;
+        slot.Timing.PhaseBTimerMinutes = 1;
         slot.Timing.PhaseBPeriodMinutes = period;
         slot.Timing.PhaseBModeOrLeft = ActiveEffectSlot.PhaseBForever;
         slot.Target = new(ActiveEffectSlot.PlayerTargetOffset, ActiveEffectSlot.PlayerTargetSegment);
@@ -250,22 +269,19 @@ public class WorldTavernServices(
         return true;
     }
 
-    private ActiveEffectSlot? FindOrAllocateDrunkSlot()
+    private ActiveEffectSlot? AllocateFreeEffectSlot()
     {
         var effects = player.Attributes.ActiveEffects;
 
-        for (var i = 0; i < effects.Length; i++)
-        {
-            if (effects[i].Identity.IsActive && (effects[i].Identity.Flags & WorldPlayer.StatusFlagDrunk) != 0)
-                return effects[i];
-        }
+        if (effects.Length == 0)
+            return null;
 
         for (var i = 0; i < effects.Length; i++)
         {
-            if (!effects[i].Identity.IsActive)
+            if (!effects[i].Identity.IsActive || effects[i].Identity.Phase == ActiveEffectSlot.FreeSentinel)
                 return effects[i];
         }
 
-        return null;
+        return effects[^1];
     }
 }

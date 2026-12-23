@@ -324,8 +324,8 @@ public class LevelAiNavigation(
         var (doorSfx, doorSoundId) = ((doorWord >> 6) & 3) switch
         {
             0 => ("OPENDOOR.VOC", 6),
-            1 => ("PORTC.VOC", 14),
-            2 => ("GRIND.VOC", 15),
+            1 => ("GRIND.VOC", 14),
+            2 => ("PORTC.VOC", 15),
             _ => ((string?)null, -1),
         };
 

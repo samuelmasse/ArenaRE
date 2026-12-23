@@ -33,7 +33,9 @@ public class LevelSaveRestorer(
             CopyPlaneSlice(snap.Planes.CeilingPlane, grid.CeilingPlane);
 
         grid.FillPlaneMargins();
-        RestoreAnnotations(mifLevel, mapSize, inf);
+        var hasSavedLights = snap.Blocks.EngineLevelState.Length >= DosSaveCodec.EngineLevelStateBytes
+            || session.State.Save.Extras.SavedLights.Count > 0;
+        RestoreAnnotations(mifLevel, mapSize, inf, hasSavedLights);
         RestoreSavedAutomap();
         startPlacer.PlaceFromSavedState(snap.Blocks.EngineLevelState, mif);
 
@@ -43,7 +45,7 @@ public class LevelSaveRestorer(
 
         worldRestorer.RestoreAreaContext(inf, mapSize);
         worldRestorer.RestoreFloorPiles(snap);
-        entSpawner.SpawnLevelEnts(inf, true);
+        entSpawner.SpawnLevelEnts(inf, !hasSavedLights);
         worldRestorer.FinalizeRestoredEnts(snap, candidateMif);
         startPlacer.RevealAutomapAtPlayer();
 
@@ -54,11 +56,11 @@ public class LevelSaveRestorer(
             $"({mapSize.X}x{mapSize.Y}, INF='{infName}', locks={locks}, triggers={triggers}).");
     }
 
-    private void RestoreAnnotations(MifLevel? mifLevel, Vec2i mapSize, InfDescriptor? inf)
+    private void RestoreAnnotations(MifLevel? mifLevel, Vec2i mapSize, InfDescriptor? inf, bool hasEngineState)
     {
         var rebuiltLights = new List<MifLight>();
 
-        if (session.State.Save.Extras.SavedLights.Count > 0)
+        if (hasEngineState || session.State.Save.Extras.SavedLights.Count > 0)
         {
             rebuiltLights.AddRange(session.State.Save.Extras.SavedLights);
         }

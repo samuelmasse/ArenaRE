@@ -54,7 +54,7 @@ public class WorldLevelUpAllocator(
             state.RolledBonusPoints = clamped;
             state.InLevelUpMode = true;
             state.SpRefilledByIntelEdit = false;
-            ApplyLiveDraft(false, false);
+            ApplyLiveDraft(false, false, false);
             return true;
         }
 
@@ -75,7 +75,7 @@ public class WorldLevelUpAllocator(
 
         draftBasePct[attrIndex]++;
         state.BonusPoints--;
-        ApplyLiveDraft(true, attrIndex == 1);
+        ApplyLiveDraft(true, attrIndex == 1, true);
     }
 
     /// <summary>Undoes one spent bonus point on attribute <paramref name="attrIndex"/> down to its snapshot value.</summary>
@@ -88,7 +88,7 @@ public class WorldLevelUpAllocator(
 
         draftBasePct[attrIndex]--;
         state.BonusPoints++;
-        ApplyLiveDraft(true, attrIndex == 1);
+        ApplyLiveDraft(true, attrIndex == 1, true);
     }
 
     /// <summary>Returns whether all bonus points have been spent (or all attributes are maxed), outputting a notice if not.</summary>
@@ -163,7 +163,7 @@ public class WorldLevelUpAllocator(
         return (deferredFatigue, deferredSp);
     }
 
-    private void ApplyLiveDraft(bool syncFatigueToMax, bool syncSpToMax)
+    private void ApplyLiveDraft(bool syncFatigueToMax, bool syncSpToMax, bool recomputeDerived)
     {
         var p = session.Player;
         var cls = content.Catalog.Characters.Classes[p.Identity.ClassIndex];
@@ -174,8 +174,11 @@ public class WorldLevelUpAllocator(
             p.Attributes.Attrs256[i] = ArenaRng.AttrPercentTo256(Math.Clamp(draftBasePct[i], 0, 100));
         }
 
-        p.RecomputeDerived(cls);
-        p.ComputeEncumbranceByte();
+        if (recomputeDerived)
+        {
+            p.RecomputeDerived(cls);
+            p.ComputeEncumbranceByte();
+        }
 
         if (syncSpToMax)
             state.SpRefilledByIntelEdit = true;

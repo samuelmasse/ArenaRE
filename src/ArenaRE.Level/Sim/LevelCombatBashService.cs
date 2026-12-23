@@ -56,7 +56,7 @@ public class LevelCombatBashService(
     /// <summary>Resolves bashing a closed city or wilderness building doorway trigger.</summary>
     public CombatBashWallOutcome BashClosedWall(int tx, int ty, ushort wall, int triggerIndex)
     {
-        sounds.EnqueueSpatial("BASH.VOC", LevelCombatMath.TileCenter(tx, ty), 0.95f);
+        sounds.EnqueueAtPlayer("BASH.VOC", LevelCombatMath.TileCenter(tx, ty), 0.95f);
 
         var isWild = grid.Meta.AreaKind == ArenaAreaKind.Wilderness;
         var buildingKind = ReadTriggerBuildingKind(triggerIndex, isWild);
@@ -88,12 +88,12 @@ public class LevelCombatBashService(
 
         if (isDoor && lockLevel >= LevelCombatRules.MagicLockMinLevel)
         {
-            sounds.EnqueueSpatial("BASH.VOC", doorPos, 0.90f);
+            sounds.EnqueueAtPlayer("BASH.VOC", doorPos, 0.90f);
             motor.ShowMessage("This lock cannot be bashed open.", 45);
             return CombatBashObjectOutcome.UnbashableLock;
         }
 
-        sounds.EnqueueSpatial("BASH.VOC", doorPos, 0.95f);
+        sounds.EnqueueAtPlayer("BASH.VOC", doorPos, 0.95f);
         var bashDamage = roller.RollPlayerBashDamage();
 
         if (bashDamage.Damage < LevelCombatRules.BashMinDamage)
@@ -116,7 +116,7 @@ public class LevelCombatBashService(
                 ? (byte)(bf & 0xFF)
                 : (byte)0;
             grid.SetWall(tx, ty, (ushort)(0x8000 | brokenFlat));
-            sounds.EnqueueSpatial("LOCK.VOC", doorPos, 0.90f);
+            sounds.EnqueueAtPlayer("LOCK.VOC", doorPos, 0.90f);
             return CombatBashObjectOutcome.BrokeFlat;
         }
 
@@ -195,6 +195,6 @@ public class LevelCombatBashService(
         var (voc, soundId) = LevelDoorRules.GetDoorInitialOpenSound(wall);
 
         if (voc != null)
-            sounds.EnqueueSpatial(voc, position, 0.90f, LevelSoundQueue.AutoPriority, soundId, 0);
+            sounds.EnqueueAtPlayer(voc, position, 0.90f, LevelSoundQueue.AutoPriority, soundId);
     }
 }

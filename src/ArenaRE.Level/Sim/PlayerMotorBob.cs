@@ -61,13 +61,16 @@ public class PlayerMotorBob
     }
 
     /// <summary>Resets transient per-level bob offsets and footstep anchors.</summary>
-    public void Reset()
+    public void Reset() => ResetForPlacement(0, 0);
+
+    /// <summary>Resets transient per-level bob offsets while preserving cross-level footstep anchors.</summary>
+    public void ResetForPlacement(int carryoverLastStepX, int carryoverLastStepY)
     {
         walkBobIndex = 0;
         headBobOffset = 0;
         waterBobOffset = 0;
         waterEyeDelta = 0;
-        lastStepX = 0;
-        lastStepY = 0;
+        lastStepX = carryoverLastStepX;
+        lastStepY = carryoverLastStepY;
     }
 }

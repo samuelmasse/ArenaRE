@@ -149,7 +149,7 @@ public class LevelMagicWorldSpells(
         grid.Annotations.Locks[coord] = (byte)Math.Clamp(state.World.LockSpellLevel, 1, 255);
         grid.SetWall(tx, ty, (ushort)(wall & ~LevelVoxelGrid.DoorStateMask));
         state.World.LockSpellLevel = 0;
-        sounds.EnqueueSpatial("LOCK.VOC", new(tx * 128 + 64, ty * 128 + 64, 48), 0.90f);
+        sounds.EnqueueAtPlayer("LOCK.VOC", new(tx * 128 + 64, ty * 128 + 64, 48), 0.90f);
         ShowSpellSucceeded();
         return true;
     }
@@ -278,9 +278,8 @@ public class LevelMagicWorldSpells(
         if (openSfx == null)
             return;
 
-        var tileWord = ((ty & 0xFF) << 8) | ((tx & 0x7F) << 1);
-        sounds.EnqueueSpatial(
-            openSfx, new(tx * 128 + 64, ty * 128 + 64, 48), 0.90f, LevelSoundQueue.AutoPriority, openSoundId, tileWord);
+        sounds.EnqueueAtPlayer(
+            openSfx, new(tx * 128 + 64, ty * 128 + 64, 48), 0.90f, LevelSoundQueue.AutoPriority, openSoundId);
     }
 
     private void ShowSpellFailed() =>

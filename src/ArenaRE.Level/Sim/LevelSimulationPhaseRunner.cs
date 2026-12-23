@@ -19,6 +19,7 @@ public class LevelSimulationPhaseRunner(
         motor.Pose.FrameParity = Math.Max(0, ai.FrameCounter - 1) & 1;
         magic.UpdateProjectiles();
         motor.StepWalkBobAndFootsteps();
+        motor.SyncClassicSoundListener();
         doors.StepPreRender();
     }
 
@@ -30,6 +31,7 @@ public class LevelSimulationPhaseRunner(
 
         var clockAdvance = deferClockMinuteTick ? default : session.Clock.ConsumeElapsedMinutes();
         motor.StepTick(input.Motor, false, false);
+        motor.RefreshCachedMovementSpeeds();
         cityWild.CheckWildernessWindowShift();
         doors.StepTick(false);
         combat.StepTick();
@@ -44,6 +46,8 @@ public class LevelSimulationPhaseRunner(
     {
         var motorInput = allowJump ? input.Motor : input.Motor with { JumpRequested = false };
         motor.StepTick(motorInput, false, true);
+        motor.RefreshCachedMovementSpeeds();
+        motor.SyncClassicSoundListener();
         var camPos = motor.CameraPosition;
         motor.Pose.RenderedPlayerTile = new(camPos.X >> 7, camPos.Y >> 7);
         doors.StepTick();

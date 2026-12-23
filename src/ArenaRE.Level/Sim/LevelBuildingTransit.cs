@@ -219,7 +219,7 @@ public class LevelBuildingTransit(
 
     private void BreakInAndEnter(string interiorMif, int buildingKind, int buildingIndex, string musicTrack, Vec2i triggerTile)
     {
-        sounds.EnqueueSpatial("LOCK.VOC", LevelDoorRules.TileCenter(triggerTile.X, triggerTile.Y), 0.90f);
+        sounds.EnqueueAtPlayer("LOCK.VOC", LevelDoorRules.TileCenter(triggerTile.X, triggerTile.Y), 0.90f);
         locks.ShowActionSuccessMessage(30);
         EnterInterior(interiorMif, buildingKind, buildingIndex, musicTrack, true, triggerTile);
     }

@@ -63,7 +63,7 @@ public class LevelFloorTriggerService(
         if (trig.SoundIndex >= 0 && trig.SoundIndex != doorState.LastTriggerSoundId)
         {
             doorState.LastTriggerSoundId = trig.SoundIndex;
-            PlayTriggerSound(pt, trig.SoundIndex);
+            PlayTriggerSound(pt, trig.SoundIndex, grid.Annotations.FiredTriggers.Contains(pt));
         }
     }
 
@@ -230,27 +230,34 @@ public class LevelFloorTriggerService(
             motor.Messages.ShowLevelText(expanded, tile);
     }
 
-    private void PlayTriggerSound(Vec2i tile, int soundId)
+    private void PlayTriggerSound(Vec2i tile, int soundId, bool clearedToSentinel)
     {
         var inf = grid.Meta.Inf;
 
         if (inf == null || inf.Sounds.Count == 0)
             return;
 
-        var tileWord = ((tile.Y & 0xFF) << 8) | ((tile.X & 0x7F) << 1);
         var center = LevelDoorRules.TileCenter(tile.X, tile.Y);
+        string? assetName = null;
 
         for (var i = 0; i < inf.Sounds.Count; i++)
         {
             if (inf.Sounds[i].SoundId == soundId)
             {
-                sounds.EnqueueSpatial(inf.Sounds[i].AssetName, center, 0.90f, LevelSoundQueue.AutoPriority, soundId, tileWord);
-                return;
+                assetName = inf.Sounds[i].AssetName;
+                break;
             }
         }
 
-        if ((uint)soundId < (uint)inf.Sounds.Count)
-            sounds.EnqueueSpatial(inf.Sounds[soundId].AssetName, center, 0.90f, LevelSoundQueue.AutoPriority, soundId, tileWord);
+        if (assetName == null && (uint)soundId < (uint)inf.Sounds.Count)
+            assetName = inf.Sounds[soundId].AssetName;
+
+        if (assetName == null)
+            return;
+
+        if (clearedToSentinel)
+            sounds.EnqueueSpatial(assetName, center, 0.90f, LevelSoundQueue.AutoPriority, soundId, 0xFFFE);
+        else sounds.EnqueueAtPlayer(assetName, center, 0.90f, LevelSoundQueue.AutoPriority, soundId);
     }
 
     private int ResolveMaxFloorCount()

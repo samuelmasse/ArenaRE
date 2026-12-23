@@ -109,13 +109,19 @@ public class LevelPlayerMotor(
     {
         var inBoat = (session.State.Flags.PendingFlags & PlayerMotorRules.PendingFlagInBoat) != 0;
         var inWater = position.Z < StandingEyeHeight && grid.GetChasmKind(position.X >> 7, position.Y >> 7) >= 2;
-        state.ResetForPlacement(position, heading, inBoat, inWater);
+        var motorCarry = session.State.Carryover.Motor;
+        state.ResetForPlacement(position, heading, inBoat, inWater, motorCarry.LastStepX, motorCarry.LastStepY);
 
         var levitateActive = grid.Meta.IsLoadedFromSave
             ? (session.State.Save.Meta.SavedLevelFlags & 0x0001) != 0
-            : session.State.Carryover.Motor.LevitateActive;
+            : motorCarry.LevitateActive;
         SetLevitateActive(levitateActive);
+        RefreshCachedMovementSpeeds();
+        hazards.SyncClassicSoundListener();
     }
+
+    /// <summary>Snapshots the player's current tile coordinate onto <see cref="LevelSoundQueue"/> for classic attenuation.</summary>
+    public void SyncClassicSoundListener() => hazards.SyncClassicSoundListener();
 
     /// <summary>Sets the active levitation bob flag on both local physics state and session carryover.</summary>
     public void SetLevitateActive(bool active)
@@ -281,8 +287,20 @@ public class LevelPlayerMotor(
             session.State.Carryover.IsWeaponDrawn = false;
     }
 
-    private (int BaseWalkSpeed, int TurnSpeed) GetCurrentMovementSpeeds() => PlayerMotorRules.ComputeMovementSpeeds(
+    /// <summary>Refreshes the cached base walk and turn speeds from current Speed and encumbrance.</summary>
+    public void RefreshCachedMovementSpeeds() => state.Physics.CachedMovementSpeeds = PlayerMotorRules.ComputeMovementSpeeds(
         session.Player.Attributes.Attrs256[(int)PlayerAttribute.Speed], session.Player.Status.EncumbranceByte);
+
+    private (int BaseWalkSpeed, int TurnSpeed) GetCurrentMovementSpeeds()
+    {
+        var cached = state.Physics.CachedMovementSpeeds;
+
+        if (cached.BaseWalkSpeed > 0)
+            return cached;
+
+        RefreshCachedMovementSpeeds();
+        return state.Physics.CachedMovementSpeeds;
+    }
 
     private bool StepJump(bool isHeld)
     {

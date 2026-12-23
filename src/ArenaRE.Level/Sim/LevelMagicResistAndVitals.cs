@@ -7,7 +7,6 @@ public class LevelMagicResistAndVitals(
     WorldSession session,
     LevelActorBag actors,
     LevelCombatSystem combat,
-    LevelSoundQueue sounds,
     LevelMagicTargetAccess targets,
     LevelMagicTimedFlags timedFlags)
 {
@@ -165,11 +164,9 @@ public class LevelMagicResistAndVitals(
     public void HandlePlayerDied()
     {
         var player = session.Player;
-        player.Vitals.Hp = Math.Min(player.Vitals.Hp, 0);
         targets.ClearAllEffectsOnTarget(MagicSpellTarget.Player);
         player.Status.StatusFlags = (ushort)((player.Status.StatusFlags & 0xFF00) | LevelMagicConstants.StatusFlagDead);
         player.Status.ActiveDiseaseId = -1;
-        sounds.Enqueue(player.Identity.IsFemale ? "FDIE.VOC" : "MDIE.VOC", 1.0f);
     }
 
     /// <summary>Checks the player and live creatures for death caused by any attribute draining to zero.</summary>

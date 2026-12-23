@@ -41,7 +41,6 @@ public class WorldTravelExecutor(
 
             var arrivalHours = session.Rng.RollExclusive(23) + 1;
             AdvanceTravelMinutes((uint)(arrivalHours * WorldClock.MinutesPerHour));
-            session.Player.Status.TimedSpellFlags = 0;
         }
 
         return ApplyArrival(in request, totalDays, animFrame);
@@ -174,21 +173,35 @@ public class WorldTravelExecutor(
 
     private void AdvanceTravelMinutes(uint minutes)
     {
-        var remaining = minutes;
+        var classDef = ResolvePlayerClassDef();
+        var player = session.Player;
 
-        while (remaining > 0)
+        for (uint m = 0; m < minutes; m++)
         {
+            if (player.IsDead)
+                break;
+
             var prevDay = session.Clock.Day;
             var prevHour = session.Clock.Hour;
-            var step = Math.Min(remaining, WorldClock.MinutesPerHour);
-            session.Clock.AdvanceMinutes(step);
-            remaining -= step;
+            session.Clock.AdvanceMinutes(1);
 
             if (session.Clock.Day != prevDay)
                 session.Geography.RollDailyWeather(session.Rng, session.Clock.Month);
 
             if (session.Clock.Hour != prevHour)
                 session.Quests.AdvanceHours(1);
+
+            WorldActiveEffectRules.StepTravelMinute(player, classDef);
         }
+    }
+
+    private ClassDef? ResolvePlayerClassDef()
+    {
+        if (!content.IsLoaded)
+            return null;
+
+        var classes = content.Catalog.Characters.Classes;
+        var idx = session.Player.Identity.ClassIndex;
+        return (uint)idx < (uint)classes.Count ? classes[idx] : null;
     }
 }

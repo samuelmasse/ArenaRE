@@ -41,6 +41,7 @@ public class LevelFloorReload(
             return false;
 
         session.Geography.Weather.ConsumePreLevelWeatherDropInitRng(session.Rng);
+        session.Geography.Weather.ConsumePreLevelWeatherDropInitRng(session.Rng);
         LoadOrInitLevelStates();
         ApplyProceduralDungeonQuestPlacement();
         floorHistory.RecordLoadedFloor(
@@ -81,6 +82,7 @@ public class LevelFloorReload(
         var inf = TryLoadInf(infName);
 
         ApplyMifFloorToGrid(mif, mifLevel, inf, null, false);
+        session.Geography.Weather.ConsumePreLevelWeatherDropInitRng(session.Rng);
         session.Geography.Weather.ConsumePreLevelWeatherDropInitRng(session.Rng);
         PopulateCryptCreaturesIfNeeded(inf);
         LoadOrInitLevelStates();

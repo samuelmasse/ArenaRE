@@ -104,6 +104,13 @@ public class LootPileData
         set => SetFlag(LootPileFlags.FloorPlaneFlat, value);
     }
 
+    /// <summary>Gets or sets whether this dropped pile still needs its wall-plane flat written on sheet close.</summary>
+    public bool NeedsWallFlatPlacement
+    {
+        get => (flags & LootPileFlags.NeedsWallFlatPlacement) != 0;
+        set => SetFlag(LootPileFlags.NeedsWallFlatPlacement, value);
+    }
+
     /// <summary>Gets or sets the monster or NPC class display name for corpse empty messages.</summary>
     public string CorpseName
     {

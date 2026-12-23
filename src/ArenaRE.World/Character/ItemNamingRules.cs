@@ -73,8 +73,7 @@ public static class ItemNamingRules
                 ? ArenaCatalogs.Potions[item.SubType].Name
                 : $"Potion #{item.SubType}";
 
-        var count = item.StackCount;
-        return count > 1 ? $"{baseName} ({count})" : baseName;
+        return baseName;
     }
 
     private static string FormatAccessoryName(in InventoryItem item, ItemTables items)

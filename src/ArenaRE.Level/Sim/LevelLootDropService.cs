@@ -50,18 +50,22 @@ public class LevelLootDropService(
         var merged = TryMergeDroppedItem(tx, ty, floorLevel, item);
 
         if (merged >= 0)
+        {
+            store.Piles[merged].NeedsWallFlatPlacement = true;
             return merged;
+        }
 
         if (store.CountTotalDosRecords() >= LevelLootRules.MaxDosFloorPiles)
             return -1;
 
         var placeKind = pileRoller.DeterminePilePlaceKind();
         var center = new Vec3i(tx * 128 + 64, ty * 128 + 64, 0);
-        var idx = store.SpawnPileEntWithFlat(center, "Loot Pile", 0, 0, store.ResolveLootFlatIndex(), [item], placeKind);
+        var idx = store.SpawnPileEntWithFlat(center, "Loot Pile", 0, 0, store.ResolveItemFlatId(3), [item], placeKind);
         var pile = store.Piles[idx];
         pile.Tile = new(tx, ty);
         pile.FloorLevel = floorLevel;
         pile.IsPlayerDropped = true;
+        pile.NeedsWallFlatPlacement = true;
         return idx;
     }
 
@@ -88,6 +92,7 @@ public class LevelLootDropService(
 
             existing.Gold += gold;
             existing.IsPlayerDropped = true;
+            existing.NeedsWallFlatPlacement = true;
             store.UpdateEntGold(i, existing.Gold);
             return i;
         }
@@ -97,11 +102,12 @@ public class LevelLootDropService(
 
         var placeKind = pileRoller.DeterminePilePlaceKind();
         var center = new Vec3i(tx * 128 + 64, ty * 128 + 64, 0);
-        var idx = store.SpawnPileEntWithFlat(center, "Gold Pile", gold, 0, store.ResolveLootFlatIndex(), [], placeKind);
+        var idx = store.SpawnPileEntWithFlat(center, "Gold Pile", gold, 0, store.ResolveItemFlatId(3), [], placeKind);
         var pile = store.Piles[idx];
         pile.Tile = new(tx, ty);
         pile.FloorLevel = floorLevel;
         pile.IsPlayerDropped = true;
+        pile.NeedsWallFlatPlacement = true;
         return idx;
     }
 

@@ -45,9 +45,7 @@ public class LevelSimulationAtmosphere(
         lastDungeonSongLevel = curLevel;
         var roll = session.Rng.Next();
         var digit = (char)(((roll & 0xFF) % 5) + '1');
-
-        if (string.IsNullOrEmpty(activeDungeonSongTrack))
-            activeDungeonSongTrack = $"F{digit}KZZ";
+        activeDungeonSongTrack = $"F{digit}KZZ";
     }
 
     /// <summary>Advances animated non-effect flats every fourth gameplay tick.</summary>

@@ -16,4 +16,6 @@ public enum LootPileFlags : byte
     LockedChest = 0b0000_1000,
     /// <summary>Map-placed container originated from the floor plane rather than the wall plane.</summary>
     FloorPlaneFlat = 0b0001_0000,
+    /// <summary>Player-dropped pile awaiting wall-plane flat placement when the character sheet closes.</summary>
+    NeedsWallFlatPlacement = 0b0010_0000,
 }

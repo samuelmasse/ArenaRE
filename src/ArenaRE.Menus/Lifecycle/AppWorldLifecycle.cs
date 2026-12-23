@@ -4,6 +4,7 @@ namespace ArenaRE;
 [App]
 public class AppWorldLifecycle(
     Log log,
+    AppAudio audio,
     AppSaveCatalog saveCatalog,
     AppScopeMount mount,
     AppScreenHandoffState handoff)
@@ -26,6 +27,12 @@ public class AppWorldLifecycle(
     /// <summary>Gets the rolled interior XMI music track for the mounted 3D building interior, or empty if outdoor/dungeon.</summary>
     public string ActiveInteriorMusicTrack => mount.ActiveInteriorMusicTrack;
 
+    /// <summary>Gets the current dungeon floor's rolled XMI music track, or empty when not in a dungeon.</summary>
+    public virtual string ActiveDungeonMusicTrack => mount.ActiveLevel?.Get<LevelSimulation>()?.ActiveDungeonXmiTrack ?? string.Empty;
+
+    /// <summary>Stops active music immediately before loading a saved game slot.</summary>
+    public void StopMusicForSaveLoad() => audio.StopMusic();
+
     /// <summary>Opens the guided missing-files setup screen.</summary>
     public void OpenMissingGameFiles() => mount.OpenAppState<MissingGameFilesState>(null);
 
@@ -36,12 +43,21 @@ public class AppWorldLifecycle(
     public void OpenIntroSequence() => mount.OpenAppState<IntroSequenceState>(null);
 
     /// <summary>Unloads any active level and world and returns to the Title Menu.</summary>
-    public void ReturnToTitleMenu()
+    public virtual void ReturnToTitleMenu()
     {
         mount.UnloadWorld();
 
         if (mount.HasAppScope)
             mount.OpenAppState<TitleMenuState>(null);
+    }
+
+    /// <summary>Unloads any active level and world and replays the classic intro sequence before the Title Menu.</summary>
+    public virtual void ReturnToTitleIntro()
+    {
+        mount.UnloadWorld();
+
+        if (mount.HasAppScope)
+            mount.OpenAppState<IntroSequenceState>(intro => intro.Configure(true));
     }
 
     /// <summary>Opens the Load Game screen from the Title Menu or an active session.</summary>
@@ -177,6 +193,10 @@ public class AppWorldLifecycle(
             return;
 
         var session = mount.ActiveWorld.Get<WorldSession>();
+
+        if (mount.ActiveLevel != null)
+            session.State.Carryover.PreviousAreaCeilingHeight = mount.ActiveLevel.Get<LevelVoxelGrid>().Meta.CeilingHeight;
+
         mount.ActiveWorld.Get<WorldAreaTransitions>().PrepareBuildingInterior(interiorMif, buildingKind, buildingIndex, isBreakIn);
         mount.SetInteriorMusicTrack(musicTrack);
         log.Info($"Entering 3D interior '{interiorMif}' (kind={buildingKind}, bld={buildingIndex}, breakIn={isBreakIn}).");
@@ -250,7 +270,9 @@ public class AppWorldLifecycle(
 
         var prev = mount.CurrentState;
 
-        if (mount.ActiveWorld != null && prev is CharSheetState or LogbookState or TravelMapState)
+        if (mount.ActiveWorld != null
+            && (prev is CharSheetState or LogbookState or TravelMapState
+                || (prev is ShopServiceState shop && shop.Runtime.Flags.VisitedSpellmaker)))
         {
             var grid = mount.ActiveLevel.Get<LevelVoxelGrid>();
             var clearDungeonFloorRow = prev is CharSheetState sheet && sheet.VisitedEquipmentPage;
@@ -267,7 +289,7 @@ public class AppWorldLifecycle(
 
             if (prev is NpcTalkState or ShopServiceState or LoadSaveState)
                 play.SkipFadeInOnNextLoad = true;
-            else if (prev is AutomapState or CharSheetState or LogbookState)
+            else if (prev is AutomapState or CharSheetState or LogbookState or TravelMapState)
                 play.UseSlowFadeInOnNextLoad = true;
         });
     }
@@ -328,8 +350,12 @@ public class AppWorldLifecycle(
             return false;
 
         uint? preservedRng = mount.ActiveWorld?.Get<WorldSession>().Rng.Seed;
+        int? previousCeilingHeight = mount.ActiveLevel?.Get<LevelVoxelGrid>().Meta.CeilingHeight;
         var world = mount.CreateWorld($"ArenaRE loaded slot {summary.SlotIndex:D2}");
         var session = world.Get<WorldSession>();
+
+        if (previousCeilingHeight.HasValue)
+            session.State.Carryover.PreviousAreaCeilingHeight = previousCeilingHeight.Value;
 
         if (preservedRng.HasValue)
             session.Rng.Seed = preservedRng.Value;

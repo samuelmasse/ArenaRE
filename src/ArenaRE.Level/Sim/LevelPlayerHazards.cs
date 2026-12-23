@@ -9,6 +9,18 @@ public class LevelPlayerHazards(
     LevelSoundQueue sounds,
     LevelPlayerMotorState state)
 {
+    /// <summary>Snapshots the player's camera tile coordinate onto <see cref="LevelSoundQueue"/> for classic attenuation.</summary>
+    public void SyncClassicSoundListener()
+    {
+        var trig = content.IsLoaded ? content.Catalog.TrigTables : (ArenaTrigTables?)null;
+        var cam = PlayerMotorRules.ComputeCameraPosition(
+            state.Pose.Position,
+            state.Pose.Heading,
+            state.Physics.HasFlag(PlayerPhysicsFlags.HasSteppedPhysics),
+            trig);
+        sounds.SetClassicListenerPosition(cam);
+    }
+
     /// <summary>Advances the 8-step vertical levitation bob while Levitation is active.</summary>
     public void ApplyLevitationBob()
     {
@@ -33,7 +45,6 @@ public class LevelPlayerHazards(
 
         player.Vitals.Hp = 0;
         player.Status.StatusFlags |= PlayerMotorRules.PlayerStatusDead;
-        sounds.Enqueue(player.Identity.IsFemale ? "FDIE.VOC" : "MDIE.VOC", 1.0f);
         return true;
     }
 
@@ -118,10 +129,7 @@ public class LevelPlayerHazards(
         player.Vitals.Hp -= PlayerMotorRules.LavaDrainStep;
 
         if (player.Vitals.Hp <= 0)
-        {
             player.Status.StatusFlags |= PlayerMotorRules.PlayerStatusDead;
-            sounds.Enqueue(player.Identity.IsFemale ? "FDIE.VOC" : "MDIE.VOC", 1.0f);
-        }
     }
 
     /// <summary>Updates distance-based walk head-bob and emits footstep or swimming SFX.</summary>
@@ -147,6 +155,9 @@ public class LevelPlayerHazards(
             bob.WalkBobIndex = (bob.WalkBobIndex + 1) & 7;
             bob.LastStepX = cam.X;
             bob.LastStepY = cam.Y;
+            var motorCarry = session.State.Carryover.Motor;
+            motorCarry.LastStepX = cam.X;
+            motorCarry.LastStepY = cam.Y;
             stepped = true;
         }
 
@@ -207,8 +218,7 @@ public class LevelPlayerHazards(
         if (physics.JumpCounter != 0 || LevelSoundRules.IsFootstepMuted(spellFlags, isLevitating))
             return;
 
-        var pose = state.Pose;
-        var tileWord = (((pose.Position.Y >> 7) & 0xFF) << 8) | (((pose.Position.X >> 7) & 0x7F) << 1);
+        var tileWord = sounds.ClassicListenerTilePos;
 
         if (physics.HasFlag(PlayerPhysicsFlags.InWater))
         {
@@ -225,13 +235,11 @@ public class LevelPlayerHazards(
             return;
         }
 
-        var weather = session.Geography.Weather.ActiveWeatherCode;
-        var defaultStep = weather is WorldGeography.WeatherHeavySnow or WorldGeography.WeatherDrySnow
-            ? "SNOWL.VOC"
-            : "DIRTL.VOC";
-        var voc = PlayerMotorRules.FindInfSound(inf, 0)
-            ?? PlayerMotorRules.FindInfSound(inf, bob.FootstepParity)
-            ?? defaultStep;
+        var voc = PlayerMotorRules.FindInfSound(inf, 0);
+
+        if (voc == null)
+            return;
+
         sounds.Enqueue(voc, 0.48f, LevelSoundQueue.PriorityFootstep, 0, tileWord);
     }
 

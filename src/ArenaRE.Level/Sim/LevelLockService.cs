@@ -10,7 +10,7 @@ public class LevelLockService(
     LevelDoorState doorState)
 {
     private const int LockedMessageTicks = 15;
-    private const int PilferStickyMessageTicks = 0xFFFD;
+    private const int PilferStickyMessageTicks = 0xFFFC;
     private bool pendingGuardAlert;
 
     /// <summary>Gets whether pilfering / lockpicking is currently armed.</summary>
@@ -26,13 +26,15 @@ public class LevelLockService(
             motor.ShowMessage(msg, PilferStickyMessageTicks);
     }
 
-    /// <summary>Disarms pilfering/lockpicking mode and clears the sticky pilfer prompt banner.</summary>
+    /// <summary>Disarms pilfering/lockpicking mode and clears the active HUD banner when pending flags are set.</summary>
     public void DisarmLockpick()
     {
-        if ((session.State.Flags.PendingFlags & LevelDoorRules.PendingLockpickArmedFlag) == 0)
+        var pending = session.State.Flags.PendingFlags;
+
+        if (pending == 0)
             return;
 
-        session.State.Flags.PendingFlags = (ushort)(session.State.Flags.PendingFlags & ~LevelDoorRules.PendingLockpickArmedFlag);
+        session.State.Flags.PendingFlags = (ushort)(pending & ~LevelDoorRules.PendingLockpickArmedFlag);
         motor.Messages.ClearHudMessage();
     }
 

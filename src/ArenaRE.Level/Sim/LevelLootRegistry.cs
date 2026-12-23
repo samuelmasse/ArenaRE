@@ -58,6 +58,9 @@ public class LevelLootRegistry(
     /// <summary>Drops <paramref name="gold"/> pieces onto the floor at <paramref name="worldPos"/>.</summary>
     public int DropGoldToFloor(Vec3i worldPos, int gold) => drops.DropGoldToFloor(worldPos, gold);
 
+    /// <summary>Writes wall-plane loot flats for newly dropped piles and removes overwritten static flats.</summary>
+    public int MarkDroppedPilesOnMap() => store.MarkDroppedPilesOnMap();
+
     /// <summary>Removes the live loot Ent for <paramref name="pileIndex"/> and clears its map flat when emptied.</summary>
     public void RemovePileEnt(int pileIndex) => store.RemovePileEnt(pileIndex);
 

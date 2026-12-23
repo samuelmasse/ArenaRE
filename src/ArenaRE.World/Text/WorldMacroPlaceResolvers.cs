@@ -188,6 +188,7 @@ public class WorldMacroPlaceResolvers(
     public string ExpandTl(TextExpansionContext ctx)
     {
         ctx.Place.TargetPlace = ctx.Quest.Payload.GoalTile;
+        geography.Place.LastWayTile = ctx.Quest.Payload.GoalTile;
 
         if (!string.IsNullOrEmpty(ctx.Quest.Text.QuestTownName)
             && ctx.Quest.Header.Flags == 0

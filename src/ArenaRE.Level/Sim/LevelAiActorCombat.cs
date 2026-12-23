@@ -145,7 +145,7 @@ public class LevelAiActorCombat(
 
     /// <summary>Plays the creature body-fall death SFX at <paramref name="pos"/>.</summary>
     public void PlayCreatureDeathSound(Vec3i pos) =>
-        sounds.EnqueueSpatial("BODYFALL.VOC", pos, 0.92f, LevelSoundQueue.AutoPriority, LevelSoundQueue.CreatureDeathSoundId, 0);
+        sounds.EnqueueAtPlayer("BODYFALL.VOC", pos, 0.92f, LevelSoundQueue.AutoPriority, LevelSoundQueue.CreatureDeathSoundId);
 
     /// <summary>Rolls ambient creature vocalization when creatures are active nearby.</summary>
     public void MaybePlayNearbyCreatureSound(Vec3i pos, string soundName)
@@ -239,10 +239,7 @@ public class LevelAiActorCombat(
             damage -= absorbed;
 
             if (damage <= 0)
-            {
-                sounds.Enqueue("CLANK.VOC", 0.85f);
                 return;
-            }
         }
 
         player.Vitals.Hp -= damage;
@@ -252,15 +249,12 @@ public class LevelAiActorCombat(
         {
             player.Status.StatusFlags |= LevelAiRules.PlayerStatusDead;
             player.Hud.HudPortraitDirty = true;
-            sounds.Enqueue(player.Identity.IsFemale ? "FDIE.VOC" : "MDIE.VOC", 1.0f);
             motor.ShowMessage($"You have been slain by a {attackerName}!", 120);
             return;
         }
 
         if (player.Vitals.MaxHp > 0 && player.Vitals.Hp <= player.Vitals.MaxHp / 10)
             player.Hud.HudPortraitDirty = true;
-
-        sounds.Enqueue("EXPLODE.VOC", 0.92f);
     }
 
     private bool HasAffordableSpell(int spellPoints, int levelDivisor, byte[] spellList)

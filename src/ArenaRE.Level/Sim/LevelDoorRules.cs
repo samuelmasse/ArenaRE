@@ -250,16 +250,16 @@ public static class LevelDoorRules
     public static (string? AssetName, int DosSoundId) GetDoorInitialOpenSound(ushort wall) => ((wall >> 6) & 0x03) switch
     {
         0 => ("OPENDOOR.VOC", 6),
-        1 => ("PORTC.VOC", 14),
-        2 => ("GRIND.VOC", 15),
+        1 => ("GRIND.VOC", 14),
+        2 => ("PORTC.VOC", 15),
         _ => (null, -1),
     };
 
     /// <summary>Returns the per-tick opening sound asset and ID while opening away from the player.</summary>
     public static (string? AssetName, int DosSoundId) GetDoorStepOpenSound(ushort wall) => ((wall >> 6) & 0x03) switch
     {
-        1 => ("PORTC.VOC", 14),
-        2 => ("GRIND.VOC", 15),
+        1 => ("GRIND.VOC", 14),
+        2 => ("PORTC.VOC", 15),
         _ => (null, -1),
     };
 
@@ -273,8 +273,8 @@ public static class LevelDoorRules
     /// <summary>Returns the default spatial open sound asset for a door MAP1 word.</summary>
     public static string GetDoorOpenSound(ushort wall) => ((wall >> 6) & 0x03) switch
     {
-        1 => "PORTC.VOC",
-        2 => "GRIND.VOC",
+        1 => "GRIND.VOC",
+        2 => "PORTC.VOC",
         _ => "OPENDOOR.VOC",
     };
 

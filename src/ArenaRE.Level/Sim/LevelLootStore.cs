@@ -6,6 +6,7 @@ public class LevelLootStore(
     WorldSession session,
     LevelEntArena arena,
     LevelVoxelGrid grid,
+    LevelFlatBag flatBag,
     LevelLootBag lootBag,
     LevelLootIndex lootIndex)
 {
@@ -227,6 +228,60 @@ public class LevelLootStore(
             grid.SetWall(tx, ty, mapWord);
 
         return mapWord;
+    }
+
+    /// <summary>Writes wall-plane loot flats for newly dropped piles and removes any static flat at the same tile.</summary>
+    public int MarkDroppedPilesOnMap()
+    {
+        if (grid.Meta.AreaKind == ArenaAreaKind.Wilderness)
+            return 0;
+
+        var floorLvl = (byte)session.Geography.Place.CurrentFloorLevel;
+        var flatId = ResolveItemFlatId(3);
+        var mapWord = (ushort)(0x8000u | (uint)(flatId & 0xFF));
+        var marked = 0;
+
+        for (var i = 0; i < piles.Count; i++)
+        {
+            var pile = piles[i];
+
+            if (!pile.NeedsWallFlatPlacement || pile.IsCorpse || pile.FloorLevel != floorLvl)
+                continue;
+
+            pile.NeedsWallFlatPlacement = false;
+
+            if (!grid.InBounds(pile.Tile.X, pile.Tile.Y))
+                continue;
+
+            grid.SetWall(pile.Tile.X, pile.Tile.Y, mapWord);
+            DisposeStaticFlatsAtTile(pile.Tile.X, pile.Tile.Y);
+            marked++;
+        }
+
+        return marked;
+    }
+
+    private void DisposeStaticFlatsAtTile(int tx, int ty)
+    {
+        pendingDisposals.Clear();
+        var flats = flatBag.Ents;
+
+        for (var i = 0; i < flats.Length; i++)
+        {
+            var ent = flats[i];
+
+            if ((ent.Flags & LevelEntFlags.EffectFlat) == 0
+                && (ent.Position.X >> 7) == tx
+                && (ent.Position.Y >> 7) == ty)
+            {
+                pendingDisposals.Add(ent);
+            }
+        }
+
+        for (var i = 0; i < pendingDisposals.Count; i++)
+            arena.TryDispose(pendingDisposals[i]);
+
+        pendingDisposals.Clear();
     }
 
     /// <summary>Clears a loot pile's map flat word on the wall or floor plane.</summary>

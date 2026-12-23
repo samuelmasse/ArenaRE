@@ -256,17 +256,21 @@ public class LevelMagicEffectSlots(
 
         var slots = session.Player.Attributes.ActiveEffects;
         var chosen = slots.Length - 1;
+        var wasFree = false;
 
         for (var i = 0; i < slots.Length; i++)
         {
             if (!slots[i].Identity.IsActive || slots[i].Identity.Phase == ActiveEffectSlot.FreeSentinel)
             {
                 chosen = i;
+                wasFree = true;
                 break;
             }
         }
 
-        slots[chosen].Clear();
+        if (wasFree)
+            slots[chosen].Clear();
+
         slots[chosen].Identity.IsActive = true;
         slots[chosen].Identity.EffectKind = (byte)kind;
         slots[chosen].Identity.Phase = 0;

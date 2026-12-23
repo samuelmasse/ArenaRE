@@ -47,7 +47,7 @@ public class LevelLootLockInteract(
         }
 
         session.Player.Pack.RecordPickFailedSquare(coord);
-        locks.ShowActionFailMessage(45);
+        locks.ShowActionFailMessage(15);
         return false;
     }
 
@@ -92,7 +92,7 @@ public class LevelLootLockInteract(
         if (grid.Meta.Inf != null && grid.Meta.Inf.ItemFlats.TryGetValue(8, out var openChestFlat))
             lootEnt.FlatIndex = openChestFlat;
 
-        sounds.EnqueueSpatial("LOCK.VOC", chestPos, 0.85f);
-        locks.ShowHudMessage("The chest is now unlocked.", 45);
+        sounds.EnqueueAtPlayer("LOCK.VOC", chestPos, 0.85f);
+        locks.ShowHudMessage("The chest is now unlocked.", 15);
     }
 }

@@ -43,7 +43,7 @@ public class LevelAiActorStepper(
             ent.AnimFrame = 255;
             ent.Flags &= ~LevelEntFlags.Invisible;
         }
-        else
+        else if ((ent.Flags & LevelEntFlags.Paralyzed) == 0)
         {
             LevelAiFrameRules.StepDyingMonsterFrame(ent, content.Catalog.Tables, out var vanish, out var playSound);
 

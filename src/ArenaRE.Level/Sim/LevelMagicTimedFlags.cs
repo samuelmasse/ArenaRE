@@ -5,7 +5,6 @@ namespace ArenaRE;
 public class LevelMagicTimedFlags(
     WorldSession session,
     LevelActorBag actors,
-    LevelSoundQueue sounds,
     LevelMagicState state,
     LevelMagicTargetAccess targets)
 {
@@ -60,10 +59,7 @@ public class LevelMagicTimedFlags(
         }
 
         if ((timed & LevelMagicConstants.TimedFlagResistSpells) != 0 && RollSpellFlagResist(target, 12))
-        {
-            sounds.Enqueue("CLANK.VOC", 0.80f);
             return true;
-        }
 
         if ((targets.GetTimedFlags(target) & LevelMagicConstants.TimedFlagAbsorb) != 0 && RollSpellFlagResist(target, 10))
         {
@@ -71,7 +67,6 @@ public class LevelMagicTimedFlags(
                 return false;
 
             targets.AddSpClamped(target, (ushort)(spellCost / state.Cast.CurrentCasterLevel));
-            sounds.Enqueue("CLANK.VOC", 0.80f);
             return true;
         }
 
@@ -79,10 +74,7 @@ public class LevelMagicTimedFlags(
             return false;
 
         if ((uint)state.Cast.ActiveCastSlot < LevelMagicConstants.CastRecordCount)
-        {
             state.Targets.Reflected.Add(state.CastRecords[state.Cast.ActiveCastSlot].Caster);
-            sounds.Enqueue("CLANK.VOC", 0.85f);
-        }
 
         return true;
     }
@@ -133,7 +125,6 @@ public class LevelMagicTimedFlags(
 
         var divisor = Math.Max(1, targets.GetLevel(target) + 1);
         targets.AddSpClamped(target, (ushort)(spellCost / divisor));
-        sounds.Enqueue("CLANK.VOC", 0.80f);
         return true;
     }
 

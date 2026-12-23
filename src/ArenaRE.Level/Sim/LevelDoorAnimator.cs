@@ -64,24 +64,36 @@ public class LevelDoorAnimator(
         if (targetTag <= 0 || grid.Annotations.Locks.Count == 0)
             return 0;
 
-        var matchedTiles = new List<Vec2i>();
+        var matchedTiles = new List<(Vec2i Tile, int Remaining)>();
+        var remaining = grid.Annotations.Locks.Count;
 
         foreach (var kv in grid.Annotations.Locks)
         {
             if (kv.Value == targetTag)
-                matchedTiles.Add(kv.Key);
+                matchedTiles.Add((kv.Key, remaining));
+
+            remaining--;
         }
 
         for (var i = 0; i < matchedTiles.Count; i++)
         {
-            var tile = matchedTiles[i];
+            var (tile, rem) = matchedTiles[i];
             grid.Annotations.Locks.Remove(tile);
             var wall = grid.GetWall(tile.X, tile.Y);
 
             if (LevelVoxelGrid.ClassifyWall(wall) == VoxelWallKind.Door)
-                OpenDoor(tile.X, tile.Y, (ushort)(wall | 0x0200));
+                OpenDoor(tile.X, tile.Y, (ushort)(wall | 0x0200), rem);
             else
-                sounds.EnqueueSpatial(LevelDoorRules.GetDoorOpenSound(wall), LevelDoorRules.TileCenter(tile.X, tile.Y), 0.90f);
+            {
+                var (openSfx, openSoundId) = LevelDoorRules.GetDoorInitialOpenSound(wall);
+                sounds.EnqueueSpatial(
+                    openSfx ?? LevelDoorRules.GetDoorOpenSound(wall),
+                    LevelDoorRules.TileCenter(tile.X, tile.Y),
+                    0.90f,
+                    LevelSoundQueue.AutoPriority,
+                    openSoundId,
+                    rem);
+            }
         }
 
         return matchedTiles.Count;
@@ -102,7 +114,9 @@ public class LevelDoorAnimator(
     }
 
     /// <summary>Starts or resumes opening a voxel door at (<paramref name="tx"/>, <paramref name="ty"/>).</summary>
-    public void OpenDoor(int tx, int ty, ushort wall)
+    public void OpenDoor(int tx, int ty, ushort wall) => OpenDoor(tx, ty, wall, -1);
+
+    private void OpenDoor(int tx, int ty, ushort wall, int dosSoundTileOverride)
     {
         var doorPos = LevelDoorRules.TileCenter(tx, ty);
         var activeDoors = doorState.ActiveDoors;
@@ -115,7 +129,21 @@ public class LevelDoorAnimator(
             var existing = activeDoors[i];
 
             if (existing.Closing)
-                sounds.EnqueueSpatial(LevelDoorRules.GetDoorOpenSound(wall), doorPos, 0.90f);
+            {
+                var (resumeSfx, resumeSoundId) = LevelDoorRules.GetDoorInitialOpenSound(wall);
+
+                if (dosSoundTileOverride >= 0)
+                {
+                    sounds.EnqueueSpatial(
+                        resumeSfx ?? LevelDoorRules.GetDoorOpenSound(wall),
+                        doorPos,
+                        0.90f,
+                        LevelSoundQueue.AutoPriority,
+                        resumeSoundId,
+                        dosSoundTileOverride);
+                }
+                else sounds.EnqueueAtPlayer(LevelDoorRules.GetDoorOpenSound(wall), doorPos, 0.90f);
+            }
 
             existing.Closing = false;
             existing.HoldTicks = LevelDoorRules.AutoCloseDelayTicks;
@@ -128,11 +156,14 @@ public class LevelDoorAnimator(
         if (progress == 0)
             progress = 1;
 
-        var doorTileWord = ((ty & 0xFF) << 8) | ((tx & 0x7F) << 1);
         var (openSfx, openSoundId) = LevelDoorRules.GetDoorInitialOpenSound(wall);
 
         if (openSfx != null)
-            sounds.EnqueueSpatial(openSfx, doorPos, 0.90f, LevelSoundQueue.AutoPriority, openSoundId, doorTileWord);
+        {
+            if (dosSoundTileOverride >= 0)
+                sounds.EnqueueSpatial(openSfx, doorPos, 0.90f, LevelSoundQueue.AutoPriority, openSoundId, dosSoundTileOverride);
+            else sounds.EnqueueAtPlayer(openSfx, doorPos, 0.90f, LevelSoundQueue.AutoPriority, openSoundId);
+        }
 
         WriteDoorProgress(tx, ty, wall, progress, false);
         activeDoors.Add(new(new(tx, ty), 0, false));
@@ -164,7 +195,7 @@ public class LevelDoorAnimator(
 
         if (player.Pack.HasPickFailedAt(coord))
         {
-            locks.ShowActionFailMessage(40);
+            locks.ShowActionFailMessage(15);
             return true;
         }
 
@@ -204,7 +235,7 @@ public class LevelDoorAnimator(
         }
 
         session.Player.Pack.RecordPickFailedSquare(coord);
-        locks.ShowActionFailMessage(45);
+        locks.ShowActionFailMessage(15);
         return true;
     }
 

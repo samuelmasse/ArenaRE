@@ -10,6 +10,7 @@ public class PlayerMotorPhysics
     private int climbCounter;
     private int rowTableEyeHeight;
     private PlayerPhysicsFlags flags;
+    private (int BaseWalkSpeed, int TurnSpeed) cachedMovementSpeeds;
 
     /// <summary>Gets whether active left-mouse viewport steering suppresses nearby townsfolk idle greetings.</summary>
     public bool SuppressesTownsfolkGreet =>
@@ -55,6 +56,13 @@ public class PlayerMotorPhysics
     {
         get => rowTableEyeHeight;
         set => rowTableEyeHeight = value;
+    }
+
+    /// <summary>Gets or sets the cached movement speeds last refreshed by the frame speed update.</summary>
+    public (int BaseWalkSpeed, int TurnSpeed) CachedMovementSpeeds
+    {
+        get => cachedMovementSpeeds;
+        set => cachedMovementSpeeds = value;
     }
 
     /// <summary>Gets or sets combined physics flags.</summary>

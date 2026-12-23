@@ -8,23 +8,18 @@ public class LevelActiveEffectStepper(
     LevelVoxelGrid grid,
     LevelPlayerMotor motor,
     LevelActorBag actors,
-    LevelSoundQueue sounds,
     LevelMagicTimedFlags timedFlags)
 {
     /// <summary>Returns whether the player is currently submerged in unsafe water without boat or levitation.</summary>
     public bool IsPlayerInUnsafeWater() =>
         (motor.IsInWater || motor.IsSwimming) && !motor.IsInBoat && !motor.IsLevitating;
 
-    /// <summary>Plays the level-up fanfare SFX.</summary>
-    public void PlayLevelUpFanfare() => sounds.Enqueue("FANFARE1.VOC", 0.9f);
-
-    /// <summary>Kills the player, sets the dead status flag, and plays the death vocal.</summary>
+    /// <summary>Kills the player and sets the dead status flag.</summary>
     public void KillPlayer()
     {
         var player = session.Player;
         player.Vitals.Hp = 0;
         player.Status.StatusFlags |= WorldPlayer.StatusFlagDead;
-        sounds.Enqueue(player.Identity.IsFemale ? "FDIE.VOC" : "MDIE.VOC", 1.0f);
     }
 
     /// <summary>Applies nearby creature aura Magic damage within <see cref="LevelClockRules.AuraMaxRange"/>.</summary>
@@ -153,7 +148,7 @@ public class LevelActiveEffectStepper(
         {
             if (player.Attributes.Attrs256[i] == 0)
             {
-                KillPlayer();
+                player.Status.StatusFlags |= WorldPlayer.StatusFlagDead;
                 return;
             }
         }

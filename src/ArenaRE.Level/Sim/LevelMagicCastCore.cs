@@ -86,9 +86,11 @@ public class LevelMagicCastCore(
         }
 
         var aimHeading = AimCastFromPlayer(cursorX, viewCenterX);
-        var launchOrigin = motor.Physics.HasFlag(PlayerPhysicsFlags.HasSteppedPhysics)
-            ? motor.Pose.PreVerticalPhysicsPosition
-            : motor.Position;
+        var launchOrigin = touchTarget is { IsPlayer: false }
+            ? motor.CameraPosition
+            : motor.Physics.HasFlag(PlayerPhysicsFlags.HasSteppedPhysics)
+                ? motor.Pose.PreVerticalPhysicsPosition
+                : motor.Position;
         spawner.LaunchSpellProjectile(castSlot, false, launchOrigin, aimHeading, 0);
         FinishCast();
         return true;
@@ -170,6 +172,9 @@ public class LevelMagicCastCore(
             return true;
         }
 
+        if (!resolved.Value.IsPlayer)
+            resolver.SpawnTouchActorFlash(resolved.Value.Actor);
+
         state.Targets.Active.Clear();
         state.Targets.Active.Add(resolved.Value);
         resolver.CastApply(castSlot);
@@ -190,7 +195,7 @@ public class LevelMagicCastCore(
         }
 
         spawner.LoadCastHandsAndSelectFlat(spell, false, 0);
-        sounds.EnqueueSpatial("EXPLODE.VOC", motor.Position, 0.92f, LevelSoundQueue.AutoPriority, 8, 0);
+        sounds.EnqueueAtPlayer("EXPLODE.VOC", motor.Position, 0.92f, LevelSoundQueue.AutoPriority, 8);
         resolver.ApplySpellImpact(castSlot, motor.Position.X, motor.Position.Y, false, null, null);
         FinishCast();
         return true;

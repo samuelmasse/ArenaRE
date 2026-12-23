@@ -56,7 +56,7 @@ public class LevelCombatPlayerDefense(
         EntMutIdx attacker, int hitLocation, bool isCreature, in HumanoidStrikeProfile? profile)
     {
         var player = session.Player;
-        sounds.Enqueue("UHIT.VOC", 0.95f, LevelSoundQueue.AutoPriority, 10, 0);
+        sounds.Enqueue("EHIT.VOC", 0.95f, LevelSoundQueue.AutoPriority, 10, 0);
         ushort damage;
 
         if (isCreature)

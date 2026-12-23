@@ -136,7 +136,6 @@ public class LevelClockTicker(
         if (player.Attributes.AreAllBaseAttributesMaxed())
             player.Vitals.Hp = player.Vitals.MaxHp;
 
-        effects.PlayLevelUpFanfare();
         return true;
     }
 

@@ -179,6 +179,10 @@ public class WorldPlayerRest(AppArenaContent content, WorldPlayer player)
         var prevFatigue = player.Vitals.Fatigue;
 
         var isLowHp = ApplyRestHpGain(clampedHours, regenKind, clockCatalog);
+
+        if (isLowHp)
+            player.Hud.HudPortraitDirty = true;
+
         ApplyRestFatigueAndSp(clampedHours);
         return new(
             player.Vitals.Hp - prevHp,

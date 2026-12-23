@@ -46,17 +46,17 @@ public class LevelCombatStrikeService(
 
         if (!hitRoll.Hit)
         {
-            sounds.EnqueueSpatial("NHIT.VOC", target.Position, 0.80f, LevelSoundQueue.AutoPriority, 4, 0);
+            sounds.EnqueueAtPlayer("CLANK.VOC", target.Position, 0.80f, LevelSoundQueue.AutoPriority, 4);
             return;
         }
 
         if (!CanPlayerWeaponHurtTarget(target, isCreature))
         {
-            sounds.EnqueueSpatial("NHIT.VOC", target.Position, 0.80f, LevelSoundQueue.AutoPriority, 4, 0);
+            sounds.EnqueueAtPlayer("CLANK.VOC", target.Position, 0.80f, LevelSoundQueue.AutoPriority, 4);
             return;
         }
 
-        sounds.EnqueueSpatial("EHIT.VOC", target.Position, 0.95f, LevelSoundQueue.AutoPriority, 9, 0);
+        sounds.EnqueueAtPlayer("UHIT.VOC", target.Position, 0.95f, LevelSoundQueue.AutoPriority, 9);
         ApplyDamageToCreature(target, isRanged);
     }
 
@@ -74,7 +74,6 @@ public class LevelCombatStrikeService(
             LevelCombatRules.BloodDefaultSprite,
             person.HasActorSlot ? person.ActorSlot : -1,
             isRanged && state.DeferBloodSteppingToRenderer);
-        sounds.EnqueueSpatial((person.Flags & LevelEntFlags.Female) != 0 ? "FDIE.VOC" : "MDIE.VOC", person.Position, 0.95f);
 
         string? goldBanner = null;
 
@@ -89,7 +88,7 @@ public class LevelCombatStrikeService(
         if (LevelCombatMath.CheckCrimeSeen(session.Player.Identity.Level, session.Rng))
             state.ScheduleGuardAlert();
 
-        sounds.EnqueueSpatial("EHIT.VOC", person.Position, 0.95f, LevelSoundQueue.AutoPriority, 9, 0);
+        sounds.EnqueueSpatial("UHIT.VOC", person.Position, 0.95f, LevelSoundQueue.AutoPriority, 9, 0);
 
         if (!isRanged && !string.IsNullOrEmpty(goldBanner))
             motor.ShowMessage(goldBanner, LevelCombatRules.GoldBannerTicks);
@@ -142,6 +141,10 @@ public class LevelCombatStrikeService(
             return;
 
         var isCreature = (target.Flags & LevelEntFlags.Humanoid) == 0;
+
+        if (!(isCreature && target.CreatureTypeId is 0x0E or 0x16))
+            ClearActiveEffectsOnTarget(target);
+
         target.Flags |= LevelEntFlags.Dead;
         target.Flags &= ~(LevelEntFlags.Solid | LevelEntFlags.Alerted);
 
@@ -155,6 +158,21 @@ public class LevelCombatStrikeService(
 
         MoveCorpseOffDoor(target);
         UpdateGuardQuestOnCreatureKill(target, isCreature);
+
+        var isRegenerating = target.HasActorMagic
+            && (target.ActorMagic.StatusFlags & LevelMagicConstants.StatusFlagDrainsMax) != 0;
+
+        if (isRegenerating && (!isCreature || target.CreatureTypeId != 0x17))
+        {
+            if (target.MaxHp > 0)
+            {
+                TryQuestTargetYield(target);
+                return;
+            }
+
+            ClearActiveEffectsOnTarget(target);
+        }
+
         AwardXp(effects.ComputeActorXpReward(target, isCreature));
         session.State.Flags.PendingFlags |= LevelCombatRules.PendingFlagKillOccurred;
     }
@@ -340,9 +358,22 @@ public class LevelCombatStrikeService(
 
     private void ClearActiveEffectsOnTarget(EntMutIdx target)
     {
-        if (target.HasActorMagic)
+        var hasRecordId = false;
+        ushort recordId = 0;
+
+        if (target.HasActorSlot && target.ActorSlot >= LevelAiRules.MaxTownsfolkSlots)
         {
-            var recordId = target.ActorMagic.Profile.RecordId;
+            recordId = (ushort)((target.ActorSlot - LevelAiRules.MaxTownsfolkSlots) * 0x041E);
+            hasRecordId = true;
+        }
+        else if (target.HasActorMagic)
+        {
+            recordId = target.ActorMagic.Profile.RecordId;
+            hasRecordId = true;
+        }
+
+        if (hasRecordId)
+        {
             var activeSlots = session.Player.Attributes.ActiveEffects;
 
             for (var i = 0; i < activeSlots.Length; i++)
@@ -354,11 +385,13 @@ public class LevelCombatStrikeService(
                     && slot.Target.Segment == LevelMagicConstants.CreatureTargetSegment)
                 {
                     slot.Clear();
+                    session.Player.Hud.HudPortraitDirty = true;
                 }
             }
-
-            target.ActorMagic.StatusFlags = (ushort)(target.ActorMagic.StatusFlags & 0xFF00);
         }
+
+        if (target.HasActorMagic)
+            target.ActorMagic.StatusFlags = (ushort)(target.ActorMagic.StatusFlags & 0xFF00);
 
         target.Flags &= ~(LevelEntFlags.Paralyzed | LevelEntFlags.Silenced | LevelEntFlags.Invisible);
     }

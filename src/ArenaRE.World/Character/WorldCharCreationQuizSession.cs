@@ -13,6 +13,8 @@ public class WorldCharCreationQuizSession(AppArenaContent content, ArenaRng rng)
     private readonly List<QuizQuestion> activeQuestions = [];
     private readonly List<List<QuizScrollLine>> activeScrollLines = [];
     private readonly Dictionary<int, List<QuizScrollLine>> rawQuizByNumber = [];
+    private readonly HashSet<int> usedNumbers = [];
+    private readonly Dictionary<int, QuizQuestion> questionsByNumber = [];
     private IReadOnlyList<QuizQuestion> allQuestions = [];
     private ClassesDat? classesDat;
 
@@ -32,6 +34,8 @@ public class WorldCharCreationQuizSession(AppArenaContent content, ArenaRng rng)
         activeQuestions.Clear();
         activeScrollLines.Clear();
         rawQuizByNumber.Clear();
+        usedNumbers.Clear();
+        questionsByNumber.Clear();
         allQuestions = [];
         classesDat = null;
 
@@ -45,57 +49,42 @@ public class WorldCharCreationQuizSession(AppArenaContent content, ArenaRng rng)
             return;
 
         allQuestions = QuestionTxt.Parse(qBytes).Questions;
+
+        for (var i = 0; i < allQuestions.Count; i++)
+            questionsByNumber[allQuestions[i].Number] = allQuestions[i];
+
         ParseRawQuizLines(qBytes);
     }
 
-    /// <summary>Rolls 10 unique questions from the 1..40 pool using the world RNG.</summary>
-    public void RollNewSession()
+    /// <summary>Clears active session questions so classic mode can roll one question per quiz step.</summary>
+    public void BeginIncrementalSession()
     {
         activeQuestions.Clear();
         activeScrollLines.Clear();
-
-        if (allQuestions.Count == 0)
-            return;
-
-        var usedNumbers = new HashSet<int>();
-        var targetCount = Math.Min(QuestionsPerRun, allQuestions.Count);
-        var byNumber = new Dictionary<int, QuizQuestion>(allQuestions.Count);
-
-        for (var i = 0; i < allQuestions.Count; i++)
-            byNumber[allQuestions[i].Number] = allQuestions[i];
-
-        RollFromRngPool(targetCount, usedNumbers, byNumber);
-        FillRemainingQuestions(targetCount, usedNumbers);
+        usedNumbers.Clear();
     }
 
-    /// <summary>Resolves the final class index (0..17) from accumulated Warrior/Thief/Mage answer counts.</summary>
-    public int ResolveClassId(int warriorCount, int thiefCount, int mageCount) =>
-        classesDat != null
-            ? classesDat.ResolveClassId(warriorCount, thiefCount, mageCount) & 0x1F
-            : FallbackClassIndex;
-
-    private void RollFromRngPool(
-        int targetCount,
-        HashSet<int> usedNumbers,
-        Dictionary<int, QuizQuestion> byNumber)
+    /// <summary>Rolls one unique question from the 1..40 pool using the world RNG and appends it to the active session.</summary>
+    public bool RollNextQuestion()
     {
+        if (allQuestions.Count == 0 || activeQuestions.Count >= Math.Min(QuestionsPerRun, allQuestions.Count))
+            return false;
+
         var guard = 0;
 
-        while (activeQuestions.Count < targetCount && guard < 4096)
+        while (guard < 4096)
         {
             guard++;
             var pickedNumber = (int)(rng.Next() % QuestionPoolSize) + 1;
 
-            if (!usedNumbers.Add(pickedNumber) || !byNumber.TryGetValue(pickedNumber, out var q))
+            if (!usedNumbers.Add(pickedNumber) || !questionsByNumber.TryGetValue(pickedNumber, out var q))
                 continue;
 
             AddQuestion(q);
+            return true;
         }
-    }
 
-    private void FillRemainingQuestions(int targetCount, HashSet<int> usedNumbers)
-    {
-        for (var i = 0; i < allQuestions.Count && activeQuestions.Count < targetCount; i++)
+        for (var i = 0; i < allQuestions.Count; i++)
         {
             var q = allQuestions[i];
 
@@ -103,8 +92,28 @@ public class WorldCharCreationQuizSession(AppArenaContent content, ArenaRng rng)
                 continue;
 
             AddQuestion(q);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Rolls 10 unique questions from the 1..40 pool using the world RNG.</summary>
+    public void RollNewSession()
+    {
+        BeginIncrementalSession();
+        var targetCount = Math.Min(QuestionsPerRun, allQuestions.Count);
+
+        while (activeQuestions.Count < targetCount && RollNextQuestion())
+        {
         }
     }
+
+    /// <summary>Resolves the final class index (0..17) from accumulated Warrior/Thief/Mage answer counts.</summary>
+    public int ResolveClassId(int warriorCount, int thiefCount, int mageCount) =>
+        classesDat != null
+            ? classesDat.ResolveClassId(warriorCount, thiefCount, mageCount) & 0x1F
+            : FallbackClassIndex;
 
     private void AddQuestion(QuizQuestion question)
     {

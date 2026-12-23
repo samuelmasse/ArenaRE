@@ -10,6 +10,8 @@ public class WorldMotorCarryover
     private int levBobStep;
     private int fallSpeed = InitialFallSpeed;
     private bool levitateActive;
+    private int lastStepX;
+    private int lastStepY;
 
     /// <summary>Gets a reference to the persistent 0..15 water-bob cycle index.</summary>
     public ref int WaterBobStep => ref waterBobStep;
@@ -19,4 +21,8 @@ public class WorldMotorCarryover
     public ref int FallSpeed => ref fallSpeed;
     /// <summary>Gets a reference to whether levitation vertical bobbing carried over across area loads.</summary>
     public ref bool LevitateActive => ref levitateActive;
+    /// <summary>Gets a reference to the persistent last footstep world X anchor.</summary>
+    public ref int LastStepX => ref lastStepX;
+    /// <summary>Gets a reference to the persistent last footstep world Y anchor.</summary>
+    public ref int LastStepY => ref lastStepY;
 }

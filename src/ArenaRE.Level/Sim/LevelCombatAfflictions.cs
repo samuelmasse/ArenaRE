@@ -6,7 +6,6 @@ public class LevelCombatAfflictions(
     AppArenaContent content,
     WorldSession session,
     LevelPlayerMotor motor,
-    LevelSoundQueue sounds,
     LevelCombatState state,
     LevelCombatEffects effects)
 {
@@ -84,7 +83,6 @@ public class LevelCombatAfflictions(
             player.Attributes.ActiveEffects[i].Clear();
 
         effects.ClearSpellProjectiles();
-        sounds.Enqueue(player.Identity.IsFemale ? "FDIE.VOC" : "MDIE.VOC", 1.0f);
         motor.ShowMessage($"You have been slain by a {killerName}!", 120);
     }
 

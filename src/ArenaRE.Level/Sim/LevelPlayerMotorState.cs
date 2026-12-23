@@ -30,7 +30,7 @@ public class LevelPlayerMotorState
     }
 
     /// <summary>Resets pose, physics, and bobbing state for a fresh player placement.</summary>
-    public void ResetForPlacement(Vec3i position, int heading, bool inBoat, bool inWater)
+    public void ResetForPlacement(Vec3i position, int heading, bool inBoat, bool inWater, int lastStepX, int lastStepY)
     {
         pose.Position = position;
         pose.PreVerticalPhysicsPosition = position;
@@ -52,6 +52,6 @@ public class LevelPlayerMotorState
             flags |= PlayerPhysicsFlags.InWater | PlayerPhysicsFlags.WasInWater;
 
         physics.Flags = flags;
-        bob.Reset();
+        bob.ResetForPlacement(lastStepX, lastStepY);
     }
 }

@@ -25,11 +25,12 @@ public class WorldMacroNpcResolvers(
         ctx.World.QuestFigureSeedHigh = 0;
 
         if (!string.IsNullOrEmpty(ctx.Npc.NpcName))
-            return TextFormattingRules.ExtractFirstWord(ctx.Npc.NpcName);
+            return TextFormattingRules.ExtractFirstWordTruncating(ctx.Npc.NpcName);
 
         var race = ctx.Npc.NpcRaceIndex ?? geography.Location.ProvinceIndex;
         var isFemale = ctx.Npc.SubjectGender == SubjectGender.Female;
-        return TextFormattingRules.ExtractFirstWord(names.GenerateNpcName(race, isFemale, (uint)(ctx.Npc.NpcSeed & 0x7FFF)));
+        return TextFormattingRules.ExtractFirstWordTruncating(
+            names.GenerateNpcName(race, isFemale, (uint)(ctx.Npc.NpcSeed & 0x7FFF)));
     }
 
     /// <summary>Expands quest giver's first name and updates subject gender (%fq).</summary>
@@ -40,10 +41,10 @@ public class WorldMacroNpcResolvers(
         ctx.World.QuestFigureSeedHigh = (ushort)(ctx.Quest.Payload.Seed >> 16);
 
         if (!string.IsNullOrEmpty(ctx.Quest.Text.QuestGiverName))
-            return TextFormattingRules.ExtractFirstWord(ctx.Quest.Text.QuestGiverName);
+            return TextFormattingRules.ExtractFirstWordTruncating(ctx.Quest.Text.QuestGiverName);
 
         var race = ctx.Quest.Payload.GiverLocationId >> 5;
-        return TextFormattingRules.ExtractFirstWord(names.GenerateNpcName(race, isFemale, ctx.Quest.Payload.Seed));
+        return TextFormattingRules.ExtractFirstWordTruncating(names.GenerateNpcName(race, isFemale, ctx.Quest.Payload.Seed));
     }
 
     /// <summary>Expands random tavern/citizen joke (%jok).</summary>

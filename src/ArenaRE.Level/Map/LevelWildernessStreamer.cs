@@ -43,6 +43,7 @@ public class LevelWildernessStreamer(
         var inf = locBuilder.LoadInfDescriptor(infName);
 
         grid.Reset(new(LevelVoxelGrid.GridDim, LevelVoxelGrid.GridDim), ArenaAreaKind.Wilderness, inf);
+        session.State.Carryover.Render.ResetScratchArmorWindowToDefaultTable();
         ResolveInitialWildSpawn(returning, out var spawnPos, out var spawnHeading, out var nudgedFromGate);
         UpdateWildernessSaveState(infName);
 

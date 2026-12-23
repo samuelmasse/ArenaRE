@@ -9,8 +9,16 @@ public class LevelMagicTargetResolver(
     LevelActorBag actors,
     LevelActorSlotIndex actorSlots,
     LevelMagicState state,
-    LevelMagicSpellDispatcher dispatcher)
+    LevelMagicSpellDispatcher dispatcher,
+    LevelCombatSystem combat)
 {
+    /// <summary>Spawns the classic touch-spell sparkle flash flat on <paramref name="actor"/>.</summary>
+    public void SpawnTouchActorFlash(EntMutIdx actor)
+    {
+        if (actor.IsAlive)
+            combat.SpawnActorEffect(actor.Position, LevelCombatRules.SpellCastSparkleSprite, actor.HasActorSlot ? actor.ActorSlot : -1);
+    }
+
     /// <summary>Invokes <see cref="LevelMagicSpellDispatcher.CastApply"/> for <paramref name="castSlot"/>.</summary>
     public bool CastApply(int castSlot) => dispatcher.CastApply(castSlot);
 

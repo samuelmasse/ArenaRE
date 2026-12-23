@@ -45,7 +45,7 @@ public class WorldSpellmakerFormatter(AppArenaContent content)
 
     /// <summary>Formats the expanded <c>SPELLMKR.TXT</c> description lines for <paramref name="slotIndex"/>.</summary>
     public IReadOnlyList<string> FormatEffectDescription(SpellmakerDraft draft, int slotIndex) =>
-        FormatEffectDescription(draft, slotIndex, 0);
+        FormatEffectDescription(draft, slotIndex, 5);
 
     /// <summary>Formats expanded <c>SPELLMKR.TXT</c> description lines for <paramref name="slotIndex"/>.</summary>
     public IReadOnlyList<string> FormatEffectDescription(SpellmakerDraft draft, int slotIndex, ushort descParamA)

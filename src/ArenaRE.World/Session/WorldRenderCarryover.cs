@@ -43,6 +43,9 @@ public class WorldRenderCarryover
     public (short LeftU, short LeftV, short RightU, short RightV) UnpopulatedFloorRowSpan =>
         (floorRow.LeftU, floorRow.LeftV, floorRow.RightU, floorRow.RightV);
 
+    /// <summary>Gets the persistent 9-point top ceiling light row buffer preserved across subscreens.</summary>
+    public int[] GetLastCeilingTopRowLights() => lightRow.LastCeilingTopRowLights ??= new int[9];
+
     /// <summary>Gets the carried-over shading row cutoff limits preserved across indoor level loads.</summary>
     public (int Limit, int Dark, int Far) CarriedLightRowLimits => (lightRow.Limit, lightRow.Dark, lightRow.Far);
 
@@ -157,6 +160,19 @@ public class WorldRenderCarryover
     {
         scratch.TierWindow ??= new byte[ScratchTierWindowBytes];
         scratch.TierWindow.AsSpan().Clear();
+    }
+
+    /// <summary>Resets the 16-byte scratch armor quality window to the default level-load table pattern.</summary>
+    public void ResetScratchArmorWindowToDefaultTable()
+    {
+        scratch.ArmorWindow ??= new byte[ScratchArmorWindowBytes];
+
+        for (var i = 0; i < ScratchArmorWindowBytes; i++)
+        {
+            var entryOff = (0x5D7E - 0x5B54) + i;
+            var tableWord = (ushort)(entryOff & ~1);
+            scratch.ArmorWindow[i] = (entryOff & 1) == 0 ? (byte)(tableWord & 0xFF) : (byte)(tableWord >> 8);
+        }
     }
 
     /// <summary>Copies the carried-over scratch tier window into a fresh array, or returns null if uninitialized.</summary>
@@ -306,10 +322,12 @@ public class WorldRenderCarryover
         else if (areaKind == ArenaAreaKind.City)
             CaptureCityWallScratchWindow(wallPlane, mapSize);
 
-        if (floorRow.SubscreenRelocatedPlanes)
-            SampleFloorRowSpan(areaKind, wallPlane, mapSize, RelocatedSampleRow, RelocatedSampleCol);
-        else if (areaKind is ArenaAreaKind.City or ArenaAreaKind.Dungeon)
-            SampleFloorRowSpan(areaKind, wallPlane, mapSize, StandardSampleRow, StandardSampleCol);
+        if (areaKind is ArenaAreaKind.City or ArenaAreaKind.Dungeon)
+        {
+            if (floorRow.SubscreenRelocatedPlanes)
+                SampleFloorRowSpan(areaKind, wallPlane, mapSize, RelocatedSampleRow, RelocatedSampleCol);
+            else SampleFloorRowSpan(areaKind, wallPlane, mapSize, StandardSampleRow, StandardSampleCol);
+        }
 
         floorRow.SubscreenRelocatedPlanes = false;
         floorRow.ExitedCityThroughGate = false;
@@ -323,6 +341,15 @@ public class WorldRenderCarryover
         bool clearDungeonFloorRow)
     {
         floorRow.SubscreenRelocatedPlanes = true;
+
+        if (areaKind == ArenaAreaKind.Interior)
+        {
+            floorRow.LeftU = unchecked((short)MarginSentinel);
+            floorRow.LeftV = unchecked((short)MarginSentinel);
+            floorRow.RightU = unchecked((short)MarginSentinel);
+            floorRow.RightV = unchecked((short)MarginSentinel);
+            return;
+        }
 
         if (areaKind != ArenaAreaKind.Dungeon)
             return;
@@ -456,6 +483,7 @@ public class WorldRenderCarryover
         public int Limit;
         public int Dark;
         public int Far;
+        public int[]? LastCeilingTopRowLights;
     }
 
     private struct ScratchCarryoverState

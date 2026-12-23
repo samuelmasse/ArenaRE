@@ -29,4 +29,24 @@ public class WorldSessionArchive
         var customIdx = spellId - 128;
         return (uint)customIdx < (uint)customSpells.Count ? customSpells[customIdx] : null;
     }
+
+    /// <summary>Updates the display name of spell <paramref name="spellId"/> (0..127 standard, 128..159 custom).</summary>
+    public bool TryRenameSpell(int spellId, string newName)
+    {
+        if ((uint)spellId < (uint)standardSpells.Count)
+        {
+            standardSpells[spellId] = standardSpells[spellId] with { Name = newName };
+            return true;
+        }
+
+        var customIdx = spellId - 128;
+
+        if ((uint)customIdx < (uint)customSpells.Count)
+        {
+            customSpells[customIdx] = customSpells[customIdx] with { Name = newName };
+            return true;
+        }
+
+        return false;
+    }
 }

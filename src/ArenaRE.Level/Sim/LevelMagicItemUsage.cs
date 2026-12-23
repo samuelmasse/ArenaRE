@@ -6,7 +6,6 @@ public class LevelMagicItemUsage(
     AppArenaContent content,
     WorldSession session,
     LevelPlayerMotor motor,
-    LevelSoundQueue sounds,
     LevelMagicState state,
     LevelMagicEffectSlots effects,
     LevelMagicWorldSpells worldSpells,
@@ -179,7 +178,6 @@ public class LevelMagicItemUsage(
 
             RemovePlayerItem(slotIndex);
             session.Player.Pack.SortInventory();
-            sounds.Enqueue("CLANK.VOC", 0.90f);
             motor.ShowMessage($"{name} has vanished into the ether!", 60);
             return;
         }
@@ -195,7 +193,6 @@ public class LevelMagicItemUsage(
                 motor.IsWeaponDrawn = false;
         }
 
-        sounds.Enqueue("CLANK.VOC", 0.90f);
         motor.ShowMessage($"Your {name} is broken!", 60);
     }
 
@@ -241,7 +238,6 @@ public class LevelMagicItemUsage(
         session.Player.Status.Gold += goldFound;
         var fmt = content.Catalog.Tables.Domains.LevelSim.RestAndVision.MagicMessages.GoldCharmFormat;
         var msg = fmt.Replace("%d", goldFound.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
-        sounds.Enqueue("BURST5.VOC", 0.85f);
         motor.ShowMessage(msg, 50);
         return MagicCharmOutcome.Activated;
     }
@@ -269,7 +265,6 @@ public class LevelMagicItemUsage(
 
         RemovePlayerItem(slotIndex);
         session.Player.Pack.SortInventory();
-        sounds.Enqueue("FANFARE2.VOC", 0.95f);
         motor.ShowMessage("The Oghma Infinium grants +50 attribute points and vanishes!", 90);
     }
 
