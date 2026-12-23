@@ -103,8 +103,20 @@ public class WorldGuildStock(
             remaining--;
         }
 
-        items.Sort(static (a, b) => a.BaseTemplatePrice.CompareTo(b.BaseTemplatePrice));
+        SortGuildStock(items);
         return new(profile, items);
+    }
+
+    private static void SortGuildStock(List<GuildMagicStockEntry> items)
+    {
+        for (var i = 0; i < items.Count - 1; i++)
+        {
+            for (var j = i + 1; j < items.Count; j++)
+            {
+                if (items[j].BaseTemplatePrice < items[i].BaseTemplatePrice)
+                    (items[i], items[j]) = (items[j], items[i]);
+            }
+        }
     }
 
     private bool TryRollMagicItemByKind(

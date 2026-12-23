@@ -5,11 +5,14 @@ public class WorldWeatherState
 {
     private const ushort WeatherRollFogThreshold = 0x3E80;
     private const ushort WeatherRollThunderThreshold = 0x5DC0;
+    private const byte OutdoorFogPresentBit = 0x01;
+    private const byte OutdoorFogActiveBit = 0x02;
 
     private readonly byte[] weatherByRegion = new byte[WorldGeography.WeatherProvinceSlots];
     private byte climateCode;
     private byte activeWeatherCode;
     private bool isOutdoorFog;
+    private byte outdoorFogWantedFlags;
     private bool hasThunder;
 
     /// <summary>Gets the 36-slot regional weather zone table.</summary>
@@ -21,6 +24,8 @@ public class WorldWeatherState
     public ref byte ActiveWeatherCode => ref activeWeatherCode;
     /// <summary>Gets a reference to whether outdoor fog is active.</summary>
     public ref bool IsOutdoorFog => ref isOutdoorFog;
+    /// <summary>Gets a reference to the persisted outdoor fog flags (present and overlay bits) carried into indoor fog transitions.</summary>
+    public ref byte OutdoorFogWantedFlags => ref outdoorFogWantedFlags;
     /// <summary>Gets a reference to whether thunder and lightning are active during outdoor rain.</summary>
     public ref bool HasThunder => ref hasThunder;
 
@@ -34,6 +39,7 @@ public class WorldWeatherState
         climateCode = 0;
         activeWeatherCode = WorldGeography.WeatherClear;
         isOutdoorFog = false;
+        outdoorFogWantedFlags = 0;
         hasThunder = false;
     }
 
@@ -60,6 +66,9 @@ public class WorldWeatherState
         var (fog, pickedWeather) = ResolveZoneWeather(zoneWeather, quarterFog, firstRoll);
 
         isOutdoorFog = fog;
+        outdoorFogWantedFlags = fog
+            ? (byte)(OutdoorFogPresentBit | ((dayOfMonth & 0x08) != 0 ? OutdoorFogActiveBit : 0))
+            : (byte)0;
         activeWeatherCode = pickedWeather;
 
         // Desert climate turns snow into rain without rolling thunder against the overridden value.

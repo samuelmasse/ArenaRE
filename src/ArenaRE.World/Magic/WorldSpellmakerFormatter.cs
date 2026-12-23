@@ -166,7 +166,20 @@ public class WorldSpellmakerFormatter(AppArenaContent content)
                 continue;
             }
 
-            AppendTemplateToken(sb, draft, descStrings, template[++i], slotIndex, descParamA);
+            var spec = template[++i];
+
+            if (spec == 'b' && (draft.Flags & 0x0100) == 0)
+            {
+                while (i + 1 < template.Length && template[i + 1] == '\r')
+                    i++;
+
+                if (i + 1 < template.Length && template[i + 1] is not ('%' or '#' or '\n'))
+                    i++;
+
+                continue;
+            }
+
+            AppendTemplateToken(sb, draft, descStrings, spec, slotIndex, descParamA);
         }
 
         return sb.ToString();

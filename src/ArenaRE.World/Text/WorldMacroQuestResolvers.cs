@@ -80,6 +80,8 @@ public class WorldMacroQuestResolvers(AppArenaContent content, WorldTemplateCata
     /// <summary>Expands quest duration in whole days (%du / %ti).</summary>
     public string ExpandDu(TextExpansionContext ctx)
     {
+        ctx.World.QuestFigureSeedHigh = 0;
+
         if (ctx.Quest.Header.DaysLeft.HasValue && ctx.Quest.Header.DeadlineMinutes == 0)
             return ArenaSprintfFormatter.FormatUInt32Decimal((uint)Math.Max(0, ctx.Quest.Header.DaysLeft.Value));
 
@@ -87,11 +89,15 @@ public class WorldMacroQuestResolvers(AppArenaContent content, WorldTemplateCata
         return ArenaSprintfFormatter.FormatUInt32Decimal(diff / MinutesPerDay);
     }
 
-    /// <summary>Expands quest organization or place kind (%o).</summary>
-    public string ExpandO(TextExpansionContext ctx) =>
-        !string.IsNullOrEmpty(ctx.Place.ObjectName)
-            ? ctx.Place.ObjectName
-            : ResolveQuestPlaceKind(ctx.Quest.Payload.PlaceKind);
+    /// <summary>Expands quest organization or place kind (%o) and updates the carried figure name seed.</summary>
+    public string ExpandO(TextExpansionContext ctx)
+    {
+        if (!string.IsNullOrEmpty(ctx.Place.ObjectName))
+            return ctx.Place.ObjectName;
+
+        ctx.World.QuestFigureSeedHigh = ResolveOrganizationSeedHigh(ctx.Quest.Payload.PlaceKind);
+        return ResolveQuestPlaceKind(ctx.Quest.Payload.PlaceKind);
+    }
 
     /// <summary>Expands quest errand item name (%omq).</summary>
     public string ExpandOmq(TextExpansionContext ctx)
@@ -162,6 +168,19 @@ public class WorldMacroQuestResolvers(AppArenaContent content, WorldTemplateCata
             ? textTables.PlaceKind7Literal
             : TextFormattingRules.GetIndexed(textTables.PlaceKindNames, kindIndex);
     }
+
+    private static ushort ResolveOrganizationSeedHigh(ushort placeKind) => placeKind switch
+    {
+        0 => 0xF33B,
+        1 => 0xF71A,
+        2 => 0x051B,
+        3 => 0xE7DA,
+        4 => 0xF54E,
+        5 => 0xF901,
+        6 => 0xFE50,
+        7 => 0x3C07,
+        _ => 0,
+    };
 
     private static void WriteDsMarker(char[] buf, string marker, int at)
     {

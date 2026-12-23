@@ -48,7 +48,11 @@ public class WorldClock
     public const uint FailedQuestRetentionMinutes = 144000u;
 
     private uint totalMinutes = StartingTotalMinutes;
-    private bool fixedSkyNoon;
+    private SkyClockState skyClock = new()
+    {
+        SkyDay = (int)((StartingTotalMinutes / MinutesPerDay) & SkyDayMask),
+        SkyTime = (int)(((StartingTotalMinutes % MinutesPerDay) << SkyTimeShift) / MinutesPerDay),
+    };
     private double tickAccumulator;
     private uint pitTicks;
     private uint lastMinuteTick;
@@ -77,9 +81,9 @@ public class WorldClock
     /// <summary>Gets the current 7-band time-of-day period.</summary>
     public TimeOfDayPeriod Period => GetTimeOfDayPeriod(totalMinutes);
     /// <summary>Gets the 5-bit sky and moon day index (0..31).</summary>
-    public int SkyDay => fixedSkyNoon ? 0 : (int)((totalMinutes / MinutesPerDay) & SkyDayMask);
+    public int SkyDay => skyClock.SkyDay;
     /// <summary>Gets the 0..1023 sky clock fraction used for daylight and star transitions.</summary>
-    public int SkyTime => fixedSkyNoon ? 512 : (int)(((totalMinutes % MinutesPerDay) << SkyTimeShift) / MinutesPerDay);
+    public int SkyTime => skyClock.SkyTime;
     /// <summary>Gets whether it is currently nighttime (before 06:00 or from 18:00 onward).</summary>
     public bool IsNight => Hour < DayStartHour || Hour >= NightStartHour;
     /// <summary>Gets whether today is one of the two holiday nights with a 25% encounter override.</summary>
@@ -94,7 +98,7 @@ public class WorldClock
     public uint BiosTicks => biosTicks;
 
     /// <summary>Gets a reference to whether sky lighting is locked to noon (interiors and palaces).</summary>
-    public ref bool FixedSkyNoon => ref fixedSkyNoon;
+    public ref bool FixedSkyNoon => ref skyClock.FixedSkyNoon;
 
     /// <summary>Sets the monotonic BIOS tick counter directly.</summary>
     public void SetBiosTicks(uint newBiosTicks) => biosTicks = newBiosTicks;
@@ -117,8 +121,19 @@ public class WorldClock
         tickAccumulator = 0.0;
     }
 
-    /// <summary>Sets total Tamriel minutes.</summary>
-    public void SetTotalMinutes(uint minutes) => totalMinutes = minutes;
+    /// <summary>Sets total Tamriel minutes and synchronizes the latched sky clock.</summary>
+    public void SetTotalMinutes(uint minutes)
+    {
+        totalMinutes = minutes;
+        UpdateSkyTime();
+    }
+
+    /// <summary>Restores the latched sky day (0..31) and sky time (0..1023) directly from a snapshot.</summary>
+    public void SetSkyClock(int day, int time)
+    {
+        skyClock.SkyDay = day & SkyDayMask;
+        skyClock.SkyTime = Math.Clamp(time, 0, 1023);
+    }
 
     /// <summary>Advances the clock by exactly one Tamriel minute and returns boundary crossing deltas.</summary>
     public ClockAdvanceResult AdvanceOneMinute() => AdvanceMinutes(1u);
@@ -141,6 +156,7 @@ public class WorldClock
         var prevCalendarDay = Day;
 
         totalMinutes = prevTotal + minutes;
+        UpdateSkyTime();
 
         var hoursElapsed = (int)(totalMinutes / MinutesPerHour - prevHour);
         var daysElapsed = (int)(totalMinutes / MinutesPerDay - prevDay);
@@ -151,8 +167,14 @@ public class WorldClock
         return new((int)minutes, hoursElapsed, daysElapsed, crossedMidnight, crossedWeek, weeksElapsed);
     }
 
-    /// <summary>Returns the current sky day (0..31) and sky time (0..1023).</summary>
-    public (int SkyDay, int SkyTime) UpdateSkyTime() => (SkyDay, SkyTime);
+    /// <summary>Recomputes and latches the current sky day (0..31) and sky time (0..1023).</summary>
+    public (int SkyDay, int SkyTime) UpdateSkyTime()
+    {
+        var effectiveMinutes = skyClock.FixedSkyNoon ? FixedSkyMinutes : totalMinutes;
+        skyClock.SkyDay = (int)((effectiveMinutes / MinutesPerDay) & SkyDayMask);
+        skyClock.SkyTime = (int)(((effectiveMinutes % MinutesPerDay) << SkyTimeShift) / MinutesPerDay);
+        return (skyClock.SkyDay, skyClock.SkyTime);
+    }
 
     /// <summary>Advances the 18.2065 Hz PIT tick counter by <paramref name="count"/> ticks without consuming minutes.</summary>
     public void AdvancePitTicks(uint count)
@@ -346,5 +368,12 @@ public class WorldClock
             return ordinals[0];
 
         return ordinals[day % 10];
+    }
+
+    private struct SkyClockState
+    {
+        public bool FixedSkyNoon;
+        public int SkyDay;
+        public int SkyTime;
     }
 }

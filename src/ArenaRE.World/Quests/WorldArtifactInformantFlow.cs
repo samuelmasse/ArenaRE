@@ -62,16 +62,33 @@ public class WorldArtifactInformantFlow(
         ushort finalPrice,
         CityDataTable? cityData,
         string mapDungeonName,
+        out CityDataTable? updatedCityData) =>
+        CompleteInformantHaggle(accepted, finalPrice, cityData, mapDungeonName, null, out updatedCityData);
+
+    /// <summary>
+    /// Completes an Artifact Quest informant haggle negotiation, running <paramref name="beforeReveal"/> before picking
+    /// and revealing the Map Dungeon on acceptance.
+    /// </summary>
+    public InformantTalkResult CompleteInformantHaggle(
+        bool accepted,
+        ushort finalPrice,
+        CityDataTable? cityData,
+        string mapDungeonName,
+        Action? beforeReveal,
         out CityDataTable? updatedCityData)
     {
         updatedCityData = cityData;
         ref var art = ref quests.ArtifactQuest;
-        art.TargetOrPrice = finalPrice;
+
+        if (finalPrice > 0)
+            art.TargetOrPrice = finalPrice;
+
         InformantTalkResult result;
 
         if (accepted)
         {
             art.Flags |= ArtifactQuestState.FlagMet | ArtifactQuestState.FlagTold;
+            beforeReveal?.Invoke();
             var reveal = artifacts.InformantRevealDungeon(cityData, mapDungeonName, out updatedCityData);
             var unlock = new QuestDungeonUnlock(
                 reveal?.ProvinceIndex ?? art.Primary.Province,
@@ -79,7 +96,7 @@ public class WorldArtifactInformantFlow(
                 false);
             result = new(
                 InformantTalkOutcome.DealAccepted,
-                finalPrice,
+                art.TargetOrPrice,
                 0,
                 default,
                 MainQuestCatalog.InformantRevealLogTextId,
@@ -87,14 +104,26 @@ public class WorldArtifactInformantFlow(
                 null,
                 null);
         }
-        else
-        {
-            result = new(InformantTalkOutcome.NoDeal, finalPrice, 0, default, null, default, null, null);
-        }
+        else result = new(InformantTalkOutcome.NoDeal, art.TargetOrPrice, 0, default, null, default, null, null);
 
         art.Flags |= ArtifactQuestState.FlagMet;
         quests.Runtime.InformantActiveFlag = QuestRules.NoQuestItem;
         return result;
+    }
+
+    /// <summary>Updates the saved informant fixed-price flag and gold amount from haggle state.</summary>
+    public void SyncInformantHagglePrice(bool priceNamed, ushort price)
+    {
+        ref var art = ref quests.ArtifactQuest;
+
+        if (priceNamed)
+        {
+            art.Flags |= ArtifactQuestState.FlagPriceNamed;
+
+            if (price > 0)
+                art.TargetOrPrice = price;
+        }
+        else art.Flags = (byte)(art.Flags & ~ArtifactQuestState.FlagPriceNamed);
     }
 
     /// <summary>Resolves the player's choice inside the fixed-price informant dialog (0 = Yes, 1 = No, 2 = Leave).</summary>
@@ -103,6 +132,19 @@ public class WorldArtifactInformantFlow(
         uint currentMinutes,
         CityDataTable? cityData,
         string mapDungeonName,
+        out CityDataTable? updatedCityData) =>
+        ResolveInformantPaidChoice(choice, currentMinutes, cityData, mapDungeonName, null, out updatedCityData);
+
+    /// <summary>
+    /// Resolves the player's choice inside the fixed-price informant dialog, running <paramref name="beforeReveal"/>
+    /// before revealing the Map Dungeon when payment succeeds.
+    /// </summary>
+    public InformantTalkResult ResolveInformantPaidChoice(
+        int choice,
+        uint currentMinutes,
+        CityDataTable? cityData,
+        string mapDungeonName,
+        Action? beforeReveal,
         out CityDataTable? updatedCityData)
     {
         updatedCityData = cityData;
@@ -119,7 +161,7 @@ public class WorldArtifactInformantFlow(
 
         quests.Runtime.InformantDialogueDaysByte = (byte)(daysLeft & 0xFF);
         return choice == 0
-            ? ResolveInformantPayment(daysLeft, cityData, mapDungeonName, out updatedCityData)
+            ? ResolveInformantPayment(daysLeft, cityData, mapDungeonName, beforeReveal, out updatedCityData)
             : ResolveInformantDecline(choice, daysLeft);
     }
 
@@ -156,6 +198,7 @@ public class WorldArtifactInformantFlow(
         short daysLeft,
         CityDataTable? cityData,
         string mapDungeonName,
+        Action? beforeReveal,
         out CityDataTable? updatedCityData)
     {
         updatedCityData = cityData;
@@ -179,6 +222,7 @@ public class WorldArtifactInformantFlow(
 
         player.Status.Gold -= fee;
         art.Flags |= ArtifactQuestState.FlagMet | ArtifactQuestState.FlagTold;
+        beforeReveal?.Invoke();
         var reveal = artifacts.InformantRevealDungeon(cityData, mapDungeonName, out updatedCityData);
         quests.Runtime.InformantActiveFlag = QuestRules.NoQuestItem;
         var unlock = new QuestDungeonUnlock(

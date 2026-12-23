@@ -15,6 +15,7 @@ public class WorldMacroBuildingResolvers(
     /// <summary>Expands next holiday description (%hod).</summary>
     public string ExpandHod(TextExpansionContext ctx)
     {
+        ctx.World.QuestFigureSeedHigh = 0;
         var (idx, isToday, _) = templates.LookupHolidayByMinutes(templates.GetCurrentClockMinutes(ctx));
 
         if (isToday)
@@ -26,6 +27,7 @@ public class WorldMacroBuildingResolvers(
     /// <summary>Expands next holiday name (%nh).</summary>
     public string ExpandNh(TextExpansionContext ctx)
     {
+        ctx.World.QuestFigureSeedHigh = 0;
         var (idx, isToday, _) = templates.LookupHolidayByMinutes(templates.GetCurrentClockMinutes(ctx));
 
         if (isToday)
@@ -37,6 +39,7 @@ public class WorldMacroBuildingResolvers(
     /// <summary>Expands next holiday date truncated before year (%nhd).</summary>
     public string ExpandNhd(TextExpansionContext ctx)
     {
+        ctx.World.QuestFigureSeedHigh = 0;
         var (_, _, holidayDay) = templates.LookupHolidayByMinutes(templates.GetCurrentClockMinutes(ctx) + MinutesPerDay);
         return templates.FormatOrdinalDate(holidayDay * MinutesPerDay, false);
     }
@@ -111,6 +114,7 @@ public class WorldMacroBuildingResolvers(
         }
 
         var seed = ResolveCityRulerSeed(ctx);
+        ctx.World.QuestFigureSeedHigh = (ushort)(seed >> 16);
         var isFemale = ArenaSprintfFormatter.IsRulerFemale((byte)(seed & 0xFF));
         ctx.Npc.SubjectGender = isFemale ? SubjectGender.Female : SubjectGender.Male;
         return TextFormattingRules.ExtractFirstWord(names.GenerateNpcName(geography.Location.ProvinceIndex, isFemale, seed));

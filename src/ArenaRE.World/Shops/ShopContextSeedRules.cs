@@ -169,16 +169,12 @@ public static class ShopContextSeedRules
     public static string FormatArmorSlot(byte armorSubType) => armorSubType switch
     {
         0 => "Chest",
-        1 => "Shoulder",
-        2 => "Shoulder",
-        3 => "Hands",
-        4 => "Legs",
-        5 => "Feet",
-        6 => "Head",
-        7 => "Shield",
-        8 => "Shield",
-        9 => "Shield",
-        10 => "Shield",
+        1 => "Hands",
+        2 => "Legs",
+        3 or 4 => "Shoulder",
+        5 => "Head",
+        6 => "Foot",
+        >= 7 and <= 10 => "General",
         _ => "Body",
     };
 

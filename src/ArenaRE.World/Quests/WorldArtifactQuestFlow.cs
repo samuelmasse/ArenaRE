@@ -9,6 +9,8 @@ public class WorldArtifactQuestFlow(
     WorldQuests quests,
     WorldQuestRolls rolls)
 {
+    private const int CityDataMaxNameLength = 19;
+
     private ExeGameTables GameTables => content.Catalog.Tables;
     private QuestCatalog Tables => content.Catalog.Tables.Domains.WorldDomain.Quests;
 
@@ -135,9 +137,15 @@ public class WorldArtifactQuestFlow(
             return null;
 
         var province = (int)art.Primary.Province;
-        var picked = rolls.PickAndRevealDungeonEntry(cityData, province, 1, 0, mapDungeonName);
+        var storedName = TruncateCityDataName(mapDungeonName);
+        var picked = rolls.PickAndRevealDungeonEntry(cityData, province, 1, 0, storedName);
         art.Primary.Local = (byte)picked.DungeonLocalIndex;
-        var saved = rolls.PickAndRevealDungeonEntry(picked.UpdatedCityData, province, 4, picked.DungeonLocalIndex, mapDungeonName);
+        var saved = rolls.PickAndRevealDungeonEntry(
+            picked.UpdatedCityData,
+            province,
+            4,
+            picked.DungeonLocalIndex,
+            storedName);
         updatedCityData = saved.UpdatedCityData;
         return saved;
     }
@@ -155,14 +163,15 @@ public class WorldArtifactQuestFlow(
 
         ref var art = ref quests.ArtifactQuest;
         var secondProvince = (int)art.Second.Province;
-        var picked = rolls.PickAndRevealDungeonEntry(cityData, secondProvince, 1, 0, artifactDungeonName);
+        var storedName = TruncateCityDataName(artifactDungeonName);
+        var picked = rolls.PickAndRevealDungeonEntry(cityData, secondProvince, 1, 0, storedName);
         art.Second.Local = (byte)picked.DungeonLocalIndex;
         var saved = rolls.PickAndRevealDungeonEntry(
             picked.UpdatedCityData,
             secondProvince,
             4,
             picked.DungeonLocalIndex,
-            artifactDungeonName);
+            storedName);
         updatedCityData = saved.UpdatedCityData;
         return saved;
     }
@@ -172,12 +181,74 @@ public class WorldArtifactQuestFlow(
     {
         var tables = Tables;
         ref var art = ref quests.ArtifactQuest;
-        var finaleStep = (byte)(QuestTableRules.FindQuestStepForPiece(MainQuestCatalog.OghmaInfiniumPieceByte, tables) & 0xFF);
 
-        if (art.Step == finaleStep)
+        if (IsOghmaFinaleActive())
             return null;
 
         var artifact = QuestRules.BuildQuestArtifact(art.Step, GameTables, tables);
+        return CompleteArtifactAward(artifact);
+    }
+
+    /// <summary>Returns whether the active artifact quest targets the Oghma Infinium finale.</summary>
+    public bool IsOghmaFinaleActive()
+    {
+        var finaleStep = (byte)(QuestTableRules.FindQuestStepForPiece(MainQuestCatalog.OghmaInfiniumPieceByte, Tables) & 0xFF);
+        return quests.ArtifactQuest.Step == finaleStep;
+    }
+
+    /// <summary>Checks whether a dungeon chest at (<paramref name="chestPosX"/>, <paramref name="chestPosY"/>) is active.</summary>
+    public bool TryMatchQuestChest(
+        ArenaAreaKind areaKind,
+        ushort chestPosX,
+        ushort chestPosY,
+        int currentProvince,
+        byte currentLocalLocationId,
+        out bool isPrimaryMapChest)
+    {
+        isPrimaryMapChest = false;
+
+        if (areaKind != ArenaAreaKind.Dungeon)
+            return false;
+
+        ref readonly var art = ref quests.ArtifactQuest;
+
+        if (QuestTableRules.RecordSquare(chestPosX, chestPosY) != art.TargetOrPrice)
+            return false;
+
+        var curLocal = (byte)(currentLocalLocationId & 0x1F);
+
+        if (currentProvince == art.Primary.Province && curLocal == art.Primary.Local)
+        {
+            isPrimaryMapChest = true;
+            return true;
+        }
+
+        return currentProvince == art.Second.Province && curLocal == art.Second.Local;
+    }
+
+    /// <summary>Completes revealing the Artifact Dungeon after the Map Chest message is dismissed.</summary>
+    public DungeonRevealResult? CompletePrimaryMapChestReveal(
+        CityDataTable? cityData,
+        string artifactDungeonName,
+        out CityDataTable? updatedCityData)
+    {
+        var reveal = RevealNextArtifactDungeon(cityData, artifactDungeonName, out updatedCityData);
+        quests.ArtifactQuest.Primary.Province = ArtifactQuestState.UnsetByte;
+        return reveal;
+    }
+
+    /// <summary>Clears active artifact quest tracking after the Oghma Infinium finale chest is opened.</summary>
+    public void CompleteOghmaFinaleState()
+    {
+        ref var art = ref quests.ArtifactQuest;
+        art.Second.Province = ArtifactQuestState.UnsetByte;
+        art.Flags = (byte)(art.Flags & ~ArtifactQuestState.FlagTold);
+        art.Step = 0;
+    }
+
+    /// <summary>Adds <paramref name="artifact"/> to player inventory, sorts the pack, and resets artifact quest state.</summary>
+    public InventoryItem CompleteArtifactAward(InventoryItem artifact)
+    {
         var freeSlot = ItemQueryRules.FindFreeSlot(player.Pack.Inventory);
 
         if (freeSlot >= 0)
@@ -186,8 +257,14 @@ public class WorldArtifactQuestFlow(
             player.Pack.SortInventory();
         }
 
+        ref var art = ref quests.ArtifactQuest;
         var savedDone = art.DoneMask;
-        art = new() { DoneMask = savedDone };
+        art = new()
+        {
+            DoneMask = savedDone,
+            Primary = new() { Local = ArtifactQuestState.UnsetByte, Province = ArtifactQuestState.UnsetByte },
+            Second = new() { Local = ArtifactQuestState.UnsetByte, Province = ArtifactQuestState.UnsetByte },
+        };
         return artifact;
     }
 
@@ -205,23 +282,13 @@ public class WorldArtifactQuestFlow(
     {
         updatedCityData = cityData;
 
-        if (areaKind != ArenaAreaKind.Dungeon)
+        if (!TryMatchQuestChest(areaKind, chestPosX, chestPosY, currentProvince, currentLocalLocationId, out var isPrimary))
             return new(QuestChestOutcome.NotQuestChest, null, null, null, null, null, false, null);
 
-        ref var art = ref quests.ArtifactQuest;
-
-        if (QuestTableRules.RecordSquare(chestPosX, chestPosY) != art.TargetOrPrice)
-            return new(QuestChestOutcome.NotQuestChest, null, null, null, null, null, false, null);
-
-        var curLocal = (byte)(currentLocalLocationId & 0x1F);
-
-        if (currentProvince == art.Primary.Province && curLocal == art.Primary.Local)
+        if (isPrimary)
             return OpenPrimaryMapChest(chestPosX, chestPosY, cityData, artifactDungeonName, wallPlane, out updatedCityData);
 
-        if (currentProvince == art.Second.Province && curLocal == art.Second.Local)
-            return OpenSecondaryArtifactChest(chestPosX, chestPosY, wallPlane);
-
-        return new(QuestChestOutcome.NotQuestChest, null, null, null, null, null, false, null);
+        return OpenSecondaryArtifactChest(chestPosX, chestPosY, wallPlane);
     }
 
     private QuestChestResult OpenPrimaryMapChest(
@@ -233,9 +300,8 @@ public class WorldArtifactQuestFlow(
         out CityDataTable? updatedCityData)
     {
         QuestMapRules.ClearQuestChestTile(chestPosX, chestPosY, wallPlane);
-        var reveal = RevealNextArtifactDungeon(cityData, artifactDungeonName, out updatedCityData);
-        ref var art = ref quests.ArtifactQuest;
-        art.Primary.Province = ArtifactQuestState.UnsetByte;
+        var reveal = CompletePrimaryMapChestReveal(cityData, artifactDungeonName, out updatedCityData);
+        ref readonly var art = ref quests.ArtifactQuest;
         return new(
             QuestChestOutcome.RevealedArtifactDungeon,
             MainQuestCatalog.ArtifactRevealIntroTextId,
@@ -249,16 +315,10 @@ public class WorldArtifactQuestFlow(
 
     private QuestChestResult OpenSecondaryArtifactChest(ushort chestPosX, ushort chestPosY, Span<ushort> wallPlane)
     {
-        var tables = Tables;
-        ref var art = ref quests.ArtifactQuest;
-        var finaleStep = (byte)(QuestTableRules.FindQuestStepForPiece(MainQuestCatalog.OghmaInfiniumPieceByte, tables) & 0xFF);
-
-        if (art.Step == finaleStep)
+        if (IsOghmaFinaleActive())
         {
             QuestMapRules.ClearQuestChestTile(chestPosX, chestPosY, wallPlane);
-            art.Second.Province = ArtifactQuestState.UnsetByte;
-            art.Flags = (byte)(art.Flags & ~ArtifactQuestState.FlagTold);
-            art.Step = 0;
+            CompleteOghmaFinaleState();
             return new(QuestChestOutcome.TriggeredOghmaFinale, MainQuestCatalog.ArtifactFinaleTextId, null, null, null, null, true, null);
         }
 
@@ -266,11 +326,10 @@ public class WorldArtifactQuestFlow(
         {
             QuestMapRules.ClearQuestChestTile(chestPosX, chestPosY, wallPlane);
             var awarded = AwardArtifactQuestPiece();
-            art.Second.Province = ArtifactQuestState.UnsetByte;
             return new(QuestChestOutcome.AwardedArtifact, MainQuestCatalog.ArtifactAwardTextId, null, null, null, awarded, false, null);
         }
 
-        return new(QuestChestOutcome.InventoryFull, null, null, null, null, null, false, tables.Assets.InventoryFullMessage);
+        return new(QuestChestOutcome.InventoryFull, null, null, null, null, null, false, Tables.Assets.InventoryFullMessage);
     }
 
     private byte RollSecondaryProvince(byte primaryProvince)
@@ -285,4 +344,7 @@ public class WorldArtifactQuestFlow(
 
         return primaryProvince;
     }
+
+    private static string TruncateCityDataName(string name) =>
+        name.Length > CityDataMaxNameLength ? name[..CityDataMaxNameLength] : name;
 }

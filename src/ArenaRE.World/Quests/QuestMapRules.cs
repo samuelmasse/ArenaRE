@@ -145,7 +145,10 @@ public static class QuestMapRules
 
         if (markDiscovered || !string.IsNullOrEmpty(customName))
         {
-            var newName = !string.IsNullOrEmpty(customName) ? customName : current.Name;
+            var truncated = !string.IsNullOrEmpty(customName) && customName.Length > 19
+                ? customName[..19]
+                : customName;
+            var newName = !string.IsNullOrEmpty(truncated) ? truncated : current.Name;
             var newFlags = markDiscovered ? (byte)(current.Flags | QuestRules.CityDataDiscoveredFlag) : current.Flags;
             updatedCityData = ReplaceCityLocation(cityData, provIdx, absIndex, current with { Name = newName, Flags = newFlags });
         }

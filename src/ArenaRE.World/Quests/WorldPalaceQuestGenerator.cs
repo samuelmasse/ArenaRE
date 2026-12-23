@@ -8,6 +8,8 @@ public class WorldPalaceQuestGenerator(
     WorldQuests quests,
     WorldQuestRolls rolls)
 {
+    private const byte NewQuestAmbushCountdown = 0x0A;
+
     private QuestCatalog Tables => content.Catalog.Tables.Domains.WorldDomain.Quests;
 
     /// <summary>Generates a randomly rolled Palace radiant quest into a free Palace quest slot.</summary>
@@ -33,7 +35,7 @@ public class WorldPalaceQuestGenerator(
             cityData,
             buildCityInfo,
             null);
-        return TryGenerateCore(args, currentMinutes, null, out slotIndex);
+        return TryGenerateCore(args, currentMinutes, [], null, out slotIndex);
     }
 
     /// <summary>Generates a randomly rolled Palace radiant quest stamped with explicit <paramref name="questSeedScratch"/>.</summary>
@@ -60,7 +62,35 @@ public class WorldPalaceQuestGenerator(
             cityData,
             buildCityInfo,
             questSeedScratch);
-        return TryGenerateCore(args, currentMinutes, null, out slotIndex);
+        return TryGenerateCore(args, currentMinutes, [], null, out slotIndex);
+    }
+
+    /// <summary>Generates a randomly rolled Palace radiant quest using <paramref name="weatherByRegion"/> for travel deadlines.</summary>
+    public bool TryGeneratePalaceQuest(
+        int currentProvince,
+        byte currentLocationId,
+        uint locationSeed,
+        int settlementKind,
+        uint currentMinutes,
+        ReadOnlySpan<byte> weatherByRegion,
+        byte playerLevel,
+        int playerClassIndex,
+        CityDataTable? cityData,
+        Func<byte, CityBuildingDirectory?>? buildCityInfo,
+        uint questSeedScratch,
+        out int slotIndex)
+    {
+        var args = new GenerationArgs(
+            currentProvince,
+            currentLocationId,
+            locationSeed,
+            settlementKind,
+            playerLevel,
+            playerClassIndex,
+            cityData,
+            buildCityInfo,
+            questSeedScratch);
+        return TryGenerateCore(args, currentMinutes, weatherByRegion, null, out slotIndex);
     }
 
     /// <summary>Generates a Palace radiant quest of explicit <paramref name="forcedStage"/> into a free Palace quest slot.</summary>
@@ -87,10 +117,15 @@ public class WorldPalaceQuestGenerator(
             cityData,
             buildCityInfo,
             null);
-        return TryGenerateCore(args, currentMinutes, forcedStage, out slotIndex);
+        return TryGenerateCore(args, currentMinutes, [], forcedStage, out slotIndex);
     }
 
-    private bool TryGenerateCore(in GenerationArgs a, uint currentMinutes, QuestStage? forcedStage, out int slotIndex)
+    private bool TryGenerateCore(
+        in GenerationArgs a,
+        uint currentMinutes,
+        ReadOnlySpan<byte> weatherByRegion,
+        QuestStage? forcedStage,
+        out int slotIndex)
     {
         slotIndex = quests.Slots.FindFreePalaceQuestSlot();
 
@@ -107,14 +142,14 @@ public class WorldPalaceQuestGenerator(
         var stage = forcedStage ?? RollRandomPalaceStage();
         var worldPos = QuestMapRules.ResolveLocationWorldPos(a.CityData, a.Province, a.LocationId);
 
-        if (!PopulateStage(ref rec, stage, in a, worldPos))
+        if (!PopulateStage(ref rec, stage, in a, worldPos, currentMinutes, weatherByRegion))
         {
             rec = default;
             slotIndex = -1;
             return false;
         }
 
-        quests.Runtime.AmbushCountdown = QuestRules.AmbushNewQuestCountdown;
+        quests.Runtime.AmbushCountdown = NewQuestAmbushCountdown;
         return true;
     }
 
@@ -164,19 +199,31 @@ public class WorldPalaceQuestGenerator(
         };
     }
 
-    private bool PopulateStage(ref PalaceQuestRecord rec, QuestStage stage, in GenerationArgs a, Vec2i worldPos) =>
+    private bool PopulateStage(
+        ref PalaceQuestRecord rec,
+        QuestStage stage,
+        in GenerationArgs a,
+        Vec2i worldPos,
+        uint currentMinutes,
+        ReadOnlySpan<byte> weatherByRegion) =>
         stage switch
         {
-            QuestStage.FindOneWay => MakeFindQuest(ref rec, false, in a, worldPos),
-            QuestStage.FindRoundTrip => MakeFindQuest(ref rec, true, in a, worldPos),
-            QuestStage.Escort => MakeEscortQuest(ref rec, in a, worldPos),
-            QuestStage.Fetch => MakeFetchQuest(ref rec, in a, worldPos),
-            QuestStage.Rescue => MakeRescueQuest(ref rec, in a, worldPos),
-            QuestStage.Guard => MakeGuardQuest(ref rec, in a, worldPos),
+            QuestStage.FindOneWay => MakeFindQuest(ref rec, false, in a, worldPos, currentMinutes, weatherByRegion),
+            QuestStage.FindRoundTrip => MakeFindQuest(ref rec, true, in a, worldPos, currentMinutes, weatherByRegion),
+            QuestStage.Escort => MakeEscortQuest(ref rec, in a, worldPos, currentMinutes, weatherByRegion),
+            QuestStage.Fetch => MakeFetchQuest(ref rec, in a, worldPos, currentMinutes, weatherByRegion),
+            QuestStage.Rescue => MakeRescueQuest(ref rec, in a, worldPos, currentMinutes, weatherByRegion),
+            QuestStage.Guard => MakeGuardQuest(ref rec, in a, worldPos, currentMinutes, weatherByRegion),
             _ => false,
         };
 
-    private bool MakeFindQuest(ref PalaceQuestRecord rec, bool roundTrip, in GenerationArgs a, Vec2i worldPos)
+    private bool MakeFindQuest(
+        ref PalaceQuestRecord rec,
+        bool roundTrip,
+        in GenerationArgs a,
+        Vec2i worldPos,
+        uint currentMinutes,
+        ReadOnlySpan<byte> weatherByRegion)
     {
         rec.Header.Stage = roundTrip ? QuestStage.FindRoundTrip : QuestStage.FindOneWay;
 
@@ -184,13 +231,18 @@ public class WorldPalaceQuestGenerator(
             return false;
 
         rec.Header.SubValue = QuestTableRules.PickWeightedTableIndex(rng, Tables.Rolls.QuestAmountsTable) ?? 0;
-        QuestRules.SetPalaceQuestDeadline(ref rec, roundTrip, worldPos, a.PlayerLevel, a.ClassIndex, a.CityData);
+        SetExactPalaceQuestDeadline(ref rec, roundTrip, in a, worldPos, currentMinutes, weatherByRegion);
         rolls.RollQuestAmbushRow(ref rec);
         rolls.RollFindQuestReward(ref rec, a.PlayerLevel, a.SettlementKind);
         return true;
     }
 
-    private bool MakeEscortQuest(ref PalaceQuestRecord rec, in GenerationArgs a, Vec2i worldPos)
+    private bool MakeEscortQuest(
+        ref PalaceQuestRecord rec,
+        in GenerationArgs a,
+        Vec2i worldPos,
+        uint currentMinutes,
+        ReadOnlySpan<byte> weatherByRegion)
     {
         rec.Header.Stage = QuestStage.Escort;
 
@@ -200,17 +252,22 @@ public class WorldPalaceQuestGenerator(
         if (!rolls.PickQuestSize(ref rec) || !PickQuestGoal(ref rec, in a))
             return false;
 
-        QuestRules.SetPalaceQuestDeadline(ref rec, false, worldPos, a.PlayerLevel, a.ClassIndex, a.CityData);
+        SetExactPalaceQuestDeadline(ref rec, false, in a, worldPos, currentMinutes, weatherByRegion);
         rolls.RollQuestAmbushRow(ref rec);
         return QuestRules.ComputeQuestDailyReward(ref rec, a.PlayerLevel).HasValue;
     }
 
-    private bool MakeFetchQuest(ref PalaceQuestRecord rec, in GenerationArgs a, Vec2i worldPos)
+    private bool MakeFetchQuest(
+        ref PalaceQuestRecord rec,
+        in GenerationArgs a,
+        Vec2i worldPos,
+        uint currentMinutes,
+        ReadOnlySpan<byte> weatherByRegion)
     {
         rec.Header.Stage = QuestStage.Fetch;
         rec.Detail.TargetClass = (byte)(rng.Range(0, QuestRules.QuestItemIdRange) + QuestRules.QuestItemIdBase);
         rolls.InitQuestPersonGoal(ref rec);
-        QuestRules.SetPalaceQuestDeadline(ref rec, true, worldPos, a.PlayerLevel, a.ClassIndex, a.CityData);
+        SetExactPalaceQuestDeadline(ref rec, true, in a, worldPos, currentMinutes, weatherByRegion);
 
         if (!rolls.PickQuestSize(ref rec))
             return false;
@@ -221,7 +278,12 @@ public class WorldPalaceQuestGenerator(
         return true;
     }
 
-    private bool MakeRescueQuest(ref PalaceQuestRecord rec, in GenerationArgs a, Vec2i worldPos)
+    private bool MakeRescueQuest(
+        ref PalaceQuestRecord rec,
+        in GenerationArgs a,
+        Vec2i worldPos,
+        uint currentMinutes,
+        ReadOnlySpan<byte> weatherByRegion)
     {
         rec.Header.Stage = QuestStage.Rescue;
 
@@ -233,7 +295,7 @@ public class WorldPalaceQuestGenerator(
         if (!rolls.PickQuestSize(ref rec))
             return false;
 
-        QuestRules.SetPalaceQuestDeadline(ref rec, true, worldPos, a.PlayerLevel, a.ClassIndex, a.CityData);
+        SetExactPalaceQuestDeadline(ref rec, true, in a, worldPos, currentMinutes, weatherByRegion);
         rolls.RollQuestAmbushRow(ref rec);
         rolls.RollQuestItemKind(ref rec);
 
@@ -244,7 +306,12 @@ public class WorldPalaceQuestGenerator(
         return true;
     }
 
-    private bool MakeGuardQuest(ref PalaceQuestRecord rec, in GenerationArgs a, Vec2i worldPos)
+    private bool MakeGuardQuest(
+        ref PalaceQuestRecord rec,
+        in GenerationArgs a,
+        Vec2i worldPos,
+        uint currentMinutes,
+        ReadOnlySpan<byte> weatherByRegion)
     {
         rec.Header.Stage = QuestStage.Guard;
 
@@ -253,10 +320,76 @@ public class WorldPalaceQuestGenerator(
 
         rec.Header.GoalKind = QuestGoalKind.Person;
         rec.Detail.PersonVariant = 2;
-        QuestRules.SetPalaceQuestDeadline(ref rec, false, worldPos, a.PlayerLevel, a.ClassIndex, a.CityData);
+        SetExactPalaceQuestDeadline(ref rec, false, in a, worldPos, currentMinutes, weatherByRegion);
         QuestRules.ComputeGuardQuestReward(ref rec, a.PlayerLevel);
         rec.Endpoints.TargetLocationId = a.LocationId;
         return true;
+    }
+
+    private void SetExactPalaceQuestDeadline(
+        ref PalaceQuestRecord rec,
+        bool roundTrip,
+        in GenerationArgs a,
+        Vec2i currentWorldPos,
+        uint currentMinutes,
+        ReadOnlySpan<byte> weatherByRegion)
+    {
+        var days = ComputeTravelDaysToPlace(
+            a.CityData,
+            a.Province,
+            currentWorldPos,
+            rec.Endpoints.TargetLocationId,
+            currentMinutes,
+            weatherByRegion,
+            (byte)a.ClassIndex,
+            a.PlayerLevel);
+
+        if (roundTrip)
+            days = (ushort)(days + days);
+
+        var totalDays = (ushort)(days + a.PlayerLevel + 1);
+        rec.Header.DeadlineMinutes = rec.Header.StartMinutes + QuestTableRules.DaysToMinutes(totalDays);
+    }
+
+    private ushort ComputeTravelDaysToPlace(
+        CityDataTable? cityData,
+        int currentProvince,
+        Vec2i currentWorldPos,
+        byte targetLocationId,
+        uint currentMinutes,
+        ReadOnlySpan<byte> weatherByRegion,
+        byte playerClassByte,
+        byte playerLevel)
+    {
+        if (cityData == null || !content.IsLoaded)
+            return QuestMapRules.TravelDaysToPlace(cityData, currentWorldPos, targetLocationId, playerClassByte, playerLevel);
+
+        var targetProvince = Math.Clamp(targetLocationId >> 5, 0, cityData.Provinces.Count - 1);
+        var entryIndex = targetLocationId & 0x0F;
+        var locations = cityData.Provinces[targetProvince].Locations;
+
+        if ((uint)entryIndex >= (uint)locations.Count)
+            return 1;
+
+        var destPos = locations[entryIndex].Position;
+        byte[] terrainRaw = content.Archive.TryReadAllBytes("TERRAIN.IMG", out var raw) ? raw : [];
+        var route = WorldTravelRouteRules.ComputeExactTravelDays(
+            cityData,
+            terrainRaw,
+            weatherByRegion,
+            currentMinutes,
+            currentProvince,
+            currentWorldPos.X,
+            currentWorldPos.Y,
+            currentProvince,
+            destPos.X,
+            destPos.Y,
+            playerClassByte,
+            playerLevel,
+            content.Catalog.Tables,
+            false,
+            false);
+        return route.Days;
     }
 
     private bool PickQuestGoal(ref PalaceQuestRecord rec, in GenerationArgs a)

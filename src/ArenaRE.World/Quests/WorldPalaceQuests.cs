@@ -36,6 +36,60 @@ public class WorldPalaceQuests(AppArenaContent content, WorldQuests quests, Worl
         string? expandedPersonDungeonName,
         bool fixOfferStage)
     {
+        var startMinutes = 0u;
+
+        if ((uint)slotIndex < QuestRules.QuestSlotCount)
+            startMinutes = quests.Slots.PalaceQuests[slotIndex].Header.StartMinutes;
+
+        return PreparePalaceQuestOffer(
+            slotIndex,
+            currentProvince,
+            currentWorldPos,
+            playerLevel,
+            playerClassIndex,
+            startMinutes,
+            [],
+            cityData,
+            expandedPersonDungeonName,
+            fixOfferStage);
+    }
+
+    /// <summary>Prepares an offered Palace quest for Yes/No presentation with regional-weather travel deadlines.</summary>
+    public bool PreparePalaceQuestOffer(
+        int slotIndex,
+        int currentProvince,
+        Vec2i currentWorldPos,
+        byte playerLevel,
+        int playerClassIndex,
+        uint currentMinutes,
+        ReadOnlySpan<byte> weatherByRegion,
+        CityDataTable? cityData,
+        string? expandedPersonDungeonName) =>
+        PreparePalaceQuestOffer(
+            slotIndex,
+            currentProvince,
+            currentWorldPos,
+            playerLevel,
+            playerClassIndex,
+            currentMinutes,
+            weatherByRegion,
+            cityData,
+            expandedPersonDungeonName,
+            false);
+
+    /// <summary>Prepares an offered Palace quest for Yes/No presentation with exact regional-weather travel deadlines.</summary>
+    public bool PreparePalaceQuestOffer(
+        int slotIndex,
+        int currentProvince,
+        Vec2i currentWorldPos,
+        byte playerLevel,
+        int playerClassIndex,
+        uint currentMinutes,
+        ReadOnlySpan<byte> weatherByRegion,
+        CityDataTable? cityData,
+        string? expandedPersonDungeonName,
+        bool fixOfferStage)
+    {
         if ((uint)slotIndex >= QuestRules.QuestSlotCount)
             return false;
 
@@ -57,7 +111,18 @@ public class WorldPalaceQuests(AppArenaContent content, WorldQuests quests, Worl
 
         var picked = rolls.PickAndRevealDungeonEntry(cityData, currentProvince, 1, 0, dungeonName);
         quests.Runtime.PendingDungeonIndex = picked.DungeonLocalIndex;
-        ApplyDungeonOfferDeadline(ref rec, currentWorldPos, picked.Position, playerClassIndex, playerLevel, fixOfferStage);
+        ApplyDungeonOfferDeadline(
+            ref rec,
+            cityData,
+            currentProvince,
+            currentWorldPos,
+            picked.Position,
+            currentMinutes,
+            weatherByRegion,
+            playerClassIndex,
+            playerLevel,
+            dungeonName,
+            fixOfferStage);
         return true;
     }
 
@@ -81,6 +146,7 @@ public class WorldPalaceQuests(AppArenaContent content, WorldQuests quests, Worl
             playerLevel,
             playerClassIndex,
             currentMinutes,
+            [],
             cityData,
             expandedPersonDungeonName,
             out updatedCityData,
@@ -96,6 +162,65 @@ public class WorldPalaceQuests(AppArenaContent content, WorldQuests quests, Worl
         byte playerLevel,
         int playerClassIndex,
         uint currentMinutes,
+        CityDataTable? cityData,
+        string? expandedPersonDungeonName,
+        out CityDataTable? updatedCityData,
+        out ushort acceptTextId,
+        out ushort logTextId,
+        bool fixOfferStage) =>
+        AcceptPalaceQuest(
+            slotIndex,
+            currentProvince,
+            currentWorldPos,
+            playerLevel,
+            playerClassIndex,
+            currentMinutes,
+            [],
+            cityData,
+            expandedPersonDungeonName,
+            out updatedCityData,
+            out acceptTextId,
+            out logTextId,
+            fixOfferStage);
+
+    /// <summary>Accepts an offered Palace quest with regional-weather travel deadlines.</summary>
+    public QuestOfferOutcome AcceptPalaceQuest(
+        int slotIndex,
+        int currentProvince,
+        Vec2i currentWorldPos,
+        byte playerLevel,
+        int playerClassIndex,
+        uint currentMinutes,
+        ReadOnlySpan<byte> weatherByRegion,
+        CityDataTable? cityData,
+        string? expandedPersonDungeonName,
+        out CityDataTable? updatedCityData,
+        out ushort acceptTextId,
+        out ushort logTextId) =>
+        AcceptPalaceQuest(
+            slotIndex,
+            currentProvince,
+            currentWorldPos,
+            playerLevel,
+            playerClassIndex,
+            currentMinutes,
+            weatherByRegion,
+            cityData,
+            expandedPersonDungeonName,
+            out updatedCityData,
+            out acceptTextId,
+            out logTextId,
+            false);
+
+    /// <summary>Accepts an offered Palace quest, revealing any Person dungeon with exact regional-weather deadlines.</summary>
+    public QuestOfferOutcome AcceptPalaceQuest(
+        int slotIndex,
+        int currentProvince,
+        Vec2i currentWorldPos,
+        byte playerLevel,
+        int playerClassIndex,
+        uint currentMinutes,
+        ReadOnlySpan<byte> weatherByRegion,
         CityDataTable? cityData,
         string? expandedPersonDungeonName,
         out CityDataTable? updatedCityData,
@@ -126,6 +251,8 @@ public class WorldPalaceQuests(AppArenaContent content, WorldQuests quests, Worl
                 currentWorldPos,
                 playerLevel,
                 playerClassIndex,
+                currentMinutes,
+                weatherByRegion,
                 cityData,
                 expandedPersonDungeonName,
                 fixOfferStage,
@@ -248,6 +375,8 @@ public class WorldPalaceQuests(AppArenaContent content, WorldQuests quests, Worl
         Vec2i currentWorldPos,
         byte playerLevel,
         int playerClassIndex,
+        uint currentMinutes,
+        ReadOnlySpan<byte> weatherByRegion,
         CityDataTable? cityData,
         string? expandedPersonDungeonName,
         bool fixOfferStage,
@@ -273,7 +402,18 @@ public class WorldPalaceQuests(AppArenaContent content, WorldQuests quests, Worl
             var picked = rolls.PickAndRevealDungeonEntry(cityData, currentProvince, 1, 0, dungeonName);
             dungeonLocal = picked.DungeonLocalIndex;
             baseCityData = picked.UpdatedCityData;
-            ApplyDungeonOfferDeadline(ref rec, currentWorldPos, picked.Position, playerClassIndex, playerLevel, fixOfferStage);
+            ApplyDungeonOfferDeadline(
+                ref rec,
+                cityData,
+                currentProvince,
+                currentWorldPos,
+                picked.Position,
+                currentMinutes,
+                weatherByRegion,
+                playerClassIndex,
+                playerLevel,
+                dungeonName,
+                fixOfferStage);
         }
 
         var reserved = rolls.PickAndRevealDungeonEntry(baseCityData, currentProvince, 4, dungeonLocal, dungeonName);
@@ -317,20 +457,57 @@ public class WorldPalaceQuests(AppArenaContent content, WorldQuests quests, Worl
         return -1;
     }
 
-    private static void ApplyDungeonOfferDeadline(
+    private void ApplyDungeonOfferDeadline(
         ref PalaceQuestRecord rec,
+        CityDataTable? cityData,
+        int currentProvince,
         Vec2i currentWorldPos,
         Vec2i dungeonPos,
+        uint currentMinutes,
+        ReadOnlySpan<byte> weatherByRegion,
         int playerClassIndex,
         byte playerLevel,
+        string? dungeonName,
         bool fixOfferStage)
     {
-        var days = (ushort)MainQuestCatalog.ComputeTravelDays(currentWorldPos, dungeonPos, playerClassIndex, playerLevel);
+        ushort days;
 
-        if (!(fixOfferStage && rec.Header.Stage == QuestStage.Guard))
+        if (cityData != null && content.IsLoaded)
+        {
+            byte[] terrainRaw = content.Archive.TryReadAllBytes("TERRAIN.IMG", out var raw) ? raw : [];
+            var route = WorldTravelRouteRules.ComputeExactTravelDays(
+                cityData,
+                terrainRaw,
+                weatherByRegion,
+                currentMinutes,
+                currentProvince,
+                currentWorldPos.X,
+                currentWorldPos.Y,
+                currentProvince,
+                dungeonPos.X,
+                dungeonPos.Y,
+                (byte)playerClassIndex,
+                playerLevel,
+                content.Catalog.Tables,
+                false,
+                false);
+            days = route.Days;
+        }
+        else days = (ushort)MainQuestCatalog.ComputeTravelDays(currentWorldPos, dungeonPos, playerClassIndex, playerLevel);
+
+        if (ShouldDoubleDungeonOfferDays(rec.Header.Stage, dungeonName, fixOfferStage))
             days = (ushort)(days + days);
 
         var totalDays = (ushort)(playerLevel + 1 + days);
         rec.Header.DeadlineMinutes = rec.Header.StartMinutes + QuestTableRules.DaysToMinutes(totalDays);
+    }
+
+    private static bool ShouldDoubleDungeonOfferDays(QuestStage actualStage, string? dungeonName, bool fixOfferStage)
+    {
+        if (fixOfferStage)
+            return actualStage != QuestStage.Guard;
+
+        var observedStage = dungeonName != null && dungeonName.Length > 5 ? ((byte)dungeonName[5] & 0x0E) >> 1 : 0;
+        return observedStage != (int)QuestStage.Guard;
     }
 }

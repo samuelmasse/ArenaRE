@@ -8,6 +8,7 @@ public class TextWildAndClockContext
     private bool useDungeonWildSeed;
     private ushort defaultPlaceWords;
     private uint templeSeedOverride = TextExpansionContext.NoTempleSeedOverride;
+    private ushort questFigureSeedHigh;
     private uint? cityRulerSeed;
     private uint? clockTotalMinutes;
 
@@ -21,11 +22,17 @@ public class TextWildAndClockContext
     public ref ushort DefaultPlaceWords => ref defaultPlaceWords;
     /// <summary>Gets a reference to the one-shot temple seed override written by %ds and consumed by %tem.</summary>
     public ref uint TempleSeedOverride => ref templeSeedOverride;
+    /// <summary>Gets a reference to the carried high-word seed used by %qf figure name generation.</summary>
+    public ref ushort QuestFigureSeedHigh => ref questFigureSeedHigh;
     /// <summary>Gets a reference to an optional city ruler seed override.</summary>
     public ref uint? CityRulerSeed => ref cityRulerSeed;
     /// <summary>Gets a reference to an optional total game clock minute override.</summary>
     public ref uint? ClockTotalMinutes => ref clockTotalMinutes;
 
-    /// <summary>Resets transient temple seed override for a new conversation.</summary>
-    public void ResetForDialogue() => templeSeedOverride = TextExpansionContext.NoTempleSeedOverride;
+    /// <summary>Resets transient temple and figure seed overrides for a new conversation.</summary>
+    public void ResetForDialogue()
+    {
+        templeSeedOverride = TextExpansionContext.NoTempleSeedOverride;
+        questFigureSeedHigh = 0;
+    }
 }

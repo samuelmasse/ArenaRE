@@ -128,6 +128,7 @@ public class WorldAreaTransitions(AppArenaContent content, WorldSession session)
         geo.Outdoor.HasGateNudge = true;
         session.State.Save.Meta.SavedLevelFlags = (ushort)(
             (session.State.Save.Meta.SavedLevelFlags & ~LevelFlagWildReturn) | LevelFlagWilderness);
+        session.State.Carryover.Render.ExitedCityThroughGate = true;
     }
 
     /// <summary>Configures geography for re-entering the active city from wilderness.</summary>

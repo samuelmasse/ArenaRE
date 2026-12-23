@@ -88,10 +88,10 @@ public static class QuestRules
     internal const ushort TextMainQuestWrongTown = 0x051A;
     internal const ushort TextMainQuestRightTownBase = 0x051B;
     internal const ushort TextDailyRestExpire = 0x0595;
-    internal const byte AmbushNewQuestCountdown = 0x10;
+    internal const byte AmbushNewQuestCountdown = 0x0A;
     internal const ushort AmbushCountdownMin = 10;
     internal const ushort AmbushCountdownMaxExcl = 30;
-    internal const byte DailyPayFlagThreshold = 0x32;
+    internal const byte DailyPayFlagThreshold = 0x1E;
     internal const byte QuestItemIdBase = 0x18;
     internal const ushort QuestItemIdRange = 0x12;
     internal const ushort QuestStepRollMaxTries = 50;
@@ -104,10 +104,18 @@ public static class QuestRules
     internal const byte StaffDreamColor = 0x2F;
     internal const byte KeySlotEmpty = 0xC5;
     internal const ushort GameFlagAltQuestText = 0b0000_0000_0010_0000;
-    /// <summary>Game-flag bit suppressing shop talk quest offers and turn-ins.</summary>
+    /// <summary>Game-flag bit suppressing shop talk quest offers, turn-ins, and dungeon quest flat placement.</summary>
     public const ushort GameFlagDisableTalkQuests = 0b0100_0000_0000_0000;
+    /// <summary>Pending-flag bit indicating a Palace quest flat was placed on the current dungeon floor.</summary>
+    public const ushort PendingFlagQuestFlatPlaced = 0b0000_0100_0000_0000;
+    /// <summary>Map flat item ID for a locked or artifact quest chest.</summary>
+    public const int ArtifactChestItemId = 7;
+    /// <summary>Map flat item ID for an open chest.</summary>
+    public const int OpenChestItemId = 8;
+    /// <summary>Bonus attribute points awarded by the Oghma Infinium artifact.</summary>
+    public const int OghmaBonusAttributePoints = 50;
     internal const byte QuestWideWrapWidth = 0x32;
-    internal const int QuestPersonFlatBaseIndex = 0x39;
+    internal const int QuestPersonFlatBaseIndex = 0x0B;
 
     /// <summary>Decodes raw talker ID word by halving the low byte.</summary>
     public static ushort DecodeTalkerId(ushort rawTalkerId) =>
@@ -210,6 +218,43 @@ public static class QuestRules
         return ItemMagicFactory.CreateArtifactByIndex((byte)(rawPiece & 0x7F), gameTables);
     }
 
+    /// <summary>Applies legendary artifact overrides onto a freshly rolled base item for <paramref name="pieceKind"/>.</summary>
+    public static InventoryItem FinalizeQuestArtifact(byte pieceKind, InventoryItem rolledBase, ExeGameTables gameTables)
+    {
+        var idx = (byte)(pieceKind & 0x0F);
+        var items = gameTables.Items;
+        var tag = (byte)(InventoryItem.SpecialTypeBit | idx);
+        var item = rolledBase;
+
+        if (tag <= 0x88)
+            item.Enchant.Material = items.ArtifactMaterials[idx];
+        else if (tag <= 0x8C)
+        {
+            item.DosFlags = (byte)(item.DosFlags & 0b1100_1111);
+            item.Enchant.Material = InventoryItem.EnchantNone;
+
+            if (idx is >= 0x0A and <= 0x0C)
+            {
+                item.DosFlags = (byte)(item.DosFlags | (InventoryItem.AccessoryKindArmor << InventoryItem.FlagKindShift));
+                item.Metrics.RatingOrMinDmg = items.ArtifactAccessoryRatings[idx - 0x0A];
+            }
+        }
+
+        item.DosFlags |= InventoryItem.FlagEnchanted;
+        item.Enchant.TargetAttr = InventoryItem.EnchantAttrNone;
+        item.Enchant.Payload = items.ArtifactBonusTable[idx];
+        item.RawType = tag;
+        item.Value = InventoryItem.ArtifactGoldValue;
+
+        if (idx != 0x0D)
+        {
+            item.Durability.Condition = InventoryItem.ArtifactDefaultCondition;
+            item.Durability.MaxCondition = InventoryItem.ArtifactDefaultCondition;
+        }
+
+        return item;
+    }
+
     /// <summary>Checks whether <paramref name="classDef"/> can equip or use artifact <paramref name="pieceWord"/>.</summary>
     public static bool CanClassUseQuestPiece(ushort pieceWord, ClassDef classDef, ExeGameTables gameTables)
     {
@@ -242,9 +287,13 @@ public static class QuestRules
         return new(textId, wide ? QuestWideWrapWidth : (byte)0, DefaultQuestTextColor, wide);
     }
 
-    /// <summary>Appends a quest log entry to <paramref name="logbook"/>.</summary>
-    public static void AppendQuestLogEntry(LogbookDocument logbook, string dateHeader, string entryBody) =>
-        logbook.AddEntry(dateHeader, entryBody);
+    /// <summary>Appends a classic 60-column wrapped quest log entry to <paramref name="logbook"/>.</summary>
+    public static void AppendQuestLogEntry(LogbookDocument logbook, string dateHeader, string entryBody)
+    {
+        var clean = TextFormattingRules.CollapseTextSpaces(TextFormattingRules.ReplaceNewlinesWithSpaces(entryBody ?? string.Empty));
+        var wrapped = TextFormattingRules.WrapDosText(clean, TextFormattingRules.DefaultWrapWidth);
+        logbook.AddEntry(dateHeader, wrapped);
+    }
 
     /// <summary>Checks whether the player can enter an equipment store while enemies or guards are nearby.</summary>
     public static bool CanEnterEquipmentStore(bool enemiesNear, byte guardDelayFrames) =>

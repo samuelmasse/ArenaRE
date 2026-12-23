@@ -134,6 +134,9 @@ public class WorldGuildServices(
         return true;
     }
 
+    /// <summary>Computes the holiday-adjusted Mages Guild identification fee for <paramref name="itemValue"/>.</summary>
+    public uint ComputeIdentifyFee(uint itemValue) => pricing.ComputeIdentifyFee(itemValue);
+
     /// <summary>Identifies an unidentified inventory item at the Mages Guild, merging identified potion stacks.</summary>
     public bool TryIdentifyItem(int inventorySlot, out IdentifyResult result)
     {

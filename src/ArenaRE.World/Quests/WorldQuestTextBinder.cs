@@ -55,7 +55,7 @@ public class WorldQuestTextBinder(
             PopulateQuestTextContext(
                 ctx,
                 currentMinutes,
-                quests.Slots.PalaceQuests[slotIndex],
+                SelectPalaceQuestRecord(slotIndex),
                 null,
                 targetAreaName,
                 true,
@@ -147,11 +147,24 @@ public class WorldQuestTextBinder(
         BindCommonRecord(ctx, in q.Header, in q.Endpoints, q.Word26, q.RelationIndex, q.PersonSex);
         var actors = ctx.Quest.Actors;
         actors.TargetKind = q.Detail.TargetKind;
-        actors.TargetClass = q.Detail.TargetClass != 0 ? q.Detail.TargetClass : QuestRules.QuestItemIdBase;
-        actors.MonsterType = q.Detail.MonsterType != 0 ? q.Detail.MonsterType : (byte)1;
+        actors.TargetClass = q.Detail.TargetClass;
+        actors.MonsterType = q.Detail.MonsterType;
         actors.AreaSubType = q.Detail.AreaSubType;
         actors.RecordMode = quests.Runtime.HasCompletedPalaceQuest ? (byte)1 : (byte)0;
         ctx.Quest.Text.TargetAreaName = !string.IsNullOrEmpty(targetAreaName) ? targetAreaName : quests.Runtime.TargetAreaName;
+    }
+
+    private PalaceQuestRecord SelectPalaceQuestRecord(int slotIndex)
+    {
+        if (quests.Runtime.HasCompletedPalaceQuest)
+        {
+            var completedKind = (quests.Slots.LastCompletedPalaceQuest.Header.Flags & 0x00C0) >> 6;
+
+            if ((completedKind & 1) != 0)
+                return quests.Slots.LastCompletedPalaceQuest;
+        }
+
+        return quests.Slots.PalaceQuests[slotIndex];
     }
 
     private void BindTavernErrand(TextExpansionContext ctx, in TavernErrandRecord e, string? targetAreaName)

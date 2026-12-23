@@ -112,19 +112,26 @@ public class WorldHaggle(
         if (terms.Mode == HaggleMode.Identify)
             return ConfirmFixedFee(special.IdentifyFee);
 
-        if (HaggleRules.IsInformantMode(terms.Mode) && player.Status.Gold < offers.WorkingPrice)
+        var isInformant = HaggleRules.IsInformantMode(terms.Mode);
+
+        if (isInformant)
         {
-            offers.RoundNumber = 1;
-            MarkQuestPrice();
-            terms.IsActive = false;
-            return Step(HaggleOutcome.InsufficientGold, true, false, offers.WorkingPrice, dialogue.NoGoldMessageText);
+            if (player.Status.Gold < offers.WorkingPrice)
+            {
+                offers.RoundNumber = 1;
+                MarkQuestPrice();
+                terms.IsActive = false;
+                return Step(HaggleOutcome.InsufficientGold, true, false, offers.WorkingPrice, dialogue.NoGoldMessageText);
+            }
+
+            player.Status.Gold -= offers.WorkingPrice;
         }
 
         var confirmLine = FormatHaggleLine(HaggleMessageKind.Confirm);
         terms.IsActive = false;
-        var finalPrice = terms.FixFirstPrice
-            ? (terms.PriceHalved ? (uint)offers.WorkingPrice + offers.WorkingPrice : offers.WorkingPrice)
-            : offers.HaggleResult;
+        var resolvedFixedPrice = terms.PriceHalved ? (uint)offers.WorkingPrice + offers.WorkingPrice : offers.WorkingPrice;
+        var shopFinalPrice = terms.FixFirstPrice ? resolvedFixedPrice : offers.HaggleResult;
+        var finalPrice = isInformant ? offers.WorkingPrice : shopFinalPrice;
         return Step(HaggleOutcome.Accepted, true, true, finalPrice, confirmLine);
     }
 
@@ -268,6 +275,8 @@ public class WorldHaggle(
                 terms.IsActive = false;
                 return Step(HaggleOutcome.InsufficientGold, true, false, 0u, dialogue.NoGoldMessageText);
             }
+
+            player.Status.Gold -= dealPrice;
         }
 
         var confirmLine = FormatHaggleLine(HaggleMessageKind.Confirm);

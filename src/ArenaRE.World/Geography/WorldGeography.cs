@@ -57,6 +57,7 @@ public class WorldGeography(AppArenaContent content)
     private readonly WorldWeatherState weather = new();
     private readonly List<CityBuildingInfo> cityBuildings = [];
     private CityDataTable? cityData;
+    private int lastCityReserveListIndex = -1;
 
     /// <summary>Gets the active Tamriel region, settlement, MIF filename, and seed state.</summary>
     public WorldLocationState Location => location;
@@ -70,6 +71,8 @@ public class WorldGeography(AppArenaContent content)
     public List<CityBuildingInfo> CityBuildings => cityBuildings;
     /// <summary>Gets the loaded 9-province CITYDATA table.</summary>
     public CityDataTable? CityData => cityData;
+    /// <summary>Gets a reference to the most recent non-Imperial city block reservation list index.</summary>
+    public ref int LastCityReserveListIndex => ref lastCityReserveListIndex;
     /// <summary>Gets the daily zone weather code (0..7) for the active sub-region.</summary>
     public byte CurrentWeather => weather.GetRegionWeather(location.ActiveRegionSlot);
 
@@ -100,6 +103,7 @@ public class WorldGeography(AppArenaContent content)
         outdoor.Reset();
         weather.ResetActive();
         cityBuildings.Clear();
+        lastCityReserveListIndex = -1;
     }
 
     /// <summary>Rerolls the 36-slot daily regional weather table using <paramref name="rng"/> for month 0.</summary>
@@ -133,6 +137,7 @@ public class WorldGeography(AppArenaContent content)
         var temples = new List<uint>();
         var stores = new List<uint>();
         ushort palaceSquare = 0;
+        ushort specialSquare = 0;
 
         for (var i = 0; i < cityBuildings.Count; i++)
         {
@@ -153,12 +158,19 @@ public class WorldGeography(AppArenaContent content)
                 case BuildingKindEquipmentStore:
                     stores.Add(entry);
                     break;
+                case BuildingKindMagesGuild:
+                    if (palaceSquare == 0)
+                        palaceSquare = b.PlaceSeed.EncodedSquare != 0 ? b.PlaceSeed.EncodedSquare : (ushort)tileXY;
+
+                    break;
                 case BuildingKindPalace:
-                    palaceSquare = b.PlaceSeed.EncodedSquare != 0 ? b.PlaceSeed.EncodedSquare : (ushort)tileXY;
+                    if (specialSquare == 0)
+                        specialSquare = b.PlaceSeed.EncodedSquare != 0 ? b.PlaceSeed.EncodedSquare : (ushort)tileXY;
+
                     break;
             }
         }
 
-        return new(taverns, temples, stores, palaceSquare, 0);
+        return new(taverns, temples, stores, palaceSquare, specialSquare);
     }
 }

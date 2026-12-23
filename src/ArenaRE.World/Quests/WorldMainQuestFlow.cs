@@ -2,7 +2,12 @@ namespace ArenaRE;
 
 /// <summary>Main Quest Staff of Chaos dream triggers, rumor hints, contact NPC state machine, and Emperor finale flow.</summary>
 [World]
-public class WorldMainQuestFlow(AppArenaContent content, ArenaRng rng, WorldPlayer player, WorldQuests quests)
+public class WorldMainQuestFlow(
+    AppArenaContent content,
+    ArenaRng rng,
+    WorldPlayer player,
+    WorldQuests quests,
+    WorldSessionState state)
 {
     private QuestCatalog Tables => content.Catalog.Tables.Domains.WorldDomain.Quests;
 
@@ -149,7 +154,10 @@ public class WorldMainQuestFlow(AppArenaContent content, ArenaRng rng, WorldPlay
         mq.ClueDungeonUnlocked = true;
 
         if (cityData != null)
+        {
+            state.Flags.CharSheetPointsOffered = false;
             updatedCityData = QuestMapRules.RevealDungeonEntry(cityData, province, 1, true, null).UpdatedCityData;
+        }
 
         return new(
             MainQuestContactOutcome.Part1Accepted,
@@ -282,7 +290,10 @@ public class WorldMainQuestFlow(AppArenaContent content, ArenaRng rng, WorldPlay
             return BuildAlreadyHandled(buildingKind, stage, tables);
 
         if (cityData != null)
+        {
+            state.Flags.CharSheetPointsOffered = false;
             updatedCityData = QuestMapRules.RevealDungeonEntry(cityData, province, 0, true, null).UpdatedCityData;
+        }
 
         mq.Spoken = true;
         mq.ClueItemCarried = false;

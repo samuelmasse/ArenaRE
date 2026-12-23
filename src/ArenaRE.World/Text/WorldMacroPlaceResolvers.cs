@@ -32,6 +32,7 @@ public class WorldMacroPlaceResolvers(
             seed2 = combined;
         }
 
+        ctx.World.QuestFigureSeedHigh = (ushort)(seed2 >> 16);
         var roll = ArenaRng.FromSeed(seed1).Next() & 7;
         var altNames = content.IsLoaded ? content.Catalog.Tables.Text.PlaceKind6AltNames : null;
         var prefix = TextFormattingRules.GetIndexed(altNames, roll);
@@ -40,8 +41,12 @@ public class WorldMacroPlaceResolvers(
     }
 
     /// <summary>Expands informant or sage name in artifact quests (%an).</summary>
-    public string ExpandAn(TextExpansionContext ctx) =>
-        names.GenerateNpcName(geography.Location.ProvinceIndex, false, BitOperations.RotateLeft(ctx.Artifact.Informant.Seed, 3));
+    public string ExpandAn(TextExpansionContext ctx)
+    {
+        var seed = BitOperations.RotateLeft(ctx.Artifact.Informant.Seed, 3);
+        ctx.World.QuestFigureSeedHigh = (ushort)(seed >> 16);
+        return names.GenerateNpcName(geography.Location.ProvinceIndex, false, seed);
+    }
 
     /// <summary>Expands quest dungeon/area type label (%at).</summary>
     public string ExpandAt(TextExpansionContext ctx)
@@ -144,6 +149,7 @@ public class WorldMacroPlaceResolvers(
         var wayX = hasExplicit ? (ushort)ctx.Place.TargetPlace.X : (ushort)geography.Place.LastWayTile.X;
         var wayY = hasExplicit ? (ushort)ctx.Place.TargetPlace.Y : (ushort)geography.Place.LastWayTile.Y;
         var seed = ((uint)wayY << 16) | wayX;
+        ctx.World.QuestFigureSeedHigh = wayY;
         ctx.Npc.SubjectGender = SubjectGender.Male;
         return TextFormattingRules.ExtractFirstWord(names.GenerateNpcName(geography.Location.ProvinceIndex, false, seed));
     }

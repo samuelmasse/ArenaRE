@@ -109,6 +109,7 @@ public class WorldQuestTalkQueue(WorldQuests quests, WorldQuestDeadlines deadlin
         }
 
         var forgotten = deadlines.ForgetExpiredFailedQuests(currentMinutes, fixFailedStage);
+        quests.Slots.LastCompletedPalaceQuest.Header.Flags = 0;
         quests.Runtime.QuestAuxCounter = 0;
         return forgotten;
     }

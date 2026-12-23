@@ -12,6 +12,7 @@ public class WorldMacroNpcResolvers(
     /// <summary>Expands NPC occupation description (%doc).</summary>
     public string ExpandDoc(TextExpansionContext ctx)
     {
+        ctx.World.QuestFigureSeedHigh = 0;
         var rawSeed = ctx.Npc.ClickedActorSlotOffset != 0 ? ctx.Npc.ClickedActorSlotOffset : ctx.Npc.NpcSeed;
         var roll = ArenaRng.FromSeed(rawSeed).Range(0, 100);
         var textRng = ArenaRng.FromSeed(ctx.Npc.NpcOccupationRollSeed);
@@ -21,6 +22,8 @@ public class WorldMacroNpcResolvers(
     /// <summary>Expands active NPC's first name (%fn).</summary>
     public string ExpandFn(TextExpansionContext ctx)
     {
+        ctx.World.QuestFigureSeedHigh = 0;
+
         if (!string.IsNullOrEmpty(ctx.Npc.NpcName))
             return TextFormattingRules.ExtractFirstWord(ctx.Npc.NpcName);
 
@@ -34,6 +37,7 @@ public class WorldMacroNpcResolvers(
     {
         var isFemale = ArenaSprintfFormatter.IsRulerFemale((byte)(ctx.Quest.Payload.Seed & 0xFF));
         ctx.Npc.SubjectGender = isFemale ? SubjectGender.Female : SubjectGender.Male;
+        ctx.World.QuestFigureSeedHigh = (ushort)(ctx.Quest.Payload.Seed >> 16);
 
         if (!string.IsNullOrEmpty(ctx.Quest.Text.QuestGiverName))
             return TextFormattingRules.ExtractFirstWord(ctx.Quest.Text.QuestGiverName);
@@ -51,6 +55,7 @@ public class WorldMacroNpcResolvers(
     public string ExpandMn(TextExpansionContext ctx)
     {
         ctx.Npc.SubjectGender = SubjectGender.Neuter;
+        ctx.World.QuestFigureSeedHigh = (ushort)(ctx.Quest.Header.RecordWord0 >> 16);
 
         if (!string.IsNullOrEmpty(ctx.Quest.Text.QuestMonsterName))
             return ctx.Quest.Text.QuestMonsterName;
@@ -64,7 +69,10 @@ public class WorldMacroNpcResolvers(
         ctx.Npc.SubjectGender = ctx.Npc.NpcIsFemale ? SubjectGender.Female : SubjectGender.Male;
 
         if (!string.IsNullOrEmpty(ctx.Npc.NpcName))
+        {
+            ctx.World.QuestFigureSeedHigh = 0;
             return ctx.Npc.NpcName;
+        }
 
         uint seed;
 
@@ -73,9 +81,9 @@ public class WorldMacroNpcResolvers(
             ctx.Npc.SubjectGender = SubjectGender.Male;
             seed = ((uint)(ushort)ctx.Place.TargetPlace.X << 16) | (ushort)ctx.Place.TargetPlace.Y;
         }
-        else
-            seed = (uint)(ctx.Npc.NpcSeed & 0x7FFF);
+        else seed = (uint)(ctx.Npc.NpcSeed & 0x7FFF);
 
+        ctx.World.QuestFigureSeedHigh = (ushort)(seed >> 16);
         var race = ctx.Npc.NpcRaceIndex ?? geography.Location.ProvinceIndex;
         return names.GenerateNpcName(race, ctx.Npc.SubjectGender == SubjectGender.Female, seed);
     }
@@ -97,6 +105,7 @@ public class WorldMacroNpcResolvers(
         var seed16 = (ushort)((ushort)seed32 + ctx.Quest.Header.SubValue);
         var seed8 = (byte)((byte)seed16 + ctx.Quest.Actors.TargetClass);
         var finalSeed = (seed32 & 0xFFFF_0000u) | ((uint)seed16 & 0xFF00u) | seed8;
+        ctx.World.QuestFigureSeedHigh = (ushort)(finalSeed >> 16);
         return names.GenerateNpcName(race, false, finalSeed);
     }
 
@@ -114,6 +123,7 @@ public class WorldMacroNpcResolvers(
         var seed32 = ctx.Quest.Payload.Seed + ctx.Quest.Header.StartMinutes;
         var seed16 = (ushort)((ushort)seed32 + ctx.Quest.Header.SubValue + ctx.Quest.Actors.Word26);
         var finalSeed = (seed32 & 0xFFFF_0000u) | seed16;
+        ctx.World.QuestFigureSeedHigh = (ushort)(finalSeed >> 16);
         ctx.Npc.SubjectGender = (SubjectGender)Math.Min(sex, (byte)2);
         return names.GenerateNpcName(race, sex != 0, finalSeed);
     }
@@ -161,7 +171,8 @@ public class WorldMacroNpcResolvers(
         }
 
         var race = ctx.Quest.Payload.TargetLocationId >> 5;
-        var firstName = TextFormattingRules.ExtractFirstWord(names.GenerateNpcName(race, isFemale, modeMasked));
+        var nameSeed = ((uint)ctx.World.QuestFigureSeedHigh << 16) | modeMasked;
+        var firstName = TextFormattingRules.ExtractFirstWord(names.GenerateNpcName(race, isFemale, nameSeed));
         return string.IsNullOrEmpty(title) ? firstName : $"{title} {firstName}";
     }
 
@@ -181,6 +192,7 @@ public class WorldMacroNpcResolvers(
     /// <summary>Expands serpent/familiar name (%sn).</summary>
     public string ExpandSn(TextExpansionContext ctx)
     {
+        ctx.World.QuestFigureSeedHigh = 0;
         var rawSnSeed = ctx.Npc.ClickedActorSlotOffset != 0 ? ctx.Npc.ClickedActorSlotOffset : ctx.Npc.NpcSeed;
         return names.GenerateNpcName(0x15, false, (uint)(rawSnSeed & 0x7FFF));
     }

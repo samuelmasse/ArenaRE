@@ -94,6 +94,7 @@ public class WorldPlayer
     private readonly PlayerHudAndDrinkState hud = new();
     private readonly PlayerAttributeSet attributes = new();
     private readonly PlayerPack pack = new();
+    private readonly PlayerSpellTimers spellTimers = new();
 
     /// <summary>Gets the inclusive min and max bonus attribute points rolled per level gained.</summary>
     public static (int Min, int Max) LevelUpBonusRange => (LevelUpBonusMin, LevelUpBonusMax);
@@ -109,6 +110,8 @@ public class WorldPlayer
     public PlayerAttributeSet Attributes => attributes;
     /// <summary>Gets inventory, known spells, key ring, logbook notes, failed lockpicks, repairs, and rooms.</summary>
     public PlayerPack Pack => pack;
+    /// <summary>Gets playthrough-scoped timed spell durations, strengths, and status effect reference counts.</summary>
+    public PlayerSpellTimers SpellTimers => spellTimers;
     /// <summary>Gets whether the player is dead (HP &lt;= 0 or dead status flag set).</summary>
     public bool IsDead => vitals.Hp <= 0 || (status.StatusFlags & StatusFlagDead) != 0;
 
@@ -128,6 +131,7 @@ public class WorldPlayer
         hud.Reset();
         attributes.Reset();
         pack.Reset();
+        spellTimers.Reset();
     }
 
     /// <summary>Recomputes derived modifiers and level-tier saving throws from current 256-scale attributes.</summary>

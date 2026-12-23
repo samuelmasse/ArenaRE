@@ -10,6 +10,7 @@ public class WorldSessionFlags
     private byte automapNextSlot;
     private int pendingEntryBoxTextId = -1;
     private string? pendingTownWelcomeText;
+    private bool charSheetPointsOffered;
 
     /// <summary>Gets or sets the round-robin next automap archive slot index (0..15).</summary>
     public byte AutomapNextSlot
@@ -30,4 +31,6 @@ public class WorldSessionFlags
     public ref int PendingEntryBoxTextId => ref pendingEntryBoxTextId;
     /// <summary>Gets a reference to pre-formatted town arrival welcome text queued for newly entered towns.</summary>
     public ref string? PendingTownWelcomeText => ref pendingTownWelcomeText;
+    /// <summary>Gets a reference to whether level-up bonus point allocation has already been offered on the character sheet.</summary>
+    public ref bool CharSheetPointsOffered => ref charSheetPointsOffered;
 }

@@ -41,6 +41,7 @@ public class WorldTravelExecutor(
 
             var arrivalHours = session.Rng.RollExclusive(23) + 1;
             AdvanceTravelMinutes((uint)(arrivalHours * WorldClock.MinutesPerHour));
+            session.Player.Status.TimedSpellFlags = 0;
         }
 
         return ApplyArrival(in request, totalDays, animFrame);

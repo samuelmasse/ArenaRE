@@ -91,6 +91,7 @@ public class WorldTextEngine(
         var savedSeed = effectiveRng.Seed;
         var totalSubs = 0;
 
+        effectiveCtx.World.QuestFigureSeedHigh = 0;
         var expanded = macros.ExpandRecursive(rawText, effectiveCtx, effectiveRng, 0, ref totalSubs);
         effectiveRng.Seed = savedSeed;
         return expanded;

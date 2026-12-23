@@ -2,8 +2,10 @@ namespace ArenaRE;
 
 /// <summary>RNG-driven quest dungeon picks, reward rolls, ambush rows, and active NPC face selection.</summary>
 [World]
-public class WorldQuestRolls(AppArenaContent content, ArenaRng rng, WorldQuests quests)
+public class WorldQuestRolls(AppArenaContent content, ArenaRng rng, WorldQuests quests, WorldSessionState state)
 {
+    private const byte DailyPayFlagThreshold = 0x1E;
+
     private QuestCatalog Tables => content.Catalog.Tables.Domains.WorldDomain.Quests;
 
     /// <summary>Picks and/or marks a province dungeon discovered inside <paramref name="cityData"/> (modes 1..4).</summary>
@@ -14,6 +16,7 @@ public class WorldQuestRolls(AppArenaContent content, ArenaRng rng, WorldQuests 
         int dungeonIndex,
         string? customName)
     {
+        state.Flags.CharSheetPointsOffered = false;
         var provIdx = Math.Clamp(provinceIndex, 0, cityData.Provinces.Count - 1);
 
         if (mode == 2)
@@ -77,7 +80,7 @@ public class WorldQuestRolls(AppArenaContent content, ArenaRng rng, WorldQuests 
     public QuestDailyPayResult? RollQuestDailyPay(ref PalaceQuestRecord rec, byte playerLevel)
     {
         var t = Tables;
-        var flag = (ushort)(rng.Next() % 100) >= QuestRules.DailyPayFlagThreshold ? (byte)1 : (byte)0;
+        var flag = (ushort)(rng.Next() % 100) >= DailyPayFlagThreshold ? (byte)1 : (byte)0;
         rec.PersonSex = flag;
         var row = FindPayLevelRow(t.Rolls.QuestPayLevels, playerLevel);
 

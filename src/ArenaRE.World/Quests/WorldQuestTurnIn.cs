@@ -2,8 +2,14 @@ namespace ArenaRE;
 
 /// <summary>Active Tavern errand and Palace quest midpoint progression, turn-in, gold payout, and quest XP awards.</summary>
 [World]
-public class WorldQuestTurnIn(AppArenaContent content, WorldPlayer player, WorldQuests quests)
+public class WorldQuestTurnIn(
+    AppArenaContent content,
+    WorldPlayer player,
+    WorldQuests quests,
+    WorldSessionState sessionState)
 {
+    private const ushort PendingFlagLevelCheck = 0b0000_0001_0000_0000;
+
     private QuestCatalog Tables => content.Catalog.Tables.Domains.WorldDomain.Quests;
 
     /// <summary>Advances or turns in all active Tavern errands and Palace quests at the current location and talker.</summary>
@@ -81,6 +87,7 @@ public class WorldQuestTurnIn(AppArenaContent content, WorldPlayer player, World
         var completionText = textIdx < completionTable.Length ? completionTable[textIdx] : (byte)0;
         var xpPerLevel = isErrand ? QuestRules.TavernErrandXpPerLevel : QuestRules.PalaceQuestXpPerLevel;
         player.Status.AwardQuestXp(player.Identity.Level, xpPerLevel);
+        sessionState.Flags.PendingFlags |= PendingFlagLevelCheck;
         quests.Slots.SyncSideQuestsView(currentMinutes, cityData);
         return new(true, isErrand, slotIndex, stage, new(reward, bonus, xpPerLevel), completionText, false);
     }
