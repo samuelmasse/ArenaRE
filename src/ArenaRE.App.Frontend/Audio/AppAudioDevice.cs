@@ -7,7 +7,8 @@ public class AppAudioDevice(
     Ma ma,
     AppArenaContent content,
     AppAudioState state,
-    AppRenderSettings renderSettings)
+    AppRenderSettings renderSettings,
+    AppOpl2SongCache opl2Cache)
 {
     private const int SampleRate = 44100;
     private const int SfxVoiceCount = 12;
@@ -207,7 +208,7 @@ public class AppAudioDevice(
     }
 
     /// <summary>Starts <paramref name="sequence"/> through YM3812 OPL2 synthesis on the music voice.</summary>
-    public bool TryStartOpl2(XmiSequence sequence, bool loop)
+    public bool TryStartOpl2(string songKey, XmiSequence sequence, bool loop)
     {
         if (handles.MusicBus == null || handles.MusicVoice == null)
             return false;
@@ -215,12 +216,12 @@ public class AppAudioDevice(
         handles.MidiPlayer?.Stop();
         state.Fade.MusicFadeGain = 1f;
         ApplyVolumes();
-        var synth = new Opl2Synth(handles.TimbreBank ?? new([], []), sequence);
+        var bank = handles.TimbreBank ?? new([], []);
         var opts = new AudioPlayOptions(0.85f, 0f, 1f, loop, 0, 0, false, handles.MusicBus);
 
         bool OpenMusic([NotNullWhen(true)] out IPcmStream? stream, out string error)
         {
-            stream = new ArenaOpl2WavStream(synth);
+            stream = opl2Cache.OpenStream(songKey, bank, sequence);
             error = string.Empty;
             return true;
         }

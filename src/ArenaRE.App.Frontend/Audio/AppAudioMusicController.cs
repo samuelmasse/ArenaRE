@@ -298,7 +298,7 @@ public class AppAudioMusicController(AppArenaContent content, AppAudioState stat
 
         if (device.IsSilentMixer)
         {
-            if (!device.TryLoadSongSequence(key, true, out var silentSeq) || !device.TryStartOpl2(silentSeq, loop))
+            if (!device.TryLoadSongSequence(key, true, out var silentSeq) || !device.TryStartOpl2(key, silentSeq, loop))
                 return false;
 
             RecordStartedSong(key, loop, silentSeq, !loop);
@@ -314,7 +314,7 @@ public class AppAudioMusicController(AppArenaContent content, AppAudioState stat
             }
         }
 
-        if (!device.TryLoadSongSequence(key, true, out var fmSeq) || !device.TryStartOpl2(fmSeq, loop))
+        if (!device.TryLoadSongSequence(key, true, out var fmSeq) || !device.TryStartOpl2(key, fmSeq, loop))
             return false;
 
         RecordStartedSong(key, loop, fmSeq, false);
