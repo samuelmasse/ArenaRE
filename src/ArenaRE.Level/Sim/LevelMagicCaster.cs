@@ -140,6 +140,9 @@ public class LevelMagicCaster(
     public bool TryActorCastSpell(EntMutIdx caster, int spellId, out bool isSelfCast) =>
         castCore.TryActorCastSpell(caster, spellId, out isSelfCast);
 
+    /// <summary>Displays the classic armed-spell failure banner.</summary>
+    public void ShowSpellFailed() => worldSpells.ShowSpellFailed();
+
     /// <summary>Applies Passwall or Create Wall at tile (<paramref name="tx"/>, <paramref name="ty"/>).</summary>
     public bool TryApplyWallSpellAt(int tx, int ty) => worldSpells.TryApplyWallSpellAt(tx, ty);
 

@@ -47,8 +47,14 @@ public class LevelMagicWorldSpells(
     /// <summary>Applies Passwall (&lt; 0) or Create Wall (&gt; 0) at (<paramref name="tx"/>, <paramref name="ty"/>).</summary>
     public bool TryApplyWallSpellAt(int tx, int ty)
     {
-        if (state.World.WallSpellCount == 0 || !grid.InBounds(tx, ty) || grid.Meta.AreaKind == ArenaAreaKind.City)
+        if (state.World.WallSpellCount == 0)
             return false;
+
+        if (!grid.InBounds(tx, ty) || grid.Meta.AreaKind == ArenaAreaKind.City)
+        {
+            ShowSpellFailed();
+            return false;
+        }
 
         if (state.World.WallSpellCount < 0)
             return TryPasswallAt(tx, ty);
@@ -282,7 +288,8 @@ public class LevelMagicWorldSpells(
             openSfx, new(tx * 128 + 64, ty * 128 + 64, 48), 0.90f, LevelSoundQueue.AutoPriority, openSoundId);
     }
 
-    private void ShowSpellFailed() =>
+    /// <summary>Displays the classic armed-spell failure banner.</summary>
+    public void ShowSpellFailed() =>
         motor.ShowMessage(content.Catalog.Tables.Domains.LevelSim.Doors.ActionFailText, 15);
 
     private void ShowSpellSucceeded() =>

@@ -211,12 +211,12 @@ public static class LevelMagicRules
         {
             var bonus = item.DosCategory == InventoryItem.DosCategoryAccessory ? item.RawType * 5 + 10 : 10;
             var attrName = ((PlayerAttribute)item.Enchant.TargetAttr).ToString();
-            sb.Append(CultureInfo.InvariantCulture, $"+{bonus} {attrName}\r");
+            sb.Append(CultureInfo.InvariantCulture, $"+{bonus} to {attrName}\r");
             return;
         }
 
         if (!item.IsArtifact)
-            sb.Append(CultureInfo.InvariantCulture, $"Uses Left: {item.Durability.Condition / 15}\r");
+            sb.Append(CultureInfo.InvariantCulture, $"{item.Durability.Condition / 15} use(s) left...\r");
     }
 
     /// <summary>Replaces the first two <c>%s</c> placeholders in <paramref name="fmt"/>.</summary>

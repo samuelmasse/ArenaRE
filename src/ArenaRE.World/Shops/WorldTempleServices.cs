@@ -72,7 +72,7 @@ public class WorldTempleServices(
         if (options.Count > 1)
         {
             var allScaled = pricing.ApplyHolidayPrice(preHolidaySum, ShopRules.BuildingKindTemple, 3);
-            options.Add(new(TempleAfflictionKind.All, "Cure All", preHolidaySum, allScaled));
+            options.Add(new(TempleAfflictionKind.All, "Cure all", preHolidaySum, allScaled));
         }
 
         return options;

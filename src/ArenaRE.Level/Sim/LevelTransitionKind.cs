@@ -23,10 +23,12 @@ public enum LevelTransitionKind
     EnterCityFromWild = 8,
     /// <summary>Open a shop, tavern, temple, Mages Guild, or palace service screen inside a 3D interior.</summary>
     OpenShopService = 9,
-    /// <summary>Enter a procedural wilderness dungeon from a wilderness entrance trigger or flat.</summary>
+    /// <summary>Enter a procedural wilderness dungeon from a wilderness *MENU doorway trigger.</summary>
     EnterWildDungeon = 10,
     /// <summary>Interact with a provincial palace ruler inside a 3D palace interior.</summary>
     PalaceAudience = 11,
     /// <summary>Enter the Imperial Palace final audience cutscene (MORPH.FLC + JAGAR.FLC -> IMPPAL.MIF).</summary>
     EnterImperialPalace = 12,
+    /// <summary>Enter a procedural wilderness dungeon via a wilderness entrance flat (clears viewport before fade).</summary>
+    EnterWildDungeonFromFlat = 13,
 }

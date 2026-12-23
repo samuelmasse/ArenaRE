@@ -111,12 +111,12 @@ public class LevelMagicItemUsage(
 
         if (item.Metrics.HandsOrCharges == 0)
         {
-            BreakUsedItem(slotIndex);
+            BreakUsedItem(slotIndex, false);
             return MagicUseItemOutcome.Broke;
         }
 
         inv[slotIndex].Metrics.HandsOrCharges--;
-        caster.CastItemSpell(item.Enchant.Payload, (byte)(divisor & 0xFF), true);
+        caster.CastItemSpell(item.Enchant.Payload, (byte)(divisor & 0xFF), false);
         return MagicUseItemOutcome.Used;
     }
 
@@ -134,12 +134,12 @@ public class LevelMagicItemUsage(
             var newHealth = (ushort)(oldHealth - (ushort)(spellCost >> 1));
             inv[slotIndex].Durability.Condition = newHealth;
             state.Cast.LastCastCost = 0x8000;
-            caster.CastItemSpell(spellId, 20, true);
+            caster.CastItemSpell(spellId, 20, false);
 
             if ((short)newHealth >= 0)
                 return MagicUseItemOutcome.Used;
 
-            BreakUsedItem(slotIndex);
+            BreakUsedItem(slotIndex, true);
             return MagicUseItemOutcome.Broke;
         }
 
@@ -151,38 +151,44 @@ public class LevelMagicItemUsage(
 
         if (oldHealth < wear)
         {
-            BreakUsedItem(slotIndex);
+            BreakUsedItem(slotIndex, true);
             return MagicUseItemOutcome.Broke;
         }
 
-        caster.CastItemSpell(spellId, (byte)(divisor & 0xFF), true);
+        caster.CastItemSpell(spellId, (byte)(divisor & 0xFF), false);
         return MagicUseItemOutcome.Used;
     }
 
-    private void BreakUsedItem(int slotIndex)
+    private void BreakUsedItem(int slotIndex, bool zeroCondition)
     {
         var inv = session.Player.Pack.Inventory;
 
         if ((uint)slotIndex >= (uint)inv.Length || !inv[slotIndex].IsOccupied)
             return;
 
-        var name = ItemNamingRules.GetDisplayName(inv[slotIndex], content.Catalog.Tables);
-        var isArtifact = inv[slotIndex].IsArtifact;
-        var isWeapon = inv[slotIndex].DosCategory == InventoryItem.DosCategoryWeapon;
-        inv[slotIndex].Durability.Condition = 0;
+        var brokenItem = inv[slotIndex];
+        var isArtifact = brokenItem.IsArtifact;
+        var isWeapon = brokenItem.DosCategory == InventoryItem.DosCategoryWeapon;
+
+        if (zeroCondition)
+            inv[slotIndex].Durability.Condition = 0;
 
         if (isArtifact)
         {
+            var artName = ItemNamingRules.GetDisplayName(brokenItem, content.Catalog.Tables);
+
             if (isWeapon && inv[slotIndex].IsEquipped)
                 motor.IsWeaponDrawn = false;
 
             RemovePlayerItem(slotIndex);
             session.Player.Pack.SortInventory();
-            motor.ShowMessage($"{name} has vanished into the ether!", 60);
+            motor.ShowMessage($"{artName} has vanished into the ether!", 60);
             return;
         }
 
-        inv[slotIndex].IsUnidentified = true;
+        var copy = brokenItem;
+        copy.IsUnidentified = true;
+        var unidName = ItemNamingRules.GetDisplayName(copy, content.Catalog.Tables);
 
         if (inv[slotIndex].IsEquipped)
         {
@@ -193,7 +199,8 @@ public class LevelMagicItemUsage(
                 motor.IsWeaponDrawn = false;
         }
 
-        motor.ShowMessage($"Your {name} is broken!", 60);
+        var fmt = content.Catalog.Tables.Domains.LevelSim.CombatAndAi.CombatTriggers.BrokenItemFormat;
+        motor.ShowMessage(LevelLootRules.FormatSingleStringPrintf(fmt, unidName), LevelCombatRules.BrokenBannerTicks);
     }
 
     private void DrinkPotionSlot(int slotIndex)
@@ -231,7 +238,7 @@ public class LevelMagicItemUsage(
         if ((short)newHealth < 0)
         {
             inv[slotIndex].Durability.Condition = 0;
-            BreakUsedItem(slotIndex);
+            BreakUsedItem(slotIndex, true);
             return MagicCharmOutcome.Broken;
         }
 

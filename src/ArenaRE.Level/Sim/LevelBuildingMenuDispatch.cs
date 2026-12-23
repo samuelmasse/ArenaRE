@@ -77,7 +77,7 @@ public class LevelBuildingMenuDispatch(
             && inf.ItemFlats.TryGetValue(LevelDoorRules.KeeperFlatItemId, out var wildDungeonFlat)
             && flatIdx == wildDungeonFlat)
         {
-            transit.TriggerEnterDungeon(tile);
+            transit.TriggerEnterDungeon(tile, true);
             return true;
         }
 
@@ -167,7 +167,7 @@ public class LevelBuildingMenuDispatch(
                 return true;
             case 8:
             case 9:
-                transit.TriggerEnterDungeon(triggerTile);
+                transit.TriggerEnterDungeon(triggerTile, false);
                 return true;
             default:
                 return false;

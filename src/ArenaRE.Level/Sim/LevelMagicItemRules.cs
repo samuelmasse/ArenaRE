@@ -56,14 +56,16 @@ public static class LevelMagicItemRules
         }
 
         if (item.DosCategory == InventoryItem.DosCategoryWeapon)
-            sb.Append(CultureInfo.InvariantCulture, $"Damage: {item.Metrics.RatingOrMinDmg} - {item.Metrics.MaxDmgOrSeedHi}\r");
+            sb.Append(CultureInfo.InvariantCulture, $"Damage: {item.Metrics.RatingOrMinDmg} - {item.Metrics.MaxDmgOrSeedHi}  Weight: ");
         else
-            sb.Append(CultureInfo.InvariantCulture, $"Armor Rating: +{item.ArmorRating / 5}\r");
+            sb.Append(CultureInfo.InvariantCulture, $"-{item.ArmorRating / 5} to AR   Weight: ");
 
         var kg = item.Metrics.WeightOrStack >= 0x0100
-            ? $"{item.Metrics.WeightOrStack >> 8} kg"
-            : item.Metrics.WeightOrStack >= 0x0080 ? "1/2 kg" : "1/4 kg";
-        sb.Append(CultureInfo.InvariantCulture, $"Weight: {kg}\r");
+            ? $"{item.Metrics.WeightOrStack >> 8} kgs"
+            : item.Metrics.WeightOrStack >= 0x00C0
+                ? ".75 kgs"
+                : item.Metrics.WeightOrStack >= 0x0080 ? ".5 kgs" : ".25 kgs";
+        sb.Append(kg).Append('\r');
         sb.Append(CultureInfo.InvariantCulture, $"Condition: {ItemNamingRules.GetConditionLabel(item, tables.Items)}\r");
         LevelMagicRules.AppendEnchantmentDescription(sb, item);
         return sb.ToString();
@@ -149,10 +151,10 @@ public static class LevelMagicItemRules
         if (item.AccessoryKind == InventoryItem.AccessoryKindSpell)
         {
             if (!item.IsArtifact)
-                sb.Append(CultureInfo.InvariantCulture, $"Charges: {item.Metrics.HandsOrCharges}\r");
+                sb.Append(CultureInfo.InvariantCulture, $"{item.Metrics.HandsOrCharges} charge(s) left\r");
         }
         else if (item.AccessoryKind == InventoryItem.AccessoryKindArmor)
-            sb.Append(CultureInfo.InvariantCulture, $"Armor Rating: +{item.ArmorRating / 5}\r");
+            sb.Append(CultureInfo.InvariantCulture, $"-{item.ArmorRating / 5} to AR   Weight: n/a\r");
         else
             LevelMagicRules.AppendEnchantmentDescription(sb, item);
     }

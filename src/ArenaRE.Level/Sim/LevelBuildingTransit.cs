@@ -125,7 +125,7 @@ public class LevelBuildingTransit(
     }
 
     /// <summary>Saves wilderness pose and requests entry into a procedural wilderness dungeon.</summary>
-    public void TriggerEnterDungeon(Vec2i triggerTile)
+    public void TriggerEnterDungeon(Vec2i triggerTile, bool fromFlat)
     {
         var geo = session.Geography;
         geo.Outdoor.Position = motor.Position;
@@ -134,7 +134,8 @@ public class LevelBuildingTransit(
         geo.Outdoor.MifName = geo.Location.ActiveMifName;
         session.State.Flags.GameFlags |= LevelDoorRules.GameFlagWildDungeon;
         session.State.Save.Meta.SavedLevelFlags = (ushort)(session.State.Save.Meta.SavedLevelFlags & ~LevelDoorRules.LevelFlagWilderness);
-        doorState.PendingTransition = LevelTransitionRequest.Simple(LevelTransitionKind.EnterWildDungeon, triggerTile);
+        var kind = fromFlat ? LevelTransitionKind.EnterWildDungeonFromFlat : LevelTransitionKind.EnterWildDungeon;
+        doorState.PendingTransition = LevelTransitionRequest.Simple(kind, triggerTile);
     }
 
     /// <summary>Requests exiting the active 3D interior back to saved outdoor coordinates.</summary>

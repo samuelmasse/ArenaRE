@@ -90,7 +90,9 @@ public class LevelMagicTargetResolver(
         {
             var ent = actorList[i];
 
-            if (!ent.IsAlive || (ent.Flags & LevelEntFlags.Dead) != 0 || (ent.HasActorSlot && ent.ActorSlot is >= 15 and <= 22))
+            if (!ent.IsAlive || (ent.Flags & LevelEntFlags.Dead) != 0
+                || ent.Kind == LevelEntKind.Townsfolk
+                || (ent.HasActorSlot && ent.ActorSlot < LevelActorSlotIndex.SlotCount))
                 continue;
 
             if (LevelMagicRules.IsInAreaFootprint(areaOffsets, centerTx, centerTy, ent.Position.X >> 7, ent.Position.Y >> 7))
