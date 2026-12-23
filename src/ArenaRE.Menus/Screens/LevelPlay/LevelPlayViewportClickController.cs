@@ -10,25 +10,22 @@ public class LevelPlayViewportClickController(
     LevelPlayMessageBoxController messageBox,
     LevelPlaySpriteClickController spriteClick)
 {
-    /// <summary>Processes a physics-phase left click or Spacebar interact against walls, doors, and sprites.</summary>
-    public bool HandlePhysicsPhaseViewportClick(Vec2i clickPos, bool fromKeyboardSpace)
+    /// <summary>Processes a physics-phase left click or Modern interact against walls, doors, and sprites.</summary>
+    public bool HandlePhysicsPhaseViewportClick(Vec2i clickPos, bool fromModernInteract)
     {
         if ((session.Player.Status.StatusFlags & WorldPlayer.StatusFlagParalyzed) != 0)
             return false;
 
-        if (sim.Magic.HasPendingCast && sim.Magic.ResolvePendingCast(clickPos.X))
+        if (sim.Magic.HasPendingCast
+            && sim.Magic.ResolvePendingCast(renderHelper.RenderHub.Input.ResolveAimCursorX(clickPos.X)))
             return false;
 
         var r3d = renderHelper.RenderHub.Renderer3D;
-        var hotClickPos = new Vec2i(clickPos.X + 4, clickPos.Y + 4);
-        Classic3DPickHit spriteHit = default;
-        var hitSprite = !fromKeyboardSpace
-            && (r3d.TryPickSpriteAt(hotClickPos, out spriteHit, expandPx: 0)
-                || r3d.TryPickSpriteAt(clickPos, out spriteHit, expandPx: 0)
-                || r3d.TryPickSpriteAt(hotClickPos, out spriteHit, expandPx: 3));
 
-        if (r3d.TryPickWallOrDoorAt(clickPos, out var wallHit)
-            && (!hitSprite || wallHit.Depth <= spriteHit.Depth))
+        if (TryHandleArmedWorldSpellClick(r3d, clickPos))
+            return false;
+
+        if (TryPickWallOrDoor(r3d, clickPos, out var wallHit))
         {
             if (wallHit.Kind == Classic3DPickKind.Door && sim.Doors.TryInteractDoorAt(wallHit.Tile.X, wallHit.Tile.Y))
                 return FlushPendingDoorModal(LevelClassicHudRenderer.HudTopY);
@@ -37,28 +34,23 @@ public class LevelPlayViewportClickController(
                 return FlushPendingDoorModal(LevelClassicHudRenderer.HudTopY);
         }
 
-        if (!fromKeyboardSpace)
+        if (!fromModernInteract)
         {
             runtime.Core.LatchedInput.PendingActorClickPos = clickPos;
             return false;
         }
 
-        if (fromKeyboardSpace)
+        if (spriteClick.TryOpenNearbyLootPile() || spriteClick.TryTalkToNearbyTownsfolk())
+            return runtime.Core.Selection.Modal != ActivePlayModal.None || renderHelper.MenuHost.Dissolve.IsActive;
+
+        if (sim.Doors.TryInteractAhead())
+            return FlushPendingDoorModal(LevelClassicHudRenderer.HudTopY);
+
+        if (renderHelper.MenuHost.Overlay.IsModernUiOwningScreen
+            && (r3d.TryPickSpriteAt(clickPos, out _, expandPx: 0)
+                || r3d.TryPickSpriteAt(clickPos, out _, expandPx: 6)))
         {
-            if (spriteClick.TryOpenNearbyLootPile() || spriteClick.TryTalkToNearbyTownsfolk())
-                return runtime.Core.Selection.Modal != ActivePlayModal.None || renderHelper.MenuHost.Dissolve.IsActive;
-
-            if (sim.Doors.TryInteractAhead())
-                return FlushPendingDoorModal(LevelClassicHudRenderer.HudTopY);
-
-            if (renderHelper.MenuHost.Overlay.IsModernUiOwningScreen
-                && (r3d.TryPickSpriteAt(clickPos, out _, expandPx: 0)
-                    || r3d.TryPickSpriteAt(clickPos, out _, expandPx: 6)))
-            {
-                runtime.Core.LatchedInput.PendingActorClickPos = clickPos;
-            }
-
-            return false;
+            runtime.Core.LatchedInput.PendingActorClickPos = clickPos;
         }
 
         return false;
@@ -71,8 +63,47 @@ public class LevelPlayViewportClickController(
     public bool HandleDeferredActorOrObjectClick(Vec2i clickPos) =>
         spriteClick.HandleDeferredActorOrObjectClick(clickPos);
 
-    /// <summary>Delegates Talk hotkey handling to <see cref="LevelPlaySpriteClickController"/>.</summary>
-    public bool TryTalkToNearbyTownsfolk() => spriteClick.TryTalkToNearbyTownsfolk();
+    private bool TryHandleArmedWorldSpellClick(LevelClassic3DRenderer r3d, Vec2i clickPos)
+    {
+        if (sim.Magic.WallSpellCount != 0)
+        {
+            if (TryPickWallOrDoor(r3d, clickPos, out var hit))
+                return sim.Magic.TryApplyWallSpellAt(hit.Tile.X, hit.Tile.Y);
+
+            return false;
+        }
+
+        if (sim.Motor.Position.Z > 0 && sim.Magic.FloorSpellCount != 0)
+        {
+            if (TryPickWallOrDoor(r3d, clickPos, out var hit))
+                return sim.Magic.TryApplyFloorSpellAt(hit.Tile.X, hit.Tile.Y);
+
+            return false;
+        }
+
+        if (sim.Magic.OpenSpellPower != 0)
+        {
+            if (TryPickWallOrDoor(r3d, clickPos, out var hit) && hit.Kind == Classic3DPickKind.Door)
+                return sim.Magic.TryApplyOpenSpellAt(hit.Tile.X, hit.Tile.Y);
+
+            return false;
+        }
+
+        if (sim.Magic.LockSpellLevel != 0)
+        {
+            if (TryPickWallOrDoor(r3d, clickPos, out var hit) && hit.Kind == Classic3DPickKind.Door)
+                return sim.Magic.TryApplyLockSpellAt(hit.Tile.X, hit.Tile.Y);
+
+            return false;
+        }
+
+        return false;
+    }
+
+    private bool TryPickWallOrDoor(LevelClassic3DRenderer r3d, Vec2i clickPos, out Classic3DPickHit hit) =>
+        (uint)clickPos.X < LevelRenderConstants.ViewportWidth
+            ? r3d.TryPickWallOrDoorAt(clickPos, out hit)
+            : LevelModernPicker.TryPickWallOrDoorAt(sim.Grid, sim.Motor, clickPos, r3d.DetailRings, out hit);
 
     private bool FlushPendingDoorModal(int clipBottom)
     {

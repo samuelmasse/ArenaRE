@@ -143,9 +143,9 @@ public class ModernHudView(
             .IsFloatingV(true)
             .IsDisabledF(hidden)
             .AlignmentV(align)
-            .OffsetV(offset)
+            .OffsetF(() => ModernResponsiveLayout.FitBottomDockOffset(parent, width, offset.X, offset.Y))
             .SizeRelativeV(Vec2.Zero)
-            .SizeV((width, 0f))
+            .SizeF(() => ModernResponsiveLayout.FitWidth(parent, width, 0f, 48f))
             .SizeInnerSumRelativeV((0f, 1f))
             .InnerLayoutV(InnerLayout.VerticalList)
             .InnerSpacingV(4f);

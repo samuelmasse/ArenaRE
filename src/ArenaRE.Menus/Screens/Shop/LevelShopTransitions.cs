@@ -104,7 +104,7 @@ public class LevelShopTransitions(
             dissolve.ApplyTo(framebuffer);
 
             if (useModern)
-                PresentModernSubscreen(LevelShopBackdropRenderer.MenuScreenTopY, false, true, true);
+                PresentModernSubscreen(LevelShopBackdropRenderer.MenuScreenTopY, runtime.Data.Nav.CursorPos, false, true, true);
             else menuHost.Presenter.Present(framebuffer, tr.Fade);
 
             return;
@@ -116,7 +116,7 @@ public class LevelShopTransitions(
             tr.TransitionPixels.CopyTo(framebuffer.Pixels);
 
             if (useModern)
-                PresentModernSubscreen(LevelShopBackdropRenderer.MenuScreenTopY, false, true, false);
+                PresentModernSubscreen(LevelShopBackdropRenderer.MenuScreenTopY, runtime.Data.Nav.CursorPos, false, true, false);
             else menuHost.Presenter.Present(framebuffer, tr.Fade);
 
             return;
@@ -128,7 +128,7 @@ public class LevelShopTransitions(
             (flags.HasEntryHoldPixels ? tr.EntryHoldPixels : tr.BackdropPixels).CopyTo(framebuffer.Pixels);
 
             if (useModern)
-                PresentModernSubscreen(LevelClassicHudRenderer.HudTopY, false, false, false);
+                PresentModernSubscreen(LevelClassicHudRenderer.HudTopY, runtime.Data.Nav.CursorPos, false, false, false);
             else menuHost.Presenter.Present(framebuffer, tr.Fade);
 
             return;
@@ -147,7 +147,8 @@ public class LevelShopTransitions(
             var drawCursor = !model.Chrome.HideCursor;
             var cursorFreeModel = drawCursor ? model with { Chrome = model.Chrome with { HideCursor = true } } : model;
             renderer.Render(in cursorFreeModel);
-            PresentModernSubscreen(LevelShopBackdropRenderer.MenuScreenTopY, drawCursor, true, false);
+            var cursorPos = drawCursor ? renderer.ResolveCursorDrawPos(in model) : model.CursorPos;
+            PresentModernSubscreen(LevelShopBackdropRenderer.MenuScreenTopY, cursorPos, drawCursor, true, false);
             return;
         }
 
@@ -155,13 +156,13 @@ public class LevelShopTransitions(
         menuHost.Presenter.Present(framebuffer, tr.Fade);
     }
 
-    private void PresentModernSubscreen(int bottomPanelTopY, bool drawCursor, bool hasForegroundDiff, bool isDissolving)
+    private void PresentModernSubscreen(int bottomPanelTopY, Vec2i cursorPos, bool drawCursor, bool hasForegroundDiff, bool isDissolving)
     {
         var tr = runtime.Transitions;
         var palette = tr.Fade.ResolvePaletteRgba8(menuHost.Screen);
         var input = new ModernSubscreenOverlayInput(
             menuHost.Screen,
-            runtime.Data.Nav.CursorPos,
+            cursorPos,
             bottomPanelTopY,
             drawCursor,
             hasForegroundDiff,
@@ -291,8 +292,15 @@ public class LevelShopTransitions(
     /// <summary>Returns from the building service screen to active 3D level gameplay.</summary>
     public void ExitShopToLevel()
     {
-        if (runtime.Flags.VisitedSpellmaker && !menuHost.IsModernUiActive)
-            handoff.PendingResumeTopOverlayPixels = runtime.Transitions.DissolveToPixels;
+        if (!menuHost.IsModernUiActive)
+        {
+            if (runtime.Flags.VisitedSpellmaker)
+                handoff.PendingResumeTopOverlayPixels = runtime.Transitions.DissolveToPixels;
+
+            var (boundedPos, rawPos) = runtime.ConsumeMenuExitCursor(menuHost.CursorPosition);
+            handoff.PendingTravelCursorHandoff = new(boundedPos, null, boundedPos.Y, rawPos);
+        }
+        else runtime.ClearMenuExitCursor();
 
         handoff.RedrawHudOnSkipFadeInResume = true;
 

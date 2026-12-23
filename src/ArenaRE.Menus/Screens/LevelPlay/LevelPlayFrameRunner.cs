@@ -25,26 +25,44 @@ public class LevelPlayFrameRunner(
 
         var isResting = sim.ClockAndRest.IsResting;
         var hasModernInput = runtime.Core.ModernInput.HasOverride;
+        var frameDelay = menuHost.IsModernUiActive ? 0 : menuHost.RenderSettings.FrameDelay;
+        var stepSeconds = LevelSimulation.SecondsPerGameFrame + frameDelay * WorldClock.SecondsPerPitTick;
+        var nextAccumulator = Math.Min(
+            runtime.Core.Timing.FrameAccumulatorSeconds + Math.Max(0.0, delta),
+            stepSeconds * 4.0);
+        var willStepTick = nextAccumulator + TickEpsilon >= stepSeconds;
         var (movement, action) = hasModernInput
             ? ConsumeModernGameplayInput(isResting, overlayCapturing)
             : renderHelper.RenderHub.Input.Poll(
                 allowWorldInput: !isResting && !overlayCapturing,
                 allowViewportCursor: isResting && !overlayCapturing,
-                blockMouseClicks: !menuHost.CanAcceptRawClick);
+                blockMouseClicks: !menuHost.CanAcceptRawClick,
+                keyboard: menuHost.Keyboard,
+                willStepTick: willStepTick);
         LatchEdgeTriggeredInputs(in movement, action);
+
+        if (sim.Grid.Meta.IsLoadedFromSave
+            && !sim.Motor.Physics.HasFlag(PlayerPhysicsFlags.HasSteppedPhysics)
+            && runtime.Core.CursorFrame.SuppressCursorUntilNextTick)
+        {
+            var prevUntilNextBit = runtime.Core.CursorFrame.SuppressCursorUntilNextTick ? (byte)1 : (byte)0;
+            runtime.Core.CursorSave.PrevTickCursorSuppressMask =
+                (byte)((runtime.Core.CursorSave.PrevTickCursorSuppressMask & ~1) | prevUntilNextBit);
+            runtime.Core.CursorFrame.SuppressCursorUntilNextTick = false;
+        }
 
         ref var timing = ref runtime.Core.Timing;
         timing.FrameAccumulatorSeconds = Math.Min(
             timing.FrameAccumulatorSeconds + Math.Max(0.0, delta),
-            LevelSimulation.SecondsPerGameFrame * 4.0);
+            stepSeconds * 4.0);
 
         if (hasModernInput && IsInstantModernUiAction(runtime.Core.LatchedInput.PendingUiActionLatched)
-            && timing.FrameAccumulatorSeconds + TickEpsilon < LevelSimulation.SecondsPerGameFrame)
-            timing.FrameAccumulatorSeconds = LevelSimulation.SecondsPerGameFrame;
+            && timing.FrameAccumulatorSeconds + TickEpsilon < stepSeconds)
+            timing.FrameAccumulatorSeconds = stepSeconds;
 
-        while (timing.FrameAccumulatorSeconds + TickEpsilon >= LevelSimulation.SecondsPerGameFrame)
+        while (timing.FrameAccumulatorSeconds + TickEpsilon >= stepSeconds)
         {
-            timing.FrameAccumulatorSeconds = Math.Max(0.0, timing.FrameAccumulatorSeconds - LevelSimulation.SecondsPerGameFrame);
+            timing.FrameAccumulatorSeconds = Math.Max(0.0, timing.FrameAccumulatorSeconds - stepSeconds);
             StepSingleDosGameFrame(movement);
 
             if (runtime.Core.Selection.Modal != ActivePlayModal.None
@@ -98,11 +116,14 @@ public class LevelPlayFrameRunner(
             var input = renderHelper.RenderHub.Input;
             latched.PendingInteractLatched = true;
             latched.PendingInteractWasMouse = input.LastInteractWasMouseClick;
-            latched.PendingInteractCursor = input.CursorPosition;
+            latched.PendingInteractCursor = input.ViewportCursorPosition;
         }
 
         if (action != LevelUiAction.None && action != LevelUiAction.AttackSwing)
+        {
             latched.PendingUiActionLatched = action;
+            latched.PendingUiActionFromHudBar = renderHelper.RenderHub.Input.LastUiActionWasHudBarClick;
+        }
     }
 
     private void StepSingleDosGameFrame(LevelControlInput continuousMovement)
@@ -113,29 +134,62 @@ public class LevelPlayFrameRunner(
         runtime.Core.Timing.LastTickStartHudDirtySerial = tickStartHudDirtySerial;
 
         sim.Simulation.StepPreRender();
+
+        if (sim.Combat.HasPendingSurrenderMessage
+            && presenter.TryOpenPendingSurrenderBox(
+                () => CompleteTickAfterPreRender(continuousMovement, latched, tickStartHudDirtySerial)))
+        {
+            return;
+        }
+
+        CompleteTickAfterPreRender(continuousMovement, latched, tickStartHudDirtySerial);
+    }
+
+    private void CompleteTickAfterPreRender(
+        LevelControlInput continuousMovement,
+        PlayLatchedInputState latched,
+        int tickStartHudDirtySerial)
+    {
+        var renderCarry = session.State.Carryover.Render;
+        var preRenderHurt = (renderCarry.HurtTableKind, renderCarry.HurtFlashStep, renderCarry.HurtViewBobOffset);
         renderHelper.RenderHub.ModernRenderer?.CapturePreTickSnapshot();
         var prePhysicsTile = RenderDrawPageAndStepStaleActors();
+        renderHelper.RenderHub.LightEngine.UpdatePlayerLightRadius();
         DrawHudBarsBeforePhysics(ref tickStartHudDirtySerial);
+        runtime.Core.Timing.LastTickStartHudDirtySerial = tickStartHudDirtySerial;
+        sim.Motor.Messages.SyncStickyPrompt(
+            sim.Magic.OpenSpellPower > 0,
+            renderHelper.Content.Catalog.Tables.Domains.LevelSim.RestAndVision.MagicMessages.PromptTouch);
 
         var isFieldResting = sim.ClockAndRest.IsResting;
         var suppressViewportCursor = sim.Motor.IsFalling || sim.Motor.IsJumping;
+        var suppressBarCursor = suppressViewportCursor || sim.Motor.Physics.HasFlag(PlayerPhysicsFlags.JumpCooldown);
+        var prevViewportBit = runtime.Core.CursorFrame.LastTickSuppressViewportCursor ? (byte)2 : (byte)0;
+        runtime.Core.CursorSave.PrevTickCursorSuppressMask =
+            (byte)((runtime.Core.CursorSave.PrevTickCursorSuppressMask & ~2) | prevViewportBit);
         runtime.Core.CursorFrame.LastTickSuppressViewportCursor = suppressViewportCursor;
         runtime.Core.CursorFrame.HasShakenViewportCursorFrame = false;
+        var deferClockForInteract = !isFieldResting
+            && session.State.Flags.PendingEntryBoxTextId < 0
+            && runtime.Modal.RestState.PendingTavernRestStepsRemaining <= 0
+            && latched.PendingInteractLatched;
         var deferClockForPicker = !isFieldResting
             && !latched.PendingInteractLatched
             && session.State.Flags.PendingEntryBoxTextId < 0
             && runtime.Modal.RestState.PendingTavernRestStepsRemaining <= 0
             && latched.PendingUiActionLatched is LevelUiAction.CastSpell or LevelUiAction.UseItem;
+        StepPostRenderOutdoorLight();
         StepPostRenderPhysics(
             continuousMovement,
             isFieldResting,
-            deferClockForPicker,
+            deferClockForPicker || deferClockForInteract,
             latched.PendingJumpLatched,
             latched.PendingRunningJumpLatched);
+        renderHelper.RenderHub.Renderer3D.UpdateTempWallsFrame();
 
-        if (TryHandleEarlyTransitionOrPendingRest(isFieldResting, latched.PendingUiActionLatched))
+        if (TryHandleEarlyTransitionOrPendingRest(isFieldResting, latched.PendingUiActionLatched, preRenderHurt))
         {
-            if (deferClockForPicker)
+            if (deferClockForPicker || deferClockForInteract)
                 sim.Simulation.StepDeferredClockMinuteTick();
 
             return;
@@ -145,13 +199,23 @@ public class LevelPlayFrameRunner(
             || phaseHandler.TryHandlePhysicsInteract(
                 latched.PendingInteractLatched,
                 latched.PendingInteractWasMouse,
-                latched.PendingInteractCursor))
+                latched.PendingInteractCursor,
+                deferClockForInteract,
+                preRenderHurt))
         {
             return;
         }
 
+        if (deferClockForInteract)
+            sim.Simulation.StepDeferredClockMinuteTick();
+
+        var deferKeyboardWeaponToggle = latched.PendingUiActionLatched == LevelUiAction.ToggleWeapon
+            && !latched.PendingUiActionFromHudBar;
+        var preWeaponUiAction = deferKeyboardWeaponToggle ? LevelUiAction.None : latched.PendingUiActionLatched;
+
         if (phaseHandler.TryHandleUiActionPhase(
-                latched.PendingUiActionLatched,
+                preWeaponUiAction,
+                latched.PendingUiActionFromHudBar,
                 deferClockForPicker,
                 StepWeaponAnimationFrame,
                 out var drewPreMenuOverlays))
@@ -170,6 +234,12 @@ public class LevelPlayFrameRunner(
             StepWeaponAnimationFrame();
         }
 
+        if (deferKeyboardWeaponToggle && !sim.Motor.IsInBoat)
+        {
+            sim.Motor.IsWeaponDrawn = !sim.Motor.IsWeaponDrawn;
+            runtime.Core.Timing.DosWeaponFrame = LevelClassicHudRenderer.WeaponFrameDrawStart;
+        }
+
         if (latched.PendingActorClickPos.HasValue && tickActions.HasDeferredSpriteHit(latched.PendingActorClickPos.Value))
         {
             if (presenter.TryPresentDeferredActorClick(
@@ -181,7 +251,12 @@ public class LevelPlayFrameRunner(
                 return;
             }
         }
-        else if (presenter.TryPresentNormalFrame(prePhysicsTile, tickStartHudDirtySerial, suppressViewportCursor, drewPreMenuOverlays))
+        else if (presenter.TryPresentNormalFrame(
+            prePhysicsTile,
+            tickStartHudDirtySerial,
+            suppressViewportCursor,
+            suppressBarCursor,
+            drewPreMenuOverlays))
         {
             return;
         }
@@ -198,7 +273,11 @@ public class LevelPlayFrameRunner(
         latched.PendingInteractLatched = false;
         latched.PendingInteractWasMouse = false;
         latched.PendingUiActionLatched = LevelUiAction.None;
+        latched.PendingUiActionFromHudBar = false;
         latched.PendingActorClickPos = null;
+        var prevUntilNextBit = runtime.Core.CursorFrame.SuppressCursorUntilNextTick ? (byte)1 : (byte)0;
+        runtime.Core.CursorSave.PrevTickCursorSuppressMask =
+            (byte)((runtime.Core.CursorSave.PrevTickCursorSuppressMask & ~1) | prevUntilNextBit);
         runtime.Core.CursorFrame.SuppressCursorUntilNextTick = false;
         runtime.Core.ModernHold.HoldOpaqueVramUntilNextTick = false;
         runtime.Core.ModernHold.HoldModalOverlayUntilNextTick = false;
@@ -224,6 +303,26 @@ public class LevelPlayFrameRunner(
 
         framebuffer.SetPaletteRgb6(drawPage.PaletteRgb6);
         return prePhysicsTile;
+    }
+
+    private void StepPostRenderOutdoorLight()
+    {
+        var framebuffer = renderHelper.MenuHost.Screen;
+        var lightEngine = renderHelper.RenderHub.LightEngine;
+        var skyRenderer = renderHelper.RenderHub.SkyRenderer;
+        lightEngine.UpdateOutdoorLight(framebuffer);
+
+        if (lightEngine.NeedsSkyObjectRebuild)
+        {
+            skyRenderer.RebuildSkyObjects();
+            lightEngine.AcknowledgeSkyObjectRebuild();
+        }
+
+        if (lightEngine.NeedsWaterRelight)
+            lightEngine.AcknowledgeWaterRelight();
+
+        skyRenderer.UpdateOutdoorLight(framebuffer);
+        runtime.Buffers.DrawPage.SetPaletteRgb6(framebuffer.PaletteRgb6);
     }
 
     private void StepStaleColumnListActors(Vec2i prePhysicsTile, int detailRings)
@@ -289,7 +388,18 @@ public class LevelPlayFrameRunner(
         var input = renderHelper.RenderHub.Input;
         var hasModern = runtime.Core.ModernInput.HasOverride;
         var tickMovement = isFieldResting
-            ? default
+            ? new LevelControlInput(
+                new(
+                    continuousMovement.Forward,
+                    continuousMovement.Strafe,
+                    0f,
+                    hasModern ? -1 : input.ActiveCursorRegion,
+                    false,
+                    false,
+                    false,
+                    false,
+                    !hasModern && continuousMovement.Motor.IsCoasting),
+                false)
             : new LevelControlInput(
                 new(
                     continuousMovement.Forward,
@@ -302,15 +412,53 @@ public class LevelPlayFrameRunner(
                     runningJump,
                     !hasModern && continuousMovement.Motor.IsCoasting),
                 false);
-        sim.Simulation.StepPostRender(tickMovement, false, isFieldResting || deferClockForPicker);
+        var suppressInteriorLevelUp = runtime.Core.LoadFlags.IsInteriorLevelUpSuppressed;
+        var hadPendingLevelFlag = false;
+        var hadPlayerPendingLevel = false;
+
+        if (suppressInteriorLevelUp)
+        {
+            hadPendingLevelFlag = (session.State.Flags.PendingFlags & LevelClockRules.PendingFlagLevelCheck) != 0;
+            hadPlayerPendingLevel = session.Player.Status.PendingLevelCheck;
+            session.State.Flags.PendingFlags =
+                (ushort)(session.State.Flags.PendingFlags & ~LevelClockRules.PendingFlagLevelCheck);
+            session.Player.Status.PendingLevelCheck = false;
+        }
+
+        sim.Motor.SetInPlaceFloorChangeHandler(tickActions.TryPerformInPlaceFloorChange);
+
+        try
+        {
+            sim.Simulation.StepPostRender(tickMovement, false, isFieldResting || deferClockForPicker);
+        }
+        finally
+        {
+            sim.Motor.SetInPlaceFloorChangeHandler(null);
+
+            if (suppressInteriorLevelUp)
+            {
+                if (hadPendingLevelFlag)
+                    session.State.Flags.PendingFlags |= LevelClockRules.PendingFlagLevelCheck;
+
+                if (hadPlayerPendingLevel)
+                    session.Player.Status.PendingLevelCheck = true;
+            }
+        }
     }
 
-    private bool TryHandleEarlyTransitionOrPendingRest(bool isFieldResting, LevelUiAction uiAction)
+    private bool TryHandleEarlyTransitionOrPendingRest(
+        bool isFieldResting,
+        LevelUiAction uiAction,
+        (byte TableKind, int FlashStep, short ViewBob) preRenderHurt)
     {
         var earlyTransition = tickActions.ConsumePendingTransition();
 
         if (earlyTransition.HasValue && !tickActions.TryPerformInPlaceFloorChange(earlyTransition.Value.Kind))
         {
+            var renderCarry = session.State.Carryover.Render;
+            renderCarry.HurtTableKind = preRenderHurt.TableKind;
+            renderCarry.HurtFlashStep = preRenderHurt.FlashStep;
+            renderCarry.HurtViewBobOffset = preRenderHurt.ViewBob;
             presenter.FinishTickTail(advancePit: false, updateMusic: true, checkPostTick: false);
             tickActions.HandleLevelTransition(earlyTransition.Value);
             return true;
@@ -350,6 +498,9 @@ public class LevelPlayFrameRunner(
         var rightHeld = runtime.Core.ModernInput.HasOverride
             ? runtime.Core.ModernInput.AttackSwingHeld
             : render.Input.IsRightMouseDown;
+        var cursorPos = render.Input.CursorPosition;
+        var aimCursorX = render.Input.ResolveAimCursorX(render.Input.ViewportCursorPosition.X);
+        var bowAimReady = cursorPos.Y < LevelClassicHudRenderer.HudTopY;
         var drawnWepFrame = render.HudRenderer.WillDrawSpellCastHandsThisTick
             ? -1
             : sim.Combat.StepDosWeaponFrame(
@@ -357,7 +508,10 @@ public class LevelPlayFrameRunner(
                 ref timing.IsWeaponSwinging,
                 rightHeld,
                 mdx,
-                mdy);
+                mdy,
+                aimCursorX,
+                bowAimReady);
+        render.HudRenderer.BowReloadTicks = sim.Combat.BowCooldownTicks;
         render.HudRenderer.ExplicitDosWeaponFrame = timing.WeaponClassNeedsReloadAfterCast ? -1 : drawnWepFrame;
     }
 

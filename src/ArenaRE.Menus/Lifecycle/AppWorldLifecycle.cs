@@ -115,6 +115,9 @@ public class AppWorldLifecycle(
         if (mount.ActiveLevel != null)
             session.State.Carryover.PreviousAreaCeilingHeight = mount.ActiveLevel.Get<LevelVoxelGrid>().Meta.CeilingHeight;
 
+        if (mount.ActiveLevel != null && mount.CurrentState is TravelMapState or VisionState)
+            session.State.Carryover.Render.SubscreenRelocatedPlanes = true;
+
         if (geo.Location.AreaKind != ArenaAreaKind.Interior)
             mount.SetInteriorMusicTrack(string.Empty);
 
@@ -246,6 +249,18 @@ public class AppWorldLifecycle(
         }
 
         var prev = mount.CurrentState;
+
+        if (mount.ActiveWorld != null && prev is CharSheetState or LogbookState or TravelMapState)
+        {
+            var grid = mount.ActiveLevel.Get<LevelVoxelGrid>();
+            var clearDungeonFloorRow = prev is CharSheetState sheet && sheet.VisitedEquipmentPage;
+            mount.ActiveWorld.Get<WorldSession>().State.Carryover.Render.MarkSubscreenRelocatedPlanes(
+                grid.Meta.AreaKind,
+                grid.WallPlane,
+                grid.Meta.MapSize,
+                clearDungeonFloorRow);
+        }
+
         mount.OpenLevelState<LevelPlayState>(play =>
         {
             play.SkipAreaArrivalMusicOnNextLoad = true;

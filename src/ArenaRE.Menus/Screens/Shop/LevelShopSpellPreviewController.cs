@@ -22,6 +22,7 @@ public class LevelShopSpellPreviewController(
         ref var box = ref runtime.Submodals.MessageBox;
         box.PreviewSpellOptionIndex = spellOptionIndex;
         box.PreviewSpellView = BuildPreviewView(guildSpells[spellOptionIndex]);
+        session.State.Carryover.Render.SpellPreviewPinnedBlock = true;
         spellmakerTransitions.StartSpellPreviewEnter(() => runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.SpellPreview);
     }
 

@@ -4,11 +4,11 @@ namespace ArenaRE;
 [App]
 public class ModernCharSheetListBuilder(AppArenaContent content)
 {
-    /// <summary>Rebuilds Equipment, Spells, or Quests visible list rows and returns the populated row count.</summary>
-    public int PopulateRows(
+    /// <summary>Rebuilds Equipment, Spells, or Quests visible list rows and syncs <paramref name="scroll"/>.</summary>
+    public void PopulateRows(
         CharSheetState sheet,
         ModernCharSheetTab tab,
-        ref int scrollOffset,
+        ref ModernListScroll scroll,
         string[] labels,
         bool[] equipped,
         bool[] magic,
@@ -20,30 +20,28 @@ public class ModernCharSheetListBuilder(AppArenaContent content)
         if (tab == ModernCharSheetTab.Quests)
         {
             var lines = sheet.Runtime.QuestLines;
-            scrollOffset = Math.Clamp(scrollOffset, 0, Math.Max(0, lines.Count - maxRows));
-            var count = Math.Min(maxRows, Math.Max(0, lines.Count - scrollOffset));
+            scroll.SyncTotal(lines.Count, maxRows);
 
-            for (var i = 0; i < count; i++)
+            for (var i = 0; i < scroll.VisibleCount; i++)
             {
-                var idx = scrollOffset + i;
+                var idx = scroll.ScrollOffset + i;
                 rawIndices[i] = idx;
                 labels[i] = lines[idx].Label;
                 equipped[i] = false;
                 magic[i] = true;
             }
 
-            return count;
+            return;
         }
 
         if (tab == ModernCharSheetTab.Spells)
         {
             var spells = p.Pack.KnownSpellIds;
-            scrollOffset = Math.Clamp(scrollOffset, 0, Math.Max(0, spells.Count - maxRows));
-            var count = Math.Min(maxRows, Math.Max(0, spells.Count - scrollOffset));
+            scroll.SyncTotal(spells.Count, maxRows);
 
-            for (var i = 0; i < count; i++)
+            for (var i = 0; i < scroll.VisibleCount; i++)
             {
-                var idx = scrollOffset + i;
+                var idx = scroll.ScrollOffset + i;
                 var sp = sheet.Session.State.Archive.TryGetSpell(spells[idx]);
                 rawIndices[i] = idx;
                 labels[i] = sp != null ? sp.Value.Name : $"Spell #{spells[idx]}";
@@ -51,17 +49,16 @@ public class ModernCharSheetListBuilder(AppArenaContent content)
                 magic[i] = true;
             }
 
-            return count;
+            return;
         }
 
         var inv = p.Pack.Inventory;
         var occ = ItemQueryRules.CountOccupiedSlots(inv);
-        scrollOffset = Math.Clamp(scrollOffset, 0, Math.Max(0, occ - maxRows));
-        var visCount = Math.Min(maxRows, Math.Max(0, occ - scrollOffset));
+        scroll.SyncTotal(occ, maxRows);
 
-        for (var i = 0; i < visCount; i++)
+        for (var i = 0; i < scroll.VisibleCount; i++)
         {
-            var occIdx = scrollOffset + i;
+            var occIdx = scroll.ScrollOffset + i;
             var slotIdx = LevelCharSheetItemInspector.GetNthOccupiedSlot(inv, occIdx);
             rawIndices[i] = occIdx;
 
@@ -84,8 +81,6 @@ public class ModernCharSheetListBuilder(AppArenaContent content)
                 magic[i] = false;
             }
         }
-
-        return visCount;
     }
 
     /// <summary>Computes the player's total carried inventory weight in kilograms.</summary>

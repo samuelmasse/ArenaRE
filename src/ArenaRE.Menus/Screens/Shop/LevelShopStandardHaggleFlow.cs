@@ -15,8 +15,17 @@ public class LevelShopStandardHaggleFlow(
         var canClick = menuHost.CanAcceptRawClick;
         var clicked = canClick && menuHost.Mouse.IsMainPressed();
         var rightClick = canClick && menuHost.Mouse.IsSecondaryPressed();
+        ref readonly var flow = ref runtime.Data.HaggleFlow;
 
-        switch (runtime.Data.HaggleFlow.Phase)
+        if (flow.Phase != ShopHagglePhase.EnterOffer && flow.HasMorePages)
+        {
+            if (clicked || rightClick)
+                AdvanceDialoguePage();
+
+            return;
+        }
+
+        switch (flow.Phase)
         {
             case ShopHagglePhase.Menu:
                 UpdateMenu(clicked, rightClick);
@@ -73,6 +82,8 @@ public class LevelShopStandardHaggleFlow(
             }
 
             runtime.Data.InputBuffer.Clear();
+            flow.DialoguePages = null;
+            flow.PageIndex = 0;
             flow.Phase = ShopHagglePhase.EnterOffer;
             return;
         }
@@ -105,7 +116,6 @@ public class LevelShopStandardHaggleFlow(
 
     private void ApplyOfferResult(HaggleStepResult step)
     {
-        ref var modal = ref runtime.Data.HaggleModal;
         ref var flow = ref runtime.Data.HaggleFlow;
 
         switch (step.Outcome)
@@ -115,24 +125,26 @@ public class LevelShopStandardHaggleFlow(
                 return;
 
             case HaggleOutcome.CounterOffer:
-                modal.Dialogue = step.MerchantLine;
+                SetDialogue(step.MerchantLine, step.DialoguePages);
                 flow.CanCounterOffer = step.Pricing.CanCounterOffer;
                 flow.Phase = ShopHagglePhase.Menu;
                 return;
 
             case HaggleOutcome.Refused:
-                modal.Dialogue = step.MerchantLine;
+                SetDialogue(step.MerchantLine, step.DialoguePages);
                 flow.PressKeyExits = false;
                 flow.Phase = ShopHagglePhase.PressKey;
                 return;
 
             case HaggleOutcome.KickedOut:
-                modal.Dialogue = step.MerchantLine;
+                SetDialogue(step.MerchantLine, step.DialoguePages);
                 flow.PressKeyExits = true;
                 flow.Phase = ShopHagglePhase.PressKey;
                 return;
 
             case HaggleOutcome.InvalidOffer:
+                flow.DialoguePages = null;
+                flow.PageIndex = 0;
                 flow.Phase = ShopHagglePhase.EnterOffer;
                 return;
 
@@ -149,6 +161,18 @@ public class LevelShopStandardHaggleFlow(
         var cursorPos = runtime.Data.Nav.CursorPos;
         ref readonly var hits = ref renderer.Hits.Haggle;
         ref readonly var flow = ref runtime.Data.HaggleFlow;
+
+        if (HaggleRules.IsInformantMode(haggle.Status.Mode))
+        {
+            var keyDismiss = controls.MenuAdvance.WasPressed || controls.MenuConfirm.WasPressed || controls.MenuCancel.WasPressed;
+
+            if (!clicked && !rightClick && !keyDismiss)
+                return;
+
+            runtime.Flags.LingeringHaggleButtonsImg = "NEGOTBUT.IMG";
+            committer.CommitHaggleAccepted(flow.PendingConfirmStep);
+            return;
+        }
 
         var hitYes = (clicked && AppMenuHost.ContainsInclusive(hits.AcceptRect, cursorPos))
             || controls.MenuYes.WasPressed
@@ -170,72 +194,126 @@ public class LevelShopStandardHaggleFlow(
         if (hitNo || hitCancel)
         {
             runtime.Flags.LingeringHaggleButtonsImg = flow.CanCounterOffer ? "YESNO+NEGOTBUT" : "YESNO.IMG";
-            committer.FinalizeCancelledInformantIfNeeded(flow.PendingConfirmStep.Pricing.FinalPrice);
             ref var nav = ref runtime.Data.Nav;
             nav.ActiveOverlay = ShopOverlayKind.None;
             nav.ActiveMenuPage = ShopMenuPage.Root;
             nav.StatusMessage = string.Empty;
+            committer.FinalizeCancelledInformantIfNeeded(flow.PendingConfirmStep.Pricing.FinalPrice);
         }
     }
 
     private void UpdatePressKey(bool clicked, bool rightClick)
     {
         var controls = menuHost.Controls;
+        var keyDismiss = controls.MenuAdvance.WasPressed || controls.MenuConfirm.WasPressed || controls.MenuCancel.WasPressed;
 
-        if (!clicked && !rightClick
-            && !controls.MenuAdvance.WasPressed
-            && !controls.MenuConfirm.WasPressed
-            && !controls.MenuCancel.WasPressed)
-        {
+        if (!clicked && !rightClick && !keyDismiss)
             return;
-        }
 
         ref var flow = ref runtime.Data.HaggleFlow;
 
         if (flow.PressKeyExits)
         {
-            committer.FinalizeCancelledInformantIfNeeded(0u);
+            if (HaggleRules.IsInformantMode(haggle.Status.Mode))
+                runtime.Flags.LingeringHaggleButtonsImg = "NEGOTBUT.IMG";
+
             ref var nav = ref runtime.Data.Nav;
             nav.ActiveOverlay = ShopOverlayKind.None;
             nav.ActiveMenuPage = ShopMenuPage.Root;
             nav.StatusMessage = string.Empty;
+            committer.FinalizeCancelledInformantIfNeeded(0u);
             return;
         }
 
         runtime.Data.InputBuffer.Clear();
+        flow.DialoguePages = null;
+        flow.PageIndex = 0;
         flow.Phase = ShopHagglePhase.EnterOffer;
     }
 
     private void EnterConfirm(HaggleStepResult step)
     {
-        ref var modal = ref runtime.Data.HaggleModal;
         ref var flow = ref runtime.Data.HaggleFlow;
 
         if (step.Outcome == HaggleOutcome.InsufficientGold)
         {
-            modal.Dialogue = string.IsNullOrWhiteSpace(step.MerchantLine) ? haggle.NoGoldMessageText : step.MerchantLine;
+            var hasMerchantLine = !string.IsNullOrWhiteSpace(step.MerchantLine);
+            var noGoldLine = hasMerchantLine ? step.MerchantLine : haggle.NoGoldMessageText;
+            var noGoldPages = hasMerchantLine
+                ? step.DialoguePages
+                : HaggleRules.SplitDialogLines(noGoldLine, HaggleRules.DialogLinesPerPage).Pages;
+            SetDialogue(noGoldLine, noGoldPages);
             flow.PressKeyExits = true;
             flow.Phase = ShopHagglePhase.PressKey;
             return;
         }
 
-        if (HaggleRules.IsInformantMode(haggle.Status.Mode))
-        {
-            committer.CommitHaggleAccepted(step);
-            return;
-        }
-
         flow.PendingConfirmStep = step;
-        modal.Dialogue = step.MerchantLine;
+        SetDialogue(step.MerchantLine, step.DialoguePages);
         flow.Phase = ShopHagglePhase.Confirm;
     }
 
     private void Close(HaggleStepResult step)
     {
-        committer.FinalizeCancelledInformantIfNeeded(step.Pricing.FinalPrice);
+        var isInformant = HaggleRules.IsInformantMode(haggle.Status.Mode);
+
+        if (isInformant && !string.IsNullOrEmpty(step.MerchantLine))
+        {
+            ref var flow = ref runtime.Data.HaggleFlow;
+            SetDialogue(step.MerchantLine, step.DialoguePages);
+            flow.PressKeyExits = true;
+            flow.Phase = ShopHagglePhase.PressKey;
+            return;
+        }
+
+        if (isInformant)
+            runtime.Flags.LingeringHaggleButtonsImg = "NEGOTBUT.IMG";
+
         ref var nav = ref runtime.Data.Nav;
         nav.ActiveOverlay = ShopOverlayKind.None;
         nav.ActiveMenuPage = ShopMenuPage.Root;
         nav.StatusMessage = string.Empty;
+        committer.FinalizeCancelledInformantIfNeeded(step.Pricing.FinalPrice);
+    }
+
+    private void SetDialogue(string text, IReadOnlyList<string> pages)
+    {
+        ref var flow = ref runtime.Data.HaggleFlow;
+        flow.DialoguePages = pages;
+        flow.PageIndex = 0;
+        runtime.Data.HaggleModal.Dialogue = text;
+    }
+
+    private void AdvanceDialoguePage()
+    {
+        ref var flow = ref runtime.Data.HaggleFlow;
+        var pages = flow.DialoguePages;
+
+        if (pages == null || flow.PageIndex + 1 >= pages.Count)
+            return;
+
+        flow.PageIndex++;
+        runtime.Data.HaggleModal.Dialogue = JoinRemainingPages(pages, flow.PageIndex);
+    }
+
+    private static string JoinRemainingPages(IReadOnlyList<string> pages, int startIndex)
+    {
+        if (startIndex >= pages.Count)
+            return string.Empty;
+
+        if (startIndex == pages.Count - 1)
+            return pages[startIndex];
+
+        var sb = new StringBuilder();
+
+        for (var i = startIndex; i < pages.Count; i++)
+        {
+            if (i > startIndex)
+                sb.Append('\n');
+
+            sb.Append(pages[i]);
+        }
+
+        return sb.ToString();
     }
 }

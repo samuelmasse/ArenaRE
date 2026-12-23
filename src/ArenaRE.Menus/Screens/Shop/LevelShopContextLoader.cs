@@ -11,6 +11,8 @@ public class LevelShopContextLoader(
     WorldShopTextContexts textContexts,
     LevelShopRuntime runtime)
 {
+    private int remainingEntryTalkPasses;
+
     private ShopUiCatalog ShopUi => content.Catalog.Tables.Domains.UiScreens.ShopUi;
 
     /// <summary>Gets the shop transition controller for modal dissolves and level returns.</summary>
@@ -19,6 +21,7 @@ public class LevelShopContextLoader(
     /// <summary>Populates building context, generates building stock, and resolves entry greetings.</summary>
     public void InitializeForVisit()
     {
+        remainingEntryTalkPasses = 0;
         InitializeBuildingContext();
         InitializeBuildingStock();
         ResolveEntryGreetings();
@@ -32,6 +35,7 @@ public class LevelShopContextLoader(
         if ((session.State.Flags.GameFlags & QuestRules.GameFlagDisableTalkQuests) != 0
             || id.ShopKind == ArenaShopKind.Palace)
         {
+            remainingEntryTalkPasses = 0;
             FinishEntryTavernProfileRoll();
             return;
         }
@@ -51,25 +55,39 @@ public class LevelShopContextLoader(
             session.ActiveCityData);
         MarkHudDirtyForCompletedFaces(turnIns);
 
-        var outcome = quests.SideQuests.TalkQueue.ProcessQueuedQuestTalk(
-            ArenaAreaKind.Interior,
-            id.BuildingKind,
-            (byte)geo.Location.LocationId,
-            id.ShopKind == ArenaShopKind.Tavern,
-            null,
-            out var msgId,
-            out var entry);
+        remainingEntryTalkPasses = id.ShopKind == ArenaShopKind.Tavern ? 2 : 1;
+        ContinueEntryQuestTalkOrFinishProfileRoll();
+    }
 
-        if (outcome == QuestTalkOutcome.ShowedMessage && msgId.HasValue && entry.HasValue)
-        {
-            ShowQueuedQuestMessage(msgId.Value, entry.Value);
-            return;
-        }
+    /// <summary>Processes any remaining queued shop-entry quest talk pass before rolling the tavern profile.</summary>
+    public void ContinueEntryQuestTalkOrFinishProfileRoll()
+    {
+        ref readonly var id = ref runtime.Data.BuildingIdentity;
+        var geo = session.Geography;
 
-        if (outcome == QuestTalkOutcome.OfferAccepted && msgId.HasValue && entry.HasValue && entry.Value.IsErrand)
+        while (remainingEntryTalkPasses > 0)
         {
-            ShowTavernErrandIntro(entry.Value.SlotIndex, msgId.Value);
-            return;
+            remainingEntryTalkPasses--;
+            var outcome = quests.SideQuests.TalkQueue.ProcessQueuedQuestTalk(
+                ArenaAreaKind.Interior,
+                id.BuildingKind,
+                (byte)geo.Location.LocationId,
+                id.ShopKind == ArenaShopKind.Tavern,
+                null,
+                out var msgId,
+                out var entry);
+
+            if (outcome == QuestTalkOutcome.ShowedMessage && msgId.HasValue && entry.HasValue)
+            {
+                ShowQueuedQuestMessage(msgId.Value, entry.Value);
+                return;
+            }
+
+            if (outcome == QuestTalkOutcome.OfferAccepted && msgId.HasValue && entry.HasValue && entry.Value.IsErrand)
+            {
+                ShowTavernErrandIntro(entry.Value.SlotIndex, msgId.Value);
+                return;
+            }
         }
 
         FinishEntryTavernProfileRoll();
@@ -272,7 +290,7 @@ public class LevelShopContextLoader(
     {
         var ctx = BuildQuestRecordContext(entry.IsErrand, entry.SlotIndex);
         var body = textContexts.ExpandWrappedTemplateOrFallback(textId, ctx, "Quest complete!");
-        transitions.DissolveMessageBoxIn(body, QuestRules.DefaultQuestTextColor, false, FinishEntryTavernProfileRoll);
+        transitions.DissolveMessageBoxIn(body, QuestRules.DefaultQuestTextColor, false, ContinueEntryQuestTalkOrFinishProfileRoll);
     }
 
     private void ShowTavernErrandIntro(int slotIndex, ushort offerTextId)

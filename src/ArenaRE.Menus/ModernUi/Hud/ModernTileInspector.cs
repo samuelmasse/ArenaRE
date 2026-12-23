@@ -1,8 +1,8 @@
 namespace ArenaRE;
 
-/// <summary>Performs tile raycasts and resolves building sign, city menu, wilderness, door, and flat look-at descriptions.</summary>
+/// <summary>Performs Modern UI crosshair tile raycasts for buildings, menu doors, locks, and static flats.</summary>
 [Level]
-public class LevelPlayTileInspector(
+public class ModernTileInspector(
     AppArenaContent content,
     WorldSession session,
     LevelPlaySimulationHub sim)

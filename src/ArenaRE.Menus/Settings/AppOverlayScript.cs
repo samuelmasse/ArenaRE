@@ -48,6 +48,10 @@ public class AppOverlayScript(
     public override void Update(double delta)
     {
         var current = rootState.Current;
+
+        if (current is not (LevelPlayState or VisionState or EndingSequenceState))
+            audio.StepAudio(delta);
+
         var isTextEntry = current is ITextEntryScreen textScreen && textScreen.IsTextEntryActive;
         var canUseHotkeys = !perf.IsCapturingInput && !displaySettings.IsEditing && !isTextEntry;
         var isActive3DGameplay = IsActive3DGameplay(current) && canUseHotkeys && !displaySettings.IsOpen;

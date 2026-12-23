@@ -4,7 +4,6 @@ namespace ArenaRE;
 [Level]
 public class LevelShopHaggleCommitter(
     AppArenaContent content,
-    AppAudio audio,
     WorldSession session,
     WorldShopServices shops,
     WorldHaggle haggle,
@@ -20,6 +19,8 @@ public class LevelShopHaggleCommitter(
         if (modal.Purpose != ShopHagglePurpose.TavernInformant)
             return;
 
+        var status = haggle.Status;
+        quests.Informant.SyncInformantHagglePrice(status.QuestPriceNamed, status.QuestPrice);
         quests.Informant.CompleteInformantHaggle(
             false,
             (ushort)Math.Min(price, ushort.MaxValue),
@@ -29,6 +30,8 @@ public class LevelShopHaggleCommitter(
 
         if (updatedCityData != null)
             session.SetActiveCityData(updatedCityData);
+
+        CompleteEntryInformantIfPending();
     }
 
     /// <summary>Executes the underlying purchase, sale, repair, identify, room rental, or informant payment.</summary>
@@ -113,7 +116,6 @@ public class LevelShopHaggleCommitter(
         if (shops.Store.TrySellItem(slotIndex, price, out var tx))
         {
             RestockSoldMagicItem(soldItem);
-            audio.PlaySfx("CLICKS.VOC", 0.85f, 0f);
             nav.StatusMessage = $"Sold {ItemNamingRules.GetDisplayName(soldItem, content.Catalog.Tables)} for {price} gold.";
         }
         else nav.StatusMessage = tx.Reason;
@@ -127,7 +129,6 @@ public class LevelShopHaggleCommitter(
 
         if (shops.Store.TrySubmitRepairJob(locationKey, buildingIndex, slotIndex, price, days, out var rep))
         {
-            audio.PlaySfx("CLICKS.VOC", 0.85f, 0f);
             var itemName = ItemNamingRules.GetDisplayName(item, content.Catalog.Tables);
             nav.StatusMessage = $"Left {itemName} for repair ({price}g, ready in {days} day(s)).";
             nav.ActiveMenuPage = ShopMenuPage.Root;
@@ -188,11 +189,10 @@ public class LevelShopHaggleCommitter(
         ref var nav = ref runtime.Data.Nav;
 
         if (shops.Guild.TryBuyPotions(pot.PotionKind, quantity, price, out var tx))
-        {
-            audio.PlaySfx("CLICKS.VOC", 0.85f, 0f);
-            nav.StatusMessage = $"Purchased {quantity}x {pot.Name} for {price} gold.";
-        }
+            nav.StatusMessage = string.Empty;
         else nav.StatusMessage = tx.Reason;
+
+        nav.ActiveMenuPage = ShopMenuPage.Root;
     }
 
     private void CommitGuildSpellPurchase(ShopStockState stock, GuildSpellOption sp, uint price)
@@ -201,7 +201,6 @@ public class LevelShopHaggleCommitter(
 
         if (shops.Guild.TryBuyStandardSpell(sp.SpellId, price, out var tx))
         {
-            audio.PlaySfx("FANFARE1.VOC", 0.85f, 0f);
             nav.StatusMessage = $"Learned {sp.Spell.Name} for {price} gold!";
             stock.GuildSpells = shops.GuildStock.GetPurchasableStandardSpells(runtime.Data.BuildingProfile.ShopProfile.ShopLevel);
         }
@@ -215,7 +214,6 @@ public class LevelShopHaggleCommitter(
 
         if (shops.Guild.TryBuyGuildMagicItem(guildStock, index, price, out var tx))
         {
-            audio.PlaySfx("FANFARE1.VOC", 0.85f, 0f);
             var itemName = ItemNamingRules.GetDisplayName(entry.Item, content.Catalog.Tables);
             nav.StatusMessage = $"Purchased {itemName} for {price} gold.";
         }
@@ -228,7 +226,6 @@ public class LevelShopHaggleCommitter(
 
         if (shops.Guild.TryIdentifyItem(slotIndex, out var idRes))
         {
-            audio.PlaySfx("FANFARE1.VOC", 0.85f, 0f);
             var revealedSlot = idRes.MergedIntoSlot >= 0 ? idRes.MergedIntoSlot : slotIndex;
             var revealedName = ItemNamingRules.GetDisplayName(
                 session.Player.Pack.Inventory[revealedSlot],
@@ -263,36 +260,36 @@ public class LevelShopHaggleCommitter(
 
     private void CommitTavernInformant(uint price)
     {
-        ref var nav = ref runtime.Data.Nav;
-
-        if (session.Player.Status.Gold < price)
-        {
-            nav.StatusMessage = haggle.NoGoldMessageText;
-            FinalizeCancelledInformantIfNeeded(price);
-            return;
-        }
-
-        session.Player.Status.Gold -= price;
         ref readonly var modal = ref runtime.Data.HaggleModal;
-        ref readonly var id = ref runtime.Data.BuildingIdentity;
-        ref readonly var profile = ref runtime.Data.BuildingProfile;
-        var infDone = quests.Informant.CompleteInformantHaggle(
+        quests.Informant.CompleteInformantHaggle(
             true,
             (ushort)Math.Min(price, ushort.MaxValue),
             session.ActiveCityData,
             modal.InformantDungeonName,
+            AppendInformantRevealLogbook,
             out var updatedCityData);
 
         if (updatedCityData != null)
             session.SetActiveCityData(updatedCityData);
 
-        if (infDone.LogTextId.HasValue)
-        {
-            var ctx = textContexts.BuildArtifactContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName);
-            textContexts.AppendExpandedLogbookEntry(infDone.LogTextId.Value, ctx);
-        }
+        ref var nav = ref runtime.Data.Nav;
+        nav.ActiveMenuPage = ShopMenuPage.Root;
+        nav.StatusMessage = string.Empty;
+        CompleteEntryInformantIfPending();
+    }
 
-        audio.PlaySfx("FANFARE1.VOC", 0.9f, 0f);
-        nav.StatusMessage = $"The informant marks the hidden Map Dungeon on your map for {price} gold! Check your logbook.";
+    private void AppendInformantRevealLogbook()
+    {
+        ref readonly var id = ref runtime.Data.BuildingIdentity;
+        ref readonly var profile = ref runtime.Data.BuildingProfile;
+        var ctx = textContexts.BuildArtifactContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName);
+        textContexts.AppendExpandedLogbookEntry(MainQuestCatalog.InformantRevealLogTextId, ctx);
+    }
+
+    private void CompleteEntryInformantIfPending()
+    {
+        var continuation = runtime.Data.HaggleFlow.OnEntryInformantComplete;
+        runtime.Data.HaggleFlow.OnEntryInformantComplete = null;
+        continuation?.Invoke();
     }
 }

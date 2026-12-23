@@ -21,6 +21,9 @@ public struct PlayLatchedInputState
     /// <summary>Latched HUD or keyboard UI action.</summary>
     public LevelUiAction PendingUiActionLatched;
 
+    /// <summary>Whether the latched UI action came from a HUD bar click rather than a hotkey.</summary>
+    public bool PendingUiActionFromHudBar;
+
     /// <summary>Deferred actor, corpse, key, or flat click queued for the next render frame.</summary>
     public Vec2i? PendingActorClickPos;
 }

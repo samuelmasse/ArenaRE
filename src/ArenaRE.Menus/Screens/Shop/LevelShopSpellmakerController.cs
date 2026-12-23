@@ -4,7 +4,6 @@ namespace ArenaRE;
 [Level]
 public class LevelShopSpellmakerController(
     AppArenaContent content,
-    AppAudio audio,
     AppMenuHost menuHost,
     WorldSpellmaker spellmaker,
     LevelShopServiceRenderer renderer,
@@ -27,7 +26,6 @@ public class LevelShopSpellmakerController(
         sm.NameDrawnAtEditY = false;
         runtime.Submodals.SpellmakerLists.Reset();
 
-        runtime.Flags.LingeringHaggleButtonsImg = null;
         runtime.Flags.VisitedSpellmaker = true;
         spellmakerTransitions.StartSpellmakerEnter(() => runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.Spellmaker);
     }
@@ -56,7 +54,6 @@ public class LevelShopSpellmakerController(
                 spellmaker.ResetDraft();
                 runtime.Data.InputBuffer.Clear();
                 runtime.Submodals.SpellmakerLists.StatusLine = "Spell draft cleared.";
-                audio.PlaySfx("CLICKS.VOC", 0.7f, 0f);
                 break;
             case 5: HandleBuySpellButton(); break;
             case 6: ExitSpellmaker(); break;
@@ -77,13 +74,24 @@ public class LevelShopSpellmakerController(
     {
         ref var sm = ref runtime.Submodals.SpellmakerEditor;
         sm.FormSelectedControl = controlIndex;
-
-        if (spellmaker.StepFormControl(sm.FormSlotIndex, controlIndex, direction))
-            audio.PlaySfx("CLICKS.VOC", 0.55f, 0f);
+        spellmaker.StepFormControl(sm.FormSlotIndex, controlIndex, direction);
     }
 
     /// <summary>Polls inline Spellmaker name entry while Modern UI owns the screen.</summary>
     public void ModernPollNameEdit() => UpdateSpellNameEdit();
+    /// <summary>Updates the live Spellmaker draft name from Modern UI text input.</summary>
+    public void ModernSetSpellName(string name)
+    {
+        runtime.Data.InputBuffer.Clear().Append(name);
+        spellmaker.SetSpellName(name);
+    }
+    /// <summary>Commits or cancels inline Spellmaker name entry from Modern UI.</summary>
+    public void ModernFinishNameEdit(bool commit)
+    {
+        runtime.Submodals.SpellmakerEditor.EditingName = false;
+        runtime.Submodals.SpellmakerEditor.NameDrawnAtEditY = true;
+        if (commit) spellmaker.SetSpellName(runtime.Data.InputBuffer.ToString());
+    }
     /// <summary>Selects a Spellmaker Effects action submenu entry for Modern UI.</summary>
     public void ModernSelectActionMenu(int index) => picker.ModernSelectAction(index);
     /// <summary>Applies a Modern UI picker list row selection.</summary>
@@ -288,20 +296,11 @@ public class LevelShopSpellmakerController(
         else if (navStep.Y > 0)
             sm.FormSelectedControl = (sm.FormSelectedControl + 1) % ctrlCount;
         else if (navStep.X > 0 || adjustStep > 0)
-        {
-            if (spellmaker.StepFormControl(sm.FormSlotIndex, sm.FormSelectedControl, +1))
-                audio.PlaySfx("CLICKS.VOC", 0.55f, 0f);
-        }
+            spellmaker.StepFormControl(sm.FormSlotIndex, sm.FormSelectedControl, +1);
         else if (navStep.X < 0 || adjustStep < 0)
-        {
-            if (spellmaker.StepFormControl(sm.FormSlotIndex, sm.FormSelectedControl, -1))
-                audio.PlaySfx("CLICKS.VOC", 0.55f, 0f);
-        }
+            spellmaker.StepFormControl(sm.FormSlotIndex, sm.FormSelectedControl, -1);
         else if (controls.MenuAdvance.WasPressed && form.Controls[sm.FormSelectedControl].IsCheckbox)
-        {
-            if (spellmaker.StepFormControl(sm.FormSlotIndex, sm.FormSelectedControl, +1))
-                audio.PlaySfx("CLICKS.VOC", 0.55f, 0f);
-        }
+            spellmaker.StepFormControl(sm.FormSlotIndex, sm.FormSelectedControl, +1);
     }
 
     private void HandleEffectFormMouseClick(SpellmakerFormDescriptor form, ref ShopSpellmakerEditorState sm)

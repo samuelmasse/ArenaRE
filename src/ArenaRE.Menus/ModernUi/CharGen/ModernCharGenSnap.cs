@@ -11,7 +11,7 @@ internal struct ModernCharGenSnap
     public int StepIndex;
     public int SelectedIndex;
     public int SelectedAttr;
-    public int ClassScroll;
+    public ModernListScroll ClassListScroll;
     public int HoveredMapProvince;
     public string HeaderTitle;
     public string BodyText;

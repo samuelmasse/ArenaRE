@@ -30,6 +30,33 @@ public class WorldTravelMapController(
     /// <summary>Opens province map <paramref name="provinceIndex"/> from Modern UI.</summary>
     public void OpenProvince(int provinceIndex) => transitions.OpenProvinceMap(provinceIndex, GetProvinceData);
 
+    /// <summary>Hit-tests a classic 320x200 world map point against the 9 Tamriel province masks (-1 if none).</summary>
+    public int HitTestWorldProvince(Vec2i classicPt)
+    {
+        var region = travelAssets.HitTestWorldRegion(classicPt);
+        return region is >= 0 and <= 8 ? region : -1;
+    }
+
+    /// <summary>Updates the hovered world-map province highlight for Modern UI.</summary>
+    public void HoverWorldProvince(int provinceIndex) =>
+        runtime.View.HoveredProvince = provinceIndex is >= 0 and <= 8 ? provinceIndex : -1;
+
+    /// <summary>Hit-tests a classic 320x200 province map point against visible locations (-1 if none).</summary>
+    public int HitTestProvinceLocation(Vec2i classicPt)
+    {
+        var prov = GetProvinceData(runtime.View.SelectedProvince);
+
+        if (prov == null)
+            return -1;
+
+        var nearest = WorldTravelLocationRules.FindNearestVisibleLocation(
+            prov.Value, runtime.View.SelectedProvince, classicPt.X, classicPt.Y);
+        return nearest.LocationIndex;
+    }
+
+    /// <summary>Updates the hovered province-map location highlight for Modern UI.</summary>
+    public void HoverProvinceLocation(int locationIndex) => runtime.View.HoveredLocationIdx = locationIndex;
+
     /// <summary>Executes overland travel to the chosen destination from Modern UI.</summary>
     public void ExecuteSelectedTravel() => destinations.TryExecuteSelectedTravel();
 

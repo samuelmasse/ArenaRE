@@ -79,6 +79,7 @@ public class LevelShopSpellmakerPickerController(
             menuHost,
             renderer.Hits.MenuRects,
             runtime.Data.Nav.CursorPos,
+            runtime.Data.Nav.StackedMenuOpenCursor,
             3);
 
         if (chosen < 0)

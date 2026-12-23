@@ -15,6 +15,7 @@ public class ModernPlayModalsData(
 
     private readonly string[] rowLabels = new string[MaxVisibleRows];
     private readonly int[] rowPayloads = new int[MaxVisibleRows];
+    private ModernListScroll listScroll;
     private ModalSnap snap = new()
     {
         Title = string.Empty,
@@ -51,9 +52,15 @@ public class ModernPlayModalsData(
     /// <summary>Gets the secondary dialog button text (empty if single button).</summary>
     public string SecondaryBtn => snap.SecondaryBtn;
     /// <summary>Gets the count of visible picker rows.</summary>
-    public int VisibleRowCount => snap.VisibleRowCount;
+    public int VisibleRowCount => listScroll.VisibleCount;
     /// <summary>Gets the highlighted visible picker row index (0..MaxVisibleRows-1).</summary>
-    public int SelectedSlot => snap.SelectedSlot;
+    public int SelectedSlot => listScroll.SelectedSlot;
+    /// <summary>Gets the live scroll state for active picker lists.</summary>
+    public ModernListScroll ListScroll => listScroll;
+    /// <summary>Gets whether the active picker list requires scrolling.</summary>
+    public bool CanScroll => listScroll.CanScroll;
+    /// <summary>Gets the visible range badge (e.g. <c>1-9 / 14</c>) for active picker lists.</summary>
+    public string RangeLabel => listScroll.FormatRange();
 
     /// <summary>Gets the display label for visible picker row <paramref name="slot"/>.</summary>
     public string GetRowLabel(int slot) => (uint)slot < (uint)rowLabels.Length ? rowLabels[slot] ?? string.Empty : string.Empty;
@@ -68,8 +75,7 @@ public class ModernPlayModalsData(
         if (snap.Modal != snap.LastModal)
         {
             snap.LastModal = snap.Modal;
-            snap.ScrollOffset = 0;
-            snap.SelectedSlot = 0;
+            listScroll.Reset(MaxVisibleRows);
         }
 
         if (IsPickerLayout)
@@ -83,10 +89,10 @@ public class ModernPlayModalsData(
     /// <summary>Activates visible picker slot <paramref name="slot"/>.</summary>
     public void ActivatePickerRow(int slot)
     {
-        if (snap.Play == null || (uint)slot >= (uint)snap.VisibleRowCount)
+        if (snap.Play == null || (uint)slot >= (uint)listScroll.VisibleCount)
             return;
 
-        snap.SelectedSlot = slot;
+        listScroll.SelectedSlot = slot;
         var payload = rowPayloads[slot];
         var picker = snap.Play.ModalDispatcher.Picker;
 
@@ -96,6 +102,27 @@ public class ModernPlayModalsData(
             picker.ModernUseInventorySlot(payload);
         else if (snap.Modal == ActivePlayModal.LootWindow)
             picker.ModernCollectLootRow(payload);
+    }
+
+    /// <summary>Scrolls the active picker list by <paramref name="delta"/> rows.</summary>
+    public void ScrollBy(int delta)
+    {
+        if (listScroll.ScrollBy(delta) && snap.Play != null && IsPickerLayout)
+            PopulatePicker(snap.Play);
+    }
+
+    /// <summary>Applies mouse wheel scrolling to the active picker list.</summary>
+    public void ScrollByWheel(float wheelY)
+    {
+        if (listScroll.ScrollByWheel(wheelY) && snap.Play != null && IsPickerLayout)
+            PopulatePicker(snap.Play);
+    }
+
+    /// <summary>Sets picker scroll offset from a normalized scrollbar track fraction.</summary>
+    public void SetScrollFraction(float fraction)
+    {
+        if (listScroll.SetFraction(fraction) && snap.Play != null && IsPickerLayout)
+            PopulatePicker(snap.Play);
     }
 
     /// <summary>Collects all remaining gold and items from an open Loot Window.</summary>
@@ -136,8 +163,7 @@ public class ModernPlayModalsData(
     public void Reset()
     {
         snap.Play = null;
-        snap.ScrollOffset = 0;
-        snap.SelectedSlot = 0;
+        listScroll.Reset(MaxVisibleRows);
         snap.LastModal = ActivePlayModal.None;
     }
 
@@ -199,17 +225,13 @@ public class ModernPlayModalsData(
             }
         }
 
-        snap.ScrollOffset = Math.Clamp(snap.ScrollOffset, 0, Math.Max(0, labels.Count - MaxVisibleRows));
-        var vis = Math.Min(MaxVisibleRows, Math.Max(0, labels.Count - snap.ScrollOffset));
+        listScroll.SyncTotal(labels.Count, MaxVisibleRows);
 
-        for (var i = 0; i < vis; i++)
+        for (var i = 0; i < listScroll.VisibleCount; i++)
         {
-            rowLabels[i] = labels[snap.ScrollOffset + i];
-            rowPayloads[i] = payloads[snap.ScrollOffset + i];
+            rowLabels[i] = labels[listScroll.ScrollOffset + i];
+            rowPayloads[i] = payloads[listScroll.ScrollOffset + i];
         }
-
-        snap.VisibleRowCount = vis;
-        snap.SelectedSlot = Math.Clamp(snap.SelectedSlot, 0, Math.Max(0, vis - 1));
     }
 
     private void PopulateDialog(LevelPlayState play)
@@ -231,26 +253,26 @@ public class ModernPlayModalsData(
                     ? ArenaRetroTextHelper.ReflowDosText(riddle.Value.QuestionText, preserveLineBreaks: true)
                     : string.Empty;
                 snap.RiddleAnswer = $"{play.Runtime.ModalBuffers.RiddleEdit.Text}_";
-                snap.PrimaryBtn = "ANSWER [Enter]";
-                snap.SecondaryBtn = "CANCEL [Esc]";
+                snap.PrimaryBtn = snap.IsGamepadActive ? "ANSWER (Start)" : "ANSWER [Enter]";
+                snap.SecondaryBtn = snap.IsGamepadActive ? "CANCEL (B)" : "CANCEL [Esc]";
                 break;
             case ActivePlayModal.MainQuestPrompt:
                 snap.Title = "ROYAL AUDIENCE";
                 var questPrompt = play.Runtime.Modal.StoryState.ActiveMainQuestPromptText
                     ?? "Will you accept this quest?";
                 snap.BodyText = ArenaRetroTextHelper.ReflowDosText(questPrompt, preserveLineBreaks: false);
-                snap.PrimaryBtn = "YES, ACCEPT";
-                snap.SecondaryBtn = "DECLINE";
+                snap.PrimaryBtn = snap.IsGamepadActive ? "YES, ACCEPT (A)" : "YES, ACCEPT [Enter]";
+                snap.SecondaryBtn = snap.IsGamepadActive ? "DECLINE (B)" : "DECLINE [Esc]";
                 break;
             case ActivePlayModal.DeathScreen:
                 snap.Title = "YOU HAVE DIED";
                 snap.BodyText = "You have died.";
-                snap.PrimaryBtn = "CONTINUE [Enter]";
+                snap.PrimaryBtn = snap.IsGamepadActive ? "CONTINUE (A)" : "CONTINUE [Enter]";
                 break;
             default:
                 snap.Title = "ARENA";
                 snap.BodyText = string.Empty;
-                snap.PrimaryBtn = "CLOSE [Esc]";
+                snap.PrimaryBtn = snap.IsGamepadActive ? "CLOSE (B)" : "CLOSE [Esc]";
                 break;
         }
 
@@ -278,26 +300,14 @@ public class ModernPlayModalsData(
             }
 
             var navY = modernControls.MenuNavigate.DigitalStep.Y;
+            var moved = (navY != 0 && listScroll.StepSelection(navY))
+                | listScroll.ScrollByStick(modernControls.MenuScroll.Value.Y, 1f / 60f);
 
-            if (navY != 0 && snap.VisibleRowCount > 0)
-            {
-                var next = snap.SelectedSlot + navY;
+            if (moved)
+                PopulatePicker(play);
 
-                if (next < 0)
-                {
-                    snap.ScrollOffset = Math.Max(0, snap.ScrollOffset - 1);
-                    snap.SelectedSlot = 0;
-                }
-                else if (next >= snap.VisibleRowCount)
-                {
-                    snap.ScrollOffset++;
-                    snap.SelectedSlot = Math.Max(0, snap.VisibleRowCount - 1);
-                }
-                else snap.SelectedSlot = next;
-            }
-
-            if (modernControls.MenuConfirm.WasPressed && snap.VisibleRowCount > 0)
-                ActivatePickerRow(snap.SelectedSlot);
+            if (modernControls.MenuConfirm.WasPressed && listScroll.VisibleCount > 0)
+                ActivatePickerRow(listScroll.SelectedSlot);
 
             return;
         }
@@ -320,9 +330,6 @@ public class ModernPlayModalsData(
         public string SecondaryBtn;
         public float NoticeCardWidth;
         public Alignment NoticeAlignment;
-        public int VisibleRowCount;
-        public int SelectedSlot;
-        public int ScrollOffset;
         public bool IsGamepadActive;
     }
 }

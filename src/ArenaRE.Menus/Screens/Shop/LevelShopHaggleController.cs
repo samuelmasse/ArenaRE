@@ -3,7 +3,6 @@ namespace ArenaRE;
 /// <summary>Starts <see cref="WorldHaggle"/> sessions and drives panel-based repair/identify negotiations.</summary>
 [Level]
 public class LevelShopHaggleController(
-    AppAudio audio,
     AppMenuHost menuHost,
     WorldHaggle haggle,
     LevelShopServiceRenderer renderer,
@@ -38,6 +37,8 @@ public class LevelShopHaggleController(
 
         var step = haggle.BeginSession(request);
         modal.Dialogue = step.MerchantLine;
+        flow.DialoguePages = step.DialoguePages;
+        flow.PageIndex = 0;
         flow.CanCounterOffer = step.Pricing.CanCounterOffer;
         flow.Phase = ShopHagglePhase.Menu;
         flow.PressKeyExits = false;
@@ -166,32 +167,42 @@ public class LevelShopHaggleController(
         ref var nav = ref runtime.Data.Nav;
         ref readonly var profile = ref runtime.Data.BuildingProfile;
         modal.Dialogue = step.MerchantLine;
+        flow.DialoguePages = step.DialoguePages;
+        flow.PageIndex = 0;
         flow.CanCounterOffer = step.Pricing.CanCounterOffer;
 
         switch (step.Outcome)
         {
             case HaggleOutcome.Accepted:
+                var isInformant = modal.Purpose == ShopHagglePurpose.TavernInformant;
                 committer.CommitHaggleAccepted(step);
+                var showModernConfirm = menuHost.IsModernUiActive && isInformant && nav.ActiveOverlay == ShopOverlayKind.None;
+
+                if (showModernConfirm && !string.IsNullOrWhiteSpace(step.MerchantLine))
+                    transitions.DissolveMessageBoxIn(step.MerchantLine, QuestRules.DefaultQuestTextColor, false);
+
                 return;
             case HaggleOutcome.CounterOffer:
-                audio.PlaySfx("CLICKS.VOC", 0.55f, 0f);
                 return;
             case HaggleOutcome.InsufficientGold:
-                audio.PlaySfx("SWISH.VOC", 0.7f, 0f);
+                if (step.DealClosed)
+                {
+                    CloseFailedHaggle(step, haggle.NoGoldMessageText, false);
+                    return;
+                }
+
                 modal.Dialogue = string.IsNullOrWhiteSpace(step.MerchantLine) ? haggle.NoGoldMessageText : step.MerchantLine;
                 return;
             case HaggleOutcome.InvalidOffer:
                 modal.Dialogue = "Enter a valid numeric amount.";
                 return;
             case HaggleOutcome.Refused:
-                audio.PlaySfx("SWISH.VOC", 0.7f, 0f);
                 CloseFailedHaggle(step, $"{profile.MerchantName} refuses your terms.", false);
                 return;
             case HaggleOutcome.WalkedAway:
                 CloseFailedHaggle(step, "You break off the negotiation.", false);
                 return;
             case HaggleOutcome.KickedOut:
-                audio.PlaySfx("SWISH.VOC", 0.9f, 0f);
                 CloseFailedHaggle(step, $"{profile.MerchantName} loses patience and throws you out of {profile.BuildingTitle}!", true);
                 return;
         }
@@ -200,11 +211,12 @@ public class LevelShopHaggleController(
     private void CloseFailedHaggle(in HaggleStepResult step, string fallbackLine, bool kickOut)
     {
         ref var nav = ref runtime.Data.Nav;
+        var isInformant = runtime.Data.HaggleModal.Purpose == ShopHagglePurpose.TavernInformant;
         nav.StatusMessage = string.IsNullOrWhiteSpace(step.MerchantLine) ? fallbackLine : step.MerchantLine;
-        committer.FinalizeCancelledInformantIfNeeded(step.Pricing.FinalPrice);
         nav.ActiveOverlay = ShopOverlayKind.None;
+        committer.FinalizeCancelledInformantIfNeeded(step.Pricing.FinalPrice);
 
-        if (kickOut)
+        if (kickOut && !isInformant)
             transitions.ExitShopToLevel();
     }
 }

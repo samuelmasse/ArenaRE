@@ -11,12 +11,17 @@ public class LevelCharSheetPage1Renderer(
     public void Draw(in CharSheetRenderContext ctx)
     {
         var screen = host.Screen;
+        var showLevelUp = ctx.Bonus.InLevelUpMode || ctx.Bonus.BonusPoints > 0;
         var statImg = host.Assets.TryGetImage("CHARSTAT.IMG");
 
         if (statImg != null)
+        {
             screen.DrawImage(statImg);
 
-        var showLevelUp = ctx.Bonus.InLevelUpMode || ctx.Bonus.BonusPoints > 0;
+            if (!showLevelUp)
+                session.State.Carryover.Render.CaptureScratchArmorWindow(
+                    statImg.Pixels, WorldRenderCarryover.ScratchArmorBaseOffset);
+        }
 
         if (!showLevelUp)
         {
@@ -38,6 +43,22 @@ public class LevelCharSheetPage1Renderer(
 
         if (showLevelUp)
             DrawLevelUpControls(screen, font, ctx.Bonus);
+    }
+
+    /// <summary>Draws only Page 1 dynamic text and bonus-point counter without backdrop artwork or arrow sprites.</summary>
+    public void DrawTextOnly(in CharSheetRenderContext ctx)
+    {
+        var font = host.Ui.ArenaFont;
+
+        if (font == null)
+            return;
+
+        var screen = host.Screen;
+        DrawIdentity(screen, font, ctx.NameEdit);
+        DrawAttributes(screen, font, true);
+        DrawModifiers(screen, font);
+        DrawVitalsAndProgress(screen, font, true);
+        screen.DrawText(font, ctx.Bonus.BonusPoints.ToString(CultureInfo.InvariantCulture), new(92, 113), CharSheetLayout.SheetTextBright);
     }
 
     private void DrawIdentity(ClassicFramebuffer screen, ArenaFont font, in CharSheetNameEditView nameEdit)

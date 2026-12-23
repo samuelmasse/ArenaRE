@@ -6,7 +6,10 @@ namespace ArenaRE;
 /// 2-column couch-readable binding table, live press-to-bind capture modal, and conflict resolution.
 /// </summary>
 [App]
-public class ModernControlsView(ArenaRetroStyle style, ModernControlsData data)
+public class ModernControlsView(
+    ArenaRetroStyle style,
+    ModernControlsData data,
+    ModernControlsModalsView modals)
 {
     /// <summary>Refreshes bindings, advances press-to-bind capture, and optionally polls navigation.</summary>
     public void Update(bool pollInput = true) => data.Update(pollInput);
@@ -25,7 +28,7 @@ public class ModernControlsView(ArenaRetroStyle style, ModernControlsData data)
                 .IsFloatingV(true)
                 .AlignmentV(Alignment.Center)
                 .SizeRelativeV(Vec2.Zero)
-                .SizeV((1120f, 624f))
+                .SizeF(() => ModernResponsiveLayout.FitSize(dim, 1120f, 624f, 32f, 32f))
                 .PaddingV((24f, 18f, 24f, 16f))
                 .InnerLayoutV(InnerLayout.VerticalList)
                 .InnerSizingV(InnerSizing.VerticalWeight)
@@ -39,8 +42,7 @@ public class ModernControlsView(ArenaRetroStyle style, ModernControlsData data)
                 BuildFooterBar(panel);
             }
 
-            BuildCaptureModal(dim);
-            BuildConflictModal(dim);
+            modals.BuildAll(dim);
         }
 
         return dim;
@@ -64,7 +66,7 @@ public class ModernControlsView(ArenaRetroStyle style, ModernControlsData data)
                 .SizeWeightTypeV(SizeWeightType.Self)
                 .SizeRelativeV(Vec2.Zero)
                 .SizeV((142f, 42f))
-                .TextV("BACK [Esc]")
+                .TextF(() => data.IsGamepadActive ? "BACK (B)" : "BACK [Esc]")
                 .OnClickF(data.Close);
             style.StoneButton(back, 3, () => false, isDanger: false);
             back.Mutate().FontSizeV(16);
@@ -128,7 +130,9 @@ public class ModernControlsView(ArenaRetroStyle style, ModernControlsData data)
             .SizeWeightV(1f)
             .InnerLayoutV(InnerLayout.HorizontalList)
             .InnerSizingV(InnerSizing.HorizontalWeight)
-            .InnerSpacingV(14f);
+            .InnerSpacingV(14f)
+            .IsScrollableV(true)
+            .OnScrollF(w => data.ScrollPageWheel(w.Y));
         {
             BuildBindingColumn(cols, 0);
             BuildBindingColumn(cols, ModernControlsData.RowsPerColumn);
@@ -157,11 +161,12 @@ public class ModernControlsView(ArenaRetroStyle style, ModernControlsData data)
             .SizeRelativeV((1f, 0f))
             .SizeV((0f, 44f))
             .IsSelectableV(true)
-            .CursorF(() => CursorShape.Hand)
+            .CursorF(() => data.IsRowRebindable(slot) ? CursorShape.Hand : CursorShape.Default)
             .PaddingV((12f, 6f, 10f, 6f))
             .InnerLayoutV(InnerLayout.HorizontalList)
             .InnerSizingV(InnerSizing.HorizontalWeight)
             .InnerSpacingV(10f)
+            .TooltipF(() => data.GetRowTooltip(slot))
             .OnClickF(() => data.BeginRebindSlot(slot));
         style.GoldFramedBox(row, () => data.SelectedSlot == slot || row.IsHoveredR);
         {
@@ -171,19 +176,19 @@ public class ModernControlsView(ArenaRetroStyle style, ModernControlsData data)
                 .FontV(style.Fonts.Body)
                 .FontSizeV(17)
                 .TextAlignmentV(Alignment.Left | Alignment.Vertical)
-                .TextColorV(ArenaRetroPalette.FocusText)
+                .TextColorF(() => data.IsRowRebindable(slot) ? ArenaRetroPalette.FocusText : ArenaRetroPalette.MutedGold)
                 .TextF(() => data.GetRowName(slot));
 
             Node(row, out var pill)
                 .SizeWeightTypeV(SizeWeightType.Self)
                 .SizeRelativeV(Vec2.Zero)
-                .SizeV((148f, 30f))
+                .SizeV((216f, 30f))
                 .AlignmentV(Alignment.Vertical)
                 .ColorV(ArenaRetroPalette.RecessedBlack)
                 .FontV(style.Fonts.Mono)
-                .FontSizeV(14)
+                .FontSizeF(() => data.GetRowBinding(slot).Length > 20 ? 11 : 13)
                 .TextAlignmentV(Alignment.Center)
-                .TextColorV(ArenaRetroPalette.BrightGold)
+                .TextColorF(() => data.IsRowRebindable(slot) ? ArenaRetroPalette.BrightGold : ArenaRetroPalette.DimLogGold)
                 .TextF(() => data.GetRowBinding(slot));
             ArenaRetroStyle.AddSolidBorder(pill, ArenaRetroPalette.SlotGoldBorder, 1.5f);
         }
@@ -218,7 +223,7 @@ public class ModernControlsView(ArenaRetroStyle style, ModernControlsData data)
                 .SizeRelativeV(Vec2.Zero)
                 .SizeV((280f, 38f))
                 .TextF(() => data.IsModernScheme ? "RESET MODERN DEFAULTS" : "RESET CLASSIC DEFAULTS")
-                .OnClickF(data.ResetActiveSchemeDefaults);
+                .OnClickF(data.RequestResetDefaults);
             style.StoneButton(resetBtn, 4, () => false, isDanger: true);
             resetBtn.Mutate().FontSizeV(15);
         }
@@ -272,79 +277,5 @@ public class ModernControlsView(ArenaRetroStyle style, ModernControlsData data)
                 style.AddGamepadPrompt(pad, "B", ArenaRetroPalette.PadBRed, Vec4.One, "Back");
             }
         }
-    }
-
-    private void BuildCaptureModal(EntMut dim)
-    {
-        Node(dim, out var over)
-            .IsFloatingV(true)
-            .IsDisabledF(() => !data.IsCapturing)
-            .SizeRelativeV((1f, 1f))
-            .ColorV(ArenaRetroPalette.ModalDim);
-        {
-            Node(over, out var box)
-                .IsFloatingV(true)
-                .AlignmentV(Alignment.Center)
-                .SizeRelativeV(Vec2.Zero)
-                .SizeV((520f, 210f))
-                .PaddingV((24f, 20f, 24f, 18f))
-                .InnerLayoutV(InnerLayout.VerticalList)
-                .InnerSizingV(InnerSizing.VerticalWeight)
-                .InnerSpacingV(14f);
-            style.GranitePanel(box, addRivets: true);
-            {
-                Node(box).SizeWeightTypeV(SizeWeightType.Self).SizeRelativeV((1f, 0f)).SizeV((0f, 30f))
-                    .FontV(style.Fonts.Heading).FontSizeV(20).TextAlignmentV(Alignment.Center)
-                    .TextColorV(ArenaRetroPalette.BrightGold).TextF(() => data.CaptureTitle);
-                Node(box).SizeRelativeV((1f, 0f)).SizeWeightV(1f).FontV(style.Fonts.Body).FontSizeV(20)
-                    .TextAlignmentV(Alignment.Center).TextColorV(ArenaRetroPalette.FocusText).TextF(() => data.CapturePrompt);
-                Node(box, out var cancel).SizeWeightTypeV(SizeWeightType.Self).SizeRelativeV((1f, 0f)).SizeV((0f, 42f))
-                    .TextV("CANCEL [Esc]").OnClickF(data.CancelRebind);
-                style.StoneButton(cancel, 0, () => false, isDanger: false);
-            }
-        }
-    }
-
-    private void BuildConflictModal(EntMut dim)
-    {
-        Node(dim, out var over)
-            .IsFloatingV(true)
-            .IsDisabledF(() => !data.HasConflict)
-            .SizeRelativeV((1f, 1f))
-            .ColorV(ArenaRetroPalette.ModalDim);
-        {
-            Node(over, out var box)
-                .IsFloatingV(true)
-                .AlignmentV(Alignment.Center)
-                .SizeRelativeV(Vec2.Zero)
-                .SizeV((576f, 264f))
-                .PaddingV((28f, 24f, 28f, 22f))
-                .InnerLayoutV(InnerLayout.VerticalList)
-                .InnerSizingV(InnerSizing.VerticalWeight)
-                .InnerSpacingV(14f);
-            style.OrnateMarbleWindow(box, tealVariant: false);
-            {
-                Node(box).SizeWeightTypeV(SizeWeightType.Self).SizeRelativeV((1f, 0f)).SizeV((0f, 28f))
-                    .FontV(style.Fonts.Heading).FontSizeV(20).TextAlignmentV(Alignment.Center)
-                    .TextColorV(ArenaRetroPalette.BrightGold).TextV("BINDING CONFLICT");
-                Node(box).SizeRelativeV((1f, 0f)).SizeWeightV(1f).TextWrapV(true).FontV(style.Fonts.Body).FontSizeV(18)
-                    .TextAlignmentV(Alignment.Center).TextColorV(ArenaRetroPalette.FocusText).TextF(() => data.ConflictBody);
-                Node(box, out var btns).SizeWeightTypeV(SizeWeightType.Self).SizeRelativeV((1f, 0f)).SizeV((0f, 42f))
-                    .InnerLayoutV(InnerLayout.HorizontalList).InnerSizingV(InnerSizing.HorizontalWeight).InnerSpacingV(8f);
-                {
-                    AddConflictBtn(btns, "REPLACE", 0, true);
-                    AddConflictBtn(btns, "SWAP", 1, false);
-                    AddConflictBtn(btns, "KEEP BOTH", 2, false);
-                    AddConflictBtn(btns, "CANCEL", 3, false);
-                }
-            }
-        }
-    }
-
-    private void AddConflictBtn(EntMut row, string label, int option, bool primary)
-    {
-        Node(row, out var btn).SizeRelativeV((0f, 1f)).SizeWeightV(1f).TextV(label).OnClickF(() => data.ResolveConflict(option));
-        style.StoneButton(btn, option, () => primary, isDanger: false);
-        btn.Mutate().FontSizeV(14);
     }
 }

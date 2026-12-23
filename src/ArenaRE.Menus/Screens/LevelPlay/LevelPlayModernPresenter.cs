@@ -46,6 +46,7 @@ public class LevelPlayModernPresenter(
         ReadOnlySpan<byte> modalSource = useMessageBoxBuffers ? runtime.ModalBuffers.ModalBoxPixels : framebuffer.Pixels;
         ReadOnlySpan<byte> preModalWorld = useBackdropBuffer ? bufs.ModalBackdropPixels : bufs.WorldHudNoCursorPixels;
         var blankViewport = holdOpaqueVram
+            || isFullModal
             || ((effectiveModalOpen || isDissolving)
                 ? IsViewportBlanked(preModalWorld)
                 : (fade.IsBlackHold || IsViewportBlanked(bufs.WorldHudNoCursorPixels)));
@@ -64,7 +65,8 @@ public class LevelPlayModernPresenter(
                 interpAlpha,
                 blankViewport,
                 drawLive,
-                drawWeapon);
+                drawWeapon,
+                sim.Motor.IsInBoat);
             return true;
         }
 
@@ -92,7 +94,7 @@ public class LevelPlayModernPresenter(
         bool isDissolving,
         bool blankViewport)
     {
-        var (drawCursor, cursorPos, cursorRegion) = ResolveModernCursor(fade);
+        var (drawCursor, cursorPos, viewportCursorPos, cursorRegion) = ResolveModernCursor(fade);
         var hideModalCursor = isDissolving
             || holdModalOverlay
             || modal is ActivePlayModal.CampHoursPrompt
@@ -101,6 +103,7 @@ public class LevelPlayModernPresenter(
                 or ActivePlayModal.RiddlePrompt;
         var effectiveDrawCursor = isModalOpen || isDissolving ? (!isFullModal && !hideModalCursor) : drawCursor;
         var effectiveCursorPos = isModalOpen ? render.Input.CursorPosition : cursorPos;
+        var effectiveViewportCursorPos = isModalOpen ? render.Input.ViewportCursorPosition : viewportCursorPos;
         var restBannerText = sim.ClockAndRest.IsResting || isDissolving || modal == ActivePlayModal.MessageBox
             ? runtime.Modal.RestState.ActiveRestBannerText
             : null;
@@ -108,10 +111,12 @@ public class LevelPlayModernPresenter(
         return new(
             framebuffer,
             effectiveCursorPos,
+            effectiveViewportCursorPos,
             isModalOpen ? -1 : cursorRegion,
             DrawLiveOverlays: !fade.IsBlackHold && !isRestingOrBlank,
             DrawWeapon: ShouldDrawFirstPersonOverlay(isRestingOrBlank),
             DrawCursor: effectiveDrawCursor,
+            ExtendBoatEdges: sim.Motor.IsInBoat,
             IsModalOpen: isModalOpen,
             IsFullViewportModal: isFullModal,
             IsDissolving: isDissolving,
@@ -133,25 +138,25 @@ public class LevelPlayModernPresenter(
     private static bool IsViewportBlanked(ReadOnlySpan<byte> pixels) =>
         pixels[..(LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width)].IndexOfAnyExcept((byte)0) < 0;
 
-    private (bool Visible, Vec2i Pos, int Region) ResolveModernCursor(ClassicPaletteFade fade)
+    private (bool Visible, Vec2i Pos, Vec2i ViewportPos, int Region) ResolveModernCursor(ClassicPaletteFade fade)
     {
         ref readonly var cf = ref runtime.Core.CursorFrame;
         ref readonly var cs = ref runtime.Core.CursorSave;
 
         if (fade.IsFadingIn || fade.IsBlackHold || cf.SuppressCursorUntilNextTick)
-            return (false, Vec2i.Zero, -1);
+            return (false, Vec2i.Zero, Vec2i.Zero, -1);
 
         if (!cf.LastTickSuppressViewportCursor)
         {
             if (render.Input.CursorPosition.Y < LevelClassicHudRenderer.HudTopY || !cs.LastTickHudErasedBarCursor)
             {
                 var region = fade.IsFadingOut || fade.IsFullHold ? cs.SavedFadeCursorRegion : render.Input.ActiveCursorRegion;
-                return (true, render.Input.CursorPosition, region);
+                return (true, render.Input.CursorPosition, render.Input.ViewportCursorPosition, region);
             }
 
-            return (false, Vec2i.Zero, -1);
+            return (false, Vec2i.Zero, Vec2i.Zero, -1);
         }
 
-        return cf.BarCursorShown ? (true, cf.BarCursorPos, -1) : (false, Vec2i.Zero, -1);
+        return cf.BarCursorShown ? (true, cf.BarCursorPos, cf.BarCursorPos, -1) : (false, Vec2i.Zero, Vec2i.Zero, -1);
     }
 }

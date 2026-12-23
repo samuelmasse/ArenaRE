@@ -38,4 +38,10 @@ public enum ShopListPurpose
 
     /// <summary>Temple curable afflictions list.</summary>
     TempleCures = 11,
+
+    /// <summary>Equipment Store pending repair jobs list for inspection or pickup.</summary>
+    StoreRepairJobs = 12,
+
+    /// <summary>Equipment Store repair quote refusal reasons list.</summary>
+    StoreRepairReasons = 13,
 }

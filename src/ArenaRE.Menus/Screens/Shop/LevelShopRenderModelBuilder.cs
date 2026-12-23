@@ -44,7 +44,7 @@ public class LevelShopRenderModelBuilder(
             smView,
             nav.ActiveOverlay is ShopOverlayKind.MessageBox or ShopOverlayKind.StripMessage ? box.Text : null,
             runtime.Flags.LingeringHaggleButtonsImg);
-        return new(chrome, nav.ActiveOverlay, payloads, nav.CursorPos);
+        return new(chrome, nav.ActiveOverlay, payloads, nav.CursorPos, nav.StackedMenuOpenCursor);
     }
 
     private ShopListView BuildListView(in ShopNavigationState nav)
@@ -99,15 +99,22 @@ public class LevelShopRenderModelBuilder(
             return null;
 
         ref readonly var yn = ref runtime.Submodals.YesNo;
-        var isMenuScrnStrip = yn.Purpose == ShopYesNoPurpose.ConfirmTempleHeal;
+        var isRepairStrip = yn.Purpose is ShopYesNoPurpose.RepairNewOrOld or ShopYesNoPurpose.ConfirmRepairQuote;
+        var isMenuScrnStrip = yn.Purpose is ShopYesNoPurpose.ConfirmTempleHeal or ShopYesNoPurpose.ConfirmGuildIdentify || isRepairStrip;
+        var stripImage = isMenuScrnStrip ? (yn.Purpose == ShopYesNoPurpose.RepairNewOrOld ? "NEWOLD.IMG" : "YESNO.IMG") : null;
         var isStackedQuestPrompt = yn.Purpose is ShopYesNoPurpose.AcceptTavernErrand or ShopYesNoPurpose.AcceptPalaceQuest;
+        var body = yn.Purpose == ShopYesNoPurpose.ConfirmGuildIdentify
+            ? TextFormattingRules.CollapseTextSpaces(TextFormattingRules.ReplaceNewlinesWithSpaces(yn.Body))
+            : isMenuScrnStrip
+                ? TextFormattingRules.CollapseTextSpaces(HaggleRules.CleanAndWrapText(yn.Body, HaggleRules.DefaultWrapWidth))
+                : yn.Body;
         return new(
             yn.Title,
-            yn.Body,
+            body,
             yn.YesLabel,
             yn.NoLabel,
             yn.ThirdLabel,
-            isMenuScrnStrip,
+            stripImage,
             isStackedQuestPrompt,
             nav.StackedMenuOpenCursor);
     }
@@ -167,7 +174,8 @@ public class LevelShopRenderModelBuilder(
         (nav.ActiveOverlay == ShopOverlayKind.None && nav.ActiveMenuPage is ShopMenuPage.StoreBuy or ShopMenuPage.GuildBuy)
         || (nav.ActiveOverlay == ShopOverlayKind.List
             && nav.ActiveListPurpose is ShopListPurpose.StoreBuyWeapons or ShopListPurpose.StoreBuyArmor
-                or ShopListPurpose.StoreSellInventory or ShopListPurpose.GuildBuyPotions
+                or ShopListPurpose.StoreSellInventory or ShopListPurpose.StoreRepairInventory
+                or ShopListPurpose.StoreRepairReasons or ShopListPurpose.GuildBuyPotions
                 or ShopListPurpose.GuildBuySpells or ShopListPurpose.GuildBuyMagicItems
                 or ShopListPurpose.TavernBuyDrink or ShopListPurpose.TavernRentRoom);
 

@@ -28,10 +28,9 @@ internal struct ModernShopSnap
     public uint HaggleAskPrice;
     public uint HaggleOffer;
     public uint LastHaggleAsk;
-    public int TotalRowCount;
-    public int VisibleRowCount;
-    public int SelectedSlot;
-    public int ScrollOffset;
+    public ModernListScroll ListScroll;
+    public int SelectedModalButton;
+    public bool HaggleTypedActive;
     public bool IsGamepadActive;
     public bool HaggleCanCounter;
     public bool HasModal;

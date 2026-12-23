@@ -250,6 +250,7 @@ public class WorldTravelMapTransitions(
     public void ReturnToCurrentLevel()
     {
         lifecycle.Handoff.PendingTravelCursorHandoff = null;
+        lifecycle.Handoff.PendingTravelHotkeyTail = null;
 
         if (host.IsModernUiActive || host.Overlay.IsModernUiOwningScreen)
             lifecycle.ResumeCurrentLevel();
@@ -267,6 +268,22 @@ public class WorldTravelMapTransitions(
     /// <summary>Advances fades, mouse-release latching, and modal dissolves; returns true if input is locked.</summary>
     public bool StepFadeAndDissolve(double delta)
     {
+        if (runtime.Transition.WaitingExitPitTick)
+        {
+            runtime.Transition.ExitPitTickElapsed += delta;
+
+            if (runtime.Transition.ExitPitTickElapsed + 1e-6 >= LevelSimulation.SecondsPerGameFrame)
+            {
+                runtime.Transition.WaitingExitPitTick = false;
+                runtime.Fade.StartFadeOut(
+                    lifecycle.EnterActiveLevel,
+                    ClassicPaletteFade.DefaultFadeInSteps,
+                    ClassicPaletteFade.FastFadeRetraces);
+            }
+
+            return true;
+        }
+
         runtime.Fade.Update(delta);
 
         if (runtime.Fade.IsFading || runtime.Fade.IsFadingOut)
@@ -285,6 +302,14 @@ public class WorldTravelMapTransitions(
     /// <summary>Renders and presents the current travel map frame, black holds, or dissolve buffer.</summary>
     public void RenderFrame()
     {
+        if (runtime.Transition.HotkeyTailFrame is { } hotkeyTail)
+        {
+            hotkeyTail.Pixels.AsSpan().CopyTo(host.Screen.Pixels);
+            host.Screen.SetPaletteRgb6(hotkeyTail.PaletteRgb6);
+            host.Presenter.Present(host.Screen, runtime.Fade);
+            return;
+        }
+
         if (runtime.Transition.HoldDepartureCursorOnBlack)
         {
             host.Screen.Clear(0);
@@ -376,6 +401,19 @@ public class WorldTravelMapTransitions(
             worldPal,
             () =>
             {
+                if (!host.IsModernUiActive && lifecycle.Handoff.PendingTravelHotkeyTail is { } hotkeyTail)
+                {
+                    lifecycle.Handoff.PendingTravelHotkeyTail = null;
+                    lifecycle.Handoff.PendingTravelCursorHandoff = null;
+                    runtime.Transition.HoldBlackVram = false;
+                    runtime.Transition.HoldDepartureCursorOnBlack = false;
+                    renderer.ApplyOutdoorTailPalette(in hotkeyTail);
+                    runtime.Transition.HotkeyTailFrame = hotkeyTail;
+                    runtime.Transition.WaitingExitPitTick = true;
+                    runtime.Transition.ExitPitTickElapsed = 0.0;
+                    return;
+                }
+
                 if (!host.IsModernUiActive
                     && travelHandoff is { ArrowMoveSavedMouseY: int savedY }
                     && savedY >= LevelClassicHudRenderer.HudTopY)

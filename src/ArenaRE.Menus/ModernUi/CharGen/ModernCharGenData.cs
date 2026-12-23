@@ -59,8 +59,12 @@ public class ModernCharGenData(
     public int HoveredMapProvince => snap.HoveredMapProvince;
     /// <summary>Gets the selected attribute index (0..7) on the AllocateStats stage.</summary>
     public int SelectedAttr => snap.SelectedAttr;
-    /// <summary>Gets the active class-row scroll offset.</summary>
-    public int ClassScroll => snap.ClassScroll;
+    /// <summary>Gets the active class-list scroll state.</summary>
+    public ModernListScroll ClassListScroll => snap.ClassListScroll;
+    /// <summary>Gets whether the 18-class list requires scrolling.</summary>
+    public bool CanScrollClassList => snap.ClassListScroll.CanScroll;
+    /// <summary>Gets the visible class range label (e.g. <c>1-9 / 18</c>).</summary>
+    public string ClassRangeLabel => snap.ClassListScroll.FormatRange();
     /// <summary>Gets the live full-frame Tamriel province map texture.</summary>
     public Texture2D? MapTexture => snap.MapTexture;
     /// <summary>Gets the live cropped character paperdoll texture.</summary>
@@ -73,7 +77,7 @@ public class ModernCharGenData(
     /// <summary>Gets the class name shown in visible slot <paramref name="slot"/> (0..8).</summary>
     public string GetClassRowLabel(int slot) => classRowLabels[slot];
     /// <summary>Gets whether visible class slot <paramref name="slot"/> is currently highlighted.</summary>
-    public bool IsClassSlotSelected(int slot) => snap.ClassScroll + slot == snap.SelectedIndex;
+    public bool IsClassSlotSelected(int slot) => snap.ClassListScroll.ScrollOffset + slot == snap.SelectedIndex;
     /// <summary>Gets the class-selection method option label for <paramref name="index"/> (0..1).</summary>
     public string GetModeChoice(int index) => modeChoices[Math.Clamp(index, 0, modeChoices.Length - 1)];
     /// <summary>Gets the quiz answer label for option <paramref name="index"/> (0..2).</summary>
@@ -94,6 +98,7 @@ public class ModernCharGenData(
         {
             snap.PrevStage = snap.Stage;
             snap.SelectedIndex = snap.Stage == CharCreationStage.SelectProvince ? state.Draft.Identity.RaceIndex : 0;
+            snap.ClassListScroll.Reset(VisibleClassRows);
         }
 
         if (snap.Stage == CharCreationStage.SelectProvince)
@@ -116,7 +121,7 @@ public class ModernCharGenData(
     /// <summary>Clicks or activates a visible class slot (first click selects, second confirms).</summary>
     public void ClickClassSlot(int slot)
     {
-        var abs = snap.ClassScroll + slot;
+        var abs = snap.ClassListScroll.ScrollOffset + slot;
 
         if (abs == snap.SelectedIndex)
             ConfirmSelectedClass();
@@ -132,13 +137,14 @@ public class ModernCharGenData(
             snap.State.ModernSelectClass(order[snap.SelectedIndex]);
     }
 
-    /// <summary>Scrolls the 18-class list by <paramref name="delta"/> rows.</summary>
-    public void ScrollClassList(int delta)
-    {
-        var count = content.Catalog.Characters.AlphabeticalClassIndices.Count;
-        var maxScroll = Math.Max(0, count - VisibleClassRows);
-        snap.ClassScroll = Math.Clamp(snap.ClassScroll + delta, 0, maxScroll);
-    }
+    /// <summary>Scrolls the 18-class list by <paramref name="delta"/> rows without snapping selection back.</summary>
+    public void ScrollClassList(int delta) => snap.ClassListScroll.ScrollBy(delta);
+
+    /// <summary>Applies mouse wheel scrolling to the 18-class list.</summary>
+    public void ScrollClassWheel(float wheelY) => snap.ClassListScroll.ScrollByWheel(wheelY);
+
+    /// <summary>Sets the 18-class list scroll offset from a normalized scrollbar fraction (0..1).</summary>
+    public void SetClassScrollFraction(float fraction) => snap.ClassListScroll.SetFraction(fraction);
 
     /// <summary>Hit-tests a classic 320x200 coordinate against the Tamriel province map masks (-1 if none).</summary>
     public int HitTestProvince(Vec2i classicPt) => snap.State?.ModernHitTestProvince(classicPt) ?? -1;
@@ -202,6 +208,8 @@ public class ModernCharGenData(
     public void TriggerAdjustStat(int attr, int delta) => snap.State?.ModernAdjustStat(attr, delta);
     /// <summary>Rerolls all attributes and bonus points.</summary>
     public void TriggerRerollStats() => snap.State?.ModernRerollStats();
+    /// <summary>Returns from attribute allocation back to homeland selection.</summary>
+    public void TriggerBackStats() => snap.State?.ModernBackFromStats();
     /// <summary>Keeps rolled attributes and moves to portrait selection.</summary>
     public void TriggerKeepStats() => snap.State?.ModernKeepStats();
     /// <summary>Dismisses the unspent bonus-points reminder notice.</summary>
@@ -220,23 +228,17 @@ public class ModernCharGenData(
         var races = content.Catalog.Characters.Races;
         var cls = classes[Math.Clamp(draft.Identity.ClassIndex, 0, classes.Count - 1)];
         var race = races[Math.Clamp(draft.Identity.RaceIndex, 0, races.Count - 1)];
-
         snap.SelectedAttr = state.Runtime.Sheet.SelectedAttr;
 
-        if (snap.Stage == CharCreationStage.SelectProvince)
-            snap.SelectedIndex = draft.Identity.RaceIndex;
+        if (snap.Stage == CharCreationStage.SelectProvince) snap.SelectedIndex = draft.Identity.RaceIndex;
 
         snap.BonusPointsText = $"BONUS POINTS: {draft.BonusPoints}";
         var heroName = string.IsNullOrWhiteSpace(draft.Identity.Name) ? "Hero" : draft.Identity.Name;
         snap.HeroSummary = $"{heroName}  |  {race.Name} {cls.Name}  |  HP {draft.RolledMaxHp}  |  Gold {draft.StartingGold}";
-        var caret = state.Runtime.Edit.CaretVisible ? "_" : " ";
-        snap.NameInputText = $"{draft.Identity.Name}{caret}";
+        snap.NameInputText = $"{draft.Identity.Name}{(state.Runtime.Edit.CaretVisible ? "_" : " ")}";
 
-        for (var i = 0; i < RaceCount && i < races.Count; i++)
-            raceLabels[i] = $"{races[i].ProvinceName}  ({races[i].PluralName})";
-
-        for (var i = 0; i < WorldPlayer.AttributeCount; i++)
-            attrValues[i] = draft.CurrentPercent[i].ToString(CultureInfo.InvariantCulture);
+        for (var i = 0; i < RaceCount && i < races.Count; i++) raceLabels[i] = $"{races[i].ProvinceName}  ({races[i].PluralName})";
+        for (var i = 0; i < WorldPlayer.AttributeCount; i++) attrValues[i] = draft.CurrentPercent[i].ToString(CultureInfo.InvariantCulture);
 
         PopulateStageDetails(state, cls, race);
     }
@@ -323,16 +325,12 @@ public class ModernCharGenData(
         snap.HeaderTitle = listTitle.Length > 0 ? listTitle : "Select Class";
         var order = content.Catalog.Characters.AlphabeticalClassIndices;
         var classes = content.Catalog.Characters.Classes;
+        snap.ClassListScroll.SyncTotal(order.Count, VisibleClassRows);
         snap.SelectedIndex = Math.Clamp(snap.SelectedIndex, 0, Math.Max(0, order.Count - 1));
-
-        if (snap.SelectedIndex < snap.ClassScroll)
-            snap.ClassScroll = snap.SelectedIndex;
-        else if (snap.SelectedIndex >= snap.ClassScroll + VisibleClassRows)
-            snap.ClassScroll = snap.SelectedIndex - VisibleClassRows + 1;
 
         for (var i = 0; i < VisibleClassRows; i++)
         {
-            var idx = snap.ClassScroll + i;
+            var idx = snap.ClassListScroll.ScrollOffset + i;
             classRowIndices[i] = idx < order.Count ? order[idx] : 0;
             classRowLabels[i] = idx < order.Count ? classes[order[idx]].Name : string.Empty;
         }

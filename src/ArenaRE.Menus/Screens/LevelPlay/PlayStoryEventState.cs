@@ -26,4 +26,7 @@ public struct PlayStoryEventState
 
     /// <summary>Prompt body shown on the final stacked Yes/No main-quest page.</summary>
     public string? ActiveMainQuestPromptText;
+
+    /// <summary>Follow-up guild or temple service screen queued after an in-view main-quest dialogue finishes.</summary>
+    public ArenaShopKind PendingPostMainQuestShopKind;
 }

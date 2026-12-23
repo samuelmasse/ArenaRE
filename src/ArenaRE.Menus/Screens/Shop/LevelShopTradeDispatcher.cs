@@ -58,6 +58,14 @@ public class LevelShopTradeDispatcher(
                 store.BeginRepairSlot(invMap[index]);
                 return true;
 
+            case ShopListPurpose.StoreRepairJobs:
+                store.SelectClaimRepairJob(index);
+                return true;
+
+            case ShopListPurpose.StoreRepairReasons:
+                store.SelectRepairReason(index);
+                return true;
+
             case ShopListPurpose.GuildBuyPotions:
                 guild.SelectBuyPotion(index);
                 return true;
@@ -82,23 +90,51 @@ public class LevelShopTradeDispatcher(
     /// <summary>Routes Store/Guild numeric prompts; returns true if handled.</summary>
     public bool TryCommitNumericInput(ShopNumericPromptPurpose purpose, int targetIndex, uint parsed)
     {
-        if (purpose != ShopNumericPromptPurpose.GuildPotionQuantity)
-            return false;
+        switch (purpose)
+        {
+            case ShopNumericPromptPurpose.GuildPotionQuantity:
+                guild.CommitPotionQuantity(targetIndex, parsed);
+                return true;
 
-        guild.CommitPotionQuantity(targetIndex, parsed);
-        return true;
+            case ShopNumericPromptPurpose.RepairGoldOffer:
+                store.CommitRepairGoldOffer(parsed);
+                return true;
+
+            case ShopNumericPromptPurpose.RepairDaysOffer:
+                store.CommitRepairDaysOffer(parsed);
+                return true;
+
+            default:
+                return false;
+        }
     }
 
     /// <summary>Routes Store/Guild Yes/No confirmations; returns true if handled.</summary>
     public bool TryCommitYesNoChoice(ShopYesNoPurpose purpose, int payloadIndex, int choice)
     {
-        if (purpose != ShopYesNoPurpose.ConfirmSellEquipped)
-            return false;
+        switch (purpose)
+        {
+            case ShopYesNoPurpose.ConfirmSellEquipped:
+                if (choice == 0)
+                    store.BeginSellSlot(payloadIndex, confirmedEquipped: true);
+                else runtime.Data.Nav.StatusMessage = "Kept your equipped item.";
 
-        if (choice == 0)
-            store.BeginSellSlot(payloadIndex, confirmedEquipped: true);
-        else runtime.Data.Nav.StatusMessage = "Kept your equipped item.";
+                return true;
 
-        return true;
+            case ShopYesNoPurpose.RepairNewOrOld:
+                store.CommitRepairNewOrOldChoice(choice);
+                return true;
+
+            case ShopYesNoPurpose.ConfirmRepairQuote:
+                store.CommitRepairQuoteChoice(payloadIndex, choice);
+                return true;
+
+            case ShopYesNoPurpose.ConfirmGuildIdentify:
+                guild.CommitGuildIdentifyChoice(payloadIndex, choice);
+                return true;
+
+            default:
+                return false;
+        }
     }
 }

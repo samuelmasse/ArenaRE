@@ -24,6 +24,8 @@ public class CharSheetState(
 
     /// <summary>Gets whether the Character Sheet is fading or waiting on a delayed attribute arrow click.</summary>
     public bool IsTransitioning => IsFading || runtime.AttrDelay.PendingTimer > 0.0;
+    /// <summary>Gets whether Page 2 (Equipment/Spellbook) was entered while this screen was open.</summary>
+    public bool VisitedEquipmentPage => runtime.Page.VisitedEquipmentPage;
     /// <summary>Gets the mutable character sheet runtime state for Modern UI binding.</summary>
     public CharSheetRuntime Runtime => runtime;
     /// <summary>Gets the active level-up bonus point allocator.</summary>
@@ -46,6 +48,18 @@ public class CharSheetState(
     public void ModernDismissModal() => runtime.Modal.ModalMessage = null;
     /// <summary>Starts inline character name editing from Modern UI.</summary>
     public void ModernBeginRename() => runtime.NameEdit = CharSheetNameEditor.Begin(session.Player.Identity.Name);
+    /// <summary>Commits the active inline character rename from Modern UI.</summary>
+    public void ModernCommitRename()
+    {
+        var trimmed = (runtime.NameEdit.DraftName ?? string.Empty).Trim();
+
+        if (trimmed.Length > 0)
+            session.Player.Identity.Name = trimmed;
+
+        runtime.NameEdit.IsEditing = false;
+    }
+    /// <summary>Cancels the active inline character rename from Modern UI.</summary>
+    public void ModernCancelRename() => runtime.NameEdit.IsEditing = false;
     /// <summary>Closes the Character Sheet (validating spent level-up bonus points) and resumes gameplay.</summary>
     public void ModernClose() => TryCloseCharSheet();
 
@@ -79,10 +93,31 @@ public class CharSheetState(
         session.Player.Pack.SortInventory();
         page2.RebuildQuestLines(runtime);
 
+        if (pendingInitial == QuestRules.OghmaBonusAttributePoints)
+        {
+            session.State.Flags.CharSheetPointsOffered = false;
+
+            if (!session.Player.Attributes.AreAllBaseAttributesMaxed())
+            {
+                var cursorX = Math.Clamp(host.CursorPosition.X, 0, ClassicFramebuffer.Width - 1);
+                var preOverrideRolls = cursorX == 0 ? 0x10000 : cursorX;
+
+                for (var i = 0; i < preOverrideRolls; i++)
+                    session.Rng.RollExclusive(4);
+            }
+        }
+
         if (pendingInitial > 0)
             StartLevelUpAllocation(pendingInitial);
 
-        if (host.IsModernUiActive)
+        var skipInitialDraw = !host.IsModernUiActive
+            && !host.Overlay.IsModernUiOwningScreen
+            && levelUp.InLevelUpMode
+            && session.State.Flags.CharSheetPointsOffered;
+        runtime.Page.SkipInitialSheetDraw = skipInitialDraw;
+        runtime.Page.HasRedrawnMinimalText = false;
+
+        if (host.IsModernUiActive || skipInitialDraw)
             runtime.Fade.Reset();
         else runtime.Fade.StartFadeIn(1, ClassicPaletteFade.FastFadeRetraces);
     }
@@ -123,6 +158,7 @@ public class CharSheetState(
         }
 
         var clicked = host.CanAcceptRawClick && host.Mouse.IsMainPressed();
+        var mainHeld = host.CanAcceptRawClick && host.Mouse.IsMainDown();
         var rightClicked = host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed();
 
         if (!string.IsNullOrEmpty(runtime.Modal.ConfirmPrompt))
@@ -147,7 +183,7 @@ public class CharSheetState(
         }
 
         if (runtime.Page.Page == 0)
-            UpdatePage1(clicked, rightClicked);
+            UpdatePage1(clicked, rightClicked, mainHeld);
         else page2.UpdatePage2(runtime, clicked, rightClicked, ConfigureLevelUpBonus);
     }
 
@@ -167,18 +203,50 @@ public class CharSheetState(
         }
 
         var modern = host.Overlay.IsModernUiOwningScreen;
+
+        if (!modern && !host.IsModernUiActive && runtime.Page.SkipInitialSheetDraw)
+        {
+            RenderSkippedSetupFrame(screen);
+            return;
+        }
+
         var drawCursor = !modern && !runtime.Fade.IsFadingIn && !runtime.Page.HideCursorDuringHold;
         var hideLvlUp = !modern && levelUp.InLevelUpMode && runtime.Fade.IsFadingIn;
         DrawPixels(drawCursor, hideLvlUp);
         host.Presenter.Present(screen, runtime.Fade);
     }
 
+    private void RenderSkippedSetupFrame(ClassicFramebuffer screen)
+    {
+        Span<byte> blackPal = stackalloc byte[ArenaPalette.RawByteCount];
+        screen.SetPaletteRgb6(blackPal);
+        screen.Clear(0);
+
+        var drawCursor = !runtime.Page.HideCursorDuringHold;
+
+        if (runtime.Page.HasRedrawnMinimalText || !string.IsNullOrEmpty(runtime.Modal.ModalMessage))
+        {
+            var ctx = BuildRenderContext(drawCursor, false);
+            renderer.RenderMinimalLevelUpText(in ctx, runtime.Page.HasRedrawnMinimalText);
+        }
+        else if (drawCursor)
+            host.Ui.DrawCursor(screen, runtime.CursorPos);
+
+        host.Presenter.Present(screen, runtime.Fade);
+    }
+
     private void DrawPixels(bool drawCursor, bool hideLevelUpOverlay)
+    {
+        var ctx = BuildRenderContext(drawCursor, hideLevelUpOverlay);
+        renderer.Render(in ctx);
+    }
+
+    private CharSheetRenderContext BuildRenderContext(bool drawCursor, bool hideLevelUpOverlay)
     {
         var page = runtime.Page;
         var modal = runtime.Modal;
         var edit = runtime.NameEdit;
-        var ctx = new CharSheetRenderContext(
+        return new(
             new(page.Page, page.ShowSpells, page.SelectedRow, page.Scroll, runtime.CursorPos, drawCursor, hideLevelUpOverlay),
             new(levelUp.BonusPoints, levelUp.InLevelUpMode, page.SelectedAttr),
             new(edit.IsEditing, edit.DraftName, edit.CaretPos, edit.CursorBlinkOn),
@@ -190,7 +258,6 @@ public class CharSheetState(
                 modal.ConfirmPrompt,
                 !string.IsNullOrEmpty(modal.ConfirmPrompt) ? YesNoOptions : null,
                 runtime.QuestLines));
-        renderer.Render(in ctx);
     }
 
     private void StartLevelUpAllocation(int bonusPoints)
@@ -205,7 +272,7 @@ public class CharSheetState(
         runtime.PanelLines.Clear();
     }
 
-    private void UpdatePage1(bool clicked, bool rightClicked)
+    private void UpdatePage1(bool clicked, bool rightClicked, bool mainHeld)
     {
         if (runtime.NameEdit.IsEditing)
         {
@@ -249,10 +316,10 @@ public class CharSheetState(
         }
 
         if (levelUp.InLevelUpMode)
-            UpdateLevelUpControls(clicked);
+            UpdateLevelUpControls(clicked, mainHeld);
     }
 
-    private void UpdateLevelUpControls(bool clicked)
+    private void UpdateLevelUpControls(bool clicked, bool mainHeld)
     {
         ref var page = ref runtime.Page;
         var controls = host.Controls;
@@ -268,24 +335,43 @@ public class CharSheetState(
         else if (nav.X < 0 || adj < 0)
             levelUp.TryUndoPoint(page.SelectedAttr);
 
-        if (!clicked)
+        var arrowTrigger = clicked || (!host.IsModernUiActive && mainHeld);
+
+        if (!arrowTrigger)
             return;
 
         for (var i = 0; i < WorldPlayer.AttributeCount; i++)
         {
             if (AppMenuHost.ContainsInclusive(CharSheetLayout.GetAttrSelectRect(i), runtime.CursorPos))
+            {
                 page.SelectedAttr = i;
+                break;
+            }
         }
 
         if (AppMenuHost.ContainsInclusive(CharSheetLayout.GetUpArrowRect(page.SelectedAttr), runtime.CursorPos))
         {
-            runtime.AttrDelay.PendingDelta = 1;
-            runtime.AttrDelay.PendingTimer = AttrArrowDelayRetraces / ClassicPaletteFade.VgaRetraceHz;
+            if (host.IsModernUiActive)
+            {
+                levelUp.TrySpendPoint(page.SelectedAttr);
+            }
+            else
+            {
+                runtime.AttrDelay.PendingDelta = 1;
+                runtime.AttrDelay.PendingTimer = AttrArrowDelayRetraces / ClassicPaletteFade.VgaRetraceHz;
+            }
         }
         else if (AppMenuHost.ContainsInclusive(CharSheetLayout.GetDownArrowRect(page.SelectedAttr), runtime.CursorPos))
         {
-            runtime.AttrDelay.PendingDelta = -1;
-            runtime.AttrDelay.PendingTimer = AttrArrowDelayRetraces / ClassicPaletteFade.VgaRetraceHz;
+            if (host.IsModernUiActive)
+            {
+                levelUp.TryUndoPoint(page.SelectedAttr);
+            }
+            else
+            {
+                runtime.AttrDelay.PendingDelta = -1;
+                runtime.AttrDelay.PendingTimer = AttrArrowDelayRetraces / ClassicPaletteFade.VgaRetraceHz;
+            }
         }
     }
 
@@ -302,10 +388,15 @@ public class CharSheetState(
             var clickDelta = runtime.AttrDelay.PendingDelta;
             runtime.AttrDelay.PendingDelta = 0;
 
+            var prevBonus = levelUp.BonusPoints;
+
             if (clickDelta > 0)
                 levelUp.TrySpendPoint(runtime.Page.SelectedAttr);
             else if (clickDelta < 0)
                 levelUp.TryUndoPoint(runtime.Page.SelectedAttr);
+
+            if (levelUp.BonusPoints != prevBonus && runtime.Page.SkipInitialSheetDraw)
+                runtime.Page.HasRedrawnMinimalText = true;
         }
 
         return true;
@@ -352,6 +443,9 @@ public class CharSheetState(
 
         if (host.IsModernUiActive || host.Overlay.IsModernUiOwningScreen)
         {
+            if (levelUp.InLevelUpMode)
+                session.State.Flags.CharSheetPointsOffered = true;
+
             var (deferredFatigue, deferredSp) = levelUp.FinalizeAllocation(levelUp.InLevelUpMode);
 
             if (deferredFatigue.HasValue)
@@ -366,6 +460,11 @@ public class CharSheetState(
 
         if (levelUp.InLevelUpMode)
         {
+            session.State.Flags.CharSheetPointsOffered = true;
+
+            if (runtime.Page.SkipInitialSheetDraw)
+                runtime.Page.HideCursorDuringHold = true;
+
             Span<byte> blackPal = stackalloc byte[ArenaPalette.RawByteCount];
             runtime.Fade.StartDirectUpload(host.Screen.PaletteRgb6, blackPal, () =>
             {
@@ -384,6 +483,7 @@ public class CharSheetState(
         }
 
         levelUp.FinalizeAllocation(false);
+        handoff.PreserveHudPortraitOnNextResume = true;
         runtime.Fade.StartFadeOut(() =>
         {
             runtime.Page.ShowClearedBlack = true;

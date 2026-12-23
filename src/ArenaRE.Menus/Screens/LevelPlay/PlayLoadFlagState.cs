@@ -14,4 +14,10 @@ public struct PlayLoadFlagState
 
     /// <summary>Most recent level transition requested by doors, stairs, or Shift Gate.</summary>
     public LevelTransitionRequest? LastRequestedTransition;
+
+    /// <summary>Whether deferred XP level-up checks are suppressed while inside an active civic interior.</summary>
+    public bool IsInteriorLevelUpSuppressed;
+
+    /// <summary>Whether the viewport currently holds only an unstepped initial preview frame.</summary>
+    public bool HasPreviewOnlyFrame;
 }

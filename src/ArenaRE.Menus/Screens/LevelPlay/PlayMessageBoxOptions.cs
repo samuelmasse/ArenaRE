@@ -26,4 +26,8 @@ public readonly record struct PlayMessageBoxOptions(
     /// <summary>Creates <c>FONT_A.DAT</c> message-box options at <paramref name="clipBottom"/>.</summary>
     public static PlayMessageBoxOptions FontA(int clipBottom, Action? onDismiss) =>
         new(0x60, clipBottom, 5, onDismiss, false, PlayMessageFont.FontA, null, false);
+
+    /// <summary>Creates centered red-text <c>ARENA.FNT</c> spell-cast error box options.</summary>
+    public static PlayMessageBoxOptions CastError(Action? onDismiss) =>
+        new(0xD4, ClassicFramebuffer.Height, 5, onDismiss, false, PlayMessageFont.Arena, null, false);
 }

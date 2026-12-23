@@ -8,6 +8,7 @@ public static class ShopInputHelper
         AppMenuHost menuHost,
         Box2i[] menuRects,
         Vec2i cursorPos,
+        Vec2i openedCursorPos,
         int optionCount)
     {
         var keyboard = menuHost.Keyboard;
@@ -21,10 +22,29 @@ public static class ShopInputHelper
 
         if (menuHost.CanAcceptRawClick && menuHost.Mouse.IsMainPressed())
         {
-            for (var i = 0; i < Math.Min(menuRects.Length, optionCount); i++)
+            var count = Math.Min(menuRects.Length, optionCount);
+
+            if (!menuHost.IsModernUiActive && count > 0)
             {
-                if (AppMenuHost.ContainsInclusive(menuRects[i], cursorPos))
-                    chosen = i;
+                var bounded = ClassicUiBoxHelper.ClampOrWarpMenuCursor(
+                    cursorPos,
+                    openedCursorPos,
+                    menuRects[0],
+                    menuRects[count - 1]);
+
+                for (var i = 0; i < count; i++)
+                {
+                    if (bounded.Y >= menuRects[i].Min.Y)
+                        chosen = i;
+                }
+            }
+            else
+            {
+                for (var i = 0; i < count; i++)
+                {
+                    if (AppMenuHost.ContainsInclusive(menuRects[i], cursorPos))
+                        chosen = i;
+                }
             }
         }
 
@@ -171,18 +191,33 @@ public static class ShopInputHelper
             return -1;
         }
 
-        var hitRow = layout.HitTestRow(cursorPos);
+        if (!AppMenuHost.ContainsInclusive(layout.LinesRect, cursorPos))
+            return -1;
 
-        if (hitRow >= 0 && scroll + hitRow < count)
+        var stepCount = count - 1;
+
+        if (stepCount <= 0)
+            return scroll < count ? scroll : count - 1;
+
+        var rowY = layout.LinesRect.Min.Y;
+        var rowHeight = Math.Max(1, layout.RowHeight);
+        var clickedIdx = scroll;
+
+        for (var step = 0; step < stepCount; step++)
         {
-            var clickedIdx = scroll + hitRow;
+            rowY += rowHeight;
 
-            if (clickedIdx == selected)
-                return clickedIdx;
-
-            selected = clickedIdx;
+            if (cursorPos.Y > rowY)
+                clickedIdx++;
         }
 
+        if (clickedIdx >= count)
+            clickedIdx = count - 1;
+
+        if (clickedIdx == selected)
+            return clickedIdx;
+
+        selected = clickedIdx;
         return -1;
     }
 

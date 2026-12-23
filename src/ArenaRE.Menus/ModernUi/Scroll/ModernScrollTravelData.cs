@@ -22,6 +22,7 @@ public class ModernScrollTravelData(
 
     private readonly string[] labels = new string[MaxVisibleRows];
     private readonly int[] indices = new int[MaxVisibleRows];
+    private ModernListScroll listScroll;
     private TravelState state = new()
     {
         Header = "PROVINCES OF TAMRIEL",
@@ -34,9 +35,15 @@ public class ModernScrollTravelData(
     /// <summary>Gets the sidebar header text.</summary>
     public string Header => state.Header;
     /// <summary>Gets the count of visible rows in the sidebar list.</summary>
-    public int RowCount => state.RowCount;
+    public int RowCount => listScroll.VisibleCount;
     /// <summary>Gets the currently selected row index.</summary>
-    public int SelectedRow => state.SelectedRow;
+    public int SelectedRow => listScroll.SelectedSlot;
+    /// <summary>Gets the live scroll state for the Travel sidebar list.</summary>
+    public ModernListScroll ListScroll => listScroll;
+    /// <summary>Gets whether the Travel sidebar list exceeds one page.</summary>
+    public bool CanScroll => listScroll.CanScroll;
+    /// <summary>Gets the visible range badge (e.g. <c>1-10 / 32</c>) for the Travel sidebar.</summary>
+    public string RangeLabel => listScroll.FormatRange();
     /// <summary>Gets whether the player is currently viewing a Province map.</summary>
     public bool IsInProvinceView => state.IsInProvinceView;
     /// <summary>Gets whether a travel dialog (Journey Summary, Search, Notice, Unwell, Arrival) is visible.</summary>
@@ -60,6 +67,14 @@ public class ModernScrollTravelData(
 
         var rt = travel.Runtime;
         var phase = rt.View.Phase;
+
+        if (phase != state.LastPhase || rt.View.SelectedProvince != state.LastProvince)
+        {
+            state.LastPhase = phase;
+            state.LastProvince = rt.View.SelectedProvince;
+            listScroll.Reset(MaxVisibleRows);
+        }
+
         state.IsInProvinceView = phase is TravelPhase.ProvinceMap
             or TravelPhase.SearchInput
             or TravelPhase.SearchList
@@ -73,39 +88,24 @@ public class ModernScrollTravelData(
 
         if (state.HasModal)
         {
-            if (modernControls.MenuConfirm.WasPressed)
-                travel.ModernConfirmActivePhase();
-            else if (modernControls.MenuCancel.WasPressed)
-                travel.ModernCancelActivePhase();
-
+            if (modernControls.MenuConfirm.WasPressed) travel.ModernConfirmActivePhase();
+            else if (modernControls.MenuCancel.WasPressed) travel.ModernCancelActivePhase();
             return;
         }
 
-        if (modernControls.MenuCancel.WasPressed)
-        {
-            travel.ModernCancelActivePhase();
-            return;
-        }
-
-        if (modernControls.MenuTabPrev.WasPressed)
-        {
-            switchTab(ModernScrollTab.LocalMap);
-            return;
-        }
-
-        if (modernControls.MenuTabNext.WasPressed)
-        {
-            switchTab(ModernScrollTab.Journal);
-            return;
-        }
+        if (modernControls.MenuCancel.WasPressed) { travel.ModernCancelActivePhase(); return; }
+        if (modernControls.MenuTabPrev.WasPressed) { switchTab(ModernScrollTab.LocalMap); return; }
+        if (modernControls.MenuTabNext.WasPressed) { switchTab(ModernScrollTab.Journal); return; }
 
         var nav = modernControls.MenuNavigate.DigitalStep;
+        var listChanged = (nav.Y != 0 && listScroll.StepSelection(nav.Y))
+            | listScroll.ScrollByStick(modernControls.MenuScroll.Value.Y, 1f / 60f);
 
-        if (nav.Y != 0 && state.RowCount > 0)
-            StepSelection(nav.Y);
+        if (listChanged)
+            BuildRows(rt);
 
-        if (modernControls.MenuConfirm.WasPressed && state.RowCount > 0)
-            ActivateRow(state.SelectedRow);
+        if (modernControls.MenuConfirm.WasPressed && listScroll.VisibleCount > 0)
+            ActivateRow(listScroll.SelectedSlot);
         else if (state.IsInProvinceView && modernControls.MenuSecondary.WasPressed)
             travel.ModernBeginSearch();
         else if (state.IsInProvinceView && modernControls.MenuTertiary.WasPressed)
@@ -115,10 +115,10 @@ public class ModernScrollTravelData(
     /// <summary>Activates sidebar row <paramref name="slot"/> (opens province or selects city).</summary>
     public void ActivateRow(int slot)
     {
-        if (state.Travel == null || (uint)slot >= (uint)state.RowCount)
+        if (state.Travel == null || (uint)slot >= (uint)listScroll.VisibleCount)
             return;
 
-        state.SelectedRow = slot;
+        listScroll.SelectedSlot = slot;
         var target = indices[slot];
         var phase = state.Travel.Runtime.View.Phase;
 
@@ -126,6 +126,65 @@ public class ModernScrollTravelData(
             state.Travel.ModernOpenProvince(target);
         else if (phase is TravelPhase.ProvinceMap or TravelPhase.SearchList)
             state.Travel.ModernSelectDestination(target);
+    }
+
+    /// <summary>Scrolls the Travel sidebar list by <paramref name="delta"/> rows.</summary>
+    public void ScrollBy(int delta)
+    {
+        if (listScroll.ScrollBy(delta) && state.Travel != null)
+            BuildRows(state.Travel.Runtime);
+    }
+
+    /// <summary>Applies mouse wheel scrolling to the Travel sidebar list.</summary>
+    public void ScrollByWheel(float wheelY)
+    {
+        if (listScroll.ScrollByWheel(wheelY) && state.Travel != null)
+            BuildRows(state.Travel.Runtime);
+    }
+
+    /// <summary>Sets the Travel sidebar scroll offset from a normalized scrollbar track fraction.</summary>
+    public void SetScrollFraction(float fraction)
+    {
+        if (listScroll.SetFraction(fraction) && state.Travel != null)
+            BuildRows(state.Travel.Runtime);
+    }
+
+    /// <summary>Updates map hover highlights at classic 320x200 coordinates <paramref name="classicPt"/>.</summary>
+    public void HoverMap(Vec2i classicPt)
+    {
+        if (state.Travel == null || state.HasModal)
+            return;
+
+        var phase = state.Travel.Runtime.View.Phase;
+
+        if (phase == TravelPhase.WorldMap)
+            state.Travel.ModernHoverWorldProvince(state.Travel.ModernHitTestWorldProvince(classicPt));
+        else if (phase == TravelPhase.ProvinceMap)
+            state.Travel.ModernHoverProvinceLocation(state.Travel.ModernHitTestProvinceLocation(classicPt));
+    }
+
+    /// <summary>Handles a left click on the Tamriel or Province map canvas at classic 320x200 <paramref name="classicPt"/>.</summary>
+    public void ClickMap(Vec2i classicPt)
+    {
+        if (state.Travel == null || state.HasModal)
+            return;
+
+        var phase = state.Travel.Runtime.View.Phase;
+
+        if (phase == TravelPhase.WorldMap)
+        {
+            var prov = state.Travel.ModernHitTestWorldProvince(classicPt);
+
+            if (prov >= 0)
+                state.Travel.ModernOpenProvince(prov);
+        }
+        else if (phase == TravelPhase.ProvinceMap)
+        {
+            var loc = state.Travel.ModernHitTestProvinceLocation(classicPt);
+
+            if (loc >= 0)
+                state.Travel.ModernSelectDestination(loc);
+        }
     }
 
     /// <summary>Dispatches Travel Find (0), Travel (1), Back to Tamriel (2), Confirm Modal (3), or Cancel Modal (4).</summary>
@@ -139,7 +198,11 @@ public class ModernScrollTravelData(
             case 0: state.Travel.ModernBeginSearch(); break;
             case 1: state.Travel.ModernExecuteTravel(); break;
             case 2: state.Travel.ModernCloseProvince(); break;
-            case 3: state.Travel.ModernConfirmActivePhase(); break;
+            case 3:
+                if (state.Travel.Runtime.View.Phase == TravelPhase.SearchInput)
+                    state.Travel.ModernSubmitSearch();
+                else state.Travel.ModernConfirmActivePhase();
+                break;
             case 4: state.Travel.ModernCancelActivePhase(); break;
         }
     }
@@ -151,25 +214,31 @@ public class ModernScrollTravelData(
     public void Reset()
     {
         state.Travel = null;
-        state.ScrollOffset = 0;
-        state.SelectedRow = 0;
         state.HasModal = false;
+        state.LastProvince = -1;
+        listScroll.Reset(MaxVisibleRows);
     }
 
     private void BuildRows(WorldTravelMapRuntime rt)
     {
+        if (rt.View.Phase == TravelPhase.SearchList)
+        {
+            BuildSearchListRows(rt);
+            return;
+        }
+
         if (rt.View.Phase == TravelPhase.WorldMap || rt.View.SelectedProvince < 0)
         {
             state.Header = "PROVINCES OF TAMRIEL";
-            state.RowCount = ProvinceNames.Length;
+            listScroll.SyncTotal(ProvinceNames.Length, MaxVisibleRows);
 
-            for (var i = 0; i < ProvinceNames.Length; i++)
+            for (var i = 0; i < listScroll.VisibleCount; i++)
             {
-                indices[i] = i;
-                labels[i] = ProvinceNames[i];
+                var idx = listScroll.ScrollOffset + i;
+                indices[i] = idx;
+                labels[i] = ProvinceNames[idx];
             }
 
-            state.SelectedRow = Math.Clamp(state.SelectedRow, 0, Math.Max(0, state.RowCount - 1));
             return;
         }
 
@@ -180,7 +249,7 @@ public class ModernScrollTravelData(
 
         if (provTable == null || (uint)provIdx >= (uint)provTable.Provinces.Count)
         {
-            state.RowCount = 0;
+            listScroll.SyncTotal(0, MaxVisibleRows);
             return;
         }
 
@@ -193,18 +262,18 @@ public class ModernScrollTravelData(
                 total++;
         }
 
-        state.ScrollOffset = Math.Clamp(state.ScrollOffset, 0, Math.Max(0, total - MaxVisibleRows));
+        listScroll.SyncTotal(total, MaxVisibleRows);
         var seen = 0;
         var count = 0;
 
-        for (var i = 0; i < prov.Locations.Count && count < MaxVisibleRows; i++)
+        for (var i = 0; i < prov.Locations.Count && count < listScroll.VisibleCount; i++)
         {
             var loc = prov.Locations[i];
 
             if (!WorldTravelLocationRules.IsLocationVisibleOnMap(provIdx, i, loc.Flags, loc.Name))
                 continue;
 
-            if (seen >= state.ScrollOffset)
+            if (seen >= listScroll.ScrollOffset)
             {
                 indices[count] = i;
                 labels[count] = loc.Name;
@@ -213,26 +282,20 @@ public class ModernScrollTravelData(
 
             seen++;
         }
-
-        state.RowCount = count;
-        state.SelectedRow = Math.Clamp(state.SelectedRow, 0, Math.Max(0, count - 1));
     }
 
-    private void StepSelection(int deltaY)
+    private void BuildSearchListRows(WorldTravelMapRuntime rt)
     {
-        var next = state.SelectedRow + deltaY;
+        state.Header = "SEARCH RESULTS";
+        var count = Math.Min(rt.SearchListIndices.Count, rt.SearchListLabels.Count);
+        listScroll.SyncTotal(count, MaxVisibleRows);
 
-        if (next < 0)
+        for (var i = 0; i < listScroll.VisibleCount; i++)
         {
-            state.ScrollOffset = Math.Max(0, state.ScrollOffset - 1);
-            state.SelectedRow = 0;
+            var idx = listScroll.ScrollOffset + i;
+            indices[i] = rt.SearchListIndices[idx];
+            labels[i] = rt.SearchListLabels[idx];
         }
-        else if (next >= state.RowCount)
-        {
-            state.ScrollOffset++;
-            state.SelectedRow = Math.Max(0, state.RowCount - 1);
-        }
-        else state.SelectedRow = next;
     }
 
     private void BuildModal(WorldTravelMapRuntime rt)
@@ -243,33 +306,19 @@ public class ModernScrollTravelData(
         switch (rt.View.Phase)
         {
             case TravelPhase.RefusalNotice:
-                state.ModalTitle = "CANNOT FAST TRAVEL";
-                state.ModalBody = rt.Modal.NoticeText;
-                state.ModalCanConfirm = false;
-                break;
+                state.ModalTitle = "CANNOT FAST TRAVEL"; state.ModalBody = rt.Modal.NoticeText; state.ModalCanConfirm = false; break;
             case TravelPhase.SearchInput:
-                state.ModalTitle = "FIND LOCATION";
-                state.ModalBody = $"Type city or dungeon name:\n> {rt.Modal.SearchQuery}_";
-                break;
+                state.ModalTitle = "FIND LOCATION"; state.ModalBody = $"Type city or dungeon name:\n> {rt.Modal.SearchQuery}_"; break;
             case TravelPhase.JourneySummary:
-                state.ModalTitle = $"JOURNEY TO {rt.Destination.Name.ToUpperInvariant()}";
-                state.ModalBody = rt.Modal.NoticeText;
-                break;
+                state.ModalTitle = $"JOURNEY TO {rt.Destination.Name.ToUpperInvariant()}"; state.ModalBody = rt.Modal.NoticeText; break;
             case TravelPhase.UnwellConfirm:
-                state.ModalTitle = "TRAVEL WHILE UNWELL?";
-                state.ModalBody = rt.Modal.NoticeText;
-                break;
+                state.ModalTitle = "TRAVEL WHILE UNWELL?"; state.ModalBody = rt.Modal.NoticeText; break;
             case TravelPhase.ArrivalNotice:
-                state.ModalTitle = "ARRIVAL";
-                state.ModalBody = rt.Modal.ArrivalText;
-                break;
+                state.ModalTitle = "ARRIVAL"; state.ModalBody = rt.Modal.ArrivalText; break;
             case TravelPhase.DungeonSplash:
-                state.ModalTitle = "QUEST LOCATION";
-                state.ModalBody = string.Join('\n', rt.Modal.SplashLines);
-                break;
+                state.ModalTitle = "QUEST LOCATION"; state.ModalBody = string.Join('\n', rt.Modal.SplashLines); break;
             default:
-                state.HasModal = false;
-                break;
+                state.HasModal = false; break;
         }
     }
 
@@ -280,9 +329,8 @@ public class ModernScrollTravelData(
         public string Header;
         public string ModalTitle;
         public string ModalBody;
-        public int RowCount;
-        public int SelectedRow;
-        public int ScrollOffset;
+        public TravelPhase LastPhase;
+        public int LastProvince;
         public bool IsInProvinceView;
         public bool HasModal;
         public bool ModalCanConfirm;

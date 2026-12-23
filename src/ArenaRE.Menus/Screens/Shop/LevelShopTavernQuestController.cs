@@ -4,7 +4,6 @@ namespace ArenaRE;
 [Level]
 public class LevelShopTavernQuestController(
     AppArenaContent content,
-    AppAudio audio,
     WorldSession session,
     WorldShopQuestBundle quests,
     WorldShopTextContexts textContexts,
@@ -40,7 +39,7 @@ public class LevelShopTavernQuestController(
         }
 
         var geo = session.Geography;
-        var dir = geo.BuildCityBuildingDirectory();
+        var dir = WorldCityQuestGenerator.ResolveCityBuildingDirectory(geo);
 
         if (!quests.SideQuests.Errands.TryGenerateTavernErrand(
             (byte)geo.Location.LocationId,
@@ -72,6 +71,57 @@ public class LevelShopTavernQuestController(
             null);
     }
 
+    /// <summary>Checks for and launches an active Artifact Quest informant encounter in the current tavern.</summary>
+    public bool TryHandleArtifactInformant()
+    {
+        if ((session.State.Flags.GameFlags & QuestRules.GameFlagDisableTalkQuests) != 0)
+            return false;
+
+        ref readonly var art = ref session.Quests.ArtifactQuest;
+        ref readonly var id = ref runtime.Data.BuildingIdentity;
+        ref readonly var profile = ref runtime.Data.BuildingProfile;
+
+        if (!art.IsActive || art.IsTold)
+            return false;
+
+        var rawTalkerId = ShopContextSeedRules.ComputeBuildingRawTalkerId(session.Geography, id.BuildingIndex);
+
+        if (QuestRules.DecodeTalkerId(rawTalkerId) != art.InformantTalkerId)
+            return false;
+
+        var personality = session.Player.Attributes.Attrs256[(int)PlayerAttribute.Personality];
+        var infRes = quests.Informant.BeginInformantTalk(
+            rawTalkerId,
+            session.Clock.TotalMinutes,
+            personality,
+            session.State.Flags.GameFlags);
+
+        if (infRes.Outcome == InformantTalkOutcome.NeedHaggle)
+        {
+            StartInformantHaggle(in infRes, personality, art.Step, in id, in profile);
+            return true;
+        }
+
+        if (infRes.Outcome == InformantTalkOutcome.NeedPaidConfirm)
+        {
+            var ctx = textContexts.BuildArtifactContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName);
+            runtime.Submodals.YesNo.AuxText = ResolveInformantMapDungeonName(ctx);
+            var prompt = ResolveInformantPaidLine(0, ctx)
+                ?? $"The informant still asks {infRes.Price} gold for the location of the artifact map. Will you pay now?";
+            runtime.BeginYesNo(
+                ShopYesNoPurpose.InformantPaidChoice,
+                infRes.Price,
+                "ARTIFACT INFORMANT",
+                prompt,
+                "Pay Gold",
+                "Refuse",
+                "Leave");
+            return true;
+        }
+
+        return false;
+    }
+
     /// <summary>Commits the player's Pay / Refuse / Leave choice for a returning artifact informant.</summary>
     public void CommitInformantPaidChoice(int choice)
     {
@@ -81,6 +131,7 @@ public class LevelShopTavernQuestController(
             session.Clock.TotalMinutes,
             session.ActiveCityData,
             yn.AuxText,
+            AppendInformantRevealLogbook,
             out var updatedCityData);
 
         if (updatedCityData != null)
@@ -88,15 +139,6 @@ public class LevelShopTavernQuestController(
 
         if (infRes.Outcome == InformantTalkOutcome.DealAccepted)
         {
-            if (infRes.LogTextId.HasValue)
-            {
-                ref readonly var id = ref runtime.Data.BuildingIdentity;
-                ref readonly var profile = ref runtime.Data.BuildingProfile;
-                var ctx = textContexts.BuildArtifactContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName);
-                textContexts.AppendExpandedLogbookEntry(infRes.LogTextId.Value, ctx);
-            }
-
-            audio.PlaySfx("FANFARE1.VOC", 0.9f, 0f);
             runtime.Data.Nav.StatusMessage = "The informant marks the hidden Map Dungeon on your map! Check your logbook.";
             return;
         }
@@ -152,75 +194,27 @@ public class LevelShopTavernQuestController(
                         if (logTextId != 0)
                             textContexts.AppendExpandedLogbookEntry(logTextId, ctx);
 
-                        contextLoader.FinishEntryTavernProfileRoll();
+                        contextLoader.ContinueEntryQuestTalkOrFinishProfileRoll();
                     });
                 return;
             }
 
-            contextLoader.FinishEntryTavernProfileRoll();
+            contextLoader.ContinueEntryQuestTalkOrFinishProfileRoll();
             runtime.Data.Nav.StatusMessage = "Could not accept errand.";
             return;
         }
 
+        var refusalCtx = (uint)slotIdx < QuestRules.QuestSlotCount
+            ? textContexts.BuildErrandContext(
+                id.ShopKind, profile.BuildingTitle, profile.MerchantName, in session.Quests.Slots.TavernErrands[slotIdx])
+            : textContexts.BuildShopContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName, null);
         quests.SideQuests.Errands.DeclineTavernErrand(slotIdx, out var refusalTextId);
-        var shopCtx = textContexts.BuildShopContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName, null);
-        var refusalBody = textContexts.ExpandWrappedTemplateOrFallback(refusalTextId, shopCtx, "You decline the errand.");
+        var refusalBody = textContexts.ExpandWrappedTemplateOrFallback(refusalTextId, refusalCtx, "You decline the errand.");
         contextLoader.Transitions.DissolveMessageBoxIn(
             refusalBody,
             QuestRules.DefaultQuestTextColor,
             false,
-            contextLoader.FinishEntryTavernProfileRoll);
-    }
-
-    private bool TryHandleArtifactInformant()
-    {
-        ref readonly var art = ref session.Quests.ArtifactQuest;
-        ref readonly var id = ref runtime.Data.BuildingIdentity;
-        ref readonly var profile = ref runtime.Data.BuildingProfile;
-
-        if (!art.IsActive || art.IsTold)
-            return false;
-
-        var rawTalkerId = ShopContextSeedRules.ComputeBuildingRawTalkerId(session.Geography, id.BuildingIndex);
-
-        if (QuestRules.DecodeTalkerId(rawTalkerId) != art.InformantTalkerId)
-            return false;
-
-        var personality = session.Player.Attributes.Attrs256[(int)PlayerAttribute.Personality];
-        var infRes = quests.Informant.BeginInformantTalk(
-            rawTalkerId,
-            session.Clock.TotalMinutes,
-            personality,
-            session.State.Flags.GameFlags);
-
-        if (infRes.Outcome == InformantTalkOutcome.Expired)
-        {
-            runtime.Data.Nav.StatusMessage = "The informant you were seeking has already moved on.";
-            return true;
-        }
-
-        if (infRes.Outcome == InformantTalkOutcome.NeedHaggle)
-        {
-            StartInformantHaggle(in infRes, personality, art.Step, in id, in profile);
-            return true;
-        }
-
-        if (infRes.Outcome == InformantTalkOutcome.NeedPaidConfirm)
-        {
-            var ctx = textContexts.BuildArtifactContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName);
-            runtime.Submodals.YesNo.AuxText = textContexts.ExpandTemplateOrFallback(0x01F6, ctx, "Ancient Map Vault");
-            runtime.BeginYesNo(
-                ShopYesNoPurpose.InformantPaidChoice,
-                infRes.Price,
-                "ARTIFACT INFORMANT",
-                $"The informant still asks {infRes.Price} gold for the location of the artifact map. Will you pay now?",
-                "Pay Gold",
-                "Refuse",
-                "Leave");
-            return true;
-        }
-
-        return false;
+            contextLoader.ContinueEntryQuestTalkOrFinishProfileRoll);
     }
 
     private void StartInformantHaggle(
@@ -231,7 +225,7 @@ public class LevelShopTavernQuestController(
         in ShopBuildingProfileState profile)
     {
         var ctx = textContexts.BuildArtifactContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName);
-        runtime.Data.HaggleModal.InformantDungeonName = textContexts.ExpandTemplateOrFallback(0x01F6, ctx, "Ancient Map Vault");
+        runtime.Data.HaggleModal.InformantDungeonName = ResolveInformantMapDungeonName(ctx);
         haggleController.BeginHaggle(
             ShopHagglePurpose.TavernInformant,
             0,
@@ -242,8 +236,44 @@ public class LevelShopTavernQuestController(
                 new(infRes.Haggle.Quality, infRes.Haggle.Mood, personality, 0, WorldGeography.BuildingKindTavern),
                 new(profile.MerchantName, "Artifact Map", 0, null, artStep, ctx),
                 false,
-                false),
+                true),
             "Artifact Informant");
+    }
+
+    private string ResolveInformantMapDungeonName(TextExpansionContext ctx)
+    {
+        if (content.IsLoaded)
+        {
+            var expanded = session.TextEngine.ExpandMacros("%amn", ctx, session.Rng);
+
+            if (!string.IsNullOrWhiteSpace(expanded))
+                return expanded;
+        }
+
+        return "Ancient Map Vault";
+    }
+
+    private string? ResolveInformantPaidLine(byte row, TextExpansionContext ctx)
+    {
+        if (!content.IsLoaded || !content.Archive.TryReadAllBytes("ARTFACT2.DAT", out var bytes))
+            return null;
+
+        var lineIndex = quests.Informant.SelectInformantLineIndex(row, false, bytes);
+        var rawTemplate = HaggleRules.SkipCStrings(bytes, lineIndex);
+
+        if (string.IsNullOrWhiteSpace(rawTemplate))
+            return null;
+
+        var expanded = session.TextEngine.ExpandMacros(rawTemplate, ctx, session.Rng);
+        return HaggleRules.CleanAndWrapText(expanded, HaggleRules.DefaultWrapWidth);
+    }
+
+    private void AppendInformantRevealLogbook()
+    {
+        ref readonly var id = ref runtime.Data.BuildingIdentity;
+        ref readonly var profile = ref runtime.Data.BuildingProfile;
+        var ctx = textContexts.BuildArtifactContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName);
+        textContexts.AppendExpandedLogbookEntry(MainQuestCatalog.InformantRevealLogTextId, ctx);
     }
 
     private bool TryOfferArtifactRumor()
@@ -268,8 +298,13 @@ public class LevelShopTavernQuestController(
             return false;
         }
 
+        ref readonly var art = ref session.Quests.ArtifactQuest;
         var ctx = textContexts.BuildArtifactContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName);
-        var artRumorId = 0x00CC + (session.Quests.ArtifactQuest.Step % 3);
+        ctx.Place.TavernName = null;
+        ctx.Place.TargetPlace = new((int)(art.TavernSeed & 0xFFu), (int)((art.TavernSeed >> 8) & 0xFFu));
+        ctx.Place.PlaceSourceMode = 0;
+        ctx.World.DefaultPlaceWords = art.TavernWords;
+        var artRumorId = 0x00CC + art.Step;
         runtime.Data.Nav.StatusMessage = textContexts.ExpandTemplateOrFallback(
             artRumorId,
             ctx,

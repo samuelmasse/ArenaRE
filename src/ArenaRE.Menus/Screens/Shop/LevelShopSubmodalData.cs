@@ -30,6 +30,12 @@ public class LevelShopSubmodalData
         PendingEffectId = -1,
         FormSlotIndex = -1,
     };
+    private ShopRepairQuoteState repairQuote = new()
+    {
+        InventorySlot = -1,
+        ItemName = string.Empty,
+    };
+    private TemplateDat? rawTemplates;
 
     /// <summary>Gets the mutable Spellmaker picker list and message buffers.</summary>
     public ShopSpellmakerListsState SpellmakerLists => spellmakerLists;
@@ -45,4 +51,10 @@ public class LevelShopSubmodalData
 
     /// <summary>Gets a mutable reference to the Spellmaker editor flags and active form state.</summary>
     public ref ShopSpellmakerEditorState SpellmakerEditor => ref spellmakerEditor;
+
+    /// <summary>Gets a mutable reference to the active Equipment Store repair quote state.</summary>
+    public ref ShopRepairQuoteState RepairQuote => ref repairQuote;
+
+    /// <summary>Gets a mutable reference to the lazily parsed raw <c>TEMPLATE.DAT</c> table.</summary>
+    public ref TemplateDat? RawTemplates => ref rawTemplates;
 }

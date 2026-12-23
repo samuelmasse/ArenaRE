@@ -40,6 +40,12 @@ public class WorldTravelMapSearchController(
         if (!host.Keyboard.IsKeyPressed(Keys.Enter))
             return -1;
 
+        return SubmitSearchQuery();
+    }
+
+    /// <summary>Submits the current search query, returning a matched location index or opening the fallback list.</summary>
+    public int SubmitSearchQuery()
+    {
         var prov = GetSelectedProvince();
 
         if (prov == null)

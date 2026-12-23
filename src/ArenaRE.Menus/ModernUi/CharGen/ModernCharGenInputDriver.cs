@@ -12,6 +12,9 @@ internal static class ModernCharGenInputDriver
     {
         if (snap.Stage == CharCreationStage.EnterName)
         {
+            if (snap.IsGamepad && modernControls.MenuTertiary.WasPressed)
+                return;
+
             if (snap.IsGamepad && modernControls.MenuConfirm.WasPressed)
                 state.ModernCommitName();
             else if (snap.IsGamepad && modernControls.MenuCancel.WasPressed)
@@ -33,7 +36,7 @@ internal static class ModernCharGenInputDriver
                 PollQuiz(state, ref snap, step.Y, confirm, cancel);
                 break;
             case CharCreationStage.SelectClass:
-                PollClassList(state, content, ref snap, step.Y, confirm, cancel, confirmSelectedClass);
+                PollClassList(state, content, modernControls, ref snap, step.Y, confirm, cancel, confirmSelectedClass);
                 break;
             case CharCreationStage.SelectGender:
                 if (step.Y != 0 || step.X != 0) snap.SelectedIndex = (snap.SelectedIndex + 1) & 1;
@@ -92,6 +95,7 @@ internal static class ModernCharGenInputDriver
     private static void PollClassList(
         CharCreationState state,
         AppArenaContent content,
+        AppModernControls modernControls,
         ref ModernCharGenSnap snap,
         int stepY,
         bool confirm,
@@ -99,9 +103,16 @@ internal static class ModernCharGenInputDriver
         Action confirmSelectedClass)
     {
         var count = content.Catalog.Characters.AlphabeticalClassIndices.Count;
+        snap.ClassListScroll.SyncTotal(count, ModernCharGenData.VisibleClassRows);
 
-        if (stepY != 0)
-            snap.SelectedIndex = Math.Clamp(snap.SelectedIndex + stepY, 0, Math.Max(0, count - 1));
+        if (stepY != 0 && count > 0)
+        {
+            var next = Math.Clamp(snap.SelectedIndex + stepY, 0, count - 1);
+            snap.SelectedIndex = next;
+            snap.ClassListScroll.SelectAbsolute(next);
+        }
+
+        snap.ClassListScroll.ScrollByStick(modernControls.MenuScroll.Value.Y, 1f / 60f);
 
         if (confirm) confirmSelectedClass();
         else if (cancel) state.ModernBackFromIdentity();
@@ -147,7 +158,9 @@ internal static class ModernCharGenInputDriver
         if (step.X != 0)
             state.ModernAdjustStat(state.Runtime.Sheet.SelectedAttr, step.X);
 
-        if (modernControls.MenuSecondary.WasPressed) state.ModernRerollStats();
+        if (modernControls.MenuTertiary.WasPressed || modernControls.MenuSecondary.WasPressed)
+            state.ModernRerollStats();
         else if (confirm) state.ModernKeepStats();
+        else if (cancel) state.ModernBackFromStats();
     }
 }

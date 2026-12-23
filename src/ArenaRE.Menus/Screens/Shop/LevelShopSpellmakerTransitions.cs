@@ -106,7 +106,7 @@ public class LevelShopSpellmakerTransitions(
 
         transitions.CopyBackdropToFramebuffer();
         var cleanModel = modelBuilder.BuildRenderModel();
-        renderer.RenderCleanBackdrop(in cleanModel, null);
+        renderer.RenderCleanBackdrop(in cleanModel, runtime.Flags.LingeringHaggleButtonsImg);
 
         var tr = runtime.Transitions;
         menuHost.Screen.Pixels.CopyTo(tr.TransitionPixels);
@@ -333,7 +333,7 @@ public class LevelShopSpellmakerTransitions(
                 onResetState();
                 transitions.CopyBackdropToFramebuffer();
                 var cleanModel = modelBuilder.BuildRenderModel();
-                renderer.RenderCleanBackdrop(in cleanModel, null);
+                renderer.RenderCleanBackdrop(in cleanModel, runtime.Flags.LingeringHaggleButtonsImg);
                 menuHost.Screen.Pixels.CopyTo(tr.TransitionPixels);
                 worldPalette.Rgb6.CopyTo(tr.TransitionPalRgb6);
                 tr.Fade.StartFadeIn(

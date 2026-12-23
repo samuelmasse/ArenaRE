@@ -18,9 +18,10 @@ public class LevelShopBackdropRenderer(AppMenuHost menuHost, WorldSession sessio
         DrawLingeringButtons(lingeringHaggleButtonsImg);
     }
 
-    /// <summary>Tests whether the active overlay owns dialogue text inside <c>MENUSCRN.IMG</c>.</summary>
+    /// <summary>Tests whether the active overlay or shop kind hides base status text inside <c>MENUSCRN.IMG</c>.</summary>
     public static bool ShouldSuppressBaseDialogue(in ShopRenderModel model) =>
-        model.Overlay is ShopOverlayKind.Haggle or ShopOverlayKind.StripMessage
+        model.Chrome.Kind is ArenaShopKind.EquipmentStore or ArenaShopKind.MagesGuild
+        || model.Overlay is ShopOverlayKind.Haggle or ShopOverlayKind.StripMessage
         || (model.Overlay == ShopOverlayKind.NumericInput && model.Payloads.NumericInput is { IsDosMenuScrnPrompt: true })
         || (model.Overlay == ShopOverlayKind.YesNo && model.Payloads.YesNo is { IsMenuScrnStrip: true });
 

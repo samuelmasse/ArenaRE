@@ -6,6 +6,11 @@ public class LevelShopRuntime(LevelShopSessionData data, LevelShopSubmodalData s
 {
     private readonly ShopTransitionBuffers transitions = new();
     private ShopTransitionFlags flags;
+    private ShopOverlayKind lastMenuOverlay;
+    private ShopMenuPage lastMenuPage;
+    private SpellmakerSubOverlayKind lastSpellmakerSubOverlay;
+    private bool wasTransitioning;
+    private (Vec2i BoundedPos, Vec2i RawPos)? pendingMenuExitCursor;
 
     /// <summary>Gets the core building, stock, navigation, and haggle state.</summary>
     public LevelShopSessionData Data => data;
@@ -29,6 +34,11 @@ public class LevelShopRuntime(LevelShopSessionData data, LevelShopSubmodalData s
         nav.ListScroll = 0;
         nav.ListSelected = 0;
         nav.CursorPos = cursorPos;
+        nav.StackedMenuOpenCursor = cursorPos;
+        lastMenuOverlay = ShopOverlayKind.None;
+        lastMenuPage = ShopMenuPage.Root;
+        lastSpellmakerSubOverlay = SpellmakerSubOverlayKind.None;
+        wasTransitioning = true;
 
         ref var haggleFlow = ref data.HaggleFlow;
         haggleFlow.Phase = ShopHagglePhase.Menu;
@@ -49,6 +59,7 @@ public class LevelShopRuntime(LevelShopSessionData data, LevelShopSubmodalData s
         sm.EditingName = false;
         sm.NameDrawnAtEditY = false;
         submodals.SpellmakerLists.Reset();
+        submodals.RepairQuote = new() { InventorySlot = -1, ItemName = string.Empty };
 
         transitions.PendingDissolveAction = null;
         flags.LingeringHaggleButtonsImg = null;
@@ -56,6 +67,47 @@ public class LevelShopRuntime(LevelShopSessionData data, LevelShopSubmodalData s
         flags.VisitedSpellmaker = false;
         flags.HudDirtyOnExit = false;
         flags.PendingTavernProfileRoll = false;
+        pendingMenuExitCursor = null;
+    }
+
+    /// <summary>Records the bounded and raw classic cursor positions active when exiting from a stacked shop menu.</summary>
+    public void CaptureMenuExitCursor(Vec2i boundedPos, Vec2i rawPos) =>
+        pendingMenuExitCursor = (boundedPos, rawPos);
+
+    /// <summary>Consumes any captured stacked-menu exit cursor pair, falling back to <paramref name="fallbackRawPos"/>.</summary>
+    public (Vec2i BoundedPos, Vec2i RawPos) ConsumeMenuExitCursor(Vec2i fallbackRawPos)
+    {
+        if (pendingMenuExitCursor is { } captured)
+        {
+            pendingMenuExitCursor = null;
+            return captured;
+        }
+
+        return (fallbackRawPos, fallbackRawPos);
+    }
+
+    /// <summary>Clears any pending stacked-menu exit cursor handoff.</summary>
+    public void ClearMenuExitCursor() => pendingMenuExitCursor = null;
+
+    /// <summary>Captures the opening cursor position whenever a classic stacked menu becomes newly active.</summary>
+    public void SyncStackedMenuOpenCursor(bool isTransitioning)
+    {
+        ref var nav = ref data.Nav;
+        var smSub = submodals.SpellmakerEditor.SubOverlay;
+        var shopMenuChanged = wasTransitioning || lastMenuOverlay != ShopOverlayKind.None || lastMenuPage != nav.ActiveMenuPage;
+        var enteredShopMenu = !isTransitioning && nav.ActiveOverlay == ShopOverlayKind.None && shopMenuChanged;
+        var smOverlayChanged = wasTransitioning || lastMenuOverlay != ShopOverlayKind.Spellmaker;
+        var smSubChanged = smOverlayChanged || lastSpellmakerSubOverlay != SpellmakerSubOverlayKind.EffectsActionMenu;
+        var isSmActionMenu = nav.ActiveOverlay == ShopOverlayKind.Spellmaker && smSub == SpellmakerSubOverlayKind.EffectsActionMenu;
+        var enteredSmMenu = !isTransitioning && isSmActionMenu && smSubChanged;
+
+        if (enteredShopMenu || enteredSmMenu)
+            nav.StackedMenuOpenCursor = nav.CursorPos;
+
+        lastMenuOverlay = nav.ActiveOverlay;
+        lastMenuPage = nav.ActiveMenuPage;
+        lastSpellmakerSubOverlay = smSub;
+        wasTransitioning = isTransitioning;
     }
 
     /// <summary>Switches the active overlay to a scrollable list reset to row zero.</summary>
@@ -115,10 +167,17 @@ public class LevelShopRuntime(LevelShopSessionData data, LevelShopSubmodalData s
     }
 
     /// <summary>Opens a click-to-dismiss message inside the bottom <c>MENUSCRN.IMG</c> text strip.</summary>
-    public void ShowStripMessage(string text)
+    public void ShowStripMessage(string text) => ShowStripMessageCore(text, null);
+
+    /// <summary>Opens a click-to-dismiss strip message with a callback invoked upon dismissal.</summary>
+    public void ShowStripMessage(string text, Action onDismiss) => ShowStripMessageCore(text, onDismiss);
+
+    private void ShowStripMessageCore(string text, Action? onDismiss)
     {
-        submodals.MessageBox.Text = text;
-        submodals.MessageBox.Color = 0xC0;
+        ref var box = ref submodals.MessageBox;
+        box.Text = text;
+        box.Color = 0xC0;
+        box.OnDismiss = onDismiss;
         data.Nav.StatusMessage = string.Empty;
         data.Nav.ActiveOverlay = ShopOverlayKind.StripMessage;
     }

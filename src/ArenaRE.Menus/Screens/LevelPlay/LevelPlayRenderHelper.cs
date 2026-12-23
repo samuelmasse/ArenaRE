@@ -37,6 +37,7 @@ public class LevelPlayRenderHelper(
         bufs.Fade.Reset();
         menuHost.Screen.SetPaletteRgb6(bufs.DrawPage.PaletteRgb6);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = false;
+        runtime.Core.LoadFlags.HasPreviewOnlyFrame = false;
     }
 
     /// <summary>Begins the 3-retrace split-DAC VGA palette upload prior to frame 0 presentation.</summary>
@@ -51,6 +52,7 @@ public class LevelPlayRenderHelper(
             framebuffer.SetPaletteRgb6(bufs.DrawPage.PaletteRgb6);
             bufs.Fade.Reset();
             runtime.Core.CursorFrame.HasRenderedWorldFrame = false;
+            runtime.Core.LoadFlags.HasPreviewOnlyFrame = false;
             runtime.Core.CursorFrame.SuppressCursorUntilNextTick = false;
             return;
         }
@@ -65,11 +67,13 @@ public class LevelPlayRenderHelper(
 
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
+        runtime.Core.LoadFlags.HasPreviewOnlyFrame = false;
 
         void FinishUpload()
         {
             framebuffer.SetPaletteRgb6(bufs.DrawPage.PaletteRgb6);
             runtime.Core.CursorFrame.HasRenderedWorldFrame = false;
+            runtime.Core.LoadFlags.HasPreviewOnlyFrame = false;
         }
 
         if (sim.Grid.Meta.AreaKind == ArenaAreaKind.Wilderness && !clearFullScreen)
@@ -93,6 +97,7 @@ public class LevelPlayRenderHelper(
         bufs.DrawPage.SetPaletteRgb6(framebuffer.PaletteRgb6);
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
+        runtime.Core.LoadFlags.HasPreviewOnlyFrame = false;
     }
 
     /// <summary>Restores classic weapon animation state after loading a checkpoint or area transition.</summary>
@@ -217,8 +222,7 @@ public class LevelPlayRenderHelper(
             mc.ActiveRiddle,
             modal == ActivePlayModal.RiddlePrompt ? mb.RiddleEdit : null,
             modal == ActivePlayModal.CampHoursPrompt ? mb.CampHoursEdit : null,
-            mc.ActiveMessageBox,
-            mc.ModalOpenCursorPos);
+            mc.ActiveMessageBox, mc.ModalOpenCursorPos, runtime.Modal.PalaceQuestState.IsPromptActive);
     }
 
     /// <summary>Presents the active dissolve, gameplay modal, or live 3D + HUD + software cursor frame.</summary>
@@ -308,11 +312,16 @@ public class LevelPlayRenderHelper(
 
     private void RenderInitialWorldPreview(ClassicFramebuffer framebuffer, LevelPlayBuffers bufs)
     {
-        var savedChasmFrame = session.State.Carryover.Render.ChasmAnimFrame;
+        var renderCarry = session.State.Carryover.Render;
+        var savedChasmFrame = renderCarry.ChasmAnimFrame;
+        var savedHurtTable = renderCarry.HurtTableKind;
+        var savedHurtStep = renderCarry.HurtFlashStep;
+        var savedHurtBob = renderCarry.HurtViewBobOffset;
         var savedFloorAnimState = render.Renderer3D.FloorAnimState;
         var savedRngSeed = session.Rng.Seed;
         var savedFogScrollX = render.LightEngine.FogScrollX;
         var savedFogScrollY = render.LightEngine.FogScrollY;
+        var savedFogPreview = render.LightEngine.CaptureFogPreviewState();
         render.SkyRenderer.SuppressDynamicWeatherStep = true;
         render.ModernRenderer?.CapturePreTickSnapshot();
         render.Renderer3D.DosFrameCounter = Math.Max(0, sim.Ai.FrameCounter - 1);
@@ -320,25 +329,35 @@ public class LevelPlayRenderHelper(
         var savedActivateFlat = render.Renderer3D.OnActivateFlatCreature;
         render.Renderer3D.DeferFogOverlayToPostPhysics = false;
         render.Renderer3D.OnActivateFlatCreature = null;
-        render.Renderer3D.RenderWorld(framebuffer);
+        bufs.DrawPage.SetPaletteRgb6(framebuffer.PaletteRgb6);
+        bufs.DrawPage.Clear(0);
+        render.Renderer3D.RenderWorld(bufs.DrawPage);
+        framebuffer.SetPaletteRgb6(bufs.DrawPage.PaletteRgb6);
+        render.LightEngine.RestoreFogPreviewState(in savedFogPreview);
         render.Renderer3D.OnActivateFlatCreature = savedActivateFlat;
         render.Renderer3D.DeferFogOverlayToPostPhysics = savedDeferFog;
         render.SkyRenderer.SuppressDynamicWeatherStep = false;
         render.LightEngine.FogScrollX = savedFogScrollX;
         render.LightEngine.FogScrollY = savedFogScrollY;
         session.Rng.Seed = savedRngSeed;
-        session.State.Carryover.Render.ChasmAnimFrame = savedChasmFrame;
+        renderCarry.ChasmAnimFrame = savedChasmFrame;
+        renderCarry.HurtTableKind = savedHurtTable;
+        renderCarry.HurtFlashStep = savedHurtStep;
+        renderCarry.HurtViewBobOffset = savedHurtBob;
         render.Renderer3D.FloorAnimState = savedFloorAnimState;
-        LevelPlayWorldLookup.ClearRow146(framebuffer);
-        render.HudRenderer.DrawHudPanelAndBars(framebuffer);
+        LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
         render.HudRenderer.RenderHud(
-            framebuffer,
+            bufs.DrawPage,
             render.Input.CursorPosition,
             !bufs.Fade.IsFadingOut,
             render.Input.ActiveCursorRegion,
             HudRenderOptions.OverlaysOnly);
+        framebuffer.Pixels[..(LevelClassic3DRenderer.ViewportHeight * ClassicFramebuffer.Width)].Clear();
+        LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, ResolvePresentViewShake());
+        render.HudRenderer.DrawHudPanelAndBars(framebuffer);
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
+        runtime.Core.LoadFlags.HasPreviewOnlyFrame = true;
     }
 
     private void DrawGameplayCursorIfVisible(ClassicFramebuffer framebuffer, ClassicPaletteFade fade)
@@ -349,7 +368,7 @@ public class LevelPlayRenderHelper(
         if ((fade.IsFadingIn || fade.IsBlackHold) || cf.SuppressCursorUntilNextTick)
             return;
 
-        if (!cf.LastTickSuppressViewportCursor)
+        if (!cf.LastTickSuppressViewportCursor && !cs.LastTickStatusBarsOverBarCursor)
         {
             if (render.Input.CursorPosition.Y < LevelClassicHudRenderer.HudTopY || !cs.LastTickHudErasedBarCursor)
             {
@@ -361,6 +380,11 @@ public class LevelPlayRenderHelper(
         }
 
         if (cf.BarCursorShown)
+        {
             render.HudRenderer.DrawCursorOverlay(framebuffer, cf.BarCursorPos, -1);
+
+            if (cs.LastTickStatusBarsOverBarCursor)
+                render.HudRenderer.CopyStatusBarsFrom(framebuffer, runtime.Buffers.WorldHudNoCursorPixels);
+        }
     }
 }

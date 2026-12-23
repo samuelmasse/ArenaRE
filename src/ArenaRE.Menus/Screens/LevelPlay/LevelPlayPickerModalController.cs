@@ -8,6 +8,7 @@ public class LevelPlayPickerModalController(
     LevelPlayLootHub loot,
     LevelPlayRuntime runtime,
     LevelPlayRenderHelper renderHelper,
+    LevelPlayMessageBoxController messageBox,
     LevelPlayLootInteraction lootInteraction,
     LevelPlayTransitionController transitions)
 {
@@ -137,6 +138,7 @@ public class LevelPlayPickerModalController(
             || known.Count == 0)
         {
             runtime.Core.Selection.Modal = ActivePlayModal.None;
+            runtime.Core.Selection.PendingPickerFromHudBar = false;
             FlushPendingPickerClockTick();
             return;
         }
@@ -164,6 +166,7 @@ public class LevelPlayPickerModalController(
         if (menuHost.Controls.MenuCancel.WasPressed || (menuHost.CanAcceptRawClick && menuHost.Mouse.IsSecondaryPressed()))
         {
             runtime.Core.Selection.Modal = ActivePlayModal.None;
+            runtime.Core.Selection.PendingPickerFromHudBar = false;
             FlushPendingPickerClockTick();
             return;
         }
@@ -182,12 +185,33 @@ public class LevelPlayPickerModalController(
         if ((uint)chosen >= (uint)slots.Count)
             return;
 
+        var openedFromHudBar = runtime.Core.Selection.PendingPickerFromHudBar;
+        var isOghma = session.Player.Pack.Inventory[slots[chosen]].RawType == LevelMagicConstants.ArtifactOghmaInfinium;
+
+        if (!isOghma)
+            renderHelper.RenderHub.HudRenderer.DrawHudPanelAndBars(renderHelper.MenuHost.Screen);
+
+        if (!openedFromHudBar)
+            sim.Motor.Messages.StepHudMessageTimer();
+
         var outcome = sim.Magic.TryUseInventoryItem(slots[chosen]);
         runtime.Core.Selection.Modal = ActivePlayModal.None;
+
+        if (openedFromHudBar)
+        {
+            runtime.Core.Selection.PendingPickerFromHudBar = false;
+            sim.Motor.SetLevitateActive(sim.Motor.IsLevitating);
+        }
+
         FlushPendingPickerClockTick();
 
         if (outcome == MagicUseItemOutcome.OghmaUsed)
+        {
             transitions.FadeToCharSheet(50, ClassicPaletteFade.DefaultFadeInSteps, 0);
+            return;
+        }
+
+        PresentAfterUseItemPickerClose(openedFromHudBar);
     }
 
     private void RestorePreLootModalFrame()
@@ -199,6 +223,7 @@ public class LevelPlayPickerModalController(
         var framebuffer = renderHelper.MenuHost.Screen;
         var bufs = runtime.Buffers;
         bufs.WorldHudNoCursorPixels.AsSpan().CopyTo(framebuffer.Pixels);
+        LevelPlayWorldLookup.ClearRow146(framebuffer);
         ref readonly var mc = ref runtime.Modal.ModalCursor;
 
         if (!runtime.Core.CursorFrame.LastTickSuppressViewportCursor
@@ -221,31 +246,103 @@ public class LevelPlayPickerModalController(
         session.Clock.AdvancePitTicks(LevelSimulation.PitTicksPerGameFrame);
     }
 
+    private void PresentAfterUseItemPickerClose(bool openedFromHudBar)
+    {
+        var render = renderHelper.RenderHub;
+        var framebuffer = renderHelper.MenuHost.Screen;
+        var bufs = runtime.Buffers;
+
+        runtime.Core.CursorFrame.BarCursorShown = false;
+
+        var camTile = new Vec2i(sim.Motor.CameraPosition.X >> 7, sim.Motor.CameraPosition.Y >> 7);
+
+        if (openedFromHudBar)
+            render.HudRenderer.DrawHudMessage(bufs.DrawPage);
+
+        render.HudRenderer.DrawPostMenuOverlays(bufs.DrawPage, camTile);
+
+        if (openedFromHudBar)
+            sim.Motor.Messages.StepTimers(camTile);
+        else
+            sim.Motor.Messages.StepLevelAndEffectTimers(camTile);
+
+        var viewShake = renderHelper.ResolvePresentViewShake();
+        TryRedrawDirtyHudInterface(framebuffer, bufs.DrawPage, viewShake);
+
+        LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
+        ref readonly var mc = ref runtime.Modal.ModalCursor;
+
+        if (!runtime.Core.CursorFrame.LastTickSuppressViewportCursor
+            && mc.ModalOpenCursorPos.Y < LevelClassicHudRenderer.HudTopY)
+            render.HudRenderer.DrawCursorOverlay(bufs.DrawPage, mc.ModalOpenCursorPos, mc.ModalOpenCursorRegion);
+
+        LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, viewShake);
+        framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
+        runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
+        runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
+    }
+
     private void PresentAfterSpellPickerClose(int spellId)
     {
         var render = renderHelper.RenderHub;
         var framebuffer = renderHelper.MenuHost.Screen;
         var bufs = runtime.Buffers;
 
-        var camTile = new Vec2i(sim.Motor.CameraPosition.X >> 7, sim.Motor.CameraPosition.Y >> 7);
-        render.HudRenderer.DrawPostMenuOverlays(bufs.DrawPage, camTile);
-        sim.Motor.Messages.StepTimers(camTile);
-
-        var dirtyBeforeCast = session.Player.Hud.HudPortraitDirtySerial;
+        var openedFromHudBar = runtime.Core.Selection.PendingPickerFromHudBar;
         render.HudRenderer.DrawHudPanelAndBars(framebuffer);
         runtime.Core.CursorFrame.BarCursorShown = false;
+
+        if (!openedFromHudBar)
+            sim.Motor.Messages.StepHudMessageTimer();
+
         sim.Magic.BeginTargetedPlayerCast(spellId);
+
+        var castError = sim.Magic.ConsumePendingCastErrorMessage();
+
+        if (!string.IsNullOrEmpty(castError))
+        {
+            ref var df = ref runtime.Modal.DissolveFlags;
+            df.ModalHasPreSavedVram = false;
+            df.ModalDrawHudOnDismiss = false;
+            df.ModalSuppressCursorOnDismiss = false;
+            df.ModalPresentShakenOnDismiss = false;
+            messageBox.OpenMessageBox(
+                castError,
+                PlayMessageBoxOptions.CastError(() => CompleteAfterSpellPickerClose(openedFromHudBar)));
+            return;
+        }
+
+        CompleteAfterSpellPickerClose(openedFromHudBar);
+    }
+
+    private void CompleteAfterSpellPickerClose(bool openedFromHudBar)
+    {
+        var render = renderHelper.RenderHub;
+        var framebuffer = renderHelper.MenuHost.Screen;
+        var bufs = runtime.Buffers;
+
+        if (openedFromHudBar)
+        {
+            runtime.Core.Selection.PendingPickerFromHudBar = false;
+            sim.Motor.SetLevitateActive(sim.Motor.IsLevitating);
+        }
+
         FlushPendingPickerClockTick();
 
+        var camTile = new Vec2i(sim.Motor.CameraPosition.X >> 7, sim.Motor.CameraPosition.Y >> 7);
+
+        if (openedFromHudBar)
+            render.HudRenderer.DrawHudMessage(bufs.DrawPage);
+
+        render.HudRenderer.DrawPostMenuOverlays(bufs.DrawPage, camTile);
+
+        if (openedFromHudBar)
+            sim.Motor.Messages.StepTimers(camTile);
+        else
+            sim.Motor.Messages.StepLevelAndEffectTimers(camTile);
+
         var viewShake = renderHelper.ResolvePresentViewShake();
-
-        if (session.Player.Hud.HudPortraitDirtySerial != dirtyBeforeCast)
-        {
-            render.HudRenderer.DrawHudPanelAndBars(framebuffer);
-
-            if (viewShake != 0)
-                LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, 0);
-        }
+        TryRedrawDirtyHudInterface(framebuffer, bufs.DrawPage, viewShake);
 
         LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
 
@@ -260,7 +357,25 @@ public class LevelPlayPickerModalController(
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
         runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
+    }
+
+    private void TryRedrawDirtyHudInterface(ClassicFramebuffer framebuffer, ClassicFramebuffer drawPage, int viewShake)
+    {
+        var lowHpInterfaceRedraw = sim.Combat.LowHpRedrawSerial != runtime.Core.Timing.LastLowHpRedrawSerial;
+        runtime.Core.Timing.LastLowHpRedrawSerial = sim.Combat.LowHpRedrawSerial;
+        var hudInterfaceRedraw = lowHpInterfaceRedraw
+            || session.Player.Hud.HudPortraitDirtySerial != runtime.Core.Timing.LastTickStartHudDirtySerial;
+
+        if (!hudInterfaceRedraw)
+            return;
+
+        var render = renderHelper.RenderHub;
         runtime.Core.CursorSave.ActiveClipBottom = ClassicFramebuffer.Height;
+        render.HudRenderer.DrawHudPanelAndBars(framebuffer);
+        render.SkyRenderer.ResetWeatherDrops();
+
+        if (viewShake != 0)
+            LevelClassic3DRenderer.PresentViewWithShake(drawPage, framebuffer, 0);
     }
 
     private int PollListSelection(int count, bool requireDoubleClick)
@@ -351,6 +466,22 @@ public class LevelPlayPickerModalController(
 
         if (mouse.IsMainPressed())
         {
+            if (AppMenuHost.ContainsInclusive(layout.UpRect, cursor))
+            {
+                sel.ArrowRepeatCountdown = 2;
+                StepListSelectionUp(ref sel);
+                return -1;
+            }
+
+            if (AppMenuHost.ContainsInclusive(layout.DownRect, cursor))
+            {
+                sel.ArrowRepeatCountdown = 2;
+                StepListSelectionDown(count, vis, ref sel);
+                return -1;
+            }
+
+            sel.ArrowRepeatCountdown = 0;
+
             if (AppUiToolkit.TryHandleScrollbarClick(layout, cursor, count, ref sel.ListScroll))
             {
                 sel.ListSelected = Math.Clamp(sel.ListSelected, sel.ListScroll, Math.Min(count - 1, sel.ListScroll + vis - 1));
@@ -375,12 +506,66 @@ public class LevelPlayPickerModalController(
             return int.MinValue;
         }
 
-        if (mouse.IsMainDown() && AppMenuHost.ContainsInclusive(layout.ScrollbarRect, cursor))
+        if (!mouse.IsMainDown())
+        {
+            sel.ArrowRepeatCountdown = 0;
+            return int.MinValue;
+        }
+
+        if (AppMenuHost.ContainsInclusive(layout.UpRect, cursor))
+        {
+            if (sel.ArrowRepeatCountdown > 1)
+            {
+                sel.ArrowRepeatCountdown--;
+                return -1;
+            }
+
+            sel.ArrowRepeatCountdown = 2;
+            StepListSelectionUp(ref sel);
+            return -1;
+        }
+
+        if (AppMenuHost.ContainsInclusive(layout.DownRect, cursor))
+        {
+            if (sel.ArrowRepeatCountdown > 1)
+            {
+                sel.ArrowRepeatCountdown--;
+                return -1;
+            }
+
+            sel.ArrowRepeatCountdown = 2;
+            StepListSelectionDown(count, vis, ref sel);
+            return -1;
+        }
+
+        if (AppMenuHost.ContainsInclusive(layout.ScrollbarRect, cursor))
         {
             if (AppUiToolkit.TryHandleScrollbarClick(layout, cursor, count, ref sel.ListScroll))
                 sel.ListSelected = Math.Clamp(sel.ListSelected, sel.ListScroll, Math.Min(count - 1, sel.ListScroll + vis - 1));
         }
 
         return int.MinValue;
+    }
+
+    private static void StepListSelectionUp(ref PlayModalSelectionState sel)
+    {
+        if (sel.ListSelected <= 0)
+            return;
+
+        sel.ListSelected--;
+
+        if (sel.ListSelected < sel.ListScroll)
+            sel.ListScroll = sel.ListSelected;
+    }
+
+    private static void StepListSelectionDown(int count, int vis, ref PlayModalSelectionState sel)
+    {
+        if (sel.ListSelected >= count - 1)
+            return;
+
+        sel.ListSelected++;
+
+        if (sel.ListSelected >= sel.ListScroll + vis && sel.ListScroll + vis < count)
+            sel.ListScroll++;
     }
 }

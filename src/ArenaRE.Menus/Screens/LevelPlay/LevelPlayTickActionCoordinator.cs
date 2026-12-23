@@ -21,9 +21,9 @@ public class LevelPlayTickActionCoordinator(
     /// <summary>Dispatches a level transition request.</summary>
     public void HandleLevelTransition(LevelTransitionRequest req) => transitions.HandleLevelTransition(req);
 
-    /// <summary>Processes a physics-phase viewport click or Spacebar interact.</summary>
-    public bool HandlePhysicsPhaseViewportClick(Vec2i clickPos, bool fromKeyboardSpace) =>
-        viewportClick.HandlePhysicsPhaseViewportClick(clickPos, fromKeyboardSpace);
+    /// <summary>Processes a physics-phase viewport click or Modern interact.</summary>
+    public bool HandlePhysicsPhaseViewportClick(Vec2i clickPos, bool fromModernInteract) =>
+        viewportClick.HandlePhysicsPhaseViewportClick(clickPos, fromModernInteract);
 
     /// <summary>Returns whether a deferred click position hits a rendered sprite, actor, or static flat.</summary>
     public bool HasDeferredSpriteHit(Vec2i clickPos) => viewportClick.HasDeferredSpriteHit(clickPos);
@@ -33,7 +33,10 @@ public class LevelPlayTickActionCoordinator(
         viewportClick.HandleDeferredActorOrObjectClick(clickPos);
 
     /// <summary>Dispatches a HUD button or gameplay hotkey action.</summary>
-    public void HandleUiAction(LevelUiAction action) => uiActions.HandleUiAction(action);
+    public void HandleUiAction(LevelUiAction action) => uiActions.HandleUiAction(action, false);
+
+    /// <summary>Dispatches a HUD button or gameplay hotkey action with source metadata.</summary>
+    public void HandleUiAction(LevelUiAction action, bool fromHudBar) => uiActions.HandleUiAction(action, fromHudBar);
 
     /// <summary>Steps one immediate 20-minute camp slice before opening Camp Options via the R hotkey.</summary>
     public void StepImmediateCampHotkeySlice() => fieldRest.StepImmediateCampHotkeySlice();

@@ -125,8 +125,24 @@ public class ModernCharGenVisualStepsView(ArenaRetroStyle style, ModernCharGenDa
     private void BuildStatsActionRow(EntMut left)
     {
         var bar = CreateActionBar(left, 48f);
-        AddActionBtn(bar, "REROLL ATTRIBUTES", 1, false, 17, data.TriggerRerollStats);
-        AddActionBtn(bar, "KEEP & CONTINUE", 0, true, 17, data.TriggerKeepStats);
+        Node(bar, out var back)
+            .SizeWeightTypeV(SizeWeightType.Self)
+            .SizeRelativeV(Vec2.Zero)
+            .SizeV((108f, 46f))
+            .TextF(() => data.IsGamepad ? "BACK (B)" : "BACK")
+            .OnClickF(data.TriggerBackStats);
+        style.StoneButton(back, 2, () => false, isDanger: false);
+        back.Mutate().FontSizeV(16);
+
+        Node(bar, out var reroll)
+            .SizeRelativeV((0f, 1f))
+            .SizeWeightV(1f)
+            .TextF(() => data.IsGamepad ? "REROLL (Y)" : "REROLL ATTRIBUTES")
+            .OnClickF(data.TriggerRerollStats);
+        style.StoneButton(reroll, 1, () => false, isDanger: false);
+        reroll.Mutate().FontSizeV(16);
+
+        AddActionBtn(bar, "KEEP & CONTINUE", 0, true, 16, data.TriggerKeepStats);
     }
 
     private void BuildPortraitStage(EntMut root)
@@ -167,7 +183,7 @@ public class ModernCharGenVisualStepsView(ArenaRetroStyle style, ModernCharGenDa
             .IsDisabledF(() => data.Stage != stage)
             .AlignmentV(Alignment.Center)
             .SizeRelativeV(Vec2.Zero)
-            .SizeV((width, height))
+            .SizeF(() => ModernResponsiveLayout.FitSize(root, width, height, 32f, 96f))
             .InnerLayoutV(InnerLayout.HorizontalList)
             .InnerSizingV(InnerSizing.HorizontalWeight)
             .InnerSpacingV(18f);
@@ -232,14 +248,19 @@ public class ModernCharGenVisualStepsView(ArenaRetroStyle style, ModernCharGenDa
 
     private void BuildPaperdollColumn(EntMut root, bool isPortraitStage)
     {
+        var maxColW = isPortraitStage ? 390f : 360f;
         Node(root, out var right)
             .SizeWeightTypeV(SizeWeightType.Self)
             .SizeRelativeV((0f, 1f))
-            .SizeV((isPortraitStage ? 390f : 360f, 0f))
-            .PaddingV((8f, 8f, 8f, 8f));
+            .SizeF(() => (MathF.Floor(MathF.Min(maxColW, MathF.Max(180f, root.SizeR.X * 0.36f))), 0f))
+            .PaddingV((8f, 8f, 8f, 8f))
+            .InnerSizingV(InnerSizing.None);
         style.GoldFramedBox(right, () => false);
         Node(right)
-            .SizeRelativeV((1f, 1f))
+            .IsFloatingV(true)
+            .AlignmentV(Alignment.Center)
+            .SizeRelativeV(Vec2.Zero)
+            .SizeF(() => ModernResponsiveLayout.FitAspect(right, ModernResponsiveLayout.PaperdollDisplayAspect, 16f, 16f))
             .TextureF(() => data.PaperdollTexture);
     }
 }

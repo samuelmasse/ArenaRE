@@ -72,9 +72,11 @@ public class LevelCharSheetPage2Controller(
 
     private void ApplyEnterPage2(CharSheetRuntime runtime)
     {
+        session.State.Flags.CharSheetPointsOffered = false;
         session.Player.Pack.SortInventory();
         actions.RebuildQuestLines(runtime.QuestLines);
         runtime.Page.Page = 1;
+        runtime.Page.VisitedEquipmentPage = true;
         runtime.Page.SelectedRow = 0;
         runtime.Page.Scroll = 0;
         runtime.PanelLines.Clear();
@@ -228,8 +230,14 @@ public class LevelCharSheetPage2Controller(
 
             if (row is >= 0 and < CharSheetLayout.VisibleListRows && runtime.Page.Scroll + row < count)
             {
-                runtime.Page.SelectedRow = runtime.Page.Scroll + row;
-                ApplyFeedback(runtime, actions.ActivateRow(runtime.Page.ShowSpells, runtime.Page.SelectedRow));
+                var clickedRow = runtime.Page.Scroll + row;
+
+                if (clickedRow != runtime.Page.SelectedRow)
+                {
+                    runtime.Page.SelectedRow = clickedRow;
+                    runtime.PanelLines.Clear();
+                }
+                else ApplyFeedback(runtime, actions.ActivateRow(runtime.Page.ShowSpells, runtime.Page.SelectedRow));
             }
         }
 

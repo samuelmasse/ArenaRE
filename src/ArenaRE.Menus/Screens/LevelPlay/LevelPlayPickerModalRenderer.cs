@@ -87,7 +87,10 @@ public class LevelPlayPickerModalRenderer(
         for (var i = 0; i < inv.Length; i++)
         {
             if (IsInventorySlotUsable(i))
-                rows.Add(ItemNamingRules.GetDisplayName(inv[i], content.Catalog.Tables));
+            {
+                var name = ItemNamingRules.GetDisplayName(inv[i], content.Catalog.Tables);
+                rows.Add(name.Length > 19 ? name[..19] : name);
+            }
         }
 
         if (rows.Count == 0)

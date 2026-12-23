@@ -1,6 +1,6 @@
 namespace ArenaRE;
 
-/// <summary>Executes HUD button clicks and gameplay hotkeys (subscreens, spells, detail rings, hurt mode, talk, inspect).</summary>
+/// <summary>Executes HUD button clicks and gameplay hotkeys (subscreens, spells, speed delay, hurt mode, inspect).</summary>
 [Level]
 public class LevelPlayUiActionController(
     AppAudio audio,
@@ -8,16 +8,19 @@ public class LevelPlayUiActionController(
     LevelPlaySimulationHub sim,
     LevelPlayRenderHelper renderHelper,
     LevelPlayInspector inspector,
+    ModernViewportInspector modernInspector,
     LevelPlayCampController camp,
-    LevelPlayViewportClickController viewportClick,
     LevelPlayTransitionController transitions)
 {
     private const ushort PendingFlagF4Toggle = 0x0002;
-
-    private static readonly int[] DetailCycleStops = [6, 11, 16, 21, 26];
+    private const int ShortHudMessageTicks = 10;
+    private const int DebugCoordsMessageTicks = 15;
 
     /// <summary>Dispatches a latched gameplay <see cref="LevelUiAction"/>.</summary>
-    public void HandleUiAction(LevelUiAction action)
+    public void HandleUiAction(LevelUiAction action) => HandleUiAction(action, false);
+
+    /// <summary>Dispatches a latched gameplay <see cref="LevelUiAction"/> with HUD-bar source metadata.</summary>
+    public void HandleUiAction(LevelUiAction action, bool fromHudBar)
     {
         switch (action)
         {
@@ -34,17 +37,13 @@ public class LevelPlayUiActionController(
                 transitions.FadeToLogbook();
                 break;
             case LevelUiAction.WorldMap:
-                if (sim.Ai.HasHostileEnemiesNearby())
-                    sim.Motor.ShowMessage("Cannot travel while enemies are nearby!", 45);
-                else transitions.FadeToTravelMap();
+                transitions.FadeToTravelMap(fromHudBar);
                 break;
             case LevelUiAction.StatusBox:
                 renderHelper.OpenModal(ActivePlayModal.StatusDetail);
                 break;
             case LevelUiAction.CastSpell:
-                if (session.Player.Identity.CanCastSpells)
-                    renderHelper.OpenModal(ActivePlayModal.SpellPicker);
-                else sim.Motor.ShowMessage("Your class cannot cast spells.", 45);
+                HandleCastSpell();
                 break;
             case LevelUiAction.RecastLastSpell:
                 HandleRecastLastSpell();
@@ -84,9 +83,21 @@ public class LevelPlayUiActionController(
 
     private void HandleCharacterSheetAction()
     {
-        if (sim.Magic.HasPendingCast && sim.Magic.PendingTargetKind == MagicCastTargetKind.Touch)
-            sim.Magic.ResolvePendingCast(MagicSpellTarget.Player);
+        if (sim.Magic.HasPendingCast)
+            sim.Magic.ResolvePendingCast(MagicSpellTarget.Player, renderHelper.RenderHub.Input.CursorPosition.X);
         else transitions.FadeToCharSheet(0, ClassicPaletteFade.DefaultFadeOutSteps, ClassicPaletteFade.FastFadeRetraces);
+    }
+
+    private void HandleCastSpell()
+    {
+        if (session.Player.Identity.CanCastSpells)
+        {
+            renderHelper.OpenModal(ActivePlayModal.SpellPicker);
+            return;
+        }
+
+        if (renderHelper.MenuHost.IsModernUiActive)
+            sim.Motor.ShowMessage("Your class cannot cast spells.", 45);
     }
 
     private void HandleUtilityUiAction(LevelUiAction action)
@@ -103,39 +114,35 @@ public class LevelPlayUiActionController(
                 sim.Motor.ShowMessage($"Music backend: {audio.ToggleMusicBackend()}.", 45);
                 break;
 
-            case LevelUiAction.DetailCycle:
-                HandleF2DetailOrCoords();
+            case LevelUiAction.ShowCoords:
+                var coords = LevelPlayWorldLookup.FormatDebugCoordsMessage(renderHelper.Content, sim.Motor.TileX, sim.Motor.TileY);
+                sim.Motor.ShowMessage(coords, DebugCoordsMessageTicks);
                 break;
 
-            case LevelUiAction.DetailDecrease:
-                AdjustDetailRings(-1);
+            case LevelUiAction.FrameDelaySlower:
+                AdjustFrameDelay(1);
                 break;
 
-            case LevelUiAction.DetailIncrease:
-                AdjustDetailRings(1);
+            case LevelUiAction.FrameDelayFaster:
+                AdjustFrameDelay(-1);
                 break;
 
             case LevelUiAction.CycleHurtMode:
-                sim.Motor.ShowMessage(render.SkyRenderer.CycleHurtDisplayMode(), 45);
+                sim.Motor.ShowMessage(render.SkyRenderer.CycleHurtDisplayMode(), ShortHudMessageTicks);
                 break;
 
             case LevelUiAction.ToggleF4Mode:
                 session.State.Flags.PendingFlags = (ushort)(session.State.Flags.PendingFlags ^ PendingFlagF4Toggle);
-                sim.Motor.ShowMessage(renderHelper.Content.Catalog.Tables.Domains.UiScreens.PlayUi.Hud.F4ToggleMessage, 45);
-                break;
-
-            case LevelUiAction.Talk:
-                if (!viewportClick.TryTalkToNearbyTownsfolk())
-                    sim.Motor.ShowMessage("No one is close enough to talk to.", 40);
-
-                break;
-
-            case LevelUiAction.HudRightClickInfo:
-                inspector.HandleHudRightClickInfo(render.Input.LastRightClickedHudButton);
+                var f4Msg = renderHelper.Content.Catalog.Tables.Domains.UiScreens.PlayUi.Hud.F4ToggleMessage;
+                sim.Motor.ShowMessage(f4Msg, ShortHudMessageTicks);
                 break;
 
             case LevelUiAction.InspectViewport:
-                inspector.HandleInspectViewport(render.Input.LastInspectCursor);
+                inspector.HandleRightClickViewport(render.Input.LastInspectViewportCursor);
+                break;
+
+            case LevelUiAction.ModernInspect:
+                modernInspector.HandleCrosshairInspect();
                 break;
         }
     }
@@ -146,7 +153,9 @@ public class LevelPlayUiActionController(
 
         if (!player.Identity.CanCastSpells)
         {
-            sim.Motor.ShowMessage("Your class cannot cast spells.", 45);
+            if (renderHelper.MenuHost.IsModernUiActive)
+                sim.Motor.ShowMessage("Your class cannot cast spells.", 45);
+
             return;
         }
 
@@ -154,77 +163,32 @@ public class LevelPlayUiActionController(
 
         if (known.Count == 0)
         {
-            sim.Motor.ShowMessage("You do not know any spells.", 45);
+            if (renderHelper.MenuHost.IsModernUiActive)
+                sim.Motor.ShowMessage("You do not know any spells.", 45);
+
             return;
         }
 
-        int spellId;
+        if ((uint)player.Hud.LastCastSpellSlot >= (uint)known.Count)
+            return;
 
-        if ((uint)player.Hud.LastCastSpellSlot < (uint)known.Count)
-        {
-            spellId = known[player.Hud.LastCastSpellSlot];
-        }
-        else if (known.Contains(sim.Magic.SelectedSpellId))
-        {
-            spellId = sim.Magic.SelectedSpellId;
-            player.Hud.LastCastSpellSlot = known.IndexOf(spellId);
-        }
-        else
-        {
-            spellId = known[0];
-            player.Hud.LastCastSpellSlot = 0;
-        }
-
+        var spellId = known[player.Hud.LastCastSpellSlot];
         sim.Magic.SelectedSpellId = spellId;
         sim.Magic.TryCastPlayerSpell(spellId);
     }
 
-    private void HandleF2DetailOrCoords()
+    private void AdjustFrameDelay(int delta)
     {
-        var render = renderHelper.RenderHub;
-
-        if (render.Input.IsShiftHeld)
-        {
-            var msg = LevelPlayWorldLookup.FormatDebugCoordsMessage(renderHelper.Content, sim.Motor.TileX, sim.Motor.TileY);
-            sim.Motor.ShowMessage(msg, 55);
-            return;
-        }
-
-        var cur = render.Renderer3D.DetailRings;
-        var next = DetailCycleStops[0];
-
-        for (var i = 0; i < DetailCycleStops.Length; i++)
-        {
-            if (DetailCycleStops[i] > cur)
-            {
-                next = DetailCycleStops[i];
-                break;
-            }
-        }
-
-        render.Renderer3D.DetailRings = next;
-        renderHelper.SyncAudioDetailFromRings(audio);
-        var coords = LevelPlayWorldLookup.FormatDebugCoordsMessage(renderHelper.Content, sim.Motor.TileX, sim.Motor.TileY);
-        sim.Motor.ShowMessage($"Detail: {next}  ({coords})", 50);
-    }
-
-    private void AdjustDetailRings(int delta)
-    {
-        var r3d = renderHelper.RenderHub.Renderer3D;
-        var prev = r3d.DetailRings;
-        var next = Math.Clamp(prev + delta, LevelClassic3DRenderer.MinDetailRings, LevelClassic3DRenderer.MaxDetailRings);
-        r3d.DetailRings = next;
-        renderHelper.SyncAudioDetailFromRings(audio);
+        var settings = renderHelper.MenuHost.RenderSettings;
+        var prev = settings.FrameDelay;
+        var next = Math.Clamp(prev + delta, AppRenderSettings.MinFrameDelay, AppRenderSettings.MaxFrameDelay);
+        settings.FrameDelay = next;
 
         if (next == prev)
-        {
-            var limitMsg = delta < 0 ? $"Detail at minimum ({next})." : $"Detail at maximum ({next}).";
-            sim.Motor.ShowMessage(limitMsg, 35);
             return;
-        }
 
         var hudMsgs = renderHelper.Content.Catalog.Tables.Domains.UiScreens.PlayUi.Hud;
-        var detailMsg = delta < 0 ? hudMsgs.DetailDownMessage : hudMsgs.DetailUpMessage;
-        sim.Motor.ShowMessage($"{detailMsg} ({next})", 40);
+        var speedMsg = delta < 0 ? hudMsgs.GameSpeedFasterMessage : hudMsgs.GameSpeedSlowerMessage;
+        sim.Motor.ShowMessage(speedMsg, ShortHudMessageTicks);
     }
 }

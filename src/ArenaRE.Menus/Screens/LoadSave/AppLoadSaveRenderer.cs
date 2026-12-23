@@ -70,11 +70,16 @@ public class AppLoadSaveRenderer(AppArenaContent content, AppMenuHost host)
         in LoadSaveEditState editState,
         bool keepEditRowLeftAligned,
         bool drawCursor,
+        int bannerClipBottom,
         Action onComplete)
     {
         var screen = host.Screen;
-        RenderSlotsBase(buffers, uiState, editState, keepEditRowLeftAligned, false, drawCursor);
+        var showFromCaret = keepEditRowLeftAligned && editState.CursorBlinkOn;
+        RenderSlotsBase(buffers, uiState, editState, keepEditRowLeftAligned, showFromCaret, drawCursor);
         screen.Pixels.CopyTo(buffers.DissolveFromPixels);
+
+        if (showFromCaret)
+            RenderSlotsBase(buffers, uiState, editState, keepEditRowLeftAligned, false, drawCursor);
 
         var bannerText = content.Catalog.Tables.Domains.UiScreens.PlayUi.SaveAndLog.LoadingBanner;
         host.Ui.DrawMessageBox(
@@ -89,7 +94,7 @@ public class AppLoadSaveRenderer(AppArenaContent content, AppMenuHost host)
             0,
             0,
             0,
-            LevelClassicHudRenderer.HudTopY);
+            bannerClipBottom);
         screen.Pixels.CopyTo(buffers.DissolveToPixels);
 
         buffers.PendingBannerCompleteAction = onComplete;

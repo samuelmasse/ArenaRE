@@ -106,7 +106,8 @@ public class LevelPlayMessageBoxController(
             null,
             null,
             null,
-            runtime.Modal.ModalCursor.ModalOpenCursorPos);
+            runtime.Modal.ModalCursor.ModalOpenCursorPos,
+            runtime.Modal.PalaceQuestState.IsPromptActive);
         modalRenderer.Render(in ctx, in edit);
         framebuffer.Pixels.CopyTo(mb.ModalBoxPixels);
 
@@ -116,6 +117,7 @@ public class LevelPlayMessageBoxController(
 
         ref var df = ref runtime.Modal.DissolveFlags;
         df.PendingModalDissolveAction = afterDissolve;
+        df.ModalHasPreSavedVram = false;
         df.ModalDrawHudOnDismiss = false;
         df.ModalPresentShakenOnDismiss = afterDissolve == null;
         df.ModalSavedCursorRegion = -1;
@@ -174,7 +176,10 @@ public class LevelPlayMessageBoxController(
             && !cs.AwaitingModalMouseRelease
             && (mouse.IsMainPressed() || mouse.IsSecondaryPressed());
 
-        if (!controls.MenuCancel.WasPressed
+        var anyKeyDismiss = HasAnyNonModifierKeyPressed(menuHost.Keyboard);
+
+        if (!anyKeyDismiss
+            && !controls.MenuCancel.WasPressed
             && !controls.MenuAdvance.WasPressed
             && !controls.MenuConfirm.WasPressed
             && !mouseDismiss)
@@ -194,6 +199,25 @@ public class LevelPlayMessageBoxController(
         runtime.Modal.DissolveFlags.ModalDissolvingOut = true;
         cs.AwaitingModalMouseRelease = mouse.IsMainDown() || mouse.IsSecondaryDown();
         menuHost.Dissolve.Start(mb.ModalBoxPixels, runtime.Buffers.ModalBackdropPixels);
+    }
+
+    private static bool HasAnyNonModifierKeyPressed(RootKeyboard keyboard)
+    {
+        var pressed = keyboard.PressedKeys;
+
+        for (var i = 0; i < pressed.Length; i++)
+        {
+            if (pressed[i] is not (Keys.LeftShift or Keys.RightShift
+                or Keys.LeftControl or Keys.RightControl
+                or Keys.LeftAlt or Keys.RightAlt
+                or Keys.LeftSuper or Keys.RightSuper
+                or Keys.CapsLock or Keys.NumLock or Keys.ScrollLock or Keys.Menu))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void CompleteDissolveOut()

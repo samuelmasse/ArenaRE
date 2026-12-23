@@ -3,7 +3,6 @@ namespace ArenaRE;
 /// <summary>Handles Tavern room rental, sneaking into rooms, and drink purchases.</summary>
 [Level]
 public class LevelShopTavernServiceController(
-    AppAudio audio,
     WorldSession session,
     WorldShopServices shops,
     WorldShopTextContexts textContexts,
@@ -54,7 +53,6 @@ public class LevelShopTavernServiceController(
 
             if (shops.Tavern.TryRentRoom(id.LocationKey, id.BuildingIndex, room.RoomTier, 1, 0u, out _))
             {
-                audio.PlaySfx("FANFARE1.VOC", 0.8f, 0f);
                 runtime.BeginYesNo(
                     ShopYesNoPurpose.ConfirmRestInRoom,
                     room.RoomTier,
@@ -149,7 +147,6 @@ public class LevelShopTavernServiceController(
 
         if (shops.Tavern.TrySneakIntoRoom(id.LocationKey, id.BuildingIndex, profile.ShopProfile.ShopLevel, out var sneak))
         {
-            audio.PlaySfx("CLICKS.VOC", 0.85f, 0f);
             var rooms = runtime.Data.Stock.TavernRooms;
             var roomName = (uint)sneak.RoomTier < (uint)rooms.Count ? rooms[sneak.RoomTier].Name : "unoccupied";
             runtime.BeginYesNo(

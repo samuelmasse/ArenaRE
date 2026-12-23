@@ -8,6 +8,7 @@ namespace ArenaRE;
 public class ModernShopData(
     AppWorldLifecycle lifecycle,
     AppModernControls modernControls,
+    RootKeyboard keyboard,
     RootUiCursor uiCursor)
 {
     /// <summary>Maximum visible service or catalog rows per page.</summary>
@@ -36,14 +37,18 @@ public class ModernShopData(
     public string ScrollLabel => snap.ScrollLabel;
     /// <summary>Gets whether the active list uses multi-column headers.</summary>
     public bool HasTableColumns => snap.HasTableColumns;
+    /// <summary>Gets the live scroll state for the active shop list.</summary>
+    public ModernListScroll ListScroll => snap.ListScroll;
     /// <summary>Gets whether the catalog has more items than fit on one page.</summary>
-    public bool CanScroll => snap.TotalRowCount > MaxVisibleRows;
+    public bool CanScroll => snap.ListScroll.CanScroll;
     /// <summary>Gets the merchant's current quote or greeting text.</summary>
     public string DialogueText => snap.DialogueText;
     /// <summary>Gets the count of visible rows in the active service or catalog list.</summary>
-    public int VisibleRowCount => snap.VisibleRowCount;
+    public int VisibleRowCount => snap.ListScroll.VisibleCount;
     /// <summary>Gets the highlighted visible row slot (0..MaxVisibleRows-1).</summary>
-    public int SelectedSlot => snap.SelectedSlot;
+    public int SelectedSlot => snap.ListScroll.SelectedSlot;
+    /// <summary>Gets the highlighted modal button index (0..2).</summary>
+    public int SelectedModalButton => snap.SelectedModalButton;
     /// <summary>Gets the haggle item title.</summary>
     public string HaggleTitle => snap.HaggleTitle;
     /// <summary>Gets the merchant asking/offered price display string.</summary>
@@ -89,26 +94,33 @@ public class ModernShopData(
         {
             snap.LastOverlay = model.Overlay;
             snap.LastMenuTitle = model.Chrome.MenuTitle;
-            snap.ScrollOffset = 0;
-            snap.SelectedSlot = 0;
+            snap.ListScroll.Reset(MaxVisibleRows);
+            snap.SelectedModalButton = 0;
+            snap.HaggleTypedActive = false;
         }
 
         PopulateRows(in model);
         PopulateRightDetails(in model);
         PopulateModal(in model);
 
-        if (pollInput && !shop.IsTransitioning)
-            PollControls(in model);
+        var canPoll = pollInput && !shop.IsTransitioning;
+
+        if (canPoll && ModernShopInputHelper.PollControls(this, modernControls, keyboard, in model, ref snap))
+        {
+            var refreshed = shop.BuildModernRenderModel();
+            PopulateRows(in refreshed);
+            PopulateModal(in refreshed);
+        }
     }
 
     /// <summary>Activates visible slot <paramref name="slot"/>.</summary>
     public void ActivateRow(int slot)
     {
-        if (snap.Shop == null || (uint)slot >= (uint)snap.VisibleRowCount)
+        if (snap.Shop == null || (uint)slot >= (uint)snap.ListScroll.VisibleCount)
             return;
 
-        snap.SelectedSlot = slot;
-        var idx = snap.ScrollOffset + slot;
+        snap.ListScroll.SelectedSlot = slot;
+        var idx = snap.ListScroll.ScrollOffset + slot;
 
         if (snap.Overlay == ShopOverlayKind.List)
             snap.Shop.ModernSelectListItem(idx);
@@ -119,8 +131,22 @@ public class ModernShopData(
     /// <summary>Scrolls the catalog list by <paramref name="delta"/> rows.</summary>
     public void ScrollRows(int delta)
     {
-        var maxScroll = Math.Max(0, snap.TotalRowCount - MaxVisibleRows);
-        snap.ScrollOffset = Math.Clamp(snap.ScrollOffset + delta, 0, maxScroll);
+        if (snap.ListScroll.ScrollBy(delta) && snap.Shop != null)
+            PopulateRows(snap.Shop.BuildModernRenderModel());
+    }
+
+    /// <summary>Applies mouse wheel scrolling to the catalog list.</summary>
+    public void ScrollWheel(float wheelY)
+    {
+        if (snap.ListScroll.ScrollByWheel(wheelY) && snap.Shop != null)
+            PopulateRows(snap.Shop.BuildModernRenderModel());
+    }
+
+    /// <summary>Sets catalog scroll offset from a normalized scrollbar track fraction.</summary>
+    public void SetScrollFraction(float fraction)
+    {
+        if (snap.ListScroll.SetFraction(fraction) && snap.Shop != null)
+            PopulateRows(snap.Shop.BuildModernRenderModel());
     }
 
     /// <summary>Steps back from the current list/submenu or leaves the building.</summary>
@@ -143,15 +169,21 @@ public class ModernShopData(
     {
         if (snap.Overlay == ShopOverlayKind.NumericInput && snap.Shop != null)
         {
-            var cur = HaggleRules.ParseDosDecimal(snap.Shop.Runtime.Data.InputBuffer.ToString());
-            var next = (uint)Math.Max(1, (long)cur + direction);
-            snap.Shop.Runtime.Data.InputBuffer.Clear();
-            snap.Shop.Runtime.Data.InputBuffer.Append(next.ToString(CultureInfo.InvariantCulture));
+            var buf = snap.Shop.Runtime.Data.InputBuffer;
+            var cur = buf.Length > 0 ? HaggleRules.ParseDosDecimal(buf.ToString()) : 1u;
+            var maxVal = ModernShopInputHelper.ComputeMaxNumericValue(snap.Shop.Runtime.Submodals.Numeric.MaxDigits);
+            var next = (uint)Math.Clamp((long)cur + direction, 1L, maxVal);
+            buf.Clear();
+            buf.Append(next.ToString(CultureInfo.InvariantCulture));
+            PopulateModal(snap.Shop.BuildModernRenderModel());
             return;
         }
 
+        snap.HaggleTypedActive = false;
         var step = Math.Max(1u, snap.HaggleAskPrice / 20u);
-        var updated = direction > 0 ? snap.HaggleOffer + step : (snap.HaggleOffer > step ? snap.HaggleOffer - step : 1u);
+        var magnitude = (uint)Math.Max(1, Math.Abs(direction));
+        var delta = step * magnitude;
+        var updated = direction > 0 ? snap.HaggleOffer + delta : (snap.HaggleOffer > delta ? snap.HaggleOffer - delta : 1u);
         snap.HaggleOffer = Math.Clamp(updated, 1u, 999999u);
         snap.HaggleOfferText = $"{snap.HaggleOffer:N0} GP";
     }
@@ -186,8 +218,9 @@ public class ModernShopData(
     public void Reset()
     {
         snap.Shop = null;
-        snap.ScrollOffset = 0;
-        snap.SelectedSlot = 0;
+        snap.ListScroll.Reset(MaxVisibleRows);
+        snap.SelectedModalButton = 0;
+        snap.HaggleTypedActive = false;
         snap.LastHaggleAsk = uint.MaxValue;
     }
 
@@ -208,31 +241,25 @@ public class ModernShopData(
 
         if (source == null || source.Count == 0)
         {
-            snap.TotalRowCount = 0;
-            snap.VisibleRowCount = 0;
-            snap.SelectedSlot = 0;
+            snap.ListScroll.SyncTotal(0, MaxVisibleRows);
             snap.ScrollLabel = string.Empty;
             return;
         }
 
-        snap.TotalRowCount = source.Count;
-        snap.ScrollOffset = Math.Clamp(snap.ScrollOffset, 0, Math.Max(0, source.Count - MaxVisibleRows));
-        var count = Math.Min(MaxVisibleRows, Math.Max(0, source.Count - snap.ScrollOffset));
+        snap.ListScroll.SyncTotal(source.Count, MaxVisibleRows);
         var anyPrice = false;
 
-        for (var i = 0; i < count; i++)
+        for (var i = 0; i < snap.ListScroll.VisibleCount; i++)
         {
-            rows[i] = ModernShopRowParser.Parse(source[snap.ScrollOffset + i], kind, isList);
+            rows[i] = ModernShopRowParser.Parse(source[snap.ListScroll.ScrollOffset + i], kind, isList);
             anyPrice |= rows[i].Price.Length > 0;
         }
 
         if (!anyPrice && h1.Length == 0 && h2.Length == 0)
             snap.PriceHeader = string.Empty;
 
-        snap.VisibleRowCount = count;
-        snap.SelectedSlot = Math.Clamp(snap.SelectedSlot, 0, Math.Max(0, count - 1));
-        snap.ScrollLabel = source.Count > MaxVisibleRows
-            ? $"Showing {snap.ScrollOffset + 1}-{snap.ScrollOffset + count} of {source.Count}"
+        snap.ScrollLabel = snap.ListScroll.CanScroll
+            ? $"Showing {snap.ListScroll.FormatRange()}"
             : $"{source.Count} items";
     }
 
@@ -250,6 +277,7 @@ public class ModernShopData(
             {
                 snap.LastHaggleAsk = hag.Header.CurrentPrice;
                 snap.HaggleOffer = hag.Header.CurrentPrice;
+                snap.HaggleTypedActive = false;
             }
 
             snap.HaggleOfferText = $"{snap.HaggleOffer:N0} GP";
@@ -280,73 +308,26 @@ public class ModernShopData(
                 snap.ModalThirdLabel = yn.ThirdLabel != null ? ModernShopRowParser.CleanText(yn.ThirdLabel) : string.Empty;
                 break;
             case ShopOverlayKind.NumericInput when model.Payloads.NumericInput is { } num:
-                snap.ModalTitle = ModernShopRowParser.CleanText(num.Title).ToUpperInvariant();
+                var numTitle = ModernShopRowParser.CleanText(num.Title);
+                snap.ModalTitle = (numTitle.Length > 0 ? numTitle : snap.SignboardTitle).ToUpperInvariant();
                 var entered = num.InputText.Length > 0 ? num.InputText : "1";
                 snap.ModalBody = $"{ModernShopRowParser.CleanText(num.Prompt)}\n\nAmount:  {entered}_";
-                snap.ModalPrimaryLabel = "CONFIRM [Enter]";
-                snap.ModalSecondaryLabel = "CANCEL [Esc]";
+                snap.ModalPrimaryLabel = snap.IsGamepadActive ? "CONFIRM (A)" : "CONFIRM [Enter]";
+                snap.ModalSecondaryLabel = snap.IsGamepadActive ? "CANCEL (B)" : "CANCEL [Esc]";
                 break;
             case ShopOverlayKind.MessageBox:
             case ShopOverlayKind.StripMessage:
                 snap.ModalTitle = snap.SignboardTitle;
                 snap.ModalBody = ModernShopRowParser.CleanText(model.Payloads.MessageBoxText);
-                snap.ModalPrimaryLabel = "CONTINUE [Enter]";
+                snap.ModalPrimaryLabel = snap.IsGamepadActive ? "CONTINUE (A)" : "CONTINUE [Enter]";
                 snap.ModalSecondaryLabel = string.Empty;
                 break;
             default:
                 snap.HasModal = false;
                 break;
         }
-    }
 
-    private void PollControls(in ShopRenderModel model)
-    {
-        if (snap.HasModal)
-        {
-            if (model.Overlay == ShopOverlayKind.NumericInput && modernControls.MenuAdjust.DigitalStep is var numAdj and not 0)
-                StepOffer(numAdj);
-
-            if (modernControls.MenuConfirm.WasPressed) ResolveModal(0);
-            else if (modernControls.MenuCancel.WasPressed) ResolveModal(1);
-            return;
-        }
-
-        if (model.Overlay == ShopOverlayKind.Haggle)
-        {
-            var step = modernControls.MenuAdjust.DigitalStep != 0
-                ? modernControls.MenuAdjust.DigitalStep
-                : modernControls.MenuNavigate.DigitalStep.X;
-
-            if (step != 0) StepOffer(step);
-            if (modernControls.MenuConfirm.WasPressed) AcceptHagglePrice();
-            else if (snap.HaggleCanCounter && modernControls.MenuSecondary.WasPressed) SubmitHaggleOffer();
-            else if (modernControls.MenuCancel.WasPressed) RefuseHaggle();
-            return;
-        }
-
-        if (model.Overlay == ShopOverlayKind.SpellPreview)
-        {
-            if (modernControls.MenuConfirm.WasPressed) ResolveSpellPreview(true);
-            else if (modernControls.MenuCancel.WasPressed) ResolveSpellPreview(false);
-            return;
-        }
-
-        if (modernControls.MenuCancel.WasPressed) { BackOrLeave(); return; }
-
-        if (modernControls.MenuNavigate.DigitalStep.Y is var navY and not 0 && snap.VisibleRowCount > 0) StepList(navY);
-        if (modernControls.MenuConfirm.WasPressed && snap.VisibleRowCount > 0) ActivateRow(snap.SelectedSlot);
-    }
-
-    private void StepList(int deltaY)
-    {
-        var next = snap.SelectedSlot + deltaY;
-
-        if (next < 0) { snap.ScrollOffset = Math.Max(0, snap.ScrollOffset - 1); snap.SelectedSlot = 0; }
-        else if (next >= snap.VisibleRowCount)
-        {
-            snap.ScrollOffset = Math.Min(Math.Max(0, snap.TotalRowCount - MaxVisibleRows), snap.ScrollOffset + 1);
-            snap.SelectedSlot = Math.Max(0, snap.VisibleRowCount - 1);
-        }
-        else snap.SelectedSlot = next;
+        var maxBtn = (snap.ModalThirdLabel.Length > 0 ? 2 : (snap.ModalSecondaryLabel.Length > 0 ? 1 : 0));
+        snap.SelectedModalButton = Math.Clamp(snap.SelectedModalButton, 0, maxBtn);
     }
 }

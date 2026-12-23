@@ -42,7 +42,8 @@ public class LevelShopMenuListBuilder(
         var purpose = runtime.Data.Nav.ActiveListPurpose;
 
         if (purpose is ShopListPurpose.StoreBuyWeapons or ShopListPurpose.StoreBuyArmor
-            or ShopListPurpose.StoreSellInventory or ShopListPurpose.StoreRepairInventory)
+            or ShopListPurpose.StoreSellInventory or ShopListPurpose.StoreRepairInventory
+            or ShopListPurpose.StoreRepairJobs or ShopListPurpose.StoreRepairReasons)
         {
             return BuildStoreList(purpose);
         }
@@ -100,12 +101,7 @@ public class LevelShopMenuListBuilder(
             {
                 var canCast = ShopRules.CanAccessSpellServices(session.Player.Identity.ClassByte);
                 var menu = canCast ? shopMenus.MagesCasterMain : shopMenus.MagesNonCasterMain;
-                List<string> opts = [.. menu.Entries];
-
-                if (profile.IsMainQuestContactHere)
-                    opts.Insert(opts.Count - 1, "Main Quest Contact");
-
-                return (menu.Title, opts);
+                return (menu.Title, menu.Entries);
             }
 
             case ArenaShopKind.Tavern:
@@ -116,28 +112,17 @@ public class LevelShopMenuListBuilder(
             }
 
             case ArenaShopKind.Temple:
-                return BuildTempleRootMenu(profile.IsMainQuestContactHere);
+                return (ShopUi.Temple.RootMenu.Title, ShopUi.Temple.RootMenu.Entries);
 
             case ArenaShopKind.Palace:
-                return BuildPalaceRootMenu(profile.IsMainQuestContactHere);
+                return BuildPalaceRootMenu();
 
             default:
                 return ("MENU OPTIONS", ["Exit"]);
         }
     }
 
-    private (string MenuTitle, IReadOnlyList<string> Options) BuildTempleRootMenu(bool isMainQuestContactHere)
-    {
-        var menu = ShopUi.Temple.RootMenu;
-        List<string> opts = [.. menu.Entries];
-
-        if (isMainQuestContactHere)
-            opts.Insert(Math.Max(0, opts.Count - 1), "Main Quest Contact");
-
-        return (menu.Title, opts);
-    }
-
-    private (string MenuTitle, IReadOnlyList<string> Options) BuildPalaceRootMenu(bool isMainQuestContactHere)
+    private (string MenuTitle, IReadOnlyList<string> Options) BuildPalaceRootMenu()
     {
         if (session.Geography.Location.ProvinceIndex == 8)
         {
@@ -150,13 +135,7 @@ public class LevelShopMenuListBuilder(
             };
         }
 
-        var opts = new List<string> { "Audience / Work" };
-
-        if (isMainQuestContactHere)
-            opts.Add("Main Quest Contact");
-
-        opts.Add("Exit");
-        return ("ROYAL PALACE", opts);
+        return ("ROYAL PALACE", ["Audience / Work", "Exit"]);
     }
 
     private (string Title, ArenaListKind Kind, IReadOnlyList<string> Items) BuildStoreList(ShopListPurpose purpose)
@@ -177,8 +156,7 @@ public class LevelShopMenuListBuilder(
                 for (var i = 0; i < stock.InventorySlotMap.Count; i++)
                 {
                     var it = session.Player.Pack.Inventory[stock.InventorySlotMap[i]];
-                    var eq = it.IsEquipped ? "*" : string.Empty;
-                    items.Add($"{eq}{ItemNamingRules.GetDisplayName(it, tables)} ({it.Durability.Condition}/{it.Durability.MaxCondition})");
+                    items.Add(ItemNamingRules.GetDisplayName(it, tables));
                 }
 
                 return ("SELL ITEM", ArenaListKind.NewPopList, items);
@@ -186,11 +164,19 @@ public class LevelShopMenuListBuilder(
                 for (var i = 0; i < stock.InventorySlotMap.Count; i++)
                 {
                     var it = session.Player.Pack.Inventory[stock.InventorySlotMap[i]];
-                    var status = ShopRules.IsItemAtFullCondition(it) ? "OK" : $"{it.Durability.Condition}/{it.Durability.MaxCondition}";
-                    items.Add($"{ItemNamingRules.GetDisplayName(it, tables)} [{status}]");
+                    items.Add(ItemNamingRules.GetDisplayName(it, tables));
                 }
 
                 return ("REPAIR ITEM", ArenaListKind.NewPopList, items);
+            case ShopListPurpose.StoreRepairJobs:
+                var jobs = shops.Store.GetRepairJobsAtLocation(runtime.Data.BuildingIdentity.LocationKey);
+
+                for (var i = 0; i < jobs.Count; i++)
+                    items.Add(ItemNamingRules.GetDisplayName(jobs[i].Item, tables));
+
+                return ("PENDING REPAIRS", ArenaListKind.NewPopList, items);
+            case ShopListPurpose.StoreRepairReasons:
+                return ("REPAIR TERMS", ArenaListKind.NewPopList, ShopRepairTextHelper.RepairReasons);
             default:
                 return ("LIST", ArenaListKind.NewPopList, items);
         }
@@ -210,14 +196,34 @@ public class LevelShopMenuListBuilder(
 
     private static void AppendArmorRows(IReadOnlyList<StoreStockEntry> armor, ExeGameTables tables, List<string> items)
     {
+        var bodyParts = tables.Items.ArmorBodyPartNames;
+
         for (var i = 0; i < armor.Count; i++)
         {
             var a = armor[i];
             var aName = ItemNamingRules.GetDisplayName(a.Item, tables);
-            var slotStr = ShopContextSeedRules.FormatArmorSlot(a.Item.SubType);
+            var slotStr = ResolveArmorBodyPartLabel(a.Item.SubType, bodyParts);
             var weightWhole = (ushort)(a.Item.Metrics.WeightOrStack >> 8);
             items.Add($"\t029{aName}\n\t185{slotStr}\n\t235{weightWhole}\n\t242{a.AskingPrice} gp");
         }
+    }
+
+    private static string ResolveArmorBodyPartLabel(byte armorSubType, string[]? bodyParts)
+    {
+        if (bodyParts != null && armorSubType < bodyParts.Length)
+            return bodyParts[armorSubType];
+
+        return armorSubType switch
+        {
+            0 => "Chest",
+            1 => "Hands",
+            2 => "Legs",
+            3 or 4 => "Shoulder",
+            5 => "Head",
+            6 => "Foot",
+            >= 7 and <= 10 => "General",
+            _ => "Body",
+        };
     }
 
     private (string Title, ArenaListKind Kind, IReadOnlyList<string> Items) BuildGuildList(ShopListPurpose purpose)
@@ -230,9 +236,12 @@ public class LevelShopMenuListBuilder(
         {
             case ShopListPurpose.GuildBuyPotions:
                 for (var i = 0; i < stock.GuildPotions.Count; i++)
-                    items.Add($"{stock.GuildPotions[i].Name} - {stock.GuildPotions[i].UnitPrice}g");
+                {
+                    var pot = stock.GuildPotions[i];
+                    items.Add($"\t200{pot.UnitPrice} gp\n{pot.Name}");
+                }
 
-                return ("BUY POTIONS", ArenaListKind.GuildMagic, items);
+                return (string.Empty, ArenaListKind.NewPopList, items);
 
             case ShopListPurpose.GuildBuySpells:
                 for (var i = 0; i < stock.GuildSpells.Count; i++)
@@ -256,8 +265,7 @@ public class LevelShopMenuListBuilder(
                 for (var i = 0; i < stock.InventorySlotMap.Count; i++)
                 {
                     var it = session.Player.Pack.Inventory[stock.InventorySlotMap[i]];
-                    var tag = it.IsUnidentified ? " [?]" : string.Empty;
-                    items.Add($"{ItemNamingRules.GetDisplayName(it, tables)}{tag}");
+                    items.Add(ItemNamingRules.GetDisplayName(it, tables));
                 }
 
                 return ("IDENTIFY ITEM", ArenaListKind.NewPopList, items);

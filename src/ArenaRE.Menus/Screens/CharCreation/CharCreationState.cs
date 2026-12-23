@@ -147,6 +147,13 @@ public class CharCreationState(
         runtime.Flow.Overlay = CharCreationOverlayKind.None;
     }
 
+    /// <summary>Returns from attribute allocation back to homeland province selection in Modern UI.</summary>
+    public void ModernBackFromStats()
+    {
+        runtime.Flow.Stage = CharCreationStage.SelectProvince;
+        runtime.Flow.Overlay = CharCreationOverlayKind.None;
+    }
+
     /// <summary>Draws the clean Modern UI stage backdrop, province map, or paperdoll pixels without presenting.</summary>
     public void ModernDrawBackdropPixels() => transitions.ModernDrawBackdropPixels();
 

@@ -278,7 +278,10 @@ public class LoadSaveState(
             return;
         }
 
-        renderer.StartDiskAccessBannerDissolve(buffers, ui, edit, false, true, () =>
+        var bannerClipBottom = handoff.UseFullScreenLoadSaveBanner
+            ? ClassicFramebuffer.Height
+            : LevelClassicHudRenderer.HudTopY;
+        renderer.StartDiskAccessBannerDissolve(buffers, ui, edit, false, true, bannerClipBottom, () =>
         {
             handoff.PendingSaveLoadResumePixels = [.. buffers.DissolveToPixels];
 
@@ -317,7 +320,10 @@ public class LoadSaveState(
             CompleteSaveCommit(buffers, label);
         else
         {
-            renderer.StartDiskAccessBannerDissolve(buffers, ui, edit, true, false, () =>
+            var bannerClipBottom = handoff.UseFullScreenLoadSaveBanner
+                ? ClassicFramebuffer.Height
+                : LevelClassicHudRenderer.HudTopY;
+            renderer.StartDiskAccessBannerDissolve(buffers, ui, edit, true, false, bannerClipBottom, () =>
                 buffers.Fade.StartFullHold(ClassicPaletteFade.FastFadeRetraces, () => CompleteSaveCommit(buffers, label)));
         }
     }

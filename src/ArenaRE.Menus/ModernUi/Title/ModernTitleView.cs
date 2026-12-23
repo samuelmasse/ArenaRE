@@ -39,6 +39,19 @@ public class ModernTitleView(
             return;
         }
 
+        if (snap.ShowExitConfirm)
+        {
+            if (modernControls.MenuConfirm.WasPressed)
+            {
+                snap.ShowExitConfirm = false;
+                title.ModernExecuteAction(MainMenuAction.ExitGame);
+            }
+            else if (modernControls.MenuCancel.WasPressed)
+                snap.ShowExitConfirm = false;
+
+            return;
+        }
+
         var stepY = modernControls.MenuNavigate.DigitalStep.Y;
 
         if (stepY < 0)
@@ -49,7 +62,7 @@ public class ModernTitleView(
         if (modernControls.MenuConfirm.WasPressed)
             Activate(snap.SelectedIndex);
         else if (modernControls.MenuCancel.WasPressed)
-            title.ModernExecuteAction(MainMenuAction.ExitGame);
+            snap.ShowExitConfirm = true;
     }
 
     /// <summary>Mounts the illuminated parchment scroll Title Menu under <paramref name="parent"/>.</summary>
@@ -62,6 +75,7 @@ public class ModernTitleView(
             BuildParchmentScroll(root);
             BuildFooter(root);
             BuildLowDiskModal(root);
+            BuildExitConfirmModal(root);
         }
 
         return root;
@@ -69,14 +83,15 @@ public class ModernTitleView(
 
     private void BuildParchmentScroll(EntMut root)
     {
+        var basePad = new Vec4(194f, 124f, 168f, 118f);
         Node(root, out var scroll)
             .IsFloatingV(true)
             .AlignmentV(Alignment.Center)
             .OffsetV((0f, -12f))
             .SizeRelativeV(Vec2.Zero)
-            .SizeV((880f, 648f))
+            .SizeF(() => ModernResponsiveLayout.FitAspectCapped(root, 880f, 648f, 24f, 56f))
             .TextureF(() => sprites.MenuBlankScroll)
-            .PaddingV((194f, 124f, 168f, 118f))
+            .PaddingF(() => ModernResponsiveLayout.ScalePadding(root, 880f, 648f, 24f, 56f, basePad))
             .InnerLayoutV(InnerLayout.VerticalList)
             .InnerSizingV(InnerSizing.VerticalWeight)
             .InnerSpacingV(6f);
@@ -192,7 +207,7 @@ public class ModernTitleView(
             .IsDisabledF(() => !snap.ShowLowDisk)
             .AlignmentV(Alignment.Center)
             .SizeRelativeV(Vec2.Zero)
-            .SizeV((560f, 240f))
+            .SizeF(() => ModernResponsiveLayout.FitSize(root, 560f, 240f, 32f, 32f))
             .PaddingV((28f, 22f, 28f, 18f))
             .InnerLayoutV(InnerLayout.VerticalList)
             .InnerSizingV(InnerSizing.VerticalWeight)
@@ -224,10 +239,58 @@ public class ModernTitleView(
                 .AlignmentV(Alignment.Horizontal)
                 .SizeRelativeV(Vec2.Zero)
                 .SizeV((220f, 46f))
-                .TextV("CONTINUE")
+                .TextF(() => snap.IsGamepad ? "CONTINUE (A)" : "CONTINUE [Enter]")
                 .OnClickF(() => snap.State?.ModernDismissLowDiskWarning());
             style.Parchment.ParchmentButton(ok, 0, () => true, isDanger: false);
             ok.Mutate().FontSizeV(19);
+        }
+    }
+
+    private void BuildExitConfirmModal(EntMut root)
+    {
+        Node(root, out var dim)
+            .IsFloatingV(true)
+            .IsDisabledF(() => !snap.ShowExitConfirm)
+            .SizeRelativeV((1f, 1f))
+            .ColorV(ArenaRetroPalette.ModalDim);
+        {
+            Node(dim, out var box)
+                .IsFloatingV(true)
+                .AlignmentV(Alignment.Center)
+                .SizeRelativeV(Vec2.Zero)
+                .SizeF(() => ModernResponsiveLayout.FitSize(dim, 480f, 224f, 32f, 32f))
+                .PaddingV((28f, 22f, 28f, 18f))
+                .InnerLayoutV(InnerLayout.VerticalList)
+                .InnerSizingV(InnerSizing.VerticalWeight)
+                .InnerSpacingV(14f);
+            style.Parchment.ParchmentFrame(box);
+            {
+                Node(box).SizeWeightTypeV(SizeWeightType.Self).SizeRelativeV((1f, 0f)).SizeV((0f, 30f))
+                    .FontV(style.Fonts.Heading).FontSizeV(21).TextAlignmentV(Alignment.Center)
+                    .TextColorV(ArenaRetroPalette.ParchmentHeading).TextV("EXIT ARENA?");
+
+                Node(box).SizeRelativeV((1f, 0f)).SizeWeightV(1f).TextWrapV(true)
+                    .FontV(style.Fonts.Body).FontSizeV(19).TextAlignmentV(Alignment.Center)
+                    .TextColorV(ArenaRetroPalette.DarkInk).TextV("Return to desktop?");
+
+                Node(box, out var row).SizeWeightTypeV(SizeWeightType.Self).SizeRelativeV((1f, 0f)).SizeV((0f, 44f))
+                    .InnerLayoutV(InnerLayout.HorizontalList).InnerSizingV(InnerSizing.HorizontalWeight).InnerSpacingV(12f);
+                {
+                    Node(row, out var yesBtn).SizeRelativeV((0f, 1f)).SizeWeightV(1f)
+                        .TextF(() => snap.IsGamepad ? "EXIT (A)" : "EXIT [Enter]")
+                        .OnClickF(() =>
+                        {
+                            snap.ShowExitConfirm = false;
+                            snap.State?.ModernExecuteAction(MainMenuAction.ExitGame);
+                        });
+                    style.Parchment.ParchmentButton(yesBtn, 0, () => true, isDanger: true);
+
+                    Node(row, out var noBtn).SizeRelativeV((0f, 1f)).SizeWeightV(1f)
+                        .TextF(() => snap.IsGamepad ? "CANCEL (B)" : "CANCEL [Esc]")
+                        .OnClickF(() => snap.ShowExitConfirm = false);
+                    style.Parchment.ParchmentButton(noBtn, 1, () => false, isDanger: false);
+                }
+            }
         }
     }
 
@@ -254,6 +317,7 @@ public class ModernTitleView(
         public int SelectedIndex;
         public bool IsGamepad;
         public bool ShowLowDisk;
+        public bool ShowExitConfirm;
         public string LowDiskText;
     }
 }

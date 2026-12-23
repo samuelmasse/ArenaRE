@@ -96,7 +96,7 @@ public class LevelPlayModalRenderer(
                 riddleRenderer.DrawRiddlePrompt(edit.RiddlePrompt.Value, edit.RiddleEdit, out hits.LineEditTextRect);
                 break;
             case ActivePlayModal.MainQuestPrompt:
-                DrawMainQuestPromptModal(ctx.CursorPos, ctx.PromptText);
+                DrawMainQuestPromptModal(ctx.CursorPos, ctx.PromptText, edit.PromptUsesQuestOfferStyle);
                 break;
             case ActivePlayModal.DeathScreen:
                 DrawDeathScreen();
@@ -152,22 +152,38 @@ public class LevelPlayModalRenderer(
             ClassicFramebuffer.Height);
     }
 
-    private void DrawMainQuestPromptModal(Vec2i cursorPos, string? promptText)
+    private void DrawMainQuestPromptModal(Vec2i cursorPos, string? promptText, bool useQuestOfferStyle)
     {
         var modals = content.Catalog.Tables.Domains.UiScreens.PlayUi.Modals;
         var ui = menuHost.Ui;
+        var font = useQuestOfferStyle ? ui.ArenaFont : ui.TeenyFont;
+        var options = ResolveYesNoPromptOptions(useQuestOfferStyle, modals);
+        var highlightColor = useQuestOfferStyle ? (byte)0xC0 : (byte)0xFC;
         hits.MainQuestYesNoRects = ui.DrawStackedMenu(
             menuHost.Screen,
             ui.MarbleTiles,
-            ui.TeenyFont,
+            font,
             promptText ?? string.Empty,
-            [modals.ConfirmYes, modals.ConfirmNo],
+            options,
             cursorPos,
             0x60,
-            0xFC,
+            highlightColor,
             5,
             ClassicFramebuffer.Height,
             leftAlignTitle: true);
+    }
+
+    private string[] ResolveYesNoPromptOptions(bool useQuestOfferStyle, PlayModalStrings modals)
+    {
+        if (useQuestOfferStyle)
+        {
+            var offerOptions = content.Catalog.Tables.Domains.UiScreens.ShopUi.QuestOfferOptions;
+
+            if (offerOptions.Length >= 2)
+                return offerOptions;
+        }
+
+        return [modals.ConfirmYes, modals.ConfirmNo];
     }
 
     private void DrawCampHoursPrompt(ClassicLineEdit? edit)

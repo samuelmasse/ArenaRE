@@ -255,13 +255,6 @@ public class WorldCharCreationIdentityController(
         int maxScroll,
         bool clicked)
     {
-        var wheelY = host.Mouse.Wheel.Y;
-
-        if (wheelY > 0.01f && runtime.Flow.ClassScroll > 0)
-            runtime.Flow.ClassScroll--;
-        else if (wheelY < -0.01f && runtime.Flow.ClassScroll < maxScroll)
-            runtime.Flow.ClassScroll++;
-
         if (clicked && AppMenuHost.ContainsInclusive(layout.ScrollbarRect, runtime.Flow.CursorPos))
             runtime.Sheet.DraggingClassScrollbar = true;
         else if (!host.Mouse.IsMainDown())

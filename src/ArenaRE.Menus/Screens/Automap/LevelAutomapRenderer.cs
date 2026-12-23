@@ -62,7 +62,12 @@ public class LevelAutomapRenderer(
 
     private void DrawAutomapTitle(ClassicFramebuffer screen)
     {
-        if (grid.Meta.AreaKind == ArenaAreaKind.Dungeon)
+        var loc = session.Geography.Location;
+        var isMainQuestDungeon = loc.LocationKind == 3
+            && loc.LocationId <= 0x21
+            && (session.State.Flags.GameFlags & 0x4000) == 0;
+
+        if (grid.Meta.AreaKind == ArenaAreaKind.Dungeon && !isMainQuestDungeon)
             return;
 
         var titleFont = host.Ui.FontA;

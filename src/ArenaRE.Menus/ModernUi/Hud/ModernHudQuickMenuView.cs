@@ -251,7 +251,8 @@ public class ModernHudQuickMenuView(
                 .InnerSpacingV(14f);
             {
                 style.AddGamepadPrompt(pad, "LS", ArenaRetroPalette.PadBumper, ArenaRetroPalette.FocusText, "Select");
-                style.AddGamepadPrompt(pad, "Release B", ArenaRetroPalette.PadBRed, Vec4.One, "Open");
+                style.AddGamepadPrompt(pad, "Center LS", ArenaRetroPalette.PadBumper, ArenaRetroPalette.FocusText, "Cancel");
+                style.AddGamepadPrompt(pad, "Release", ArenaRetroPalette.PadBRed, Vec4.One, "Open");
             }
         }
     }

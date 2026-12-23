@@ -6,6 +6,7 @@ public class WorldTravelMapOverlayRenderer(
     AppArenaContent content,
     AppMenuHost host,
     AppTravelMapAssets travelAssets,
+    WorldSession session,
     WorldTravelMapRuntime runtime)
 {
     private TravelMapCatalog TravelCat => content.Catalog.Tables.Domains.UiScreens.TravelMap;
@@ -111,6 +112,8 @@ public class WorldTravelMapOverlayRenderer(
 
         if (img != null)
         {
+            session.State.Carryover.Render.CaptureScratchTierWindowForTransition(img.Pixels, WorldRenderCarryover.ScratchTierBaseOffset);
+
             if (img.Palette != null)
                 host.Screen.SetPalette(img.Palette);
 

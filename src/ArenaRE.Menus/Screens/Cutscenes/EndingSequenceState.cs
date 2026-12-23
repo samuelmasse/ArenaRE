@@ -37,6 +37,14 @@ public class EndingSequenceState(
     /// <summary>Gets whether the active ending slide displays the full-screen victory epilogue overlay.</summary>
     public bool IsFullScreenEpilogue => runtime.Subtitles.IsFullScreenOverlay;
 
+    /// <summary>Gets whether the active looping FLIC is holding frame 1 for a single vertical retrace.</summary>
+    public bool IsPendingShortHold => runtime.Flic.PendingPostLoopFrame1ShortHold;
+
+    /// <summary>Gets the PIT tick delay per FLIC frame for the active ending slide movie.</summary>
+    public int CurrentFrameDelayTicks => runtime.Flic.Movie != null
+        ? ClassicFlicTiming.ComputeFrameDelayTicks(runtime.Flic.Movie.SpeedMs)
+        : 2;
+
     /// <summary>Formats the currently visible ending subtitle or epilogue text for crisp Modern UI rendering.</summary>
     public string ModernGetSubtitleText()
     {

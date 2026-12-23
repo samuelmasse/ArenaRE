@@ -58,8 +58,13 @@ public class LevelPlayTickPhaseHandler(
         return false;
     }
 
-    /// <summary>Dispatches a physics-phase left click or Spacebar interact against walls, doors, and sprites.</summary>
-    public bool TryHandlePhysicsInteract(bool interact, bool interactWasMouse, Vec2i interactCursor)
+    /// <summary>Dispatches a physics-phase left click or Modern interact against walls, doors, and sprites.</summary>
+    public bool TryHandlePhysicsInteract(
+        bool interact,
+        bool interactWasMouse,
+        Vec2i interactCursor,
+        bool deferClockMinuteTick,
+        (byte TableKind, int FlashStep, short ViewBob) preRenderHurt)
     {
         if (!interact)
             return false;
@@ -77,6 +82,9 @@ public class LevelPlayTickPhaseHandler(
 
         if (tickActions.HandlePhysicsPhaseViewportClick(clickPos, !interactWasMouse))
         {
+            if (deferClockMinuteTick && !sim.Doors.HasPendingTransition)
+                sim.Simulation.StepDeferredClockMinuteTick();
+
             presenter.FinishTickTail(advancePit: !sim.Doors.HasPendingTransition, updateMusic: true, checkPostTick: true);
             return true;
         }
@@ -91,6 +99,10 @@ public class LevelPlayTickPhaseHandler(
 
             if (clickTransition.HasValue)
             {
+                var renderCarry = session.State.Carryover.Render;
+                renderCarry.HurtTableKind = preRenderHurt.TableKind;
+                renderCarry.HurtFlashStep = preRenderHurt.FlashStep;
+                renderCarry.HurtViewBobOffset = preRenderHurt.ViewBob;
                 presenter.FinishTickTail(advancePit: false, updateMusic: true, checkPostTick: false);
                 tickActions.HandleLevelTransition(clickTransition.Value);
                 return true;
@@ -103,6 +115,7 @@ public class LevelPlayTickPhaseHandler(
     /// <summary>Handles weapon toggling or snapshots VRAM and dispatches a latched <see cref="LevelUiAction"/>.</summary>
     public bool TryHandleUiActionPhase(
         LevelUiAction uiAction,
+        bool uiActionFromHudBar,
         bool deferClockForPicker,
         Action stepWeaponAnimation,
         out bool drewPreMenuOverlays)
@@ -111,7 +124,7 @@ public class LevelPlayTickPhaseHandler(
 
         if (uiAction == LevelUiAction.ToggleWeapon)
         {
-            if (!sim.Motor.IsLevitating && !sim.Motor.IsInBoat)
+            if (!sim.Motor.IsInBoat)
             {
                 sim.Motor.IsWeaponDrawn = !sim.Motor.IsWeaponDrawn;
                 runtime.Core.Timing.DosWeaponFrame = LevelClassicHudRenderer.WeaponFrameDrawStart;
@@ -123,8 +136,48 @@ public class LevelPlayTickPhaseHandler(
         if (uiAction == LevelUiAction.None)
             return false;
 
-        drewPreMenuOverlays = PrepareUiActionSnapshot(uiAction, stepWeaponAnimation);
-        tickActions.HandleUiAction(uiAction);
+        if (uiAction == LevelUiAction.RecastLastSpell
+            && session.Player.Identity.CanCastSpells
+            && session.Player.Pack.KnownSpellIds.Count > 0
+            && (uint)session.Player.Hud.LastCastSpellSlot >= (uint)session.Player.Pack.KnownSpellIds.Count)
+        {
+            uiAction = LevelUiAction.CastSpell;
+        }
+
+        var travelGuard = uiAction == LevelUiAction.WorldMap
+            ? LevelPlayWorldLookup.EvaluateActiveTravelGuard(session, sim)
+            : TravelGuardFailure.None;
+        drewPreMenuOverlays = PrepareUiActionSnapshot(uiAction, travelGuard, stepWeaponAnimation);
+
+        if (uiAction == LevelUiAction.WorldMap && travelGuard != TravelGuardFailure.None)
+        {
+            var notice = LevelPlayWorldLookup.ResolveTravelGuardMessage(renderHelper.Content, travelGuard);
+            messageBox.OpenMessageBox(notice, PlayMessageBoxOptions.Standard(LevelClassicHudRenderer.HudTopY, null));
+        }
+        else tickActions.HandleUiAction(uiAction, uiActionFromHudBar);
+
+        if (uiAction == LevelUiAction.RecastLastSpell)
+        {
+            var castError = sim.Magic.ConsumePendingCastErrorMessage();
+
+            if (!string.IsNullOrEmpty(castError))
+            {
+                ref var df = ref runtime.Modal.DissolveFlags;
+                df.ModalHasPreSavedVram = false;
+                df.ModalDrawHudOnDismiss = true;
+                df.ModalSuppressCursorOnDismiss = true;
+                messageBox.OpenMessageBox(castError, PlayMessageBoxOptions.CastError(null));
+            }
+        }
+
+        if (uiActionFromHudBar && uiAction == LevelUiAction.RecastLastSpell)
+            sim.Motor.SetLevitateActive(sim.Motor.IsLevitating);
+
+        if (runtime.Core.Selection.Modal is ActivePlayModal.SpellPicker or ActivePlayModal.UseItemPicker)
+            runtime.Core.Selection.PendingPickerFromHudBar = uiActionFromHudBar;
+
+        if (runtime.Core.Selection.Modal == ActivePlayModal.CampRest)
+            runtime.Core.Selection.PendingCampFromHudBar = uiActionFromHudBar;
 
         if (!renderHelper.MenuHost.Dissolve.IsActive)
         {
@@ -154,6 +207,13 @@ public class LevelPlayTickPhaseHandler(
         if (deferClockForPicker)
             sim.Simulation.StepDeferredClockMinuteTick();
 
+        if (runtime.Core.Selection.Modal == ActivePlayModal.CampRest)
+        {
+            runtime.Core.Selection.PendingCampPitTick = true;
+            presenter.FinishTickTail(advancePit: false, updateMusic: false, checkPostTick: false);
+            return true;
+        }
+
         if (fade.IsFading || fade.IsFadingOut || runtime.Core.Timing.IsUnloaded)
             runtime.Modal.RestState.PendingSubstatePitTick = true;
         else session.Clock.AdvancePitTicks(LevelSimulation.PitTicksPerGameFrame);
@@ -172,14 +232,13 @@ public class LevelPlayTickPhaseHandler(
             sim.Ai.TickTownsfolkReturn(sim.ClockAndRest.IsResting);
     }
 
-    private bool PrepareUiActionSnapshot(LevelUiAction uiAction, Action stepWeaponAnimation)
+    private bool PrepareUiActionSnapshot(LevelUiAction uiAction, TravelGuardFailure travelGuard, Action stepWeaponAnimation)
     {
         var framebuffer = renderHelper.MenuHost.Screen;
         var bufs = runtime.Buffers;
-        var isFullScreenSubscreen = uiAction is LevelUiAction.Automap
-            or LevelUiAction.CharacterSheet
-            or LevelUiAction.Logbook
-            or LevelUiAction.WorldMap;
+        var isFullScreenSubscreen = (uiAction == LevelUiAction.CharacterSheet && !sim.Magic.HasPendingCast)
+            || uiAction is LevelUiAction.Automap or LevelUiAction.Logbook
+            || (uiAction == LevelUiAction.WorldMap && travelGuard == TravelGuardFailure.None);
 
         if (isFullScreenSubscreen)
         {
@@ -189,7 +248,6 @@ public class LevelPlayTickPhaseHandler(
             LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, renderHelper.ResolvePresentViewShake());
             var viewBytes = LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width;
             framebuffer.Pixels[..viewBytes].CopyTo(bufs.SavedSubscreenRestorePixels);
-            LevelPlayWorldLookup.ClearRow146(bufs.SavedSubscreenRestorePixels);
             backup.CopyTo(framebuffer.Pixels);
             runtime.Core.CursorSave.HasSavedSubscreenRestore = true;
             return false;
@@ -199,7 +257,8 @@ public class LevelPlayTickPhaseHandler(
             or LevelUiAction.StatusBox
             or LevelUiAction.CastSpell
             or LevelUiAction.CampRest
-            or LevelUiAction.UseItem;
+            or LevelUiAction.UseItem
+            || (uiAction == LevelUiAction.WorldMap && travelGuard != TravelGuardFailure.None);
 
         if (!opensInlineModal)
             return false;
@@ -223,10 +282,10 @@ public class LevelPlayTickPhaseHandler(
         df.ModalDrawHudOnDismiss = true;
         df.ModalSuppressCursorOnDismiss = true;
 
-        if (uiAction is not (LevelUiAction.CastSpell or LevelUiAction.CampRest))
+        if (uiAction is not (LevelUiAction.CastSpell or LevelUiAction.UseItem or LevelUiAction.CampRest or LevelUiAction.StatusBox))
             LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
 
-        var shake = uiAction is LevelUiAction.CastSpell or LevelUiAction.CampRest
+        var shake = uiAction is LevelUiAction.CastSpell or LevelUiAction.UseItem or LevelUiAction.CampRest
             ? 0
             : renderHelper.ResolvePresentViewShake();
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, shake);

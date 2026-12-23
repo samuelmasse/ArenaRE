@@ -143,6 +143,8 @@ public class AppCutsceneMediaPlayer(AppAudio audio, AppMenuHost host)
     /// <summary>Advances to the next A/B speech half-clip or subtitle page, returning true when a looping cutscene should finish.</summary>
     public bool AdvanceSpeechHalf(ref CutsceneSubtitleState sub, int totalLines, bool loopMovie)
     {
+        var isHeadlessSpeech = !audio.IsOpen || audio.IsSilentMixer;
+
         if ((sub.NextVoiceHalfIndex & 1) != 0)
         {
             if (TryStartVoiceClip(sub.TemplateId, sub.NextVoiceHalfIndex))
@@ -151,7 +153,26 @@ public class AppCutsceneMediaPlayer(AppAudio audio, AppMenuHost host)
                 return false;
             }
 
+            if (isHeadlessSpeech)
+            {
+                audio.HoldHeadlessSpeechIndefinitely();
+                return false;
+            }
+
             return CompleteSpeechOrContinue(ref sub, loopMovie);
+        }
+
+        if (isHeadlessSpeech)
+        {
+            if (sub.LineOffset + VisionCatalog.LinesPerPage < totalLines
+                && TryStartVoiceClip(sub.TemplateId, sub.NextVoiceHalfIndex))
+            {
+                sub.NextVoiceHalfIndex++;
+                return false;
+            }
+
+            audio.HoldHeadlessSpeechIndefinitely();
+            return false;
         }
 
         if (sub.LineOffset + VisionCatalog.LinesPerPage < totalLines)

@@ -5,6 +5,7 @@ namespace ArenaRE;
 public class LevelNpcTalkRenderer(
     AppArenaContent content,
     AppMenuHost host,
+    AppScreenHandoffState handoff,
     LevelClassic3DRenderer renderer3D,
     LevelNpcDialogueService dialogue,
     LevelNpcTalkRuntime runtime,
@@ -146,7 +147,7 @@ public class LevelNpcTalkRenderer(
     {
         var input = new ModernSubscreenOverlayInput(
             host.Screen,
-            runtime.Menu.CursorPos,
+            ResolveCursorDrawPos(),
             LevelClassicHudRenderer.HudTopY,
             drawCursor,
             HasForegroundDiff: true,
@@ -177,9 +178,25 @@ public class LevelNpcTalkRenderer(
         var drawCursor = RenderActiveModeOverlay();
 
         if (drawCursorOverride ?? drawCursor)
-            host.Ui.DrawCursor(host.Screen, runtime.Menu.CursorPos);
+            host.Ui.DrawCursor(host.Screen, ResolveCursorDrawPos());
 
         return drawCursor;
+    }
+
+    private Vec2i ResolveCursorDrawPos()
+    {
+        var isStackedMenu = runtime.Menu.Mode is NpcTalkMenuMode.MainMenu or NpcTalkMenuMode.RumorsMenu;
+
+        if (!host.IsModernUiActive && isStackedMenu && runtime.Hits.LastMenuRects.Length > 0)
+        {
+            return ClassicUiBoxHelper.ClampOrWarpMenuCursor(
+                runtime.Menu.CursorPos,
+                runtime.Menu.OpenedCursorPos,
+                runtime.Hits.LastMenuRects[0],
+                runtime.Hits.LastMenuRects[^1]);
+        }
+
+        return runtime.Menu.CursorPos;
     }
 
     private bool RenderActiveModeOverlay()
@@ -197,7 +214,7 @@ public class LevelNpcTalkRenderer(
                 return true;
             case NpcTalkMenuMode.WhereIsSpecific:
                 runtime.Hits.LastListLayout = host.Ui.DrawListWindow(
-                    host.Screen, ArenaListKind.NewPopList, runtime.Menu.SpecificListTitle,
+                    host.Screen, ArenaListKind.NewPopList, runtime.SpecificList.Title,
                     runtime.SpecificList.Labels,
                     runtime.Menu.ListScroll, runtime.Menu.ListSelected, runtime.Menu.CursorPos);
                 return true;
@@ -223,6 +240,9 @@ public class LevelNpcTalkRenderer(
             return;
 
         var wrapped = TextFormattingRules.WrapDosText(text, 60);
+        var clipBottom = handoff.UseFullScreenNpcTalkReply
+            ? ClassicFramebuffer.Height
+            : LevelClassicHudRenderer.HudTopY;
         host.Ui.DrawMessageBox(
             host.Screen,
             host.Ui.MarbleTiles,
@@ -235,7 +255,7 @@ public class LevelNpcTalkRenderer(
             0,
             0,
             0,
-            ClassicFramebuffer.Height,
+            clipBottom,
             true);
     }
 }

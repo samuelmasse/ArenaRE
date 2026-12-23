@@ -68,7 +68,7 @@ public static class LevelPlayWorldLookup
     public static bool StartsWithVowel(string text) =>
         !string.IsNullOrEmpty(text) && char.ToLowerInvariant(text[0]) is 'a' or 'e' or 'i' or 'o' or 'u';
 
-    /// <summary>Formats the classic Shift+F2 debug tile coordinate banner.</summary>
+    /// <summary>Formats the classic F2 debug tile coordinate banner.</summary>
     public static string FormatDebugCoordsMessage(AppArenaContent content, int col, int row)
     {
         var fmt = content.Catalog.Tables.Domains.UiScreens.PlayUi.Hud.DebugCoordsFormat;
@@ -135,6 +135,34 @@ public static class LevelPlayWorldLookup
         }
 
         return false;
+    }
+
+    /// <summary>Evaluates pre-flight fast-travel guards (indoor, boat on water, or nearby enemies) during live play.</summary>
+    public static TravelGuardFailure EvaluateActiveTravelGuard(WorldSession session, LevelPlaySimulationHub sim)
+    {
+        var isInBoatOnWater = sim.Motor.IsInBoat && sim.Motor.IsInWater;
+        var enemiesNear = sim.Ai.HasHostileEnemiesNearby();
+        return WorldTravelRouteRules.CheckPreFlightTravelGuard(
+            session.Geography.Location.AreaKind,
+            session.State.Save.Meta.SavedMapFlags,
+            session.Player.IsDead,
+            isInBoatOnWater,
+            enemiesNear,
+            allowIndoorOverride: false);
+    }
+
+    /// <summary>Resolves the unpacked executable refusal notice for a pre-flight fast-travel guard failure.</summary>
+    public static string ResolveTravelGuardMessage(AppArenaContent content, TravelGuardFailure failure)
+    {
+        var guard = content.Catalog.Tables.Domains.UiScreens.TravelMap.GuardMessages;
+        return failure switch
+        {
+            TravelGuardFailure.CannotTravelFromHere => guard.CannotTravelHere,
+            TravelGuardFailure.CannotTravelFromBoat => guard.CannotTravelBoat,
+            TravelGuardFailure.EnemiesNearby => guard.EnemiesNear,
+            TravelGuardFailure.PlayerDead => guard.CannotTravelHere,
+            _ => string.Empty,
+        };
     }
 
     /// <summary>Splits wrapped main-quest audience text into fixed line-count pages.</summary>

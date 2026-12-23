@@ -228,13 +228,6 @@ public class WorldCharCreationQuizController(
             ScrollQuizByPixels(-24, maxPixelY);
         else if (pageStep > 0)
             ScrollQuizByPixels(24, maxPixelY);
-
-        var wheelY = host.Mouse.Wheel.Y;
-
-        if (wheelY > 0.01f)
-            ScrollQuizByPixels(-16, maxPixelY);
-        else if (wheelY < -0.01f)
-            ScrollQuizByPixels(16, maxPixelY);
     }
 
     private int GetRollerScrollDirection()

@@ -23,7 +23,11 @@ public class LevelPlayLevelUpController(
         var mb = runtime.ModalBuffers;
 
         if (!advancePitOnExit && runtime.Core.CursorFrame.HasRenderedWorldFrame)
-            mb.PreTickVramPixels.AsSpan().CopyTo(bufs.ModalDissolveFromPixels);
+        {
+            var hudStart = LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width;
+            mb.PreTickVramPixels.AsSpan(0, hudStart).CopyTo(bufs.ModalDissolveFromPixels.AsSpan(0, hudStart));
+            framebuffer.Pixels[hudStart..].CopyTo(bufs.ModalDissolveFromPixels.AsSpan(hudStart));
+        }
         else framebuffer.Pixels.CopyTo(bufs.ModalDissolveFromPixels);
 
         ref var df = ref runtime.Modal.DissolveFlags;
@@ -49,7 +53,7 @@ public class LevelPlayLevelUpController(
             notice,
             new(
                 0x60,
-                ClassicFramebuffer.Height,
+                runtime.Core.CursorSave.ActiveClipBottom,
                 5,
                 () => FinishLevelUpDismiss(bonusPoints, advancePitOnExit, runDeferredClockOnExit, deferredLevelsGained),
                 false,

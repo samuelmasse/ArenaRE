@@ -82,6 +82,7 @@ public class LevelPlayPostTickController(
             newMaxLength: LevelPlayModalBuffers.MaxRiddleInputLength,
             newDigitsOnly: false,
             newEscExits: true);
+        runtime.ModalBuffers.RiddleEdit.SeedCarriedBlinkCounter(renderHelper.RenderHub.Renderer3D.LastSpriteDstHeight);
         renderHelper.OpenModal(ActivePlayModal.RiddlePrompt);
         return true;
     }

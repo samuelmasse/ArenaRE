@@ -7,9 +7,11 @@ namespace ArenaRE;
 [App]
 public class ModernCampStatusView(
     ArenaRetroStyle style,
+    ArenaRetroScrollText scrollText,
     AppModernControls modernControls,
     RootUiCursor uiCursor)
 {
+    private readonly ModernTextScroll statusScroll = new();
     private CampStatusSnap snap = new()
     {
         StatusBody = string.Empty,
@@ -79,6 +81,10 @@ public class ModernCampStatusView(
                 StepHours(adj);
             else if (navX != 0)
                 StepHours(navX);
+            else if (modernControls.MenuTabPrev.WasPressed)
+                StepHours(-5);
+            else if (modernControls.MenuTabNext.WasPressed)
+                StepHours(5);
 
             if (modernControls.MenuConfirm.WasPressed)
                 CommitRestHours();
@@ -138,9 +144,9 @@ public class ModernCampStatusView(
                 .TextColorV(ArenaRetroPalette.MutedGold)
                 .TextF(() => snap.CampSubtitle);
 
-            AddChoiceBtn(card, "CAMP FOR A WHILE...", 0, () => ActivateCampChoice(0));
-            AddChoiceBtn(card, "UNTIL FULLY HEALED", 1, () => ActivateCampChoice(1));
-            AddChoiceBtn(card, "CANCEL [Esc]", 2, () => ActivateCampChoice(2));
+            AddChoiceBtn(card, () => "CAMP FOR A WHILE...", 0, () => ActivateCampChoice(0));
+            AddChoiceBtn(card, () => "UNTIL FULLY HEALED", 1, () => ActivateCampChoice(1));
+            AddChoiceBtn(card, () => snap.IsGamepadActive ? "CANCEL (B)" : "CANCEL [Esc]", 2, () => ActivateCampChoice(2));
         }
     }
 
@@ -192,14 +198,14 @@ public class ModernCampStatusView(
                 Node(btns, out var go)
                     .SizeRelativeV((0f, 1f))
                     .SizeWeightV(1f)
-                    .TextV("REST [Enter]")
+                    .TextF(() => snap.IsGamepadActive ? "REST (A)" : "REST [Enter]")
                     .OnClickF(CommitRestHours);
                 style.StoneButton(go, 0, () => true, isDanger: false);
 
                 Node(btns, out var cancel)
                     .SizeRelativeV((0f, 1f))
                     .SizeWeightV(1f)
-                    .TextV("CANCEL [Esc]")
+                    .TextF(() => snap.IsGamepadActive ? "CANCEL (B)" : "CANCEL [Esc]")
                     .OnClickF(() => snap.Play?.ModalDispatcher.Camp.ModernCancelCamp());
                 style.StoneButton(cancel, 1, () => false, isDanger: false);
             }
@@ -222,17 +228,15 @@ public class ModernCampStatusView(
         {
             AddHeading(card, "STATUS");
 
-            Node(card)
-                .SizeRelativeV((1f, 0f))
-                .SizeTextRelativeV((0f, 1f))
-                .TextWrapV(true)
-                .FontV(style.Fonts.Body)
-                .FontSizeV(19)
-                .TextAlignmentV(Alignment.Left | Alignment.Top)
-                .TextColorV(ArenaRetroPalette.ClassicYellow)
-                .TextShadowOffsetV((2f, 2f))
-                .TextShadowColorV(ArenaRetroPalette.Black)
-                .TextF(() => snap.StatusBody);
+            scrollText.Add(card, statusScroll, new(
+                () => snap.StatusBody,
+                style.Fonts.Body,
+                19,
+                () => ArenaRetroPalette.ClassicYellow,
+                () => Alignment.Left | Alignment.Top,
+                false,
+                true,
+                420f));
 
             Node(card, out var close)
                 .AlignmentV(Alignment.Horizontal)
@@ -256,12 +260,12 @@ public class ModernCampStatusView(
             .TextShadowColorV(ArenaRetroPalette.Black)
             .TextV(text);
 
-    private void AddChoiceBtn(EntMut parent, string label, int idx, Action onClick)
+    private void AddChoiceBtn(EntMut parent, Func<string> label, int idx, Action onClick)
     {
         Node(parent, out var btn)
             .SizeRelativeV((1f, 0f))
             .SizeV((0f, 42f))
-            .TextV(label)
+            .TextF(() => label())
             .OnClickF(onClick);
         style.StoneButton(btn, idx, () => snap.SelectedCampRow == idx, isDanger: false);
         btn.Mutate().FontSizeV(18);

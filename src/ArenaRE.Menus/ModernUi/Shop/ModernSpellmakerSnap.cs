@@ -17,10 +17,9 @@ internal struct ModernSpellmakerSnap
     public string FormTitle;
     public string FormCostText;
     public string MessageBoxText;
-    public int TotalPickerCount;
-    public int PickerRowCount;
-    public int PickerScroll;
-    public int SelectedPickerSlot;
+    public ModernListScroll PickerScroll;
+    public int WorkbenchCol;
+    public int WorkbenchRow;
     public int FormControlCount;
     public int SelectedFormControl;
     public bool IsGamepadActive;
@@ -39,5 +38,36 @@ internal struct ModernSpellmakerSnap
         FormTitle = string.Empty,
         FormCostText = string.Empty,
         MessageBoxText = string.Empty,
+    };
+
+    public static string DescribeControl(in SpellmakerControlDescriptor ctrl, int index) => ctrl.FieldOffset switch
+    {
+        0x00 => "Base Minimum",
+        0x06 => "Base Maximum",
+        0x0C => "Per-Level Minimum",
+        0x12 => "Per-Level Maximum",
+        0x18 => "Level Interval / Chance",
+        0x1E => "Duration",
+        _ => ctrl.IsCheckbox ? $"Option {index + 1}" : $"Parameter {index + 1}",
+    };
+
+    public static string FormatTarget(SpellmakerTargetType target) => target switch
+    {
+        SpellmakerTargetType.Self => "Caster Only",
+        SpellmakerTargetType.Touch => "On Touch",
+        SpellmakerTargetType.RangedSingle => "Target at Range",
+        SpellmakerTargetType.AreaAroundCaster => "Area Around Caster",
+        SpellmakerTargetType.RangedArea => "Area at Range",
+        _ => target.ToString(),
+    };
+
+    public static string FormatElement(SpellmakerElement elem) => elem switch
+    {
+        SpellmakerElement.Fire => "Fire",
+        SpellmakerElement.Cold => "Cold",
+        SpellmakerElement.Poison => "Poison",
+        SpellmakerElement.Shock => "Shock",
+        SpellmakerElement.Magic => "Magic",
+        _ => "None",
     };
 }

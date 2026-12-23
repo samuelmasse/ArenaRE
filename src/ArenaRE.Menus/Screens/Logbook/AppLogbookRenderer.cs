@@ -79,13 +79,19 @@ public class AppLogbookRenderer(AppArenaContent content, AppMenuHost host)
             return;
 
         var start = pageIndex * LinesPerPage;
+        var rowY = LogTextStartY;
 
         for (var i = 0; i < LinesPerPage && start + i < wrappedLines.Count; i++)
         {
             var line = wrappedLines[start + i];
 
+            if (line.Color == LogbookDocument.DateColor)
+                rowY += LogLineStepY;
+
             if (line.Text.Length > 0)
-                screen.DrawText(host.Ui.TeenyFont, line.Text, new(LogTextX, LogTextStartY + i * LogLineStepY), line.Color);
+                screen.DrawText(host.Ui.TeenyFont, line.Text, new(LogTextX, rowY), line.Color);
+
+            rowY += LogLineStepY;
         }
 
         if (start + LinesPerPage < wrappedLines.Count)
@@ -118,9 +124,6 @@ public class AppLogbookRenderer(AppArenaContent content, AppMenuHost host)
 
     private static void AppendSingleEntry(List<LogDisplayLine> wrappedLines, ArenaFont font, string dateHeader, string body)
     {
-        if (wrappedLines.Count > 0 && wrappedLines[^1].Text.Length > 0)
-            wrappedLines.Add(new(string.Empty, LogbookDocument.BodyColor));
-
         if (!string.IsNullOrWhiteSpace(dateHeader))
         {
             var dateWrapped = ClassicFramebuffer.WrapText(font, dateHeader, LogWrapWidthPx);
@@ -131,10 +134,15 @@ public class AppLogbookRenderer(AppArenaContent content, AppMenuHost host)
 
         if (!string.IsNullOrWhiteSpace(body))
         {
-            var bodyWrapped = ClassicFramebuffer.WrapText(font, body, LogWrapWidthPx);
+            var formatted = body.Contains('\n')
+                ? body
+                : TextFormattingRules.WrapDosText(
+                    TextFormattingRules.CollapseTextSpaces(TextFormattingRules.ReplaceNewlinesWithSpaces(body)),
+                    TextFormattingRules.DefaultWrapWidth);
+            var bodyLines = formatted.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
 
-            for (var b = 0; b < bodyWrapped.Count; b++)
-                wrappedLines.Add(new(bodyWrapped[b], LogbookDocument.BodyColor));
+            for (var b = 0; b < bodyLines.Length; b++)
+                wrappedLines.Add(new(bodyLines[b], LogbookDocument.BodyColor));
         }
     }
 }

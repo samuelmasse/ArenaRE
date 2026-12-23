@@ -78,24 +78,42 @@ public class AppModernUiHost(
         }
 
         if (UpdateSettingsOverlay(delta, pollInput))
+        {
+            layers.UnmountKeyboard();
+            menuViews.VirtualKeyboard.Reset();
             return;
+        }
+
+        var kbOpen = menuViews.VirtualKeyboard.UpdateForState(rootState.Current, pollInput);
+        var screenPoll = pollInput && !kbOpen;
 
         if (rootState.Current is LevelPlayState play)
         {
-            UpdateLevelPlayView(play, delta, pollInput);
+            UpdateLevelPlayView(play, delta, screenPoll);
+            SyncVirtualKeyboardLayer(kbOpen);
             return;
         }
 
         ReleaseGameplayInput();
 
-        if (UpdateSubscreenView(delta, pollInput))
+        if (UpdateSubscreenView(delta, screenPoll))
+        {
+            SyncVirtualKeyboardLayer(kbOpen);
             return;
+        }
 
         UnmountAll(resetPitch: false);
         overlayInput.SetModernUiState(owningScreen: false, modalOpen: false);
 
         if (pollInput)
             startupViews.PollCutsceneInput(rootState.Current);
+    }
+
+    private void SyncVirtualKeyboardLayer(bool kbOpen)
+    {
+        if (kbOpen)
+            layers.EnsureKeyboard(() => menuViews.VirtualKeyboard.Create(ui.Default.Root));
+        else layers.UnmountKeyboard();
     }
 
     private bool UpdateSettingsOverlay(double delta, bool pollInput)

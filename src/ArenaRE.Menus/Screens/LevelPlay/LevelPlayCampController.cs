@@ -18,8 +18,18 @@ public class LevelPlayCampController(
 
         if (!legality.CanRest)
         {
+            var openCursorPos = renderHelper.RenderHub.Input.CursorPosition;
+            var openCursorRegion = renderHelper.RenderHub.Input.ActiveCursorRegion;
             var reason = string.IsNullOrWhiteSpace(legality.BlockReason) ? "You can't camp here." : legality.BlockReason;
-            messageBox.OpenMessageBox(reason, PlayMessageBoxOptions.FontA(LevelClassicHudRenderer.HudTopY, null));
+            messageBox.OpenMessageBox(
+                reason,
+                PlayMessageBoxOptions.FontA(
+                    runtime.Core.CursorSave.ActiveClipBottom,
+                    () =>
+                    {
+                        sim.Motor.Messages.StepTimers(new(sim.Motor.CameraPosition.X >> 7, sim.Motor.CameraPosition.Y >> 7));
+                        RestorePreCampRefusalViewportCursor(openCursorPos, openCursorRegion);
+                    }));
             return;
         }
 
@@ -40,7 +50,11 @@ public class LevelPlayCampController(
     public void ModernRestUntilHealed() => BeginRestUntilHealed();
 
     /// <summary>Cancels the active Camp menu or hours prompt directly for Modern UI.</summary>
-    public void ModernCancelCamp() => runtime.Core.Selection.Modal = ActivePlayModal.None;
+    public void ModernCancelCamp()
+    {
+        runtime.Core.Selection.Modal = ActivePlayModal.None;
+        FlushNonFieldRestCampExit();
+    }
 
     /// <summary>Polls the Camp Options menu (Rest for a while / Rest until healed).</summary>
     public void UpdateCampModal()
@@ -53,7 +67,8 @@ public class LevelPlayCampController(
 
         if (controls.MenuCancel.WasPressed || (canClick && mouse.IsSecondaryPressed()))
         {
-            messageBox.DissolveCampMenuOut(null);
+            runtime.Core.Selection.PendingCampFromHudBar = false;
+            messageBox.DissolveCampMenuOut(FlushNonFieldRestCampExit);
             return;
         }
 
@@ -88,6 +103,7 @@ public class LevelPlayCampController(
         if (renderHelper.MenuHost.CanAcceptRawClick && renderHelper.MenuHost.Mouse.IsSecondaryPressed())
         {
             runtime.Core.Selection.Modal = ActivePlayModal.None;
+            FlushNonFieldRestCampExit();
             return;
         }
 
@@ -97,6 +113,7 @@ public class LevelPlayCampController(
         if (res == ClassicLineEditResult.Cancelled)
         {
             runtime.Core.Selection.Modal = ActivePlayModal.None;
+            FlushNonFieldRestCampExit();
             return;
         }
 
@@ -108,6 +125,7 @@ public class LevelPlayCampController(
         if (string.IsNullOrEmpty(raw))
         {
             runtime.Core.Selection.Modal = ActivePlayModal.None;
+            FlushNonFieldRestCampExit();
             return;
         }
 
@@ -121,6 +139,7 @@ public class LevelPlayCampController(
         if (hours == 0)
         {
             runtime.Core.Selection.Modal = ActivePlayModal.None;
+            FlushNonFieldRestCampExit();
             return;
         }
 
@@ -143,6 +162,7 @@ public class LevelPlayCampController(
 
         if (!legality.CanRest && !legality.IsIllegalCityRest)
         {
+            FlushNonFieldRestCampExit();
             messageBox.OpenMessageBox(legality.BlockReason, PlayMessageBoxOptions.FontA(LevelClassicHudRenderer.HudTopY, null));
             return;
         }
@@ -157,10 +177,14 @@ public class LevelPlayCampController(
 
         if (neededHours <= 0)
         {
+            FlushNonFieldRestCampExit();
             var noNeed = renderHelper.Content.Catalog.Tables.Domains.UiScreens.PlayUi.Hud.RestNoNeedMessage;
             messageBox.OpenMessageBox(noNeed, PlayMessageBoxOptions.FontA(LevelClassicHudRenderer.HudTopY, null));
             return;
         }
+
+        if (legality.IsTavernRoom && runtime.Core.Selection.ActiveCampRoomHours > 0)
+            neededHours = Math.Min(neededHours, runtime.Core.Selection.ActiveCampRoomHours);
 
         ExecuteRestHours(neededHours, isCountdown: false);
     }
@@ -172,6 +196,7 @@ public class LevelPlayCampController(
         if (!legality.CanRest && !legality.IsIllegalCityRest)
         {
             runtime.Core.Selection.Modal = ActivePlayModal.None;
+            FlushNonFieldRestCampExit();
             messageBox.OpenMessageBox(legality.BlockReason, PlayMessageBoxOptions.FontA(LevelClassicHudRenderer.HudTopY, null));
             return;
         }
@@ -179,6 +204,7 @@ public class LevelPlayCampController(
         if (legality.IsIllegalCityRest)
         {
             runtime.Core.Selection.Modal = ActivePlayModal.None;
+            FlushNonFieldRestCampExit();
             sim.Ai.AlertCityGuards();
             sim.Motor.ShowMessage("Halt! Loitering is forbidden!", 75);
             return;
@@ -195,28 +221,59 @@ public class LevelPlayCampController(
 
     private void StartRealTimeFieldRest(int maxHours, bool isCountdown)
     {
+        var openedFromHudBar = runtime.Core.Selection.PendingCampFromHudBar;
+        runtime.Core.Selection.PendingCampFromHudBar = false;
         var dirtyBefore = session.Player.Hud.HudPortraitDirtySerial;
+        var portraitBefore = LevelHudPortraitRules.ResolvePortraitStatus(session.Player);
         sim.Ai.ClearAllActorsForRest();
         sim.ClockAndRest.StartFieldRest(maxHours, isCountdown);
         renderHelper.RenderHub.HudRenderer.FreezePortraitRecovery = true;
         runtime.Modal.RestState.ActiveFieldRestInterruptRequested = false;
+        runtime.Core.CursorFrame.BarCursorShown = false;
         runtime.Core.Selection.Modal = ActivePlayModal.None;
         runtime.Core.Timing.FrameAccumulatorSeconds = 0.0;
 
-        if (!isCountdown)
-        {
-            sim.ClockAndRest.StepCamp20MinSlice(
-                isCountdownMode: false,
-                onEncounterTriggered: enc => sim.Ai.StartQuestEncounter(enc.Count, enc.CreatureType, enc.Level));
-        }
-
         var framebuffer = renderHelper.MenuHost.Screen;
         var bufs = runtime.Buffers;
+        bufs.WorldHudNoCursorPixels.AsSpan().CopyTo(bufs.ModalDissolveFromPixels);
+        var bannerHoursBefore = sim.ClockAndRest.ActiveRestHours;
+        string? ambushText = null;
+
+        void HandleCampEncounter(RolledEncounterInfo enc)
+        {
+            sim.Ai.StartQuestEncounter(enc.Count, enc.CreatureType, enc.Level);
+
+            if (enc.IsQuestAmbush)
+                ambushText = LevelQuestAmbushText.ExpandAndWrap(session.Content, session, in enc);
+        }
+
+        if (!isCountdown)
+            sim.ClockAndRest.StepCamp20MinSlice(isCountdownMode: false, onEncounterTriggered: HandleCampEncounter);
+
+        if (openedFromHudBar && sim.ClockAndRest.IsResting && !sim.ClockAndRest.HasHostileEnemiesNearby())
+            sim.ClockAndRest.StepCamp20MinSlice(isCountdownMode: isCountdown, onEncounterTriggered: HandleCampEncounter);
+
+        sim.Motor.Physics.SetFlag(PlayerPhysicsFlags.LevitateActive, sim.Motor.IsLevitating);
+
         bufs.WorldHudNoCursorPixels.AsSpan().CopyTo(framebuffer.Pixels);
 
-        if (session.Player.Hud.HudPortraitDirtySerial != dirtyBefore
-            || session.Player.Vitals.Hp <= session.Player.Vitals.MaxHp / 10)
+        if (!string.IsNullOrEmpty(ambushText))
+        {
+            PresentInitialFieldRestAmbush(framebuffer, bufs, isCountdown, openedFromHudBar, bannerHoursBefore, ambushText);
+            return;
+        }
+
+        var lowHpRedraw = session.Player.Vitals.Hp <= session.Player.Vitals.MaxHp / 10;
+        var portraitChanged = LevelHudPortraitRules.ResolvePortraitStatus(session.Player) != portraitBefore;
+
+        if (session.Player.Hud.HudPortraitDirtySerial != dirtyBefore || lowHpRedraw)
+        {
+            if (portraitChanged || lowHpRedraw)
+                runtime.Core.CursorSave.ActiveClipBottom = ClassicFramebuffer.Height;
+
             renderHelper.RenderHub.HudRenderer.DrawHudPanelAndBars(framebuffer);
+            renderHelper.RenderHub.SkyRenderer.ResetWeatherDrops();
+        }
 
         ref readonly var mc = ref runtime.Modal.ModalCursor;
 
@@ -225,9 +282,23 @@ public class LevelPlayCampController(
 
         var startBanner = sim.ClockAndRest.FormatActiveRestBanner(isCountdown, sim.ClockAndRest.ActiveRestHours);
         runtime.Modal.RestState.ActiveRestBannerText = startBanner;
-        renderHelper.RenderHub.HudRenderer.DrawRestBanner(bufs.DrawPage, startBanner);
+        renderHelper.RenderHub.HudRenderer.DrawHeldKeys(bufs.DrawPage);
+        renderHelper.RenderHub.HudRenderer.DrawPartyFaces(bufs.DrawPage);
         var camTile = new Vec2i(sim.Motor.CameraPosition.X >> 7, sim.Motor.CameraPosition.Y >> 7);
-        renderHelper.RenderHub.HudRenderer.DrawEffectMessage(bufs.DrawPage, camTile);
+
+        if (openedFromHudBar)
+        {
+            renderHelper.RenderHub.HudRenderer.DrawRestBanner(bufs.DrawPage, startBanner);
+            renderHelper.RenderHub.HudRenderer.DrawHudMessage(bufs.DrawPage);
+            renderHelper.RenderHub.HudRenderer.DrawEffectMessage(bufs.DrawPage, camTile);
+        }
+        else
+        {
+            renderHelper.RenderHub.HudRenderer.DrawHudMessage(bufs.DrawPage);
+            renderHelper.RenderHub.HudRenderer.DrawEffectMessage(bufs.DrawPage, camTile);
+            renderHelper.RenderHub.HudRenderer.DrawRestBanner(bufs.DrawPage, startBanner);
+        }
+
         sim.Motor.Messages.StepTimers(camTile);
         LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, renderHelper.ResolvePresentViewShake());
@@ -235,6 +306,67 @@ public class LevelPlayCampController(
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
         runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
+        sim.Simulation.StepDeferredClockMinuteTick();
+        FlushPendingCampPitTick();
+    }
+
+    private void PresentInitialFieldRestAmbush(
+        ClassicFramebuffer framebuffer,
+        LevelPlayBuffers bufs,
+        bool isCountdown,
+        bool openedFromHudBar,
+        int bannerHours,
+        string ambushText)
+    {
+        ref readonly var mc = ref runtime.Modal.ModalCursor;
+
+        if (mc.CampRestOpenCursorPos.Y < LevelClassicHudRenderer.HudTopY)
+            renderHelper.RenderHub.HudRenderer.DrawCursorOverlay(bufs.DrawPage, mc.CampRestOpenCursorPos, mc.CampRestOpenCursorRegion);
+
+        var startBanner = sim.ClockAndRest.FormatActiveRestBanner(isCountdown, bannerHours);
+        runtime.Modal.RestState.ActiveRestBannerText = startBanner;
+        renderHelper.RenderHub.HudRenderer.DrawHeldKeys(bufs.DrawPage);
+        renderHelper.RenderHub.HudRenderer.DrawPartyFaces(bufs.DrawPage);
+
+        if (openedFromHudBar)
+        {
+            renderHelper.RenderHub.HudRenderer.DrawRestBanner(bufs.DrawPage, startBanner);
+            renderHelper.RenderHub.HudRenderer.DrawHudMessage(bufs.DrawPage);
+        }
+        else
+        {
+            renderHelper.RenderHub.HudRenderer.DrawHudMessage(bufs.DrawPage);
+            renderHelper.RenderHub.HudRenderer.DrawRestBanner(bufs.DrawPage, startBanner);
+        }
+        LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, renderHelper.ResolvePresentViewShake());
+        framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
+        runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
+
+        ref var df = ref runtime.Modal.DissolveFlags;
+        df.ModalHasPreSavedVram = true;
+        df.ModalDrawHudOnDismiss = true;
+        messageBox.OpenMessageBox(
+            ambushText,
+            new(
+                QuestRules.DefaultQuestTextColor,
+                LevelClassicHudRenderer.HudTopY,
+                5,
+                CompleteFieldRestAmbushDismiss,
+                true,
+                PlayMessageFont.Arena,
+                null,
+                false));
+    }
+
+    private void CompleteFieldRestAmbushDismiss()
+    {
+        sim.ClockAndRest.CancelRestKeepSubStep();
+        renderHelper.RenderHub.HudRenderer.FreezePortraitRecovery = false;
+        session.Player.Hud.HudPortraitDirty = true;
+        runtime.Core.CursorSave.ActiveClipBottom = ClassicFramebuffer.Height;
+        runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
+        runtime.Modal.RestState.ActiveRestBannerText = null;
+        FlushPendingCampPitTick();
     }
 
     private void ExecuteTavernRoomRest(int maxHours, bool isCountdown, RestLegalityResult legality)
@@ -243,26 +375,70 @@ public class LevelPlayCampController(
 
         for (var h = 0; h < maxHours; h++)
         {
-            var res = sim.ClockAndRest.StepRestHour(legality.IsTavernRoom, legality.RoomTier, legality.IsIllegalCityRest);
+            var res = sim.ClockAndRest.StepRestHour(legality.IsTavernRoom, legality.RoomTier, legality.IsIllegalCityRest, h > 0);
 
             if (HandleTavernRestInterruption(in res, restedHours))
                 return;
 
-            restedHours++;
-
-            if (res.TriggerRiaDream)
-            {
-                runtime.Core.Selection.Modal = ActivePlayModal.None;
-                transitions.StartVisionFade(VisionRequest.FromRestDream(res), 0, ClassicPaletteFade.DefaultFadeInSteps, 0);
-                return;
-            }
+            restedHours += res.HoursRested;
 
             if (res.RoomExpired || (!isCountdown && res.IsFullyRecovered))
                 break;
         }
 
+        var dream = sim.ClockAndRest.EvaluateAndArmRiaDream();
+
+        if (dream.Triggered)
+        {
+            BeginTavernDreamVision(new(restedHours, 0, RestOutcomeFlags.None, null, dream, null), restedHours, isCountdown);
+            return;
+        }
+
         runtime.Core.Selection.Modal = ActivePlayModal.None;
         BeginTavernBedroomFade(restedHours, isCountdown);
+    }
+
+    private void BeginTavernDreamVision(RestHoursResult res, int restedHours, bool isCountdown)
+    {
+        runtime.Core.Selection.Modal = ActivePlayModal.None;
+        runtime.Core.Selection.PendingCampPitTick = false;
+        ref var rest = ref runtime.Modal.RestState;
+        rest.PendingTavernRestHours = restedHours;
+        rest.PendingTavernRestIsCountdown = isCountdown;
+
+        if (renderHelper.MenuHost.IsModernUiActive)
+        {
+            rest.PendingTavernRestStepsRemaining = 1;
+            runtime.Core.CursorSave.HasSavedSubscreenRestore = false;
+            transitions.StartVisionFade(VisionRequest.FromRestDream(res), 0, ClassicPaletteFade.DefaultFadeOutSteps, 0);
+            return;
+        }
+
+        var framebuffer = renderHelper.MenuHost.Screen;
+        var bufs = runtime.Buffers;
+
+        if (runtime.Core.CursorFrame.HasRenderedWorldFrame)
+            bufs.WorldHudNoCursorPixels.AsSpan().CopyTo(framebuffer.Pixels);
+
+        framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
+
+        if (res.Dream.FirstDreamTextId <= 0)
+        {
+            framebuffer.Pixels.CopyTo(bufs.SavedSubscreenRestorePixels);
+            runtime.Core.CursorSave.HasSavedSubscreenRestore = true;
+        }
+        else runtime.Core.CursorSave.HasSavedSubscreenRestore = false;
+
+        runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
+        runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
+        var openedFromHudBar = runtime.Core.Selection.PendingCampFromHudBar;
+        runtime.Core.Selection.PendingCampFromHudBar = false;
+        rest.PendingTavernRestStepsRemaining = openedFromHudBar ? 2 : 3;
+        transitions.StartVisionFade(
+            VisionRequest.FromRestDream(res),
+            ClassicPaletteFade.ReadPaletteLeadRetraces,
+            ClassicPaletteFade.DefaultFadeOutSteps,
+            ClassicPaletteFade.FastFadeRetraces);
     }
 
     private bool HandleTavernRestInterruption(in RestHoursResult res, int restedHours)
@@ -270,6 +446,7 @@ public class LevelPlayCampController(
         if (res.InterruptedByGuard)
         {
             runtime.Core.Selection.Modal = ActivePlayModal.None;
+            FlushNonFieldRestCampExit();
             sim.Ai.AlertCityGuards();
             sim.Motor.ShowMessage(string.IsNullOrEmpty(res.Message) ? "Halt! Loitering is forbidden!" : res.Message, 75);
             return true;
@@ -278,6 +455,7 @@ public class LevelPlayCampController(
         if (res.InterruptedByEncounter)
         {
             runtime.Core.Selection.Modal = ActivePlayModal.None;
+            FlushNonFieldRestCampExit();
 
             if (res.Encounter is { } enc)
                 sim.Ai.StartQuestEncounter(enc.Count, enc.CreatureType, enc.Level);
@@ -290,6 +468,7 @@ public class LevelPlayCampController(
         if (res.InterruptedByDeath)
         {
             runtime.Core.Selection.Modal = ActivePlayModal.None;
+            FlushNonFieldRestCampExit();
             sim.Motor.ShowMessage(string.IsNullOrEmpty(res.Message) ? "You succumbed during your rest." : res.Message, 70);
             return true;
         }
@@ -299,6 +478,7 @@ public class LevelPlayCampController(
 
     private void BeginTavernBedroomFade(int restedHours, bool isCountdown)
     {
+        FlushNonFieldRestCampExit();
         ref var rest = ref runtime.Modal.RestState;
         rest.PendingTavernRestHours = restedHours;
         rest.PendingTavernRestIsCountdown = isCountdown;
@@ -323,7 +503,9 @@ public class LevelPlayCampController(
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
         runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
 
-        rest.PendingTavernRestStepsRemaining = 3;
+        var openedFromHudBar = runtime.Core.Selection.PendingCampFromHudBar;
+        runtime.Core.Selection.PendingCampFromHudBar = false;
+        rest.PendingTavernRestStepsRemaining = openedFromHudBar ? 2 : 3;
 
         bufs.Fade.StartFadeOut(
             CompleteTavernBedroomFadeOut,
@@ -338,6 +520,9 @@ public class LevelPlayCampController(
         framebuffer.Clear(0);
         bufs.WorldHudNoCursorPixels.AsSpan().Clear();
         sim.ClockAndRest.PlaceDreamSpawn();
+
+        if (runtime.Modal.RestState.PendingTavernRestStepsRemaining == 2)
+            sim.Motor.Physics.SetFlag(PlayerPhysicsFlags.HasSteppedPhysics, true);
 
         if (renderHelper.MenuHost.Assets.WorldPalette != null)
             framebuffer.SetPalette(renderHelper.MenuHost.Assets.WorldPalette);
@@ -355,5 +540,35 @@ public class LevelPlayCampController(
                 framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
                 runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
             });
+    }
+
+    private void RestorePreCampRefusalViewportCursor(Vec2i openCursorPos, int openCursorRegion)
+    {
+        if (renderHelper.MenuHost.IsModernUiActive
+            || runtime.Core.CursorFrame.LastTickSuppressViewportCursor
+            || openCursorPos.Y >= LevelClassicHudRenderer.HudTopY)
+        {
+            return;
+        }
+
+        var framebuffer = renderHelper.MenuHost.Screen;
+        renderHelper.RenderHub.HudRenderer.DrawCursorOverlay(framebuffer, openCursorPos, openCursorRegion);
+        framebuffer.Pixels.CopyTo(runtime.Buffers.WorldHudNoCursorPixels);
+        runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
+    }
+
+    private void FlushNonFieldRestCampExit()
+    {
+        sim.Motor.Messages.StepTimers(new(sim.Motor.CameraPosition.X >> 7, sim.Motor.CameraPosition.Y >> 7));
+        FlushPendingCampPitTick();
+    }
+
+    private void FlushPendingCampPitTick()
+    {
+        if (!runtime.Core.Selection.PendingCampPitTick)
+            return;
+
+        runtime.Core.Selection.PendingCampPitTick = false;
+        session.Clock.AdvancePitTicks(LevelSimulation.PitTicksPerGameFrame);
     }
 }

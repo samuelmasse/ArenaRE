@@ -8,11 +8,13 @@ namespace ArenaRE;
 [App]
 public class ModernCharGenView(
     ArenaRetroStyle style,
+    ArenaRetroScrollText scrollText,
     ModernCharGenData data,
     ModernCharGenIdentityStepsView identitySteps,
     ModernCharGenVisualStepsView visualSteps)
 {
     private static readonly string[] StepLabels = ["1. Class", "2. Identity", "3. Homeland", "4. Stats", "5. Portrait"];
+    private readonly ModernTextScroll quizBodyScroll = new();
 
     /// <summary>Updates wizard snapshot and optionally polls Modern input controls from <paramref name="state"/>.</summary>
     public void Update(CharCreationState state, bool pollInput = true) => data.Update(state, pollInput);
@@ -42,7 +44,7 @@ public class ModernCharGenView(
             .AlignmentV(Alignment.Top | Alignment.Horizontal)
             .OffsetV((0f, 5f))
             .SizeRelativeV(Vec2.Zero)
-            .SizeV((740f, 34f))
+            .SizeF(() => ModernResponsiveLayout.FitWidth(root, 740f, 34f, 24f))
             .PaddingV((8f, 4f, 8f, 4f))
             .InnerLayoutV(InnerLayout.HorizontalList)
             .InnerSizingV(InnerSizing.HorizontalWeight)
@@ -69,7 +71,7 @@ public class ModernCharGenView(
             .IsDisabledF(() => data.Stage != CharCreationStage.ChooseMode)
             .AlignmentV(Alignment.Center)
             .SizeRelativeV(Vec2.Zero)
-            .SizeV((560f, 344f))
+            .SizeF(() => ModernResponsiveLayout.FitSize(root, 560f, 344f, 32f, 96f))
             .InnerLayoutV(InnerLayout.VerticalList)
             .InnerSizingV(InnerSizing.VerticalWeight);
         {
@@ -121,7 +123,7 @@ public class ModernCharGenView(
             .IsDisabledF(() => data.Stage != CharCreationStage.Quiz)
             .AlignmentV(Alignment.Center)
             .SizeRelativeV(Vec2.Zero)
-            .SizeV((760f, 490f))
+            .SizeF(() => ModernResponsiveLayout.FitSize(root, 760f, 490f, 32f, 96f))
             .InnerLayoutV(InnerLayout.VerticalList)
             .InnerSizingV(InnerSizing.VerticalWeight);
         {
@@ -143,15 +145,16 @@ public class ModernCharGenView(
             {
                 AddScrollTitle(sheet, () => data.HeaderTitle);
 
-                Node(sheet)
-                    .SizeRelativeV((1f, 0f))
-                    .SizeWeightV(1f)
-                    .TextWrapV(true)
-                    .FontV(style.Fonts.Body)
-                    .FontSizeV(19)
-                    .TextAlignmentV(Alignment.Left | Alignment.Vertical)
-                    .TextColorV(ArenaRetroPalette.DarkInk)
-                    .TextF(() => data.BodyText);
+                Node(sheet, out var qBodyWrap).SizeRelativeV((1f, 0f)).SizeWeightV(1f);
+                scrollText.Add(qBodyWrap, quizBodyScroll, new(
+                    () => data.BodyText,
+                    style.Fonts.Body,
+                    19,
+                    () => ArenaRetroPalette.DarkInk,
+                    () => Alignment.Left | Alignment.Top,
+                    true,
+                    false,
+                    0f));
 
                 BuildQuizOptions(sheet);
                 BuildQuizConfirmRow(sheet);
@@ -171,7 +174,7 @@ public class ModernCharGenView(
             .IsDisabledF(() => data.Overlay == CharCreationOverlayKind.QuizConfirmClass)
             .SizeWeightTypeV(SizeWeightType.Self)
             .SizeRelativeV((1f, 0f))
-            .SizeV((0f, 198f))
+            .SizeInnerSumRelativeV((0f, 1f))
             .InnerLayoutV(InnerLayout.VerticalList)
             .InnerSpacingV(8f);
         {
@@ -180,8 +183,9 @@ public class ModernCharGenView(
                 var optIdx = i;
                 Node(optionsBox, out var opt)
                     .SizeRelativeV((1f, 0f))
-                    .SizeV((0f, 60f))
-                    .TextPaddingV((14f, 4f, 14f, 4f))
+                    .SizeTextRelativeV((0f, 1f))
+                    .SizeV((0f, 16f))
+                    .TextPaddingV((14f, 6f, 14f, 6f))
                     .TextWrapV(true)
                     .TextF(() => data.GetQuizOption(optIdx))
                     .OnClickF(() => data.TriggerQuizOption(optIdx));
@@ -286,7 +290,10 @@ public class ModernCharGenView(
             {
                 style.AddGamepadPrompt(pad, "A", ArenaRetroPalette.PadAGreen, ArenaRetroPalette.FocusText, "Confirm");
                 style.AddGamepadPrompt(pad, "B", ArenaRetroPalette.PadBRed, ArenaRetroPalette.FocusText, "Back");
-                style.AddGamepadPrompt(pad, "Y", ArenaRetroPalette.PadYGold, ArenaRetroPalette.DarkInk, "Reroll");
+                Node(pad, out var rerollHint)
+                    .IsDisabledF(() => data.Stage != CharCreationStage.AllocateStats)
+                    .SizeWeightTypeV(SizeWeightType.Self).SizeRelativeV(Vec2.Zero).SizeInnerSumRelativeV((1f, 0f)).SizeV((0f, 26f));
+                style.AddGamepadPrompt(rerollHint, "Y", ArenaRetroPalette.PadYGold, ArenaRetroPalette.DarkInk, "Reroll");
             }
         }
     }

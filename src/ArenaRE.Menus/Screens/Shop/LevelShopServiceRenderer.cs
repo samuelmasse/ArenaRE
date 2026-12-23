@@ -27,7 +27,7 @@ public class LevelShopServiceRenderer(
             spellmaker.DrawFullSpellmaker(in sm, model.CursorPos, ref hits);
 
             if (!model.Chrome.HideCursor)
-                menuHost.Ui.DrawCursor(menuHost.Screen, model.CursorPos);
+                menuHost.Ui.DrawCursor(menuHost.Screen, ResolveSpellmakerCursorDrawPos(in model, in sm));
 
             return;
         }
@@ -45,31 +45,48 @@ public class LevelShopServiceRenderer(
         backdrop.DrawBanner(model.Chrome.Title);
         var suppressDialogue = LevelShopBackdropRenderer.ShouldSuppressBaseDialogue(in model);
         backdrop.DrawMenuScreenBase(suppressDialogue ? string.Empty : model.Chrome.Dialogue, model.Chrome.ShowGoldLeft);
-
-        if (model.Overlay != ShopOverlayKind.Haggle
-            && !(model.Overlay == ShopOverlayKind.YesNo && model.Payloads.YesNo is { IsMenuScrnStrip: true }))
-        {
-            backdrop.DrawLingeringButtons(model.Payloads.LingeringButtonsImg);
-        }
-
+        backdrop.DrawLingeringButtons(model.Payloads.LingeringButtonsImg);
         DrawForegroundOverlay(in model);
 
-        var drawCursorPos = model.CursorPos;
+        if (!model.Chrome.HideCursor)
+            menuHost.Ui.DrawCursor(menuHost.Screen, ResolveCursorDrawPos(in model));
+    }
 
-        if (model.Overlay == ShopOverlayKind.YesNo
-            && model.Payloads.YesNo is { IsStackedQuestPrompt: true } stackedYn
-            && hits.Modals.YesRect.Size.X > 0
-            && hits.Modals.NoRect.Size.X > 0)
+    /// <summary>Resolves the classic cursor draw position, clamping to active stacked menu bounds when required.</summary>
+    public Vec2i ResolveCursorDrawPos(in ShopRenderModel model)
+    {
+        if (menuHost.IsModernUiActive)
+            return model.CursorPos;
+
+        if (model.Overlay == ShopOverlayKind.None && hits.MenuRects.Length > 0)
         {
-            drawCursorPos = ClassicUiBoxHelper.ClampOrWarpMenuCursor(
-                model.CursorPos,
-                stackedYn.OpenedCursorPos,
-                hits.Modals.YesRect,
-                hits.Modals.NoRect);
+            return ClassicUiBoxHelper.ClampOrWarpMenuCursor(
+                model.CursorPos, model.StackedMenuOpenCursor, hits.MenuRects[0], hits.MenuRects[^1]);
         }
 
-        if (!model.Chrome.HideCursor)
-            menuHost.Ui.DrawCursor(menuHost.Screen, drawCursorPos);
+        var isStackedQuestYn = model.Overlay == ShopOverlayKind.YesNo && model.Payloads.YesNo is { IsStackedQuestPrompt: true };
+        var hasYnRects = hits.Modals.YesRect.Size.X > 0 && hits.Modals.NoRect.Size.X > 0;
+
+        if (isStackedQuestYn && hasYnRects && model.Payloads.YesNo is { } stackedYn)
+        {
+            return ClassicUiBoxHelper.ClampOrWarpMenuCursor(
+                model.CursorPos, stackedYn.OpenedCursorPos, hits.Modals.YesRect, hits.Modals.NoRect);
+        }
+
+        return model.CursorPos;
+    }
+
+    private Vec2i ResolveSpellmakerCursorDrawPos(in ShopRenderModel model, in ShopSpellmakerView sm)
+    {
+        var isActionMenu = !menuHost.IsModernUiActive && sm.SubOverlay == SpellmakerSubOverlayKind.EffectsActionMenu;
+
+        if (isActionMenu && hits.MenuRects.Length > 0)
+        {
+            return ClassicUiBoxHelper.ClampOrWarpMenuCursor(
+                model.CursorPos, model.StackedMenuOpenCursor, hits.MenuRects[0], hits.MenuRects[^1]);
+        }
+
+        return model.CursorPos;
     }
 
     private void DrawForegroundOverlay(in ShopRenderModel model)
@@ -115,8 +132,9 @@ public class LevelShopServiceRenderer(
         var nonTavernTitledFont = list.Kind == ArenaListKind.TitledPopup && model.Chrome.Kind != ArenaShopKind.Tavern
             ? ui.ArenaFont
             : null;
-        var listFontOverride = nonTavernTitledFont
-            ?? (list.Kind == ArenaListKind.NewPopList && model.Chrome.Kind == ArenaShopKind.MagesGuild ? ui.TeenyFont : null);
+        var isStoreTeenPop = model.Chrome.Kind == ArenaShopKind.EquipmentStore && list.Title != "REPAIR TERMS";
+        var useTeenyNewPop = list.Kind == ArenaListKind.NewPopList && (model.Chrome.Kind == ArenaShopKind.MagesGuild || isStoreTeenPop);
+        var listFontOverride = nonTavernTitledFont ?? (useTeenyNewPop ? ui.TeenyFont : null);
         hits.ListLayout = ui.DrawListWindow(
             menuHost.Screen,
             list.Kind,

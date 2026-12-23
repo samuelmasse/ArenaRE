@@ -58,9 +58,17 @@ public class ModernCharSheetData(
     /// <summary>Gets the selected attribute index (0..7) during level-up allocation.</summary>
     public int SelectedAttr => snap.SelectedAttr;
     /// <summary>Gets the count of visible list rows on the current right-hand tab.</summary>
-    public int VisibleRowCount => snap.VisibleRowCount;
+    public int VisibleRowCount => snap.ListScroll.VisibleCount;
     /// <summary>Gets the highlighted visible row slot (0..MaxVisibleRows-1).</summary>
-    public int SelectedSlot => snap.SelectedSlot;
+    public int SelectedSlot => snap.ListScroll.SelectedSlot;
+    /// <summary>Gets the live scroll state for the right-hand list.</summary>
+    public ModernListScroll ListScroll => snap.ListScroll;
+    /// <summary>Gets whether the current right-hand list requires scrolling.</summary>
+    public bool CanScroll => snap.ListScroll.CanScroll;
+    /// <summary>Gets the formatted visible range badge (e.g. <c>1-10 / 24</c>).</summary>
+    public string RangeLabel => snap.ListScroll.FormatRange();
+    /// <summary>Gets whether the currently selected Equipment row is already equipped.</summary>
+    public bool IsSelectedEquipped => VisibleRowCount > 0 && IsRowEquipped(SelectedSlot);
     /// <summary>Gets whether the player's class can cast spells.</summary>
     public bool CanCastSpells => snap.CanCastSpells;
     /// <summary>Gets the bottom panel feedback or item summary text.</summary>
@@ -95,9 +103,8 @@ public class ModernCharSheetData(
         RefreshPlayerStats(sheet);
         snap.FeedbackText = sheet.Runtime.PanelLines.Count > 0 ? string.Join("  ", sheet.Runtime.PanelLines) : string.Empty;
         snap.QuestSummary = sheet.BuildQuestProgressText();
-        snap.VisibleRowCount = listBuilder.PopulateRows(
-            sheet, snap.ActiveTab, ref snap.ScrollOffset, rowLabels, rowEquipped, rowMagic, rowRawIndices);
-        snap.SelectedSlot = Math.Clamp(snap.SelectedSlot, 0, Math.Max(0, snap.VisibleRowCount - 1));
+        listBuilder.PopulateRows(
+            sheet, snap.ActiveTab, ref snap.ListScroll, rowLabels, rowEquipped, rowMagic, rowRawIndices);
         RefreshModals(sheet);
         sheet.ModernDrawPixels();
         snap.PaperdollTex = dynamicSprites.UpdateCroppedClassicView(appFramebuffer.Screen, 172, 0, 148, 200);
@@ -105,7 +112,7 @@ public class ModernCharSheetData(
         if (!pollInput || sheet.IsTextEntryActive)
             return;
 
-        PollControls();
+        PollControls(sheet);
     }
 
     /// <summary>Switches the active right-hand panel tab.</summary>
@@ -115,39 +122,59 @@ public class ModernCharSheetData(
             return;
 
         snap.ActiveTab = tab;
-        snap.ScrollOffset = 0;
-        snap.SelectedSlot = 0;
+        snap.ListScroll.Reset(MaxVisibleRows);
     }
 
     /// <summary>Selects and activates (equip/unequip or select spell) visible slot <paramref name="slot"/>.</summary>
     public void ActivateSlot(int slot)
     {
-        if (snap.Sheet == null || (uint)slot >= (uint)snap.VisibleRowCount || snap.ActiveTab == ModernCharSheetTab.Quests)
+        if (snap.Sheet == null || (uint)slot >= (uint)snap.ListScroll.VisibleCount || snap.ActiveTab == ModernCharSheetTab.Quests)
             return;
 
-        snap.SelectedSlot = slot;
+        snap.ListScroll.SelectedSlot = slot;
         snap.Sheet.ModernActivateRow(snap.ActiveTab == ModernCharSheetTab.Spells, rowRawIndices[slot]);
+    }
+
+    /// <summary>Scrolls the active right-hand list by <paramref name="delta"/> rows.</summary>
+    public void ScrollBy(int delta)
+    {
+        if (snap.ListScroll.ScrollBy(delta) && snap.Sheet != null)
+            listBuilder.PopulateRows(snap.Sheet, snap.ActiveTab, ref snap.ListScroll, rowLabels, rowEquipped, rowMagic, rowRawIndices);
+    }
+
+    /// <summary>Applies mouse wheel scrolling to the active right-hand list.</summary>
+    public void ScrollByWheel(float wheelY)
+    {
+        if (snap.ListScroll.ScrollByWheel(wheelY) && snap.Sheet != null)
+            listBuilder.PopulateRows(snap.Sheet, snap.ActiveTab, ref snap.ListScroll, rowLabels, rowEquipped, rowMagic, rowRawIndices);
+    }
+
+    /// <summary>Sets right-hand list scroll offset from a normalized scrollbar track fraction.</summary>
+    public void SetScrollFraction(float fraction)
+    {
+        if (snap.ListScroll.SetFraction(fraction) && snap.Sheet != null)
+            listBuilder.PopulateRows(snap.Sheet, snap.ActiveTab, ref snap.ListScroll, rowLabels, rowEquipped, rowMagic, rowRawIndices);
     }
 
     /// <summary>Uses the currently selected inventory item (potion/scroll/magic item).</summary>
     public void UseSelected()
     {
-        if (snap.Sheet != null && snap.ActiveTab == ModernCharSheetTab.Equipment && (uint)snap.SelectedSlot < (uint)snap.VisibleRowCount)
-            snap.Sheet.ModernUseRow(rowRawIndices[snap.SelectedSlot]);
+        if (snap.Sheet != null && snap.ActiveTab == ModernCharSheetTab.Equipment && (uint)SelectedSlot < (uint)VisibleRowCount)
+            snap.Sheet.ModernUseRow(rowRawIndices[SelectedSlot]);
     }
 
     /// <summary>Requests dropping the currently selected inventory item.</summary>
     public void DropSelected()
     {
-        if (snap.Sheet != null && snap.ActiveTab == ModernCharSheetTab.Equipment && (uint)snap.SelectedSlot < (uint)snap.VisibleRowCount)
-            snap.Sheet.ModernRequestDropRow(rowRawIndices[snap.SelectedSlot]);
+        if (snap.Sheet != null && snap.ActiveTab == ModernCharSheetTab.Equipment && (uint)SelectedSlot < (uint)VisibleRowCount)
+            snap.Sheet.ModernRequestDropRow(rowRawIndices[SelectedSlot]);
     }
 
     /// <summary>Opens the classic detailed inspection description for the currently selected item or spell.</summary>
     public void InspectSelected()
     {
-        if (snap.Sheet != null && snap.ActiveTab != ModernCharSheetTab.Quests && (uint)snap.SelectedSlot < (uint)snap.VisibleRowCount)
-            snap.Sheet.ModernInspectRow(snap.ActiveTab == ModernCharSheetTab.Spells, rowRawIndices[snap.SelectedSlot]);
+        if (snap.Sheet != null && snap.ActiveTab != ModernCharSheetTab.Quests && (uint)SelectedSlot < (uint)VisibleRowCount)
+            snap.Sheet.ModernInspectRow(snap.ActiveTab == ModernCharSheetTab.Spells, rowRawIndices[SelectedSlot]);
     }
 
     /// <summary>Spends or refunds one level-up bonus point on attribute <paramref name="attrIndex"/>.</summary>
@@ -185,8 +212,7 @@ public class ModernCharSheetData(
     public void Reset()
     {
         snap.Sheet = null;
-        snap.ScrollOffset = 0;
-        snap.SelectedSlot = 0;
+        snap.ListScroll.Reset(MaxVisibleRows);
         snap.ActiveTab = ModernCharSheetTab.Equipment;
     }
 
@@ -251,7 +277,7 @@ public class ModernCharSheetData(
         }
     }
 
-    private void PollControls()
+    private void PollControls(CharSheetState sheet)
     {
         if (snap.HasModal)
         {
@@ -281,6 +307,8 @@ public class ModernCharSheetData(
                 AdjustBonusAttr(snap.SelectedAttr, 1);
             else if (navLvl.X < 0 || adj < 0)
                 AdjustBonusAttr(snap.SelectedAttr, -1);
+            else if (modernControls.MenuConfirm.WasPressed)
+                Close();
 
             return;
         }
@@ -291,16 +319,20 @@ public class ModernCharSheetData(
             CycleTab(-1);
 
         var nav = modernControls.MenuNavigate.DigitalStep;
+        var moved = (nav.Y != 0 && snap.ListScroll.StepSelection(nav.Y))
+            | snap.ListScroll.ScrollByStick(modernControls.MenuScroll.Value.Y, 1f / 60f);
 
-        if (nav.Y != 0 && snap.VisibleRowCount > 0)
-            StepListSelection(nav.Y);
+        if (moved)
+            listBuilder.PopulateRows(sheet, snap.ActiveTab, ref snap.ListScroll, rowLabels, rowEquipped, rowMagic, rowRawIndices);
 
         if (modernControls.MenuConfirm.WasPressed)
-            ActivateSlot(snap.SelectedSlot);
+            ActivateSlot(SelectedSlot);
         else if (modernControls.MenuSecondary.WasPressed)
             UseSelected();
         else if (modernControls.MenuTertiary.WasPressed)
             DropSelected();
+        else if (modernControls.MenuInspect.WasPressed)
+            InspectSelected();
     }
 
     private void CycleTab(int dir)
@@ -311,23 +343,6 @@ public class ModernCharSheetData(
             next = (next + dir + 3) % 3;
 
         SetTab((ModernCharSheetTab)next);
-    }
-
-    private void StepListSelection(int deltaY)
-    {
-        var next = snap.SelectedSlot + deltaY;
-
-        if (next < 0)
-        {
-            snap.ScrollOffset = Math.Max(0, snap.ScrollOffset - 1);
-            snap.SelectedSlot = 0;
-        }
-        else if (next >= snap.VisibleRowCount)
-        {
-            snap.ScrollOffset++;
-            snap.SelectedSlot = Math.Max(0, snap.VisibleRowCount - 1);
-        }
-        else snap.SelectedSlot = next;
     }
 
     private static string FmtSign(int v) => v >= 0 ? $"+{v}" : v.ToString(CultureInfo.InvariantCulture);

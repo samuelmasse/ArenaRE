@@ -10,6 +10,7 @@ public class ModernSaveLoadData(AppModernControls modernControls, RootUiCursor u
     private readonly string[] slotTitles = new string[VisibleSlots];
     private readonly string[] slotSubtitles = new string[VisibleSlots];
     private readonly bool[] slotOccupied = new bool[VisibleSlots];
+    private ModernListScroll slotScroll;
     private SaveSnap snap = new()
     {
         SelectedHeader = string.Empty,
@@ -25,7 +26,13 @@ public class ModernSaveLoadData(AppModernControls modernControls, RootUiCursor u
     /// <summary>Gets whether saving is currently permitted (false when opened from Title Menu or restricted building).</summary>
     public bool CanSaveTab => snap.CanSaveTab;
     /// <summary>Gets the highlighted visible slot index (0..VisibleSlots-1).</summary>
-    public int SelectedRow => snap.SelectedRow;
+    public int SelectedRow => slotScroll.SelectedSlot;
+    /// <summary>Gets the live scroll state for the save slot list.</summary>
+    public ModernListScroll SlotScroll => slotScroll;
+    /// <summary>Gets whether the save slot list spans multiple pages.</summary>
+    public bool CanScroll => slotScroll.CanScroll;
+    /// <summary>Gets the formatted visible slot range badge (e.g. <c>1-5 / 10</c>).</summary>
+    public string RangeLabel => slotScroll.FormatRange();
     /// <summary>Gets whether inline save-label typing is active.</summary>
     public bool IsEditingLabel => snap.IsEditingLabel;
     /// <summary>Gets the live save label draft text with cursor.</summary>
@@ -58,45 +65,12 @@ public class ModernSaveLoadData(AppModernControls modernControls, RootUiCursor u
         snap.EditDraft = snap.IsEditingLabel ? $"{sess.Edit.DraftLabel}_" : string.Empty;
         snap.NoticeText = sess.Ui.NoticeText ?? string.Empty;
 
-        var slots = sess.Buffers.Slots;
-        var total = slots.Length;
-        snap.ScrollOffset = Math.Clamp(snap.ScrollOffset, 0, Math.Max(0, total - VisibleSlots));
-
-        for (var i = 0; i < VisibleSlots; i++)
-        {
-            var idx = snap.ScrollOffset + i;
-
-            if (idx < total)
-            {
-                var s = slots[idx];
-                slotOccupied[i] = s.HasSaveData;
-                slotTitles[i] = s.HasSaveData && !string.IsNullOrWhiteSpace(s.Label) ? s.Label : "EMPTY SLOT";
-                slotSubtitles[i] = $"SLOT {idx + 1}  -  {(s.HasSaveData ? "SAVED GAME" : "AVAILABLE")}";
-            }
-            else
-            {
-                slotOccupied[i] = false;
-                slotTitles[i] = string.Empty;
-                slotSubtitles[i] = string.Empty;
-            }
-        }
-
-        var absIdx = Math.Clamp(snap.ScrollOffset + snap.SelectedRow, 0, Math.Max(0, total - 1));
-        snap.IsSelectedOccupied = total > 0 && slots[absIdx].HasSaveData;
-        snap.SelectedHeader = $"SLOT {absIdx + 1}";
-        var actionHint = snap.IsSaveMode
-            ? "Press Save to overwrite this slot."
-            : "Press Load to resume this adventure.";
-        snap.SelectedBody = snap.IsSelectedOccupied
-            ? $"Saved Label:\n{slots[absIdx].Label}\n\n{actionHint}"
-            : (snap.IsSaveMode
-                ? "Empty save slot.\n\nPress Save to record your current adventure."
-                : "This slot has no saved game.");
+        PopulateSlots(loadSave);
 
         if (!pollInput || loadSave.IsTransitioning || snap.IsEditingLabel)
             return;
 
-        PollControls(loadSave, total);
+        PollControls(loadSave, loadSave.Session.Buffers.Slots.Length);
     }
 
     /// <summary>Switches between Save and Load modes when permitted.</summary>
@@ -105,14 +79,38 @@ public class ModernSaveLoadData(AppModernControls modernControls, RootUiCursor u
     /// <summary>Selects visible slot row <paramref name="row"/>.</summary>
     public void SelectRow(int row)
     {
-        snap.SelectedRow = Math.Clamp(row, 0, VisibleSlots - 1);
+        slotScroll.SelectedSlot = Math.Clamp(row, 0, Math.Max(0, slotScroll.VisibleCount - 1));
 
         if (snap.State != null)
-            snap.State.Session.Ui.SelectedIndex = snap.ScrollOffset + snap.SelectedRow;
+        {
+            snap.State.Session.Ui.SelectedIndex = slotScroll.SelectedAbs;
+            PopulateSlots(snap.State);
+        }
+    }
+
+    /// <summary>Scrolls the save slot list by <paramref name="delta"/> rows.</summary>
+    public void ScrollBy(int delta)
+    {
+        if (slotScroll.ScrollBy(delta) && snap.State != null)
+            PopulateSlots(snap.State);
+    }
+
+    /// <summary>Applies mouse wheel scrolling to the save slot list.</summary>
+    public void ScrollByWheel(float wheelY)
+    {
+        if (slotScroll.ScrollByWheel(wheelY) && snap.State != null)
+            PopulateSlots(snap.State);
+    }
+
+    /// <summary>Sets save slot scroll offset from a normalized scrollbar track fraction.</summary>
+    public void SetScrollFraction(float fraction)
+    {
+        if (slotScroll.SetFraction(fraction) && snap.State != null)
+            PopulateSlots(snap.State);
     }
 
     /// <summary>Activates (loads or starts save-label entry for) the currently selected slot.</summary>
-    public void ActivateSelected() => snap.State?.ModernActivateSlot(snap.ScrollOffset + snap.SelectedRow);
+    public void ActivateSelected() => snap.State?.ModernActivateSlot(Math.Max(0, slotScroll.SelectedAbs));
     /// <summary>Commits or cancels the active save-label edit.</summary>
     public void ResolveEdit(bool commit)
     {
@@ -130,8 +128,45 @@ public class ModernSaveLoadData(AppModernControls modernControls, RootUiCursor u
     public void Reset()
     {
         snap.State = null;
-        snap.ScrollOffset = 0;
-        snap.SelectedRow = 0;
+        slotScroll.Reset(VisibleSlots);
+    }
+
+    private void PopulateSlots(LoadSaveState loadSave)
+    {
+        var slots = loadSave.Session.Buffers.Slots;
+        var total = slots.Length;
+        slotScroll.SyncTotal(total, VisibleSlots);
+
+        for (var i = 0; i < VisibleSlots; i++)
+        {
+            var idx = slotScroll.ScrollOffset + i;
+
+            if (idx < total)
+            {
+                var s = slots[idx];
+                slotOccupied[i] = s.HasSaveData;
+                slotTitles[i] = s.HasSaveData && !string.IsNullOrWhiteSpace(s.Label) ? s.Label : "EMPTY SLOT";
+                slotSubtitles[i] = $"SLOT {idx + 1}  -  {(s.HasSaveData ? "SAVED GAME" : "AVAILABLE")}";
+            }
+            else
+            {
+                slotOccupied[i] = false;
+                slotTitles[i] = string.Empty;
+                slotSubtitles[i] = string.Empty;
+            }
+        }
+
+        var absIdx = Math.Clamp(slotScroll.SelectedAbs, 0, Math.Max(0, total - 1));
+        snap.IsSelectedOccupied = total > 0 && slots[absIdx].HasSaveData;
+        snap.SelectedHeader = $"SLOT {absIdx + 1}";
+        var actionHint = snap.IsSaveMode
+            ? "Press Save to overwrite this slot."
+            : "Press Load to resume this adventure.";
+        snap.SelectedBody = snap.IsSelectedOccupied
+            ? $"Saved Label:\n{slots[absIdx].Label}\n\n{actionHint}"
+            : (snap.IsSaveMode
+                ? "Empty save slot.\n\nPress Save to record your current adventure."
+                : "This slot has no saved game.");
     }
 
     private void PollControls(LoadSaveState loadSave, int total)
@@ -154,18 +189,13 @@ public class ModernSaveLoadData(AppModernControls modernControls, RootUiCursor u
             loadSave.ModernSwitchMode(snap.IsSaveMode ? LoadSaveMode.Load : LoadSaveMode.Save);
 
         var navY = modernControls.MenuNavigate.DigitalStep.Y;
+        var moved = (navY != 0 && slotScroll.StepSelection(navY))
+            | slotScroll.ScrollByStick(modernControls.MenuScroll.Value.Y, 1f / 60f);
 
-        if (navY != 0 && total > 0)
+        if (moved && total > 0)
         {
-            var abs = Math.Clamp(snap.ScrollOffset + snap.SelectedRow + navY, 0, total - 1);
-
-            if (abs < snap.ScrollOffset)
-                snap.ScrollOffset = abs;
-            else if (abs >= snap.ScrollOffset + VisibleSlots)
-                snap.ScrollOffset = abs - VisibleSlots + 1;
-
-            snap.SelectedRow = abs - snap.ScrollOffset;
-            loadSave.Session.Ui.SelectedIndex = abs;
+            loadSave.Session.Ui.SelectedIndex = Math.Max(0, slotScroll.SelectedAbs);
+            PopulateSlots(loadSave);
         }
 
         if (modernControls.MenuConfirm.WasPressed)
@@ -179,8 +209,6 @@ public class ModernSaveLoadData(AppModernControls modernControls, RootUiCursor u
         public string SelectedBody;
         public string EditDraft;
         public string NoticeText;
-        public int ScrollOffset;
-        public int SelectedRow;
         public bool IsGamepadActive;
         public bool IsSaveMode;
         public bool CanSaveTab;

@@ -57,9 +57,28 @@ public class LevelPlayTransitionController(
                     ClassicPaletteFade.FastFadeRetraces);
                 break;
             case LevelTransitionKind.OpenShopService when req.ShopKind != ArenaShopKind.None:
+                if (req.ShopKind is ArenaShopKind.MagesGuild or ArenaShopKind.Temple
+                    && palace.TryHandleShopMainQuestContact(req.ShopKind))
+                {
+                    break;
+                }
+
+                LevelPlayWorldLookup.ClearRow146(renderHelper.MenuHost.Screen);
+                LevelPlayWorldLookup.ClearRow146(runtime.Buffers.WorldHudNoCursorPixels);
+                lifecycle.Handoff.PendingShopEntryHoldPixels = runtime.Buffers.ModalDissolveFromPixels;
+
+                if (!renderHelper.MenuHost.IsModernUiActive)
+                    renderHelper.RenderHub.Input.ArmPostShopViewCursorReset(session.Clock);
+
                 lifecycle.OpenShop(req.ShopKind);
                 break;
             case LevelTransitionKind.PalaceAudience:
+                if (!renderHelper.MenuHost.IsModernUiActive
+                    && session.Geography.Location.ProvinceIndex == PlayPalaceQuestRules.ImperialProvinceIndex)
+                {
+                    renderHelper.RenderHub.Input.ArmPostShopViewCursorReset(session.Clock);
+                }
+
                 palace.HandlePalaceAudience();
                 break;
             case LevelTransitionKind.EnterImperialPalace:
@@ -95,7 +114,16 @@ public class LevelPlayTransitionController(
     }
 
     /// <summary>Opens in-place NPC dialogue directly over the frozen 3D view without fading.</summary>
-    public void OpenNpcTalk(EntMutIdx target) => lifecycle.OpenNpcTalk(target);
+    public void OpenNpcTalk(EntMutIdx target)
+    {
+        lifecycle.Handoff.UseFullScreenNpcTalkReply =
+            runtime.Core.CursorSave.ActiveClipBottom >= ClassicFramebuffer.Height;
+        lifecycle.OpenNpcTalk(target);
+    }
+
+    /// <summary>Records whether the classic Load/Save disk-access banner uses the full 200-pixel clip height.</summary>
+    public void SetLoadSaveBannerFullScreen(bool fullScreen) =>
+        lifecycle.Handoff.UseFullScreenLoadSaveBanner = fullScreen;
 
     /// <summary>Opens the classic Load Game screen immediately.</summary>
     public void OpenLoadScreen(bool fromTitle) => lifecycle.OpenLoadScreen(fromTitle);
@@ -133,17 +161,59 @@ public class LevelPlayTransitionController(
     }
 
     /// <summary>Fades out to the Travel Map subscreen.</summary>
-    public void FadeToTravelMap()
+    public void FadeToTravelMap() => FadeToTravelMap(true);
+
+    /// <summary>Fades out to the Travel Map subscreen, recording hotkey tail-frame context when opened via keyboard.</summary>
+    public void FadeToTravelMap(bool openedFromHudBar)
     {
+        if (!openedFromHudBar)
+            session.State.Carryover.Render.CarriedFogLightRadius = false;
+
         CaptureStaleColumnListActors();
 
         if (renderHelper.MenuHost.IsModernUiActive || renderHelper.MenuHost.Overlay.IsModernUiOwningScreen)
-            lifecycle.OpenTravelMap();
-        else
         {
-            lifecycle.Handoff.PendingTravelCursorHandoff = null;
-            renderHelper.FadeTo(lifecycle.OpenTravelMap, ClassicPaletteFade.DefaultFadeOutSteps, ClassicPaletteFade.FastFadeRetraces);
+            lifecycle.Handoff.PendingTravelHotkeyTail = null;
+            lifecycle.OpenTravelMap();
+            return;
         }
+
+        lifecycle.Handoff.PendingTravelCursorHandoff = null;
+        lifecycle.Handoff.PendingTravelHotkeyTail = openedFromHudBar ? null : CaptureTravelHotkeyTailFrame();
+        renderHelper.FadeTo(lifecycle.OpenTravelMap, ClassicPaletteFade.DefaultFadeOutSteps, ClassicPaletteFade.FastFadeRetraces);
+    }
+
+    private TravelHotkeyTailFrame CaptureTravelHotkeyTailFrame()
+    {
+        var tailFb = new ClassicFramebuffer();
+        tailFb.Clear(0);
+        var host = renderHelper.MenuHost;
+
+        if (host.Assets.WorldPalette != null)
+            tailFb.SetPalette(host.Assets.WorldPalette);
+
+        var tailPal = tailFb.PaletteRgb6.ToArray();
+        var isOutdoor = sim.Grid.Meta.IsOutdoorSky
+            || sim.Grid.Meta.AreaKind is ArenaAreaKind.City or ArenaAreaKind.Wilderness;
+        var isClearWeather = session.Geography.Weather.ActiveWeatherCode == WorldGeography.WeatherClear;
+        var isOutdoorFog = session.Geography.Weather.IsOutdoorFog;
+
+        if (isOutdoor)
+        {
+            var srcPal = host.Screen.PaletteRgb6;
+            srcPal.Slice(LevelLightConstants.SkyPaletteStartIndex * 3, LevelLightConstants.SkyPaletteEntryCount * 3)
+                .CopyTo(tailPal.AsSpan(LevelLightConstants.SkyPaletteStartIndex * 3, LevelLightConstants.SkyPaletteEntryCount * 3));
+            const int lampOff = LevelSkyConstants.StreetLampPaletteIndex * 3;
+            srcPal.Slice(lampOff, 3).CopyTo(tailPal.AsSpan(lampOff, 3));
+        }
+
+        renderHelper.RenderHub.HudRenderer.DrawCompassIfVisible(tailFb);
+        var input = renderHelper.RenderHub.Input;
+
+        if (input.CursorPosition.Y < LevelClassicHudRenderer.HudTopY)
+            renderHelper.RenderHub.HudRenderer.DrawCursorOverlay(tailFb, input.CursorPosition, input.ActiveCursorRegion);
+
+        return new(tailFb.Pixels.ToArray(), tailPal, isOutdoor, isClearWeather, isOutdoorFog);
     }
 
     private void CaptureTravelMapExitCursorHandoff()
@@ -258,10 +328,10 @@ public class LevelPlayTransitionController(
             });
     }
 
-    private void CaptureStaleColumnListActors()
+    /// <summary>Snapshots active slotted outdoor actors into <paramref name="dest"/> for arrival frame-0 carryover.</summary>
+    public static void CaptureStaleActors(ReadOnlySpan<EntMutIdx> outdoorEnts, List<StaleColumnListActor> dest)
     {
-        session.State.Carryover.StaleColumnListActors.Clear();
-        var outdoorEnts = loot.ActorBag.Ents;
+        dest.Clear();
 
         for (var i = 0; i < outdoorEnts.Length; i++)
         {
@@ -273,10 +343,12 @@ public class LevelPlayTransitionController(
             var viewSector = ent.HasActorBehavior ? ent.ActorBehavior.ViewSector : 0;
             var encodedView = LevelTextureBank.EncodeDosActorView(viewSector, false);
             var colorMask = LevelRenderMath.ComputeTownsfolkColorMask(ent);
-            session.State.Carryover.StaleColumnListActors.Add(new(
-                ent.ActorSlot, ent.Position, encodedView, ent.AnimFrame, ent.CreatureTypeId, colorMask));
+            dest.Add(new(ent.ActorSlot, ent.Position, encodedView, ent.AnimFrame, ent.CreatureTypeId, colorMask));
         }
     }
+
+    private void CaptureStaleColumnListActors() =>
+        CaptureStaleActors(loot.ActorBag.Ents, session.State.Carryover.StaleColumnListActors);
 
     private void BeginBuildingEntryTransition(LevelTransitionRequest req)
     {
@@ -285,7 +357,9 @@ public class LevelPlayTransitionController(
         var input = renderHelper.RenderHub.Input;
         runtime.Core.CursorSave.SavedFadeCursorRegion = input.ActiveCursorRegion;
         input.ResetTransientState();
-        audio.StopMusic();
+
+        if (!renderHelper.MenuHost.IsModernUiActive)
+            audio.StopMusic();
 
         var mif = req.InteriorMif;
         var bKind = req.BuildingKind;
@@ -339,6 +413,7 @@ public class LevelPlayTransitionController(
         var cursorPos = renderHelper.RenderHub.Input.CursorPosition;
         ref var cf = ref runtime.Core.CursorFrame;
         cf.LastTickSuppressViewportCursor = true;
+        runtime.Core.CursorSave.LastTickStatusBarsOverBarCursor = false;
 
         if (cursorPos.Y >= LevelClassicHudRenderer.HudTopY)
         {

@@ -1,6 +1,6 @@
 namespace ArenaRE;
 
-/// <summary>Interactive classic Automap screen with panning, edge scrolling, compass controls, and persisted map notes.</summary>
+/// <summary>Interactive classic Automap screen with compass controls and persisted map notes.</summary>
 [Level]
 public class AutomapState(
     AppMenuHost host,
@@ -13,7 +13,6 @@ public class AutomapState(
     private const int ExitMaxX = 0x0120;
     private const int ExitMinY = 0x00A4;
     private const int ExitMaxY = 0x00BB;
-    private const int EdgeScrollMarginPx = 6;
     private const double PanHoldRepeatIntervalSeconds = 0.07;
 
     private readonly AutomapRuntime runtime = new();
@@ -158,26 +157,20 @@ public class AutomapState(
         if (host.Overlay.IsModernUiOwningScreen)
             return;
 
-        var secondaryClick = host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed();
-
-        if (host.Controls.AutomapClose.WasPressed || secondaryClick)
+        if (host.Controls.AutomapClose.WasPressed)
         {
             BeginCloseAutomap();
             return;
         }
 
-        if (host.CanAcceptRawClick && host.Mouse.IsMainPressed())
+        if (host.CanAcceptRawClick && (host.Mouse.IsMainPressed() || host.Mouse.IsSecondaryPressed()))
         {
             HandleMainClick();
             return;
         }
 
-        UpdateKeyboardPan();
-        UpdateEdgeAndHoldPan(delta);
+        UpdateCompassHoldPan(delta);
         noteController.UpdateHoveredNote(runtime);
-
-        if (host.Controls.AutomapAddNote.WasPressed)
-            noteController.TryBeginNoteFromHotkey(runtime);
     }
 
     /// <inheritdoc />
@@ -227,47 +220,9 @@ public class AutomapState(
         }
     }
 
-    private void UpdateKeyboardPan()
+    private void UpdateCompassHoldPan(double delta)
     {
-        var controls = host.Controls;
-        var panStep = controls.AutomapPan.DigitalStep;
-        var moved = false;
-
-        if (panStep.Y < 0)
-        {
-            persistence.ApplyCompassAction(AutomapRules.ButtonHandlerPanUp, ref runtime.Viewport.CenterX, ref runtime.Viewport.CenterY);
-            moved = true;
-        }
-        else if (panStep.Y > 0)
-        {
-            persistence.ApplyCompassAction(AutomapRules.ButtonHandlerPanDown, ref runtime.Viewport.CenterX, ref runtime.Viewport.CenterY);
-            moved = true;
-        }
-
-        if (panStep.X > 0)
-        {
-            persistence.ApplyCompassAction(AutomapRules.ButtonHandlerPanDecX, ref runtime.Viewport.CenterX, ref runtime.Viewport.CenterY);
-            moved = true;
-        }
-        else if (panStep.X < 0)
-        {
-            persistence.ApplyCompassAction(AutomapRules.ButtonHandlerPanIncX, ref runtime.Viewport.CenterX, ref runtime.Viewport.CenterY);
-            moved = true;
-        }
-
-        if (controls.AutomapCenter.WasPressed)
-        {
-            persistence.ApplyCompassAction(AutomapRules.ButtonHandlerCenter, ref runtime.Viewport.CenterX, ref runtime.Viewport.CenterY);
-            moved = true;
-        }
-
-        if (moved)
-            UpdateViewportOrigin();
-    }
-
-    private void UpdateEdgeAndHoldPan(double delta)
-    {
-        var heldHandler = ResolveHeldPanHandler();
+        var heldHandler = ResolveHeldCompassHandler();
 
         if (heldHandler == 0 || heldHandler == AutomapRules.ButtonHandlerCenter)
         {
@@ -284,32 +239,18 @@ public class AutomapState(
         DispatchCompass(heldHandler);
     }
 
-    private ushort ResolveHeldPanHandler()
+    private ushort ResolveHeldCompassHandler()
     {
+        if (!host.CanAcceptRawClick || (!host.Mouse.IsMainDown() && !host.Mouse.IsSecondaryDown()))
+            return 0;
+
         var pos = runtime.Cursor.CursorPos;
 
-        if (host.Mouse.IsMainDown())
+        for (var i = 0; i < runtime.CompassButtons.Length; i++)
         {
-            for (var i = 0; i < runtime.CompassButtons.Length; i++)
-            {
-                if (AppMenuHost.ContainsInclusive(runtime.CompassButtons[i].Rect, pos))
-                    return runtime.CompassButtons[i].Handler;
-            }
-
-            return 0;
+            if (AppMenuHost.ContainsInclusive(runtime.CompassButtons[i].Rect, pos))
+                return runtime.CompassButtons[i].Handler;
         }
-
-        if (pos.X < EdgeScrollMarginPx)
-            return AutomapRules.ButtonHandlerPanIncX;
-
-        if (pos.X >= ClassicFramebuffer.Width - EdgeScrollMarginPx)
-            return AutomapRules.ButtonHandlerPanDecX;
-
-        if (pos.Y < EdgeScrollMarginPx)
-            return AutomapRules.ButtonHandlerPanUp;
-
-        if (pos.Y >= ClassicFramebuffer.Height - EdgeScrollMarginPx)
-            return AutomapRules.ButtonHandlerPanDown;
 
         return 0;
     }

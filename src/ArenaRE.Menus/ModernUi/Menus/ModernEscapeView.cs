@@ -27,7 +27,7 @@ public class ModernEscapeView(ArenaRetroStyle style, ModernEscapeData data)
                 .IsDisabledF(() => data.IsQuitConfirm)
                 .AlignmentV(Alignment.Center)
                 .SizeRelativeV(Vec2.Zero)
-                .SizeV((940f, 560f))
+                .SizeF(() => ModernResponsiveLayout.FitSize(dim, 940f, 560f, 32f, 32f))
                 .InnerLayoutV(InnerLayout.VerticalList)
                 .InnerSizingV(InnerSizing.VerticalWeight)
                 .InnerSpacingV(14f);
@@ -77,7 +77,7 @@ public class ModernEscapeView(ArenaRetroStyle style, ModernEscapeData data)
                     .SizeV((0f, 46f))
                     .TextV(ModernEscapeData.GetLabel(idx))
                     .OnClickF(() => data.ActivateButton(idx));
-                style.StoneButton(btn, idx, () => data.SelectedIndex == idx, isDanger: isDanger);
+                style.StoneButton(btn, idx, () => !data.IsQuickOptionsFocused && data.SelectedIndex == idx, isDanger: isDanger);
             }
         }
     }
@@ -103,17 +103,17 @@ public class ModernEscapeView(ArenaRetroStyle style, ModernEscapeData data)
                 .TextShadowColorV(ArenaRetroPalette.Black)
                 .TextV("QUICK OPTIONS");
 
-            BuildVolumeRow(right, "SOUND VOLUME", () => data.SfxText, data.StepSfx);
-            BuildVolumeRow(right, "MUSIC VOLUME", () => data.MusicText, data.StepMusic);
-            BuildDetailMeterRow(right);
+            BuildVolumeRow(right, 0, "SOUND VOLUME", () => data.SfxText, data.StepSfx);
+            BuildVolumeRow(right, 1, "MUSIC VOLUME", () => data.MusicText, data.StepMusic);
+            BuildDetailMeterRow(right, 2);
 
-            AddQuickToggleRow(right, "3D RENDERER", () => data.RendererText, 0);
-            AddQuickToggleRow(right, "UI STYLE", () => data.UiModeText, 1);
-            AddQuickToggleRow(right, "MUSIC SYNTH", () => data.SynthText, 2);
+            AddQuickToggleRow(right, 3, "3D RENDERER", () => data.RendererText, 0);
+            AddQuickToggleRow(right, 4, "UI STYLE", () => data.UiModeText, 1);
+            AddQuickToggleRow(right, 5, "MUSIC SYNTH", () => data.SynthText, 2);
         }
     }
 
-    private void BuildVolumeRow(EntMut right, string title, Func<string> value, Action<int> step)
+    private void BuildVolumeRow(EntMut right, int quickIdx, string title, Func<string> value, Action<int> step)
     {
         Node(right, out var row)
             .SizeRelativeV((1f, 0f))
@@ -128,7 +128,7 @@ public class ModernEscapeView(ArenaRetroStyle style, ModernEscapeData data)
                 .FontV(style.Fonts.Heading)
                 .FontSizeV(17)
                 .TextAlignmentV(Alignment.Left | Alignment.Vertical)
-                .TextColorV(ArenaRetroPalette.GoldText)
+                .TextColorF(() => IsQuickRowFocused(quickIdx) ? ArenaRetroPalette.FocusText : ArenaRetroPalette.GoldText)
                 .TextShadowOffsetV((2f, 2f))
                 .TextShadowColorV(ArenaRetroPalette.Black)
                 .TextV(title);
@@ -145,7 +145,7 @@ public class ModernEscapeView(ArenaRetroStyle style, ModernEscapeData data)
                 .TextAlignmentV(Alignment.Center)
                 .TextColorV(ArenaRetroPalette.ArenaGreen)
                 .TextF(() => value());
-            style.GoldFramedBox(numBox, () => false);
+            style.GoldFramedBox(numBox, () => IsQuickRowFocused(quickIdx));
 
             AddTriangleBtn(row, isUp: true, () => step(1));
         }
@@ -168,7 +168,7 @@ public class ModernEscapeView(ArenaRetroStyle style, ModernEscapeData data)
         }
     }
 
-    private void BuildDetailMeterRow(EntMut right)
+    private void BuildDetailMeterRow(EntMut right, int quickIdx)
     {
         Node(right, out var wrap)
             .SizeRelativeV((1f, 0f))
@@ -182,7 +182,7 @@ public class ModernEscapeView(ArenaRetroStyle style, ModernEscapeData data)
                 .FontV(style.Fonts.Heading)
                 .FontSizeV(16)
                 .TextAlignmentV(Alignment.Left | Alignment.Vertical)
-                .TextColorV(ArenaRetroPalette.GoldText)
+                .TextColorF(() => IsQuickRowFocused(quickIdx) ? ArenaRetroPalette.FocusText : ArenaRetroPalette.GoldText)
                 .TextF(() => $"DETAIL DISTANCE  ({data.DetailText} RINGS)");
 
             Node(wrap, out var barRow)
@@ -202,7 +202,10 @@ public class ModernEscapeView(ArenaRetroStyle style, ModernEscapeData data)
                     .InnerLayoutV(InnerLayout.HorizontalList)
                     .InnerSizingV(InnerSizing.HorizontalWeight)
                     .InnerSpacingV(4f);
-                ArenaRetroStyle.AddSolidBorder(meter, ArenaRetroPalette.SlotGoldBorder, 2f);
+                ArenaRetroStyle.AddReactiveSolidBorder(
+                    meter,
+                    () => IsQuickRowFocused(quickIdx) ? ArenaRetroPalette.FocusGoldLight : ArenaRetroPalette.SlotGoldBorder,
+                    2f);
                 {
                     for (var i = 0; i < 10; i++)
                     {
@@ -232,7 +235,7 @@ public class ModernEscapeView(ArenaRetroStyle style, ModernEscapeData data)
         style.StoneButton(btn, stagger, () => false, isDanger: false);
     }
 
-    private void AddQuickToggleRow(EntMut right, string label, Func<string> value, int kind)
+    private void AddQuickToggleRow(EntMut right, int quickIdx, string label, Func<string> value, int kind)
     {
         Node(right, out var row)
             .SizeRelativeV((1f, 0f))
@@ -247,7 +250,7 @@ public class ModernEscapeView(ArenaRetroStyle style, ModernEscapeData data)
                 .FontV(style.Fonts.Heading)
                 .FontSizeV(16)
                 .TextAlignmentV(Alignment.Left | Alignment.Vertical)
-                .TextColorV(ArenaRetroPalette.GoldText)
+                .TextColorF(() => IsQuickRowFocused(quickIdx) ? ArenaRetroPalette.FocusText : ArenaRetroPalette.GoldText)
                 .TextV(label);
 
             Node(row, out var btn)
@@ -256,10 +259,12 @@ public class ModernEscapeView(ArenaRetroStyle style, ModernEscapeData data)
                 .SizeV((176f, 40f))
                 .TextF(() => value())
                 .OnClickF(() => data.ToggleQuickOption(kind));
-            style.StoneButton(btn, kind + 2, () => false, isDanger: false);
+            style.StoneButton(btn, kind + 2, () => IsQuickRowFocused(quickIdx), isDanger: false);
             btn.Mutate().FontSizeV(15);
         }
     }
+
+    private bool IsQuickRowFocused(int quickIdx) => data.IsQuickOptionsFocused && data.QuickOptionIndex == quickIdx;
 
     private void BuildFooterBar(EntMut shell)
     {
@@ -278,7 +283,8 @@ public class ModernEscapeView(ArenaRetroStyle style, ModernEscapeData data)
                 .InnerLayoutV(InnerLayout.HorizontalList)
                 .InnerSpacingV(16f);
             {
-                style.AddKeycapPrompt(kbm, "Enter", "Select");
+                style.AddKeycapPrompt(kbm, "Q / E", "Quick Options");
+                style.AddKeycapPrompt(kbm, "Enter", "Select / Toggle");
                 style.AddKeycapPrompt(kbm, "Esc", "Resume Game");
             }
 
@@ -288,6 +294,7 @@ public class ModernEscapeView(ArenaRetroStyle style, ModernEscapeData data)
                 .InnerLayoutV(InnerLayout.HorizontalList)
                 .InnerSpacingV(16f);
             {
+                style.AddGamepadPrompt(pad, "LB/RB", ArenaRetroPalette.PadBumper, ArenaRetroPalette.FocusText, "Quick Options");
                 style.AddGamepadPrompt(pad, "A", ArenaRetroPalette.PadAGreen, Vec4.One, "Select");
                 style.AddGamepadPrompt(pad, "B / Start", ArenaRetroPalette.PadBRed, Vec4.One, "Resume");
             }
@@ -318,11 +325,11 @@ public class ModernEscapeView(ArenaRetroStyle style, ModernEscapeData data)
                 .InnerLayoutV(InnerLayout.HorizontalList).InnerSizingV(InnerSizing.HorizontalWeight).InnerSpacingV(14f);
             {
                 Node(row, out var yesBtn).SizeRelativeV((0f, 1f)).SizeWeightV(1f)
-                    .TextV("EXIT GAME [Enter]").OnClickF(() => data.ConfirmQuit(true));
+                    .TextF(() => data.IsGamepadActive ? "EXIT GAME (A)" : "EXIT GAME [Enter]").OnClickF(() => data.ConfirmQuit(true));
                 style.StoneButton(yesBtn, 0, () => true, isDanger: true);
 
                 Node(row, out var noBtn).SizeRelativeV((0f, 1f)).SizeWeightV(1f)
-                    .TextV("CANCEL [Esc]").OnClickF(() => data.ConfirmQuit(false));
+                    .TextF(() => data.IsGamepadActive ? "CANCEL (B)" : "CANCEL [Esc]").OnClickF(() => data.ConfirmQuit(false));
                 style.StoneButton(noBtn, 1, () => false, isDanger: false);
             }
         }

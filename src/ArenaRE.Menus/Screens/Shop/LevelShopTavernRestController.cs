@@ -3,7 +3,6 @@ namespace ArenaRE;
 /// <summary>Handles resting in a rented or sneaked tavern room, including encounters and dream visions.</summary>
 [Level]
 public class LevelShopTavernRestController(
-    AppAudio audio,
     WorldSession session,
     LevelAiSystem ai,
     LevelClockAndRestSystem clockAndRest,
@@ -44,17 +43,18 @@ public class LevelShopTavernRestController(
 
             rested += res.HoursRested;
 
-            if (res.TriggerRiaDream)
-            {
-                transitions.FadeOutToVision(VisionRequest.FromRestDream(res));
-                return;
-            }
-
             if (res.RoomExpired || res.IsFullyRecovered)
                 break;
         }
 
-        audio.PlaySfx("FANFARE1.VOC", 0.7f, 0f);
+        var dream = clockAndRest.EvaluateAndArmRiaDream();
+
+        if (dream.Triggered)
+        {
+            transitions.FadeOutToVision(VisionRequest.FromRestDream(new(rested, 0, RestOutcomeFlags.None, null, dream, null)));
+            return;
+        }
+
         var v = session.Player.Vitals;
         runtime.Data.Nav.StatusMessage =
             $"You slept for {rested} hour(s) in your room and wake refreshed (HP {v.Hp}/{v.MaxHp}, SP {v.Sp}/{v.MaxSp}).";

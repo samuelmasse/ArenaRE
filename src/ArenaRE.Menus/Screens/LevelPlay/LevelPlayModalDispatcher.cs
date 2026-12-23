@@ -35,7 +35,11 @@ public class LevelPlayModalDispatcher(
     /// <summary>Polls cursor tracking, mouse-release gating, and active modal input, then drains level sounds.</summary>
     public void StepActiveModal()
     {
-        renderHelper.RenderHub.Input.Poll(allowWorldInput: false);
+        renderHelper.RenderHub.Input.Poll(
+            allowWorldInput: false,
+            allowViewportCursor: false,
+            blockMouseClicks: false,
+            keyboard: renderHelper.MenuHost.Keyboard);
         var mouse = renderHelper.MenuHost.Mouse;
         ref var cs = ref runtime.Core.CursorSave;
 
@@ -133,6 +137,8 @@ public class LevelPlayModalDispatcher(
             true,
             render.Input.ActiveCursorRegion,
             HudRenderOptions.OverlaysOnly);
+        LevelPlayWorldLookup.ClearRow146(framebuffer);
+
         if (renderHelper.MenuHost.RenderSettings.IsModern && !renderHelper.MenuHost.IsModernUiActive)
             runtime.Buffers.WorldHudNoCursorPixels.AsSpan().CopyTo(runtime.Buffers.ModalBackdropPixels);
 

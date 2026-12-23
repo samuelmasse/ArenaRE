@@ -7,7 +7,6 @@ public class LevelPlayLootInteraction(
     WorldSession session,
     LevelPlaySimulationHub sim,
     LevelPlayLootHub loot,
-    LevelSoundQueue sounds,
     LevelPlayRuntime runtime,
     LevelPlayRenderHelper renderHelper,
     LevelPlayMessageBoxController messageBox)
@@ -31,10 +30,7 @@ public class LevelPlayLootInteraction(
 
         var clickKind = (ent.Flags & LevelEntFlags.Humanoid) != 0 ? LootClickKind.PersonCorpse : LootClickKind.CreatureCorpse;
         loot.LootRegistry.InitLootWindowState(clickKind, (byte)ent.CreatureTypeId, ent.Position.X >> 7, ent.Position.Y >> 7);
-        loot.LootRegistry.OpenCorpseLoot(ent.LootBagIndex, out var goldAwarded, out var statusMsg, out var itemLabels);
-
-        if (goldAwarded > 0)
-            sounds.Enqueue("CLICKS.VOC", 0.72f);
+        loot.LootRegistry.OpenCorpseLoot(ent.LootBagIndex, out _, out var statusMsg, out var itemLabels);
 
         if (itemLabels.Count > 0 && !pile.IsEmpty)
         {
@@ -52,9 +48,24 @@ public class LevelPlayLootInteraction(
         return true;
     }
 
-    /// <summary>Interacts with a floor key, locked chest, or open treasure pile entity.</summary>
-    public bool TryInteractLootPileEnt(EntMutIdx ent)
+    /// <summary>Interacts with a floor key, artifact quest chest, locked chest, or open treasure pile Ent.</summary>
+    public bool TryInteractLootPileEnt(EntMutIdx ent) => TryInteractLootPileEnt(ent, null);
+
+    /// <summary>Interacts with a floor key, artifact quest chest, locked chest, or open treasure pile Ent.</summary>
+    public bool TryInteractLootPileEnt(EntMutIdx ent, Action? onOghmaCharSheet)
     {
+        var artifactChest = new LevelPlayArtifactChestFlow(
+            content,
+            session,
+            sim,
+            loot,
+            runtime,
+            messageBox,
+            onOghmaCharSheet);
+
+        if (artifactChest.TryOpenArtifactQuestChest(ent))
+            return true;
+
         var pile = loot.LootRegistry.TryGet(ent.LootBagIndex);
 
         if (pile == null || pile.IsEmpty)
@@ -87,7 +98,10 @@ public class LevelPlayLootInteraction(
     }
 
     /// <summary>Finds and opens the closest floor loot pile or corpse within octagonal interaction distance.</summary>
-    public bool TryOpenNearbyLootPile()
+    public bool TryOpenNearbyLootPile() => TryOpenNearbyLootPile(null);
+
+    /// <summary>Finds and opens the closest floor loot pile or corpse within octagonal interaction distance.</summary>
+    public bool TryOpenNearbyLootPile(Action? onOghmaCharSheet)
     {
         var bestDist = ObjectClickMaxDist + 1;
         var bestEnt = FindNearestLootPile(ref bestDist);
@@ -96,7 +110,7 @@ public class LevelPlayLootInteraction(
         if (bestCorpse != default)
             return TryInteractCorpseEnt(bestCorpse);
 
-        return bestEnt != default && TryInteractLootPileEnt(bestEnt);
+        return bestEnt != default && TryInteractLootPileEnt(bestEnt, onOghmaCharSheet);
     }
 
     /// <summary>Collects the selected gold or item row from <paramref name="pile"/> and disposes the pile if emptied.</summary>
@@ -106,17 +120,13 @@ public class LevelPlayLootInteraction(
         {
             session.Player.Status.Gold += (uint)pile.Gold;
             pile.Gold = 0;
-            sounds.Enqueue("CLICKS.VOC", 0.72f);
         }
         else
         {
             var itemIdx = chosen - (pile.Gold > 0 ? 1 : 0);
 
             if ((uint)itemIdx < (uint)pile.Items.Count && session.Player.Pack.AddItem(pile.Items[itemIdx]) >= 0)
-            {
-                sounds.Enqueue("CLICKS.VOC", 0.72f);
                 pile.Items.RemoveAt(itemIdx);
-            }
         }
 
         if (pile.IsEmpty)

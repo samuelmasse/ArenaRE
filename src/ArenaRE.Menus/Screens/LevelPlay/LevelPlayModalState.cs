@@ -19,6 +19,10 @@ public class LevelPlayModalState
         PendingJagarEncounterTableRow = -1,
         PendingMainQuestCursorRegion = -1,
     };
+    private PlayPalaceQuestState palaceQuestState = new()
+    {
+        SlotIndex = -1,
+    };
 
     /// <summary>Gets a mutable reference to the modal pixel-dissolve flags and continuation callback.</summary>
     public ref PlayModalDissolveFlags DissolveFlags => ref dissolveFlags;
@@ -31,4 +35,7 @@ public class LevelPlayModalState
 
     /// <summary>Gets a mutable reference to the pending vision return hooks and main-quest page state.</summary>
     public ref PlayStoryEventState StoryState => ref storyState;
+
+    /// <summary>Gets a mutable reference to the active provincial palace radiant quest prompt state.</summary>
+    public ref PlayPalaceQuestState PalaceQuestState => ref palaceQuestState;
 }

@@ -250,10 +250,7 @@ public class ModernGameplayInputDriver(
             return LevelUiAction.ToggleCompass;
 
         if (modernControls.Inspect.WasPressed)
-        {
-            play.RenderHelper.RenderHub.Input.SetInspectCursor(new(160, 73));
-            return LevelUiAction.InspectViewport;
-        }
+            return LevelUiAction.ModernInspect;
 
         if (allowCombat && modernControls.CastSpell.WasPressed)
             return ResolveQuickCastAction(play);

@@ -70,11 +70,15 @@ public class ModernCharSheetStatsView(ArenaRetroStyle style, ModernCharSheetData
             .SizeWeightTypeV(SizeWeightType.Self)
             .SizeRelativeV((0.30f, 1f))
             .ColorV(ArenaRetroPalette.RecessedBlack)
-            .PaddingV((4f, 4f, 4f, 4f));
+            .PaddingV((4f, 4f, 4f, 4f))
+            .InnerSizingV(InnerSizing.None);
         ArenaRetroStyle.AddSolidBorder(center, ArenaRetroPalette.SlotGoldBorder, 3f);
         {
             Node(center)
-                .SizeRelativeV((1f, 1f))
+                .IsFloatingV(true)
+                .AlignmentV(Alignment.Center)
+                .SizeRelativeV(Vec2.Zero)
+                .SizeF(() => ModernResponsiveLayout.FitAspect(center, ModernResponsiveLayout.PaperdollDisplayAspect, 8f, 8f))
                 .TextureF(() => data.PaperdollTex);
         }
     }

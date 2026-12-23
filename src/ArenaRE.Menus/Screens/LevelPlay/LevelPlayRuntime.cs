@@ -35,6 +35,7 @@ public class LevelPlayRuntime(
         story.PendingMainQuestPages = null;
         story.PendingMainQuestPageIndex = 0;
         story.ActiveMainQuestPromptText = null;
+        modal.PalaceQuestState.Reset();
 
         ref var latched = ref core.LatchedInput;
         latched.PendingActorClickPos = null;
@@ -56,6 +57,7 @@ public class LevelPlayRuntime(
 
         ref var cs = ref core.CursorSave;
         cs.LastTickHudErasedBarCursor = false;
+        cs.LastTickStatusBarsOverBarCursor = false;
         cs.AwaitingModalMouseRelease = false;
 
         modal.DissolveFlags.ModalDissolvingOut = false;

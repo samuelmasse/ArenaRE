@@ -21,9 +21,7 @@ internal struct ModernCharSheetSnap
     public string ModalText;
     public string QuestSummary;
     public int SelectedAttr;
-    public int VisibleRowCount;
-    public int SelectedSlot;
-    public int ScrollOffset;
+    public ModernListScroll ListScroll;
     public bool IsGamepadActive;
     public bool InLevelUpMode;
     public bool CanCastSpells;

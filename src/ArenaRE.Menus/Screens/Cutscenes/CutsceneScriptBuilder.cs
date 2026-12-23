@@ -9,7 +9,7 @@ public static class CutsceneScriptBuilder
         segments.Clear();
 
         if (!string.IsNullOrWhiteSpace(request.Assets.PreMovieName))
-            segments.Add(new(request.Assets.PreMovieName, 0, 0, false, false, false));
+            segments.Add(new(request.Assets.PreMovieName, 0, 0, false, true, false));
 
         var primaryMovie = string.IsNullOrWhiteSpace(request.Assets.MovieName)
             ? VisionCatalog.ResolveCanonicalMovieName(request.TextId)

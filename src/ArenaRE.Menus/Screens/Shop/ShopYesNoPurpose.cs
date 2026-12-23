@@ -29,4 +29,13 @@ public enum ShopYesNoPurpose
 
     /// <summary>Accepting or declining a provincial palace radiant quest commission.</summary>
     AcceptPalaceQuest = 8,
+
+    /// <summary>Choosing New repair, Old pending job inspection, or Cancel at an Equipment Store.</summary>
+    RepairNewOrOld = 9,
+
+    /// <summary>Confirming an Equipment Store repair gold cost and turnaround quote.</summary>
+    ConfirmRepairQuote = 10,
+
+    /// <summary>Confirming a Mages Guild item identification fee.</summary>
+    ConfirmGuildIdentify = 11,
 }

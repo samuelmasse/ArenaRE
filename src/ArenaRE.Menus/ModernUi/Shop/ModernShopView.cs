@@ -6,8 +6,14 @@ namespace ArenaRE;
 /// clean multi-column stock catalog (NAME | SPECS | WEIGHT | PRICE), haggle, and spell preview.
 /// </summary>
 [App]
-public class ModernShopView(ArenaRetroStyle style, ModernShopData data, ModernShopModalOverlayView modalOverlay)
+public class ModernShopView(
+    ArenaRetroStyle style,
+    ArenaRetroScrollbar scrollbar,
+    ArenaRetroScrollText scrollText,
+    ModernShopData data,
+    ModernShopModalOverlayView modalOverlay)
 {
+    private readonly ModernTextScroll quoteScroll = new();
     /// <summary>Refreshes shop state and optionally processes Modern KBM/Controller controls.</summary>
     public void Update(ShopServiceState shop, bool pollInput = true) => data.Update(shop, pollInput);
 
@@ -36,45 +42,20 @@ public class ModernShopView(ArenaRetroStyle style, ModernShopData data, ModernSh
     private void BuildTopSignboardRow(EntMut root)
     {
         Node(root, out var top)
-            .IsFloatingV(true)
-            .AlignmentV(Alignment.Top | Alignment.Horizontal)
-            .OffsetV((0f, 14f))
-            .SizeRelativeV((0.94f, 0f))
-            .SizeV((0f, 60f))
-            .InnerLayoutV(InnerLayout.HorizontalList)
-            .InnerSizingV(InnerSizing.HorizontalWeight)
-            .InnerSpacingV(14f);
-        {
-            Node(top)
-                .SizeWeightTypeV(SizeWeightType.Self)
-                .SizeRelativeV(Vec2.Zero)
-                .SizeV((164f, 60f));
-
-            Node(top, out var board)
-                .SizeRelativeV((0f, 1f))
-                .SizeWeightV(1f)
-                .TextF(() => data.SignboardTitle);
-            style.ShopSignboard(board);
-
-            Node(top, out var purse)
-                .SizeWeightTypeV(SizeWeightType.Self)
-                .SizeRelativeV(Vec2.Zero)
-                .SizeV((164f, 48f))
-                .AlignmentV(Alignment.Vertical)
-                .PaddingV((12f, 6f, 12f, 6f));
-            style.GranitePanel(purse, addRivets: true);
-            {
-                Node(purse)
-                    .SizeRelativeV((1f, 1f))
-                    .FontV(style.Fonts.Heading)
-                    .FontSizeV(18)
-                    .TextAlignmentV(Alignment.Center)
-                    .TextColorV(ArenaRetroPalette.BrightGold)
-                    .TextShadowOffsetV((2f, 2f))
-                    .TextShadowColorV(ArenaRetroPalette.Black)
-                    .TextF(() => data.GoldText);
-            }
-        }
+            .IsFloatingV(true).AlignmentV(Alignment.Top | Alignment.Horizontal).OffsetV((0f, 14f))
+            .SizeRelativeV((0.94f, 0f)).SizeV((0f, 60f))
+            .InnerLayoutV(InnerLayout.HorizontalList).InnerSizingV(InnerSizing.HorizontalWeight).InnerSpacingV(14f);
+        Node(top).SizeWeightTypeV(SizeWeightType.Self).SizeRelativeV(Vec2.Zero).SizeV((164f, 60f));
+        Node(top, out var board).SizeRelativeV((0f, 1f)).SizeWeightV(1f).TextF(() => data.SignboardTitle);
+        style.ShopSignboard(board);
+        Node(top, out var purse)
+            .SizeWeightTypeV(SizeWeightType.Self).SizeRelativeV(Vec2.Zero).SizeV((164f, 48f))
+            .AlignmentV(Alignment.Vertical).PaddingV((12f, 6f, 12f, 6f));
+        style.GranitePanel(purse, addRivets: true);
+        Node(purse)
+            .SizeRelativeV((1f, 1f)).FontV(style.Fonts.Heading).FontSizeV(18)
+            .TextAlignmentV(Alignment.Center).TextColorV(ArenaRetroPalette.BrightGold)
+            .TextShadowOffsetV((2f, 2f)).TextShadowColorV(ArenaRetroPalette.Black).TextF(() => data.GoldText);
     }
 
     private void BuildServiceMenuLayout(EntMut root)
@@ -94,7 +75,9 @@ public class ModernShopView(ArenaRetroStyle style, ModernShopData data, ModernSh
                 .SizeInnerSumRelativeV((0f, 1f))
                 .PaddingV((24f, 20f, 24f, 20f))
                 .InnerLayoutV(InnerLayout.VerticalList)
-                .InnerSpacingV(7f);
+                .InnerSpacingV(7f)
+                .IsScrollableF(() => data.CanScroll)
+                .OnScrollF(w => data.ScrollWheel(w.Y));
             style.OrnateMarbleWindow(menu, tealVariant: false);
             {
                 Node(menu)
@@ -122,6 +105,7 @@ public class ModernShopView(ArenaRetroStyle style, ModernShopData data, ModernSh
                         .SizeV((0f, 38f))
                         .TextPaddingV((14f, 0f, 14f, 0f))
                         .TextF(() => data.GetRow(slot).Name)
+                        .TooltipF(() => data.GetRow(slot).Name)
                         .OnClickF(() => data.ActivateRow(slot));
                     style.MarbleRow(row, slot, () => data.SelectedSlot == slot);
                 }
@@ -133,20 +117,19 @@ public class ModernShopView(ArenaRetroStyle style, ModernShopData data, ModernSh
                 .AlignmentV(Alignment.Right | Alignment.Bottom)
                 .OffsetV((-28f, -64f))
                 .SizeRelativeV((0.48f, 0f))
-                .SizeV((0f, 152f))
-                .PaddingV((24f, 18f, 24f, 18f));
+                .SizeV((0f, 168f))
+                .PaddingV((24f, 18f, 18f, 18f));
             style.OrnateMarbleWindow(quote, tealVariant: false);
             {
-                Node(quote)
-                    .SizeRelativeV((1f, 1f))
-                    .TextWrapV(true)
-                    .FontV(style.Fonts.Body)
-                    .FontSizeV(19)
-                    .TextAlignmentV(Alignment.Left | Alignment.Top)
-                    .TextColorV(ArenaRetroPalette.ClassicYellow)
-                    .TextShadowOffsetV((2f, 2f))
-                    .TextShadowColorV(ArenaRetroPalette.Black)
-                    .TextF(() => data.DialogueText);
+                scrollText.Add(quote, quoteScroll, new(
+                    () => data.DialogueText,
+                    style.Fonts.Body,
+                    19,
+                    () => ArenaRetroPalette.ClassicYellow,
+                    () => Alignment.Left | Alignment.Top,
+                    false,
+                    true,
+                    0f));
             }
         }
     }
@@ -159,24 +142,36 @@ public class ModernShopView(ArenaRetroStyle style, ModernShopData data, ModernSh
             .AlignmentV(Alignment.Center)
             .OffsetV((0f, 10f))
             .SizeRelativeV((0.86f, 0f))
-            .SizeV((0f, 558f))
+            .SizeF(() => ModernResponsiveLayout.FitHeight(root, 0f, 558f, 96f))
             .PaddingV((26f, 22f, 26f, 20f))
             .InnerLayoutV(InnerLayout.VerticalList)
             .InnerSizingV(InnerSizing.VerticalWeight)
-            .InnerSpacingV(8f);
+            .InnerSpacingV(8f)
+            .IsScrollableF(() => data.CanScroll)
+            .OnScrollF(w => data.ScrollWheel(w.Y));
         style.OrnateMarbleWindow(card, tealVariant: false);
         {
             BuildCatalogHeader(card);
             BuildCatalogColumnHeaders(card);
 
-            Node(card, out var list)
+            Node(card, out var listRow)
                 .SizeRelativeV((1f, 0f))
                 .SizeWeightV(1f)
-                .InnerLayoutV(InnerLayout.VerticalList)
-                .InnerSpacingV(5f);
+                .InnerLayoutV(InnerLayout.HorizontalList)
+                .InnerSizingV(InnerSizing.HorizontalWeight)
+                .InnerSpacingV(8f);
             {
-                for (var i = 0; i < ModernShopData.MaxVisibleRows; i++)
-                    BuildCatalogRow(list, i);
+                Node(listRow, out var list)
+                    .SizeRelativeV((1f, 1f))
+                    .InnerLayoutV(InnerLayout.VerticalList)
+                    .InnerSpacingV(5f);
+                {
+                    for (var i = 0; i < ModernShopData.MaxVisibleRows; i++)
+                        BuildCatalogRow(list, i);
+                }
+
+                scrollbar.AddVertical(listRow, ArenaRetroScrollbar.BindList(
+                    () => data.ListScroll, data.ScrollRows, data.SetScrollFraction), false);
             }
 
             BuildCatalogBottomBar(card);
@@ -249,6 +244,7 @@ public class ModernShopView(ArenaRetroStyle style, ModernShopData data, ModernSh
             .InnerLayoutV(InnerLayout.HorizontalList)
             .InnerSizingV(InnerSizing.HorizontalWeight)
             .InnerSpacingV(10f)
+            .TooltipF(() => data.GetRow(slot).Name)
             .OnClickF(() => data.ActivateRow(slot));
         style.MarbleRow(row, slot, () => data.SelectedSlot == slot);
         {
@@ -283,7 +279,7 @@ public class ModernShopView(ArenaRetroStyle style, ModernShopData data, ModernSh
                 .SizeWeightTypeV(SizeWeightType.Self)
                 .SizeRelativeV(Vec2.Zero)
                 .SizeV((156f, 40f))
-                .TextV("BACK [Esc]")
+                .TextF(() => data.IsGamepadActive ? "BACK (B)" : "BACK [Esc]")
                 .OnClickF(data.BackOrLeave);
             style.StoneButton(back, 3, () => false, isDanger: false);
             back.Mutate().FontSizeV(16);

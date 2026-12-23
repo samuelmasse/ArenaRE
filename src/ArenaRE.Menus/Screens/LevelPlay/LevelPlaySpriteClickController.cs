@@ -7,52 +7,113 @@ public class LevelPlaySpriteClickController(
     LevelPlayLootHub loot,
     LevelPlayRuntime runtime,
     LevelPlayRenderHelper renderHelper,
-    LevelPlayInspector inspector,
     LevelPlayLootInteraction lootInteraction,
     LevelPlayStaffPickupHandler staffPickup,
     LevelPlayTransitionController transitions)
 {
+    private const int CursorHotspotOffset = 4;
+    private const int ModernUiPickExpandPx = 3;
     private const int ObjectClickMaxDist = 0x00E6;
     private const int TalkMaxTileDist = 2;
 
     /// <summary>Returns whether a deferred click position hits a rendered sprite, actor, or static flat.</summary>
-    public bool HasDeferredSpriteHit(Vec2i clickPos)
-    {
-        var r3d = renderHelper.RenderHub.Renderer3D;
-        var hotClickPos = new Vec2i(clickPos.X + 4, clickPos.Y + 4);
-        return r3d.TryPickSpriteAt(hotClickPos, out _, expandPx: 0)
-            || r3d.TryPickSpriteAt(clickPos, out _, expandPx: 0)
-            || r3d.TryPickSpriteAt(hotClickPos, out _, expandPx: 3);
-    }
+    public bool HasDeferredSpriteHit(Vec2i clickPos) => TryPickDeferredSprite(clickPos, out _);
 
     /// <summary>Resolves a deferred sprite click queued during the previous frame's physics phase.</summary>
     public bool HandleDeferredActorOrObjectClick(Vec2i clickPos)
     {
-        var r3d = renderHelper.RenderHub.Renderer3D;
-        var hotClickPos = new Vec2i(clickPos.X + 4, clickPos.Y + 4);
-        var hitSprite = r3d.TryPickSpriteAt(hotClickPos, out var spriteHit, expandPx: 0)
-            || r3d.TryPickSpriteAt(clickPos, out spriteHit, expandPx: 0)
-            || r3d.TryPickSpriteAt(hotClickPos, out spriteHit, expandPx: 3);
-
-        if (!hitSprite)
+        if (!TryPickDeferredSprite(clickPos, out var spriteHit))
             return false;
 
         var handled = TryHandlePickedSpriteClick(spriteHit);
         return handled || runtime.Core.Selection.Modal != ActivePlayModal.None || renderHelper.MenuHost.Dissolve.IsActive;
     }
 
-    /// <summary>Opens nearby loot or corpse piles when triggered via keyboard Space.</summary>
-    public bool TryOpenNearbyLootPile() => lootInteraction.TryOpenNearbyLootPile();
+    /// <summary>Opens nearby loot or corpse piles when triggered via Modern UI interact.</summary>
+    public bool TryOpenNearbyLootPile() => lootInteraction.TryOpenNearbyLootPile(OpenOghmaCharSheet);
 
-    /// <summary>Opens NPC dialogue with the nearest unobstructed townsfolk entity if one is within range.</summary>
+    /// <summary>Opens NPC dialogue with the nearest unobstructed townsfolk entity when triggered via Modern UI interact.</summary>
     public bool TryTalkToNearbyTownsfolk()
     {
-        if (!inspector.TryFindNearbyTownsfolk(out var target))
+        if (!TryFindNearbyTownsfolk(out var target))
             return false;
 
         transitions.OpenNpcTalk(target);
         return true;
     }
+
+    private bool TryFindNearbyTownsfolk(out EntMutIdx target)
+    {
+        target = default;
+        var ents = loot.ActorBag.Ents;
+        var playerPos = sim.Motor.Position;
+        var (fx, fy) = sim.Motor.GetForwardVector();
+        var bestDistSq = 220L * 220L;
+
+        for (var i = 0; i < ents.Length; i++)
+        {
+            var ent = ents[i];
+
+            if (!ent.IsAlive || ent.Kind != LevelEntKind.Townsfolk)
+                continue;
+
+            if ((ent.Flags & (LevelEntFlags.Dead | LevelEntFlags.Hostile)) != 0)
+                continue;
+
+            var dx = (long)(ent.Position.X - playerPos.X);
+            var dy = (long)(ent.Position.Y - playerPos.Y);
+            var distSq = (dx * dx) + (dy * dy);
+
+            if (distSq > bestDistSq)
+                continue;
+
+            if (distSq > 96L * 96L && ((dx * fx) + (dy * fy)) / Math.Sqrt(distSq) < 0.35)
+                continue;
+
+            var midX = ((playerPos.X + ent.Position.X) >> 1) >> 7;
+            var midY = ((playerPos.Y + ent.Position.Y) >> 1) >> 7;
+
+            if (sim.Grid.IsTileBlocked(midX, midY, 0))
+                continue;
+
+            bestDistSq = distSq;
+            target = ent;
+        }
+
+        return target != default;
+    }
+
+    private bool TryPickDeferredSprite(Vec2i clickPos, out Classic3DPickHit hit)
+    {
+        var r3d = renderHelper.RenderHub.Renderer3D;
+        var hotClickPos = new Vec2i(clickPos.X + CursorHotspotOffset, clickPos.Y + CursorHotspotOffset);
+
+        if (TryPickSprite(r3d, hotClickPos, 0, out hit))
+            return true;
+
+        if (!renderHelper.MenuHost.IsModernUiActive)
+            return false;
+
+        if (TryPickSprite(r3d, clickPos, 0, out hit))
+            return true;
+
+        return TryPickSprite(r3d, hotClickPos, ModernUiPickExpandPx, out hit);
+    }
+
+    private bool TryPickSprite(LevelClassic3DRenderer r3d, Vec2i pos, int expandPx, out Classic3DPickHit hit) =>
+        (uint)pos.X < LevelRenderConstants.ViewportWidth
+            ? r3d.TryPickSpriteAt(pos, out hit, expandPx)
+            : LevelModernPicker.TryPickSpriteAt(
+                sim.Grid,
+                sim.Motor,
+                renderHelper.RenderHub.Textures,
+                loot.ActorBag,
+                loot.LootBag,
+                loot.FlatBag,
+                pos,
+                r3d.DetailRings,
+                expandPx,
+                out hit);
 
     private bool TryHandlePickedSpriteClick(Classic3DPickHit hit)
     {
@@ -82,8 +143,14 @@ public class LevelPlaySpriteClickController(
             return false;
 
         var ent = loot.LootBag.Ents[hit.BagIndex];
-        return ent.IsAlive && lootInteraction.TryInteractLootPileEnt(ent);
+        return ent.IsAlive && lootInteraction.TryInteractLootPileEnt(ent, OpenOghmaCharSheet);
     }
+
+    private void OpenOghmaCharSheet() =>
+        transitions.FadeToCharSheet(
+            QuestRules.OghmaBonusAttributePoints,
+            ClassicPaletteFade.DefaultFadeOutSteps,
+            ClassicPaletteFade.FastFadeRetraces);
 
     private bool HandlePickedActor(Classic3DPickHit hit, int dist)
     {
@@ -127,6 +194,12 @@ public class LevelPlaySpriteClickController(
 
     private bool HandlePickedStaticFlat(Classic3DPickHit hit, int dist)
     {
+        if (sim.Grid.Meta.AreaKind != ArenaAreaKind.Interior
+            && staffPickup.TryInteractRescueHostageFlat(hit.Tile.X, hit.Tile.Y, hit.FlatIndex))
+        {
+            return true;
+        }
+
         if (sim.Grid.Meta.AreaKind != ArenaAreaKind.Interior && dist > ObjectClickMaxDist)
             return false;
 

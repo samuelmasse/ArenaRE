@@ -5,8 +5,16 @@ namespace ArenaRE;
 /// Effects action menu / scrollable pickers, interactive Effect Parameter Form, and inscription notice.
 /// </summary>
 [App]
-public class ModernSpellmakerModalsView(ArenaRetroStyle style, ModernSpellmakerData data)
+public class ModernSpellmakerModalsView(
+    ArenaRetroStyle style,
+    ArenaRetroScrollbar scrollbar,
+    ArenaRetroScrollText scrollText,
+    ModernSpellmakerData data)
 {
+    private const float PickerRowHeight = 38f;
+    private const float PickerRowSpacing = 5f;
+
+    private readonly ModernTextScroll noticeScroll = new();
     /// <summary>Mounts the Picker/Action Menu, Effect Parameter Form, and Notice overlays under <paramref name="root"/>.</summary>
     public void BuildAll(EntMut root)
     {
@@ -31,36 +39,68 @@ public class ModernSpellmakerModalsView(ArenaRetroStyle style, ModernSpellmakerD
                 .SizeInnerSumRelativeV((0f, 1f))
                 .PaddingV((26f, 22f, 26f, 20f))
                 .InnerLayoutV(InnerLayout.VerticalList)
-                .InnerSpacingV(10f);
+                .InnerSpacingV(10f)
+                .IsScrollableF(() => data.CanScrollPicker)
+                .OnScrollF(w => data.ScrollPickerWheel(w.Y));
             style.OrnateMarbleWindow(box, tealVariant: true);
             {
-                Node(box)
+                Node(box, out var headRow)
                     .SizeRelativeV((1f, 0f))
                     .SizeV((0f, 28f))
-                    .FontV(style.Fonts.Heading)
-                    .FontSizeV(20)
-                    .TextAlignmentV(Alignment.Center)
-                    .TextColorV(ArenaRetroPalette.BrightGold)
-                    .TextF(() => data.PickerTitle);
-
-                Node(box, out var list)
-                    .SizeRelativeV((1f, 0f))
-                    .SizeInnerSumRelativeV((0f, 1f))
-                    .InnerLayoutV(InnerLayout.VerticalList)
-                    .InnerSpacingV(5f);
+                    .InnerLayoutV(InnerLayout.HorizontalList)
+                    .InnerSizingV(InnerSizing.HorizontalWeight);
                 {
-                    for (var i = 0; i < ModernSpellmakerData.MaxPickerRows; i++)
+                    Node(headRow)
+                        .SizeRelativeV((0f, 1f))
+                        .SizeWeightV(1f)
+                        .FontV(style.Fonts.Heading)
+                        .FontSizeV(20)
+                        .TextAlignmentV(Alignment.Center)
+                        .TextColorV(ArenaRetroPalette.BrightGold)
+                        .TextF(() => data.PickerTitle);
+
+                    Node(headRow)
+                        .IsDisabledF(() => !data.CanScrollPicker)
+                        .SizeWeightTypeV(SizeWeightType.Self)
+                        .SizeRelativeV(Vec2.Zero)
+                        .SizeTextRelativeV((1f, 0f))
+                        .SizeV((0f, 28f))
+                        .FontV(style.Fonts.Glyph)
+                        .FontSizeV(13)
+                        .TextAlignmentV(Alignment.Right | Alignment.Vertical)
+                        .TextColorV(ArenaRetroPalette.MutedGold)
+                        .TextF(() => data.PickerRangeLabel);
+                }
+
+                Node(box, out var listRow)
+                    .SizeRelativeV((1f, 0f))
+                    .SizeF(() => (0f, ComputePickerHeight()))
+                    .InnerLayoutV(InnerLayout.HorizontalList)
+                    .InnerSizingV(InnerSizing.HorizontalWeight)
+                    .InnerSpacingV(8f);
+                {
+                    Node(listRow, out var list)
+                        .SizeRelativeV((1f, 1f))
+                        .InnerLayoutV(InnerLayout.VerticalList)
+                        .InnerSpacingV(PickerRowSpacing);
                     {
-                        var slot = i;
-                        Node(list, out var row)
-                            .IsDisabledF(() => slot >= data.PickerRowCount)
-                            .SizeRelativeV((1f, 0f))
-                            .SizeV((0f, 38f))
-                            .TextPaddingV((14f, 0f, 14f, 0f))
-                            .TextF(() => data.GetPickerLabel(slot))
-                            .OnClickF(() => data.ActivatePickerSlot(slot));
-                        style.MarbleRow(row, slot, () => data.SelectedPickerSlot == slot);
+                        for (var i = 0; i < ModernSpellmakerData.MaxPickerRows; i++)
+                        {
+                            var slot = i;
+                            Node(list, out var row)
+                                .IsDisabledF(() => slot >= data.PickerRowCount)
+                                .SizeRelativeV((1f, 0f))
+                                .SizeV((0f, PickerRowHeight))
+                                .TextPaddingV((14f, 0f, 14f, 0f))
+                                .TextF(() => data.GetPickerLabel(slot))
+                                .TooltipF(() => data.GetPickerLabel(slot))
+                                .OnClickF(() => data.ActivatePickerSlot(slot));
+                            style.MarbleRow(row, slot, () => data.SelectedPickerSlot == slot);
+                        }
                     }
+
+                    scrollbar.AddVertical(listRow, ArenaRetroScrollbar.BindList(
+                        () => data.PickerListScroll, data.ScrollPicker, data.SetPickerScrollFraction), false);
                 }
 
                 Node(box, out var bar)
@@ -70,7 +110,7 @@ public class ModernSpellmakerModalsView(ArenaRetroStyle style, ModernSpellmakerD
                     .InnerSizingV(InnerSizing.HorizontalWeight)
                     .InnerSpacingV(10f);
                 {
-                    AddStoneModalBtn(bar, "CANCEL [Esc]", 2, false, data.CancelSubOverlay);
+                    AddStoneModalBtn(bar, () => data.IsGamepadActive ? "CANCEL (B)" : "CANCEL [Esc]", 2, false, data.CancelSubOverlay);
                     AddPickerScrollBtn(bar, "< PREV", 0, -4);
                     AddPickerScrollBtn(bar, "NEXT >", 1, 4);
                 }
@@ -128,7 +168,7 @@ public class ModernSpellmakerModalsView(ArenaRetroStyle style, ModernSpellmakerD
                 Node(box, out var done)
                     .SizeRelativeV((1f, 0f))
                     .SizeV((0f, 44f))
-                    .TextV("DONE [Enter]")
+                    .TextF(() => data.IsGamepadActive ? "DONE (A)" : "DONE [Enter]")
                     .OnClickF(() => data.InvokeAction(7));
                 style.StoneButton(done, 0, () => true, isDanger: false);
             }
@@ -190,38 +230,42 @@ public class ModernSpellmakerModalsView(ArenaRetroStyle style, ModernSpellmakerD
                 .InnerSpacingV(14f);
             style.OrnateMarbleWindow(box, tealVariant: true);
             {
-                Node(box)
-                    .SizeRelativeV((1f, 0f))
-                    .SizeTextRelativeV((0f, 1f))
-                    .TextWrapV(true)
-                    .FontV(style.Fonts.Body)
-                    .FontSizeV(20)
-                    .TextAlignmentV(Alignment.Center)
-                    .TextColorV(ArenaRetroPalette.ClassicYellow)
-                    .TextShadowOffsetV((2f, 2f))
-                    .TextShadowColorV(ArenaRetroPalette.Black)
-                    .TextF(() => data.MessageBoxText);
+                scrollText.Add(box, noticeScroll, new(
+                    () => data.MessageBoxText,
+                    style.Fonts.Body,
+                    20,
+                    () => ArenaRetroPalette.ClassicYellow,
+                    () => Alignment.Center,
+                    false,
+                    true,
+                    360f));
 
                 Node(box, out var ok)
                     .AlignmentV(Alignment.Horizontal)
                     .SizeRelativeV(Vec2.Zero)
                     .SizeV((220f, 42f))
-                    .TextV("CONTINUE [Enter]")
+                    .TextF(() => data.IsGamepadActive ? "CONTINUE (A)" : "CONTINUE [Enter]")
                     .OnClickF(() => data.InvokeAction(8));
                 style.StoneButton(ok, 0, () => true, isDanger: false);
             }
         }
     }
 
-    private void AddStoneModalBtn(EntMut bar, string label, int variant, bool primary, Action onClick)
+    private void AddStoneModalBtn(EntMut bar, Func<string> label, int variant, bool primary, Action onClick)
     {
         Node(bar, out var btn)
             .SizeRelativeV((0f, 1f))
             .SizeWeightV(1f)
-            .TextV(label)
+            .TextF(() => label())
             .OnClickF(onClick);
         style.StoneButton(btn, variant, () => primary, isDanger: false);
         btn.Mutate().FontSizeV(15);
+    }
+
+    private float ComputePickerHeight()
+    {
+        var count = Math.Max(1, data.PickerRowCount);
+        return count * PickerRowHeight + (count - 1) * PickerRowSpacing;
     }
 
     private void AddPickerScrollBtn(EntMut bar, string label, int variant, int delta)

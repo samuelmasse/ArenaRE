@@ -27,17 +27,18 @@ public class LevelShopGuildController(
     /// <summary>Executes a chosen Mages Guild stacked menu action (other than Spellmaker entry).</summary>
     public void ExecuteMenuAction(string label)
     {
+        var cleanLabel = ShopContextSeedRules.StripColorCodes(label);
         var stock = runtime.Data.Stock;
         ref var nav = ref runtime.Data.Nav;
 
         if (nav.ActiveMenuPage == ShopMenuPage.GuildSteal)
         {
             nav.ActiveMenuPage = ShopMenuPage.Root;
-            ExecuteGuildSteal(label is "Magic items" or "Magic item");
+            ExecuteGuildSteal(cleanLabel is "Magic items" or "Magic item");
             return;
         }
 
-        switch (label)
+        switch (cleanLabel)
         {
             case "Buy":
                 OpenGuildBuyMenu();
@@ -96,15 +97,16 @@ public class LevelShopGuildController(
             return;
 
         var pot = potions[index];
+        var prompt = ShopUi.Messages.GuildPotionQuantityPromptFormat.Replace("%s", pot.Name, StringComparison.Ordinal);
         runtime.BeginNumericInput(
             ShopNumericPromptPurpose.GuildPotionQuantity,
             index,
-            $"BUY {pot.Name.ToUpperInvariant()}",
-            $"How many {pot.Name} potions would you like? ({pot.UnitPrice}g each)",
-            "Enter quantity (1 - 99)",
-            "1",
-            6,
-            false);
+            string.Empty,
+            prompt,
+            null,
+            string.Empty,
+            2,
+            true);
     }
 
     /// <summary>Starts a guild buy haggle for the entered potion batch quantity.</summary>
@@ -115,7 +117,14 @@ public class LevelShopGuildController(
         if ((uint)targetIndex >= (uint)potions.Count)
             return;
 
-        var qty = (int)Math.Clamp(parsed, 1u, 99u);
+        if (parsed == 0u)
+        {
+            runtime.Data.Nav.StatusMessage = string.Empty;
+            runtime.Data.Nav.ActiveMenuPage = ShopMenuPage.Root;
+            return;
+        }
+
+        var qty = (int)(parsed & 0xFFu);
         var pot = potions[targetIndex];
         var total = ShopContextSeedRules.ComputePotionBatchTotal(pot.UnitPrice, qty);
         ref readonly var id = ref runtime.Data.BuildingIdentity;
@@ -164,40 +173,65 @@ public class LevelShopGuildController(
             $"Buy {itemName}");
     }
 
-    /// <summary>Starts an identification fee haggle for the chosen player inventory slot.</summary>
+    /// <summary>Starts a Mages Guild identification confirmation for the chosen player inventory slot.</summary>
     public void BeginIdentifySlot(int invSlot)
     {
         var item = session.Player.Pack.Inventory[invSlot];
-        var tables = content.Catalog.Tables;
 
         if (!item.IsUnidentified)
         {
-            runtime.Data.Nav.StatusMessage = $"{ItemNamingRules.GetDisplayName(item, tables)} is already identified.";
+            runtime.ShowStripMessage(ShopUi.Messages.GuildAlreadyIdentified);
             return;
         }
 
-        ref readonly var id = ref runtime.Data.BuildingIdentity;
-        ref readonly var profile = ref runtime.Data.BuildingProfile;
-        var displayName = ItemNamingRules.GetDisplayName(item, tables);
-        var ctx = textContexts.BuildShopContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName, displayName);
-        var personality = session.Player.Attributes.Attrs256[(int)PlayerAttribute.Personality];
-        haggleController.BeginHaggle(
-            ShopHagglePurpose.GuildIdentify,
-            invSlot,
-            1,
-            new(
-                HaggleMode.Identify,
-                item.Value,
-                new(
-                    profile.ShopProfile.ShopQuality,
-                    profile.ShopProfile.PriceFactor,
-                    personality,
-                    3,
-                    WorldGeography.BuildingKindMagesGuild),
-                new(profile.MerchantName, displayName, 0, null, 0, ctx),
+        var fee = shops.Guild.ComputeIdentifyFee(item.Value);
+
+        if (fee == 0u)
+        {
+            shops.Guild.TryIdentifyItem(invSlot, out _);
+            transitions.DissolveMessageBoxIn(
+                ShopUi.Messages.GuildDetectFreeMessage,
+                0x60,
                 false,
-                false),
-            $"Identify {displayName}");
+                () => transitions.DissolveMessageBoxIn(ShopUi.Messages.GuildIdentifiedMessage, 0x60, false));
+            return;
+        }
+
+        runtime.Flags.LingeringHaggleButtonsImg = "YESNO.IMG";
+        var prompt = ShopUi.Messages.GuildDetectCostFormat.Replace(
+            "%lu", fee.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        runtime.BeginYesNo(
+            ShopYesNoPurpose.ConfirmGuildIdentify,
+            invSlot,
+            string.Empty,
+            prompt,
+            "Yes",
+            "No",
+            "Cancel");
+    }
+
+    /// <summary>Commits the player's Yes/No/Cancel choice on a Mages Guild identification fee prompt.</summary>
+    public void CommitGuildIdentifyChoice(int invSlot, int choice)
+    {
+        if (choice != 0)
+        {
+            runtime.Flags.LingeringHaggleButtonsImg = null;
+            return;
+        }
+
+        var item = session.Player.Pack.Inventory[invSlot];
+        var fee = shops.Guild.ComputeIdentifyFee(item.Value);
+
+        if (session.Player.Status.Gold < fee)
+        {
+            runtime.Flags.LingeringHaggleButtonsImg = null;
+            runtime.ShowStripMessage(content.Catalog.Tables.Domains.WorldDomain.Shops.NoGoldMessage);
+            return;
+        }
+
+        shops.Guild.TryIdentifyItem(invSlot, out _);
+        runtime.Flags.LingeringHaggleButtonsImg = "YESNO.IMG";
+        transitions.DissolveMessageBoxIn(ShopUi.Messages.GuildIdentifiedMessage, 0x60, false);
     }
 
     private void OpenGuildBuyMenu()

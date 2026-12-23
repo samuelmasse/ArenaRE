@@ -61,15 +61,20 @@ public class AppCutsceneSlideLoader(Log log, AppMenuHost host, AppCutsceneMediaP
 
         if (decoder != null && decoder.DecodeNextFrame())
         {
-            AppCutsceneMediaPlayer.BlitCurrentFrame(in runtime.Flic, runtime.Buffers.VramPixels, ClassicFramebuffer.Height, true);
+            var clipBottom = segment.TextId == 0 ? LevelClassicHudRenderer.HudTopY : VisionCatalog.MovieClipBottom + 1;
+            AppCutsceneMediaPlayer.BlitCurrentFrame(in runtime.Flic, runtime.Buffers.VramPixels, clipBottom, true);
             host.Screen.SetPaletteRgb6(decoder.PaletteRgb6);
             runtime.Flic.HasNativePalette = true;
         }
         else if (host.Assets.WorldPalette != null)
             host.Screen.SetPalette(host.Assets.WorldPalette);
 
-        if (segment.RecordLogbookEntry && WorldLogbookJournal.TryBuildMainQuestDreamSummary(session, segment.TextId, out var summary))
+        if (host.IsModernUiActive
+            && segment.RecordLogbookEntry
+            && WorldLogbookJournal.TryBuildMainQuestDreamSummary(session, segment.TextId, out var summary))
+        {
             WorldLogbookJournal.AppendEntryIfMissing(session, summary);
+        }
 
         if (!deferSpeechStart)
             media.StartSegmentSpeech(ref runtime.Subtitles);
@@ -240,7 +245,12 @@ public class AppCutsceneSlideLoader(Log log, AppMenuHost host, AppCutsceneMediaP
         }
         else if (runtime.Flags.SlideIndex > 0 && runtime.Slides[runtime.Flags.SlideIndex - 1].FadeOutAfter)
         {
-            fade.StartFullHold(1, fade.Reset);
+            runtime.Flags.PrePresentStage = 2;
+            fade.StartBlackHold(1, () =>
+            {
+                runtime.Flags.PrePresentStage = 0;
+                fade.Reset();
+            });
         }
         else fade.Reset();
     }

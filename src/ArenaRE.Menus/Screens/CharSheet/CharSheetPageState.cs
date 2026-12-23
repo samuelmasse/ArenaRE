@@ -26,4 +26,13 @@ public struct CharSheetPageState
 
     /// <summary>Selected attribute row index (0..7) during level-up allocation.</summary>
     public int SelectedAttr;
+
+    /// <summary>Whether classic level-up entry skipped initial panel and palette setup.</summary>
+    public bool SkipInitialSheetDraw;
+
+    /// <summary>Whether an attribute adjustment has redrawn text while initial sheet setup was skipped.</summary>
+    public bool HasRedrawnMinimalText;
+
+    /// <summary>Whether Page 2 (Equipment/Spellbook) was entered during this session.</summary>
+    public bool VisitedEquipmentPage;
 }

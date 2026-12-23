@@ -29,15 +29,34 @@ public class LevelCharSheetRenderer(
 
         if (host.Overlay.IsModernUiOwningScreen)
         {
+            CaptureCharStatArmorWindow();
             DrawPaperdoll(screen, showArmorNumbers: true);
             return;
         }
+
+        if (ctx.Page.Page == 0 && (ctx.Bonus.InLevelUpMode || ctx.Bonus.BonusPoints > 0))
+            CaptureCharStatArmorWindow();
 
         DrawPaperdoll(screen, ctx.Page.Page == 1);
 
         if (ctx.Page.Page == 0)
             page1.Draw(in ctx);
         else page2.Draw(in ctx);
+
+        DrawOverlays(screen, ctx.Page.CursorPos, ctx.Overlays);
+
+        if (ctx.Page.DrawCursor)
+            host.Ui.DrawCursor(screen, ctx.Page.CursorPos);
+    }
+
+    /// <summary>Renders minimal level-up text, overlays, and cursor onto an already cleared framebuffer.</summary>
+    public void RenderMinimalLevelUpText(in CharSheetRenderContext ctx, bool drawStatsText)
+    {
+        lastConfirmRects = [];
+        var screen = host.Screen;
+
+        if (drawStatsText)
+            page1.DrawTextOnly(in ctx);
 
         DrawOverlays(screen, ctx.Page.CursorPos, ctx.Overlays);
 
@@ -56,12 +75,23 @@ public class LevelCharSheetRenderer(
         var statImg = host.Assets.TryGetImage("CHARSTAT.IMG");
 
         if (statImg != null)
+        {
             screen.DrawImage(statImg);
+            session.State.Carryover.Render.CaptureScratchArmorWindow(
+                statImg.Pixels, WorldRenderCarryover.ScratchArmorBaseOffset);
+        }
 
         var bonusImg = host.Assets.TryGetImage("BONUS.IMG");
 
         if (bonusImg != null)
             screen.DrawImage(bonusImg);
+    }
+
+    private void CaptureCharStatArmorWindow()
+    {
+        if (host.Assets.TryGetImage("CHARSTAT.IMG") is { } statImg)
+            session.State.Carryover.Render.CaptureScratchArmorWindow(
+                statImg.Pixels, WorldRenderCarryover.ScratchArmorBaseOffset);
     }
 
     private void DrawPaperdoll(ClassicFramebuffer screen, bool showArmorNumbers)
@@ -86,6 +116,9 @@ public class LevelCharSheetRenderer(
             showArmorNumbers,
             armorClasses,
             host.Ui.ArenaFont);
+
+        if (paperdoll.TryGetShirtImage(p.Identity.IsFemale, cls.CanCastMagic) is { } shirt)
+            session.State.Carryover.Render.WriteScratchTierWindowFromImage(shirt.Pixels, WorldRenderCarryover.PaperdollShirtTierOffset);
     }
 
     private void DrawOverlays(ClassicFramebuffer screen, Vec2i cursorPos, in CharSheetOverlayView overlays)

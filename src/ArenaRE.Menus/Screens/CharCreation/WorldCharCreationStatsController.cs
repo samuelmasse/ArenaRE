@@ -184,7 +184,10 @@ public class WorldCharCreationStatsController(
         for (var i = 0; i < WorldPlayer.AttributeCount; i++)
         {
             if (AppMenuHost.ContainsInclusive(CharCreationLayout.GetAttrSelectRect(i), runtime.Flow.CursorPos))
+            {
                 runtime.Sheet.SelectedAttr = i;
+                break;
+            }
         }
 
         if (AppMenuHost.ContainsInclusive(CharCreationLayout.GetUpArrowRect(runtime.Sheet.SelectedAttr), runtime.Flow.CursorPos))

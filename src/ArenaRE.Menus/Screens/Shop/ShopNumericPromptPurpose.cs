@@ -14,4 +14,10 @@ public enum ShopNumericPromptPurpose
 
     /// <summary>Temple blessing gold donation input.</summary>
     TempleBlessingDonation = 3,
+
+    /// <summary>Equipment Store custom repair gold offer input.</summary>
+    RepairGoldOffer = 4,
+
+    /// <summary>Equipment Store custom repair turnaround days input.</summary>
+    RepairDaysOffer = 5,
 }

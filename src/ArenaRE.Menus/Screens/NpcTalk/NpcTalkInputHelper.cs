@@ -44,10 +44,27 @@ internal static class NpcTalkInputHelper
 
         if (chosen < 0 && host.Mouse.IsMainPressed())
         {
-            for (var i = 0; i < menuRects.Length; i++)
+            if (!host.IsModernUiActive && menuRects.Length > 0)
             {
-                if (AppMenuHost.ContainsInclusive(menuRects[i], menu.CursorPos))
-                    chosen = i;
+                var bounded = ClassicUiBoxHelper.ClampOrWarpMenuCursor(
+                    menu.CursorPos,
+                    menu.OpenedCursorPos,
+                    menuRects[0],
+                    menuRects[^1]);
+
+                for (var i = 0; i < menuRects.Length; i++)
+                {
+                    if (bounded.Y >= menuRects[i].Min.Y)
+                        chosen = i;
+                }
+            }
+            else
+            {
+                for (var i = 0; i < menuRects.Length; i++)
+                {
+                    if (AppMenuHost.ContainsInclusive(menuRects[i], menu.CursorPos))
+                        chosen = i;
+                }
             }
         }
 

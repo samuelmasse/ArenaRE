@@ -13,6 +13,12 @@ public class VisionState(
 {
     private readonly VisionRuntime runtime = new();
 
+    private bool IsCurrentPreMovie =>
+        (uint)runtime.Flags.SegmentIndex < (uint)runtime.Segments.Count
+        && runtime.Segments[runtime.Flags.SegmentIndex].TextId == 0;
+
+    private int ActiveClipBottom => IsCurrentPreMovie ? LevelClassicHudRenderer.HudTopY : VisionCatalog.MovieClipBottom + 1;
+
     /// <summary>Gets whether the vision sequence (including exit fade) has completed.</summary>
     public bool IsCompleted => runtime.Flags.IsCompleted;
 
@@ -74,6 +80,10 @@ public class VisionState(
         runtime.Lines.Clear();
         runtime.Buffers.CancelledBackdrop = null;
         var req = runtime.ConfiguredRequest;
+
+        if (req.Flags.ReturnToActiveLevel)
+            session.State.Carryover.Render.ClearScratchTierWindow();
+
         CutsceneScriptBuilder.BuildVisionSegments(req, runtime.Segments);
         runtime.Flags = new()
         {
@@ -134,12 +144,22 @@ public class VisionState(
         }
 
         var finishedMovie = media.AdvanceMovieFrame(
-            delta, ref runtime.Flic, runtime.Buffers.VramPixels, ClassicFramebuffer.Height, true, runtime.Flags.LoopMovie);
+            delta, ref runtime.Flic, runtime.Buffers.VramPixels, ActiveClipBottom, true, runtime.Flags.LoopMovie);
 
         if (media.LastAdvancedPitTicks > 0)
+        {
             session.Clock.AdvanceBiosTicks(media.LastAdvancedPitTicks);
+            session.Clock.ResetPitTicksOnly();
+        }
 
-        if (finishedMovie)
+        var reachedPreMovieLastFrame = !finishedMovie
+            && IsCurrentPreMovie
+            && !runtime.Flags.LoopMovie
+            && runtime.Flic.Movie != null
+            && runtime.Flic.Decoder != null
+            && runtime.Flic.Decoder.CurrentFrame >= Math.Min(runtime.Flic.Movie.FrameCount, runtime.Flic.Movie.Frames.Count) - 1;
+
+        if (finishedMovie || reachedPreMovieLastFrame)
         {
             AdvanceSegment();
             return;
@@ -222,7 +242,9 @@ public class VisionState(
     {
         runtime.Flags.PrePresentStage = 0;
         runtime.Buffers.Fade.Reset();
-        media.DecodeAndPresentNextFrame(ref runtime.Flic, runtime.Buffers.VramPixels, ClassicFramebuffer.Height, true);
+
+        if (!IsCurrentPreMovie)
+            media.DecodeAndPresentNextFrame(ref runtime.Flic, runtime.Buffers.VramPixels, ActiveClipBottom, true);
     }
 
     private void StartNextSegmentImmediate(bool deferSpeechStart)
@@ -270,10 +292,24 @@ public class VisionState(
             return;
         }
 
+        var isPreMovie = IsCurrentPreMovie;
         var fadeBetween = (uint)runtime.Flags.SegmentIndex < (uint)runtime.Segments.Count
             && runtime.Segments[runtime.Flags.SegmentIndex].FadeOutAfter;
 
-        if (fadeBetween)
+        if (isPreMovie && fadeBetween)
+        {
+            runtime.Buffers.CancelledBackdrop = [.. runtime.Buffers.VramPixels];
+            runtime.Buffers.Fade.StartFullHold(
+                ClassicPaletteFade.ReadPaletteLeadRetraces,
+                () => runtime.Buffers.Fade.StartFadeOut(() =>
+                {
+                    StartNextSegmentImmediate(false);
+
+                    if (runtime.Flags.SegmentIndex < runtime.Segments.Count)
+                        StartFrame1BlackHold();
+                }));
+        }
+        else if (fadeBetween)
         {
             runtime.Buffers.Fade.StartFadeOut(() =>
             {
@@ -369,6 +405,9 @@ public class VisionState(
 
     private void RecordPendingLogbookEntries()
     {
+        if (!host.IsModernUiActive)
+            return;
+
         for (var i = 0; i < runtime.Segments.Count; i++)
         {
             if (runtime.Segments[i].RecordLogbookEntry

@@ -5,8 +5,13 @@ namespace ArenaRE;
 /// floating gender prompt, and floating racial lore scroll) over Arena's full-screen painted backdrops.
 /// </summary>
 [App]
-public class ModernCharGenIdentityStepsView(ArenaRetroStyle style, ModernCharGenData data)
+public class ModernCharGenIdentityStepsView(
+    ArenaRetroStyle style,
+    ArenaRetroScrollbar scrollbar,
+    ArenaRetroScrollText scrollText,
+    ModernCharGenData data)
 {
+    private readonly ModernTextScroll classInfoScroll = new();
     /// <summary>Mounts the SelectClass, EnterName, SelectGender, and RaceBio floating parchment modals.</summary>
     public void BuildIdentityStages(EntMut root)
     {
@@ -23,7 +28,7 @@ public class ModernCharGenIdentityStepsView(ArenaRetroStyle style, ModernCharGen
             .IsDisabledF(() => data.Stage != CharCreationStage.SelectClass)
             .AlignmentV(Alignment.Center)
             .SizeRelativeV(Vec2.Zero)
-            .SizeV((840f, 520f))
+            .SizeF(() => ModernResponsiveLayout.FitSize(root, 840f, 520f, 32f, 96f))
             .InnerLayoutV(InnerLayout.VerticalList)
             .InnerSizingV(InnerSizing.VerticalWeight);
         {
@@ -62,33 +67,59 @@ public class ModernCharGenIdentityStepsView(ArenaRetroStyle style, ModernCharGen
         Node(split, out var left)
             .SizeWeightTypeV(SizeWeightType.Self)
             .SizeRelativeV((0f, 1f))
-            .SizeV((310f, 0f))
+            .SizeF(() => (MathF.Floor(MathF.Min(320f, MathF.Max(200f, split.SizeR.X * 0.40f))), 0f))
             .InnerLayoutV(InnerLayout.VerticalList)
-            .InnerSpacingV(4f);
+            .InnerSizingV(InnerSizing.VerticalWeight)
+            .InnerSpacingV(6f)
+            .IsScrollableF(() => data.CanScrollClassList)
+            .OnScrollF(wheel => data.ScrollClassWheel(wheel.Y));
         {
-            for (var i = 0; i < ModernCharGenData.VisibleClassRows; i++)
-            {
-                var slot = i;
-                Node(left, out var row)
-                    .SizeRelativeV((1f, 0f))
-                    .SizeV((0f, 36f))
-                    .TextPaddingV((12f, 0f, 10f, 0f))
-                    .TextF(() => data.GetClassRowLabel(slot))
-                    .OnClickF(() => data.ClickClassSlot(slot));
-                style.Parchment.ParchmentRow(row, slot, () => data.IsClassSlotSelected(slot));
-                row.Mutate().FontV(style.Fonts.Heading).FontSizeV(16);
-            }
-
-            Node(left, out var nav)
+            Node(left, out var listArea)
                 .SizeRelativeV((1f, 0f))
-                .SizeV((0f, 34f))
+                .SizeWeightV(1f)
                 .InnerLayoutV(InnerLayout.HorizontalList)
                 .InnerSizingV(InnerSizing.HorizontalWeight)
                 .InnerSpacingV(8f);
             {
-                AddFlexBtn(nav, "SCROLL UP", 0, false, 13, () => data.ScrollClassList(-3));
-                AddFlexBtn(nav, "SCROLL DOWN", 1, false, 13, () => data.ScrollClassList(3));
+                Node(listArea, out var rows)
+                    .SizeRelativeV((1f, 1f))
+                    .InnerLayoutV(InnerLayout.VerticalList)
+                    .InnerSpacingV(4f);
+                {
+                    for (var i = 0; i < ModernCharGenData.VisibleClassRows; i++)
+                    {
+                        var slot = i;
+                        Node(rows, out var row)
+                            .SizeRelativeV((1f, 0f))
+                            .SizeV((0f, 36f))
+                            .TextPaddingV((12f, 0f, 10f, 0f))
+                            .TextF(() => data.GetClassRowLabel(slot))
+                            .TooltipF(() => data.GetClassRowLabel(slot))
+                            .OnClickF(() => data.ClickClassSlot(slot));
+                        style.Parchment.ParchmentRow(row, slot, () => data.IsClassSlotSelected(slot));
+                        row.Mutate().FontV(style.Fonts.Heading).FontSizeV(16);
+                    }
+                }
+
+                scrollbar.AddVertical(
+                    listArea,
+                    ArenaRetroScrollbar.BindList(
+                        () => data.ClassListScroll,
+                        data.ScrollClassList,
+                        data.SetClassScrollFraction),
+                    true);
             }
+
+            Node(left)
+                .IsDisabledF(() => !data.CanScrollClassList)
+                .SizeWeightTypeV(SizeWeightType.Self)
+                .SizeRelativeV((1f, 0f))
+                .SizeV((0f, 20f))
+                .FontV(style.Fonts.Glyph)
+                .FontSizeV(13)
+                .TextAlignmentV(Alignment.Center)
+                .TextColorV(ArenaRetroPalette.ParchmentHeading)
+                .TextF(() => data.ClassRangeLabel);
         }
     }
 
@@ -98,21 +129,24 @@ public class ModernCharGenIdentityStepsView(ArenaRetroStyle style, ModernCharGen
             .SizeRelativeV((0f, 1f))
             .SizeWeightV(1f)
             .ColorV(ArenaRetroPalette.ParchmentNoteFill)
-            .PaddingV((20f, 16f, 20f, 16f))
+            .PaddingV((20f, 16f, 16f, 16f))
             .InnerLayoutV(InnerLayout.VerticalList)
             .InnerSizingV(InnerSizing.VerticalWeight)
             .InnerSpacingV(12f);
         ArenaRetroStyle.AddSolidBorder(right, ArenaRetroPalette.ParchmentBorder, 2f);
         {
-            Node(right)
+            Node(right, out var infoWrap)
                 .SizeRelativeV((1f, 0f))
-                .SizeWeightV(1f)
-                .TextWrapV(true)
-                .FontV(style.Fonts.Body)
-                .FontSizeV(19)
-                .TextAlignmentV(Alignment.Left | Alignment.Top)
-                .TextColorV(ArenaRetroPalette.DarkInk)
-                .TextF(() => data.ClassInfoText);
+                .SizeWeightV(1f);
+            scrollText.Add(infoWrap, classInfoScroll, new(
+                () => data.ClassInfoText,
+                style.Fonts.Body,
+                19,
+                () => ArenaRetroPalette.DarkInk,
+                () => Alignment.Left | Alignment.Top,
+                true,
+                false,
+                0f));
 
             Node(right, out var btns)
                 .SizeWeightTypeV(SizeWeightType.Self)
@@ -143,7 +177,7 @@ public class ModernCharGenIdentityStepsView(ArenaRetroStyle style, ModernCharGen
             .IsDisabledF(() => data.Stage != CharCreationStage.EnterName)
             .AlignmentV(Alignment.Center)
             .SizeRelativeV(Vec2.Zero)
-            .SizeV((540f, 0f))
+            .SizeF(() => ModernResponsiveLayout.FitWidth(root, 540f, 0f, 32f))
             .SizeInnerSumRelativeV((0f, 1f))
             .PaddingV((30f, 22f, 30f, 20f))
             .InnerLayoutV(InnerLayout.VerticalList)
@@ -200,7 +234,7 @@ public class ModernCharGenIdentityStepsView(ArenaRetroStyle style, ModernCharGen
                 Node(btns, out var ok)
                     .SizeRelativeV((0f, 1f))
                     .SizeWeightV(1f)
-                    .TextV("CONTINUE [Enter]")
+                    .TextF(() => data.IsGamepad ? "CONTINUE (Start)" : "CONTINUE [Enter]")
                     .OnClickF(data.TriggerCommitName);
                 style.Parchment.ParchmentButton(ok, 0, () => true, isDanger: false);
                 ok.Mutate().FontSizeV(16);
@@ -211,76 +245,37 @@ public class ModernCharGenIdentityStepsView(ArenaRetroStyle style, ModernCharGen
     private void BuildSelectGenderStage(EntMut root)
     {
         Node(root, out var modal)
-            .IsFloatingV(true)
-            .IsDisabledF(() => data.Stage != CharCreationStage.SelectGender)
-            .AlignmentV(Alignment.Center)
-            .SizeRelativeV(Vec2.Zero)
-            .SizeV((420f, 0f))
-            .SizeInnerSumRelativeV((0f, 1f))
-            .PaddingV((30f, 22f, 30f, 20f))
-            .InnerLayoutV(InnerLayout.VerticalList)
-            .InnerSpacingV(12f);
+            .IsFloatingV(true).IsDisabledF(() => data.Stage != CharCreationStage.SelectGender)
+            .AlignmentV(Alignment.Center).SizeRelativeV(Vec2.Zero)
+            .SizeF(() => ModernResponsiveLayout.FitWidth(root, 420f, 0f, 32f)).SizeInnerSumRelativeV((0f, 1f))
+            .PaddingV((30f, 22f, 30f, 20f)).InnerLayoutV(InnerLayout.VerticalList).InnerSpacingV(12f);
         style.Parchment.ParchmentFrame(modal);
-        {
-            Node(modal)
-                .SizeRelativeV((1f, 0f))
-                .SizeTextRelativeV((0f, 1f))
-                .TextWrapV(true)
-                .FontV(style.Fonts.Body)
-                .FontSizeV(22)
-                .TextAlignmentV(Alignment.Center)
-                .TextColorV(ArenaRetroPalette.DarkInk)
-                .TextF(() => data.BodyText);
-
-            AddChoiceBtn(modal, 0, "MALE", () => data.TriggerSelectGender(false));
-            AddChoiceBtn(modal, 1, "FEMALE", () => data.TriggerSelectGender(true));
-            AddChoiceBtn(modal, 2, "BACK", data.TriggerBackIdentity);
-        }
+        Node(modal).SizeRelativeV((1f, 0f)).SizeTextRelativeV((0f, 1f)).TextWrapV(true)
+            .FontV(style.Fonts.Body).FontSizeV(22).TextAlignmentV(Alignment.Center)
+            .TextColorV(ArenaRetroPalette.DarkInk).TextF(() => data.BodyText);
+        AddChoiceBtn(modal, 0, "MALE", () => data.TriggerSelectGender(false));
+        AddChoiceBtn(modal, 1, "FEMALE", () => data.TriggerSelectGender(true));
+        AddChoiceBtn(modal, 2, "BACK", data.TriggerBackIdentity);
     }
 
     private void BuildRaceBioStage(EntMut root)
     {
         Node(root, out var box)
-            .IsFloatingV(true)
-            .IsDisabledF(() => data.Stage != CharCreationStage.RaceBio)
-            .AlignmentV(Alignment.Center)
-            .SizeRelativeV(Vec2.Zero)
-            .SizeV((520f, 0f))
-            .SizeInnerSumRelativeV((0f, 1f))
-            .PaddingV((28f, 22f, 28f, 20f))
-            .InnerLayoutV(InnerLayout.VerticalList)
-            .InnerSpacingV(18f);
+            .IsFloatingV(true).IsDisabledF(() => data.Stage != CharCreationStage.RaceBio)
+            .AlignmentV(Alignment.Center).SizeRelativeV(Vec2.Zero)
+            .SizeF(() => ModernResponsiveLayout.FitWidth(root, 520f, 0f, 32f)).SizeInnerSumRelativeV((0f, 1f))
+            .PaddingV((28f, 22f, 28f, 20f)).InnerLayoutV(InnerLayout.VerticalList).InnerSpacingV(18f);
         style.Parchment.ParchmentFrame(box);
-        {
-            Node(box)
-                .SizeRelativeV((1f, 0f))
-                .SizeTextRelativeV((0f, 1f))
-                .TextWrapV(true)
-                .FontV(style.Fonts.Body)
-                .FontSizeV(23)
-                .TextAlignmentV(Alignment.Center)
-                .TextColorV(ArenaRetroPalette.DarkInk)
-                .TextF(() => data.BodyText);
-
-            Node(box, out var btns)
-                .SizeRelativeV((1f, 0f))
-                .SizeV((0f, 42f))
-                .InnerLayoutV(InnerLayout.HorizontalList)
-                .InnerSizingV(InnerSizing.HorizontalWeight)
-                .InnerSpacingV(12f);
-            {
-                Node(btns, out var back)
-                    .SizeWeightTypeV(SizeWeightType.Self)
-                    .SizeRelativeV(Vec2.Zero)
-                    .SizeV((130f, 42f))
-                    .TextV("BACK")
-                    .OnClickF(() => data.TriggerStepBio(-1));
-                style.Parchment.ParchmentButton(back, 2, () => false, isDanger: false);
-                back.Mutate().FontSizeV(17);
-
-                AddFlexBtn(btns, "CONTINUE", 0, true, 18, () => data.TriggerStepBio(1));
-            }
-        }
+        Node(box).SizeRelativeV((1f, 0f)).SizeTextRelativeV((0f, 1f)).TextWrapV(true)
+            .FontV(style.Fonts.Body).FontSizeV(23).TextAlignmentV(Alignment.Center)
+            .TextColorV(ArenaRetroPalette.DarkInk).TextF(() => data.BodyText);
+        Node(box, out var btns).SizeRelativeV((1f, 0f)).SizeV((0f, 42f))
+            .InnerLayoutV(InnerLayout.HorizontalList).InnerSizingV(InnerSizing.HorizontalWeight).InnerSpacingV(12f);
+        Node(btns, out var back).SizeWeightTypeV(SizeWeightType.Self).SizeRelativeV(Vec2.Zero).SizeV((130f, 42f))
+            .TextV("BACK").OnClickF(() => data.TriggerStepBio(-1));
+        style.Parchment.ParchmentButton(back, 2, () => false, isDanger: false);
+        back.Mutate().FontSizeV(17);
+        AddFlexBtn(btns, "CONTINUE", 0, true, 18, () => data.TriggerStepBio(1));
     }
 
     private void AddRoller(EntMut wrap, bool isTop) =>

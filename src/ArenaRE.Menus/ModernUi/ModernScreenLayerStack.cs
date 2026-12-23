@@ -28,6 +28,7 @@ public class ModernScreenLayerStack(
         if (state.BaseKind == kind && state.BaseNode.IsAlive)
             return;
 
+        UnmountKeyboard();
         UnmountOverlay();
         UnmountBase();
         state.BaseNode = create();
@@ -40,10 +41,30 @@ public class ModernScreenLayerStack(
         if (state.OverlayKind == kind && state.OverlayNode.IsAlive)
             return;
 
+        UnmountKeyboard();
         UnmountOverlay();
         state.OverlayNode = create();
         state.OverlayNode.Mutate().IsFloatingV(true);
         state.OverlayKind = kind;
+    }
+
+    /// <summary>Mounts the shared virtual keyboard on top of all base and overlay layers.</summary>
+    public void EnsureKeyboard(Func<EntMut> create)
+    {
+        if (state.KeyboardNode.IsAlive)
+            return;
+
+        state.KeyboardNode = create();
+        state.KeyboardNode.Mutate().IsFloatingV(true);
+    }
+
+    /// <summary>Unmounts the floating virtual keyboard layer if present.</summary>
+    public void UnmountKeyboard()
+    {
+        if (state.KeyboardNode.IsAlive)
+            NodesRemove(ui.Default.Root, state.KeyboardNode);
+
+        state.KeyboardNode = default;
     }
 
     /// <summary>Unmounts any active floating overlay view and resets its view state.</summary>
@@ -71,6 +92,8 @@ public class ModernScreenLayerStack(
     /// <summary>Unmounts both the overlay and base Modern UI layers cleanly.</summary>
     public void UnmountAll()
     {
+        UnmountKeyboard();
+        menuViews.VirtualKeyboard.Reset();
         UnmountOverlay();
         UnmountBase();
     }
@@ -100,5 +123,6 @@ public class ModernScreenLayerStack(
         public ModernScreenKind BaseKind;
         public EntMut OverlayNode;
         public ModernScreenKind OverlayKind;
+        public EntMut KeyboardNode;
     }
 }

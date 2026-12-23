@@ -231,6 +231,7 @@ public class LevelPlayOptionsSaveController(
             null);
         var edit = new PlayModalEditContext(null, null, runtime.ModalBuffers.CampHoursEdit, null, cursor);
         renderHelper.ModalRenderer.Render(in ctx, in edit);
+        transitions.SetLoadSaveBannerFullScreen(runtime.Core.CursorSave.ActiveClipBottom >= ClassicFramebuffer.Height);
         runtime.Core.Selection.Modal = ActivePlayModal.None;
     }
 

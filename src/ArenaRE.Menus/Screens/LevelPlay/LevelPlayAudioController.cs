@@ -4,6 +4,7 @@ namespace ArenaRE;
 [Level]
 public class LevelPlayAudioController(
     AppAudio audio,
+    AppRenderSettings renderSettings,
     AppWorldLifecycle lifecycle,
     WorldSession session,
     LevelPlaySimulationHub sim,
@@ -26,7 +27,7 @@ public class LevelPlayAudioController(
         drainedSounds.Clear();
     }
 
-    /// <summary>Plays all queued level sound effects using classic 3D spatial attenuation and panning.</summary>
+    /// <summary>Plays all queued level sound effects using Classic mono DOS attenuation or Modern spatial stereo mixing.</summary>
     public void DrainLevelSounds()
     {
         drainedSounds.Clear();
@@ -35,6 +36,7 @@ public class LevelPlayAudioController(
         if (drainedSounds.Count == 0)
             return;
 
+        var isModern = renderSettings.IsModernUiActive;
         var listenerPos = sim.Motor.Position;
         var forward = sim.Motor.GetForwardVector();
 
@@ -42,15 +44,25 @@ public class LevelPlayAudioController(
         {
             var ev = drainedSounds[i];
 
-            if (!ev.IsSpatial)
+            if (!isModern)
             {
-                audio.PlaySfx(ev.VocName, Math.Clamp(ev.VolumeScale, 0f, 1f), 0f, ev.DosSoundId, ev.DosTilePos);
+                var classicVol = ev.IsSpatial ? LevelSoundRules.ComputeClassicMix(listenerPos, ev.WorldPosition) : 1f;
+                audio.PlaySfx(ev.VocName, classicVol, 0f, ev.DosSoundId, ev.DosTilePos);
                 continue;
             }
 
-            var (vol, pan) = LevelSoundRules.ComputeSpatialMix(listenerPos, forward, ev.WorldPosition, ev.VolumeScale);
+            var isFootstep = LevelSoundRules.IsFootstepSoundId(ev.DosSoundId);
+            var modernScale = isFootstep ? LevelSoundRules.ModernFootstepVolumeScale : 1f;
 
-            if (vol > 0.01f)
+            if (!ev.IsSpatial || isFootstep)
+            {
+                audio.PlaySfx(ev.VocName, modernScale, 0f, ev.DosSoundId, ev.DosTilePos);
+                continue;
+            }
+
+            var (vol, pan) = LevelSoundRules.ComputeSpatialMix(listenerPos, forward, ev.WorldPosition, modernScale);
+
+            if (vol > 0.005f)
                 audio.PlaySfx(ev.VocName, vol, pan, ev.DosSoundId, ev.DosTilePos);
         }
     }
@@ -58,6 +70,7 @@ public class LevelPlayAudioController(
     /// <summary>Starts or stops arrival music on level load according to area kind and save-restore flags.</summary>
     public void PlayArrivalMusic(bool wasJustLoadedFromSave)
     {
+        var isModern = renderSettings.IsModernUiActive;
         var areaKind = sim.Grid.Meta.AreaKind;
 
         if (areaKind is ArenaAreaKind.City or ArenaAreaKind.Wilderness)
@@ -65,21 +78,26 @@ public class LevelPlayAudioController(
 
         if (areaKind == ArenaAreaKind.City && !sim.Motor.IsSwimming && !wasJustLoadedFromSave)
         {
-            audio.StopMusic();
+            if (!isModern)
+                audio.StopMusic();
+
             audio.PlayTownArrivalJingle(
                 session.Geography.Location.LocationKind,
                 AppAudio.IsDesertClimateTerrain(session.Geography.Weather.ClimateCode),
-                fadeOutPrevious: false);
+                fadeOutPrevious: isModern);
             return;
         }
 
         if (areaKind is ArenaAreaKind.StartDungeon or ArenaAreaKind.Dungeon or ArenaAreaKind.Interior)
         {
-            audio.StopMusic();
+            if (isModern)
+                UpdateDynamicMusic();
+            else audio.StopMusic();
+
             return;
         }
 
-        if (wasJustLoadedFromSave || areaKind == ArenaAreaKind.Wilderness)
+        if (!isModern && (wasJustLoadedFromSave || areaKind == ArenaAreaKind.Wilderness))
             audio.StopMusic();
         else UpdateDynamicMusic();
     }
@@ -93,7 +111,7 @@ public class LevelPlayAudioController(
         if (isOutdoor && audio.IsTownArrivalSongActive && !sim.Motor.IsSwimming)
             return;
 
-        audio.PlayMusicWithHold(ResolveAreaMusicTrack(), fadeOut: false);
+        audio.PlayMusicWithHold(ResolveAreaMusicTrack(), fadeOut: renderSettings.IsModernUiActive);
     }
 
     private string ResolveAreaMusicTrack()

@@ -9,7 +9,8 @@ public class ModernMenuScreenViews(
     ModernPlayModalsView playModals,
     ModernControlsView controls,
     ModernDisplayAudioView displayAudio,
-    ModernOverlayCoordinator overlays)
+    ModernOverlayCoordinator overlays,
+    ModernVirtualKeyboardView virtualKeyboard)
 {
     /// <summary>Gets the Modern Escape Menu and Quit Confirmation view.</summary>
     public ModernEscapeView Escape => escape;
@@ -25,4 +26,6 @@ public class ModernMenuScreenViews(
     public ModernDisplayAudioView DisplayAudio => displayAudio;
     /// <summary>Gets the top-level Modern settings overlay coordinator.</summary>
     public ModernOverlayCoordinator Overlays => overlays;
+    /// <summary>Gets the shared controller on-screen virtual keyboard view.</summary>
+    public ModernVirtualKeyboardView VirtualKeyboard => virtualKeyboard;
 }

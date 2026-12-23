@@ -34,6 +34,62 @@ public class WorldTravelMapRenderer(
     /// <summary>Uploads only the active province map palette to the framebuffer.</summary>
     public void ApplyProvincePaletteOnly() => travelAssets.ApplyProvincePaletteOnly(runtime.View.SelectedProvince);
 
+    /// <summary>Updates outdoor sky and street-lamp entries on a hotkey travel tail palette using post-travel clock time.</summary>
+    public void ApplyOutdoorTailPalette(in TravelHotkeyTailFrame tail)
+    {
+        if (!tail.IsOutdoor || !content.IsLoaded)
+            return;
+
+        var skyTime = (ushort)Math.Clamp(session.Clock.SkyTime, 0, 1023);
+        var skyAssets = content.Catalog.Tables.Domains.Media.Renderer.SkyAssets;
+        var colName = tail.IsClearWeather ? skyAssets.DaytimeSky : skyAssets.DrearySky;
+        var skyPal = host.Assets.TryGetPalette(colName);
+
+        if (skyPal != null)
+        {
+            var windowOff = skyTime > LevelSkyConstants.SunriseSkyTime && skyTime < LevelSkyConstants.SunsetSkyTime
+                ? ((skyTime - LevelSkyConstants.SunriseSkyTime) >> 1) * 3
+                : 0;
+            var baseOff = Math.Min(windowOff, LevelSkyConstants.SkyColorTableBytes);
+
+            for (var i = 0; i < LevelSkyConstants.SkyPaletteEntryCount; i++)
+            {
+                var src = (baseOff + i * 3) % LevelSkyConstants.SkyColorTableBytes;
+                var dst = (LevelSkyConstants.SkyPaletteStartIndex + i) * 3;
+                tail.PaletteRgb6[dst] = skyPal.Rgb6[src];
+                tail.PaletteRgb6[dst + 1] = skyPal.Rgb6[src + 1];
+                tail.PaletteRgb6[dst + 2] = skyPal.Rgb6[src + 2];
+            }
+        }
+
+        const int lampOff = LevelSkyConstants.StreetLampPaletteIndex * 3;
+
+        if (skyTime < LevelSkyConstants.SunriseSkyTime || skyTime > LevelSkyConstants.SunsetSkyTime)
+        {
+            tail.PaletteRgb6[lampOff] = 0x3F;
+            tail.PaletteRgb6[lampOff + 1] = 0x29;
+            tail.PaletteRgb6[lampOff + 2] = 0x00;
+        }
+        else if (skyTime < LevelSkyConstants.DayStartSkyTime || skyTime > LevelSkyConstants.DayEndSkyTime)
+        {
+            var isDusk = skyTime > LevelSkyConstants.DayEndSkyTime;
+            var stepIndex = Math.Clamp(
+                isDusk ? (LevelSkyConstants.SunsetSkyTime - skyTime) : (skyTime - LevelSkyConstants.SunriseSkyTime),
+                0,
+                15);
+            var lampRgb = content.Catalog.Tables.Domains.Media.Renderer.Lighting.TwilightLampRgb6;
+            tail.PaletteRgb6[lampOff] = lampRgb[stepIndex * 3];
+            tail.PaletteRgb6[lampOff + 1] = lampRgb[stepIndex * 3 + 1];
+            tail.PaletteRgb6[lampOff + 2] = lampRgb[stepIndex * 3 + 2];
+        }
+        else
+        {
+            tail.PaletteRgb6[lampOff] = tail.IsOutdoorFog ? (byte)0x22 : (byte)0x00;
+            tail.PaletteRgb6[lampOff + 1] = tail.IsOutdoorFog ? (byte)0x22 : (byte)0x00;
+            tail.PaletteRgb6[lampOff + 2] = tail.IsOutdoorFog ? (byte)0x25 : (byte)0x00;
+        }
+    }
+
     /// <summary>Renders cleared black VRAM while applying the active world, province, or 3D level palette.</summary>
     public void RenderHoldBlackVram()
     {

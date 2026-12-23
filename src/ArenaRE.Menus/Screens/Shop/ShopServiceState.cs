@@ -12,14 +12,9 @@ public class ShopServiceState(
     LevelShopTransitions transitions,
     LevelShopModalController modals,
     LevelShopHaggleController haggleController,
-    LevelShopSpellmakerController spellmakerController) : State, ITextEntryScreen
+    LevelShopSpellmakerController spellmakerController,
+    LevelShopTavernQuestController tavernQuests) : State, ITextEntryScreen
 {
-    /// <inheritdoc />
-    public bool IsTextEntryActive =>
-        (runtime.Data.Nav.ActiveOverlay == ShopOverlayKind.Haggle && haggleController.IsTextEntryActive)
-        || runtime.Data.Nav.ActiveOverlay == ShopOverlayKind.NumericInput
-        || (runtime.Data.Nav.ActiveOverlay == ShopOverlayKind.Spellmaker && runtime.Submodals.SpellmakerEditor.EditingName);
-
     /// <summary>Gets whether a classic palette fade, palette upload/hold, or pixel dissolve is active.</summary>
     public bool IsTransitioning => runtime.Transitions.Fade.IsFading || menuHost.Dissolve.IsActive;
 
@@ -35,6 +30,26 @@ public class ShopServiceState(
 
     /// <summary>Gets the mutable shop runtime state.</summary>
     public LevelShopRuntime Runtime => runtime;
+
+    /// <inheritdoc />
+    public bool IsTextEntryActive
+    {
+        get
+        {
+            var overlay = runtime.Data.Nav.ActiveOverlay;
+
+            if (overlay == ShopOverlayKind.Spellmaker)
+                return runtime.Submodals.SpellmakerEditor.EditingName;
+
+            if (menuHost.IsModernUiActive)
+                return false;
+
+            if (overlay == ShopOverlayKind.NumericInput)
+                return true;
+
+            return overlay == ShopOverlayKind.Haggle && haggleController.IsTextEntryActive;
+        }
+    }
 
     /// <summary>Builds the current immutable <see cref="ShopRenderModel"/> snapshot for Modern UI.</summary>
     public ShopRenderModel BuildModernRenderModel() => transitions.BuildModernRenderModel();
@@ -94,6 +109,12 @@ public class ShopServiceState(
     /// <summary>Cancels the active Spellmaker action menu or picker overlay from Modern UI.</summary>
     public void ModernSpellmakerCancelSubOverlay() => spellmakerController.ModernCancelSubOverlay();
 
+    /// <summary>Updates the active Spellmaker spell name buffer from Modern UI.</summary>
+    public void ModernSpellmakerSetName(string name) => spellmakerController.ModernSetSpellName(name);
+
+    /// <summary>Commits or cancels Spellmaker name editing from Modern UI.</summary>
+    public void ModernSpellmakerFinishNameEdit(bool commit) => spellmakerController.ModernFinishNameEdit(commit);
+
     /// <summary>Configures which building service kind to present upon <see cref="Load"/>.</summary>
     public void Configure(ArenaShopKind kind) => runtime.Data.BuildingIdentity.ShopKind = kind;
 
@@ -101,8 +122,12 @@ public class ShopServiceState(
     public override void Load()
     {
         runtime.ResetForLoad(menuHost.CursorPosition);
+        ref var haggleFlow = ref runtime.Data.HaggleFlow;
+        haggleFlow.DialoguePages = null;
+        haggleFlow.PageIndex = 0;
+        haggleFlow.OnEntryInformantComplete = null;
         contextLoader.InitializeForVisit();
-        transitions.CaptureBackdropAndStartEntryHold(contextLoader.BeginEntryQuestTalkIfPending);
+        transitions.CaptureBackdropAndStartEntryHold(HandleEntryHoldComplete);
     }
 
     /// <inheritdoc />
@@ -114,15 +139,19 @@ public class ShopServiceState(
         runtime.Data.Nav.CursorPos = menuHost.CursorPosition;
 
         if (transitions.StepTransitions(delta))
+        {
+            runtime.SyncStackedMenuOpenCursor(IsTransitioning);
             return;
+        }
+
+        runtime.SyncStackedMenuOpenCursor(IsTransitioning);
 
         if (menuHost.Overlay.IsModernUiOwningScreen)
         {
-            if (runtime.Data.Nav.ActiveOverlay == ShopOverlayKind.NumericInput)
-                ShopInputHelper.PollNumericDigits(menuHost.Keyboard, runtime.Data.InputBuffer, runtime.Submodals.Numeric.MaxDigits);
-            else if (runtime.Data.Nav.ActiveOverlay == ShopOverlayKind.Spellmaker && runtime.Submodals.SpellmakerEditor.EditingName)
+            if (runtime.Data.Nav.ActiveOverlay == ShopOverlayKind.Spellmaker && runtime.Submodals.SpellmakerEditor.EditingName)
                 spellmakerController.ModernPollNameEdit();
 
+            runtime.SyncStackedMenuOpenCursor(IsTransitioning);
             return;
         }
 
@@ -130,42 +159,59 @@ public class ShopServiceState(
         {
             case ShopOverlayKind.Spellmaker:
                 spellmakerController.UpdateSpellmakerOverlay();
-                return;
+                break;
 
             case ShopOverlayKind.SpellPreview:
                 modals.UpdateSpellPreviewOverlay();
-                return;
+                break;
 
             case ShopOverlayKind.Haggle:
                 haggleController.UpdateHaggleOverlay();
-                return;
+                break;
 
             case ShopOverlayKind.NumericInput:
                 modals.UpdateNumericInputOverlay();
-                return;
+                break;
 
             case ShopOverlayKind.YesNo:
                 modals.UpdateYesNoOverlay();
-                return;
+                break;
 
             case ShopOverlayKind.MessageBox:
                 modals.UpdateMessageBoxOverlay();
-                return;
+                break;
 
             case ShopOverlayKind.StripMessage:
                 modals.UpdateStripMessageOverlay();
-                return;
+                break;
 
             case ShopOverlayKind.List:
                 modals.UpdateListOverlay();
-                return;
+                break;
 
             default:
                 modals.UpdateMenuOverlay();
-                return;
+                break;
         }
+
+        runtime.SyncStackedMenuOpenCursor(IsTransitioning);
     }
 
     /// <inheritdoc />
     public override void Render() => transitions.RenderFrame();
+
+    private void HandleEntryHoldComplete()
+    {
+        if (runtime.Data.BuildingIdentity.ShopKind == ArenaShopKind.Tavern)
+        {
+            runtime.Data.HaggleFlow.OnEntryInformantComplete = contextLoader.BeginEntryQuestTalkIfPending;
+
+            if (tavernQuests.TryHandleArtifactInformant())
+                return;
+
+            runtime.Data.HaggleFlow.OnEntryInformantComplete = null;
+        }
+
+        contextLoader.BeginEntryQuestTalkIfPending();
+    }
 }

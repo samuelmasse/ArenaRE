@@ -3,7 +3,6 @@ namespace ArenaRE;
 /// <summary>Handles Imperial Palace audiences, provincial palace commissions, and main-quest building contacts.</summary>
 [Level]
 public class LevelShopPalaceController(
-    AppAudio audio,
     WorldSession session,
     WorldShopQuestBundle quests,
     WorldShopTextContexts textContexts,
@@ -54,9 +53,6 @@ public class LevelShopPalaceController(
                 ctx,
                 "The contact shares crucial guidance on your quest for the Staff of Chaos.");
 
-            if (contactRes.Outcome == MainQuestContactOutcome.Part2StaffDungeonRevealed)
-                audio.PlaySfx("FANFARE1.VOC", 0.9f, 0f);
-
             return;
         }
 
@@ -71,9 +67,6 @@ public class LevelShopPalaceController(
         var accepted = choice == 0;
         var resolved = quests.MainQuest.ResolveMainQuestOfferDecision(accepted, session.ActiveCityData, out var updatedCityData);
         ApplyUpdatedCityDataAndMainQuestLog(resolved, updatedCityData);
-
-        if (accepted)
-            audio.PlaySfx("FANFARE1.VOC", 0.9f, 0f);
 
         ref readonly var id = ref runtime.Data.BuildingIdentity;
         ref readonly var profile = ref runtime.Data.BuildingProfile;
@@ -190,7 +183,7 @@ public class LevelShopPalaceController(
             (byte)session.Player.Identity.Level,
             session.Player.Identity.ClassIndex,
             session.ActiveCityData,
-            _ => geo.BuildCityBuildingDirectory(),
+            _ => WorldCityQuestGenerator.ResolveCityBuildingDirectory(geo),
             out var slotIdx))
         {
             var shopCtx = textContexts.BuildShopContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName, null);
@@ -270,7 +263,6 @@ public class LevelShopPalaceController(
         ref readonly var rec = ref session.Quests.Slots.PalaceQuests[slotIdx];
         var ctx = textContexts.BuildPalaceQuestContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName, in rec);
         ctx.Quest.Text.TargetAreaName = auxText;
-        audio.PlaySfx("FANFARE1.VOC", 0.9f, 0f);
         runtime.Data.Nav.StatusMessage = textContexts.ExpandTemplateOrFallback(
             acceptTextId,
             ctx,

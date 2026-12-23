@@ -4,6 +4,11 @@ namespace ArenaRE;
 [Level]
 public class LevelShopModalRenderer(AppMenuHost menuHost)
 {
+    private const string MorePromptText = "...More";
+    private const byte MorePromptColor = 0x4B;
+    private const int MorePromptX = 285;
+    private const int MorePromptY = 169;
+
     /// <summary>Renders either the classic <c>MENUSCRN.IMG</c> haggle strip or the repair/identify negotiation panel.</summary>
     public void DrawHaggleModal(in ShopHaggleView haggle, Vec2i cursorPos, ref ShopHaggleHits hits)
     {
@@ -106,7 +111,7 @@ public class LevelShopModalRenderer(AppMenuHost menuHost)
     private void DrawMenuScrnYesNoStrip(in ShopYesNoView yn, ref ShopModalHits hits)
     {
         var framebuffer = menuHost.Screen;
-        var btnPic = menuHost.Assets.TryGetImage("YESNO.IMG");
+        var btnPic = menuHost.Assets.TryGetImage(yn.StripButtonsImage ?? "YESNO.IMG");
 
         if (btnPic != null)
             framebuffer.DrawImageAt(btnPic, new(89, 127), true);
@@ -119,9 +124,7 @@ public class LevelShopModalRenderer(AppMenuHost menuHost)
         if (dosFont == null || string.IsNullOrEmpty(yn.Body))
             return;
 
-        var wrapped = TextFormattingRules.CollapseTextSpaces(
-            HaggleRules.CleanAndWrapText(yn.Body, HaggleRules.DefaultWrapWidth));
-        var lines = wrapped.Split('\n');
+        var lines = yn.Body.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
         var count = Math.Min(HaggleRules.DialogLinesPerPage, lines.Length);
 
         for (var i = 0; i < count; i++)
@@ -165,8 +168,10 @@ public class LevelShopModalRenderer(AppMenuHost menuHost)
     private void DrawStandardHaggleStrip(in ShopHaggleView haggle, ref ShopHaggleHits hits)
     {
         var framebuffer = menuHost.Screen;
-        var useYesNo = haggle.Phase == ShopHagglePhase.Confirm
-            || (haggle.Phase == ShopHagglePhase.Menu && !haggle.CanCounterOffer);
+        var isInformant = HaggleRules.IsInformantMode(haggle.Header.Mode);
+        var isShopConfirm = !isInformant && haggle.Phase == ShopHagglePhase.Confirm;
+        var isFixedPriceMenu = haggle.Phase == ShopHagglePhase.Menu && !haggle.CanCounterOffer;
+        var useYesNo = isShopConfirm || isFixedPriceMenu;
         var btnPic = menuHost.Assets.TryGetImage(useYesNo ? "YESNO.IMG" : "NEGOTBUT.IMG");
 
         if (btnPic != null)
@@ -201,6 +206,9 @@ public class LevelShopModalRenderer(AppMenuHost menuHost)
 
             for (var i = 0; i < count; i++)
                 framebuffer.DrawText(dosFont, lines[i], new(32, 145 + i * 9), 0xC0);
+
+            if (lines.Length > HaggleRules.DialogLinesPerPage)
+                framebuffer.DrawText(dosFont, MorePromptText, new(MorePromptX, MorePromptY), MorePromptColor);
         }
     }
 
@@ -312,10 +320,14 @@ public class LevelShopModalRenderer(AppMenuHost menuHost)
         if (dosFont == null)
             return;
 
-        menuHost.Screen.DrawText(dosFont, num.Prompt, new(32, 145), 0xC0);
+        var lines = num.Prompt.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
+        var count = Math.Min(HaggleRules.DialogLinesPerPage, lines.Length);
+
+        for (var i = 0; i < count; i++)
+            menuHost.Screen.DrawText(dosFont, lines[i], new(32, 145 + i * 9), 0xC0);
 
         if (!string.IsNullOrEmpty(num.InputText))
-            menuHost.Screen.DrawText(dosFont, num.InputText, new(34, 155), 0xC0);
+            menuHost.Screen.DrawText(dosFont, num.InputText, new(34, 147 + count * 8), 0xC0);
     }
 
     private static void DrawNumericInputBody(

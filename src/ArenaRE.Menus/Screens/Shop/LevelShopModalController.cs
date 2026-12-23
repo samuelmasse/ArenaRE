@@ -67,10 +67,14 @@ public class LevelShopModalController(
     public void ModernCommitYesNo(int choice)
     {
         ref readonly var yn = ref runtime.Submodals.YesNo;
+        var purpose = yn.Purpose;
         runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.None;
 
-        if (!trade.TryCommitYesNoChoice(yn.Purpose, yn.PayloadIndex, choice))
-            civic.CommitYesNoChoice(yn.Purpose, yn.PayloadIndex, choice);
+        if (!trade.TryCommitYesNoChoice(purpose, yn.PayloadIndex, choice))
+            civic.CommitYesNoChoice(purpose, yn.PayloadIndex, choice);
+
+        if (purpose == ShopYesNoPurpose.InformantPaidChoice)
+            CompleteEntryInformantIfPending();
     }
 
     /// <summary>Dismisses the active shop message box immediately for Modern UI.</summary>
@@ -88,8 +92,18 @@ public class LevelShopModalController(
     public void ModernResolveNumeric(bool commit)
     {
         if (commit)
+        {
+            if (runtime.Data.InputBuffer.Length == 0)
+                runtime.Data.InputBuffer.Append('1');
+
             CommitNumericInput();
-        else runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.None;
+            return;
+        }
+
+        runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.None;
+
+        if (runtime.Submodals.Numeric.Purpose == ShopNumericPromptPurpose.GuildPotionQuantity)
+            runtime.Data.Nav.ActiveMenuPage = ShopMenuPage.Root;
     }
 
     /// <summary>Buys or backs out of the Mages Guild spell preview for Modern UI.</summary>
@@ -115,6 +129,7 @@ public class LevelShopModalController(
                 return;
             }
 
+            CaptureStackedMenuExitCursor(renderer.Hits.MenuRects.Length);
             transitions.DissolveCurrentOverlayOut(transitions.ExitShopToLevel);
             return;
         }
@@ -124,12 +139,17 @@ public class LevelShopModalController(
             menuHost,
             renderer.Hits.MenuRects,
             nav.CursorPos,
+            nav.StackedMenuOpenCursor,
             options.Count);
 
         if (chosen < 0 || chosen >= options.Count)
             return;
 
         var chosenLabel = ShopContextSeedRules.StripColorCodes(options[chosen]);
+
+        if (chosenLabel == "Exit")
+            CaptureStackedMenuExitCursor(options.Count);
+
         transitions.DissolveCurrentOverlayOut(() => ExecuteMenuAction(chosenLabel));
     }
 
@@ -184,6 +204,10 @@ public class LevelShopModalController(
             || (!num.IsDosMenuScrnPrompt && clicked && AppMenuHost.ContainsInclusive(modalHits.InputCancelRect, cursorPos)))
         {
             runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.None;
+
+            if (num.Purpose == ShopNumericPromptPurpose.GuildPotionQuantity)
+                runtime.Data.Nav.ActiveMenuPage = ShopMenuPage.Root;
+
             return;
         }
 
@@ -200,49 +224,8 @@ public class LevelShopModalController(
     /// <summary>Polls the active Yes/No (or 3-choice) confirmation modal.</summary>
     public void UpdateYesNoOverlay()
     {
-        var controls = menuHost.Controls;
-        var mouse = menuHost.Mouse;
-        var canClick = menuHost.CanAcceptRawClick;
-        var clicked = canClick && mouse.IsMainPressed();
-        var secondary = canClick && mouse.IsSecondaryPressed();
         ref readonly var yn = ref runtime.Submodals.YesNo;
-        ref readonly var modalHits = ref renderer.Hits.Modals;
-        var cursorPos = runtime.Data.Nav.CursorPos;
-        var isStackedQuest = yn.Purpose is ShopYesNoPurpose.AcceptTavernErrand or ShopYesNoPurpose.AcceptPalaceQuest;
-        var choice = -1;
-
-        if (isStackedQuest && clicked && modalHits.YesRect.Size.X > 0 && modalHits.NoRect.Size.X > 0)
-        {
-            var bounded = ClassicUiBoxHelper.ClampOrWarpMenuCursor(
-                cursorPos,
-                runtime.Data.Nav.StackedMenuOpenCursor,
-                modalHits.YesRect,
-                modalHits.NoRect);
-            choice = bounded.Y < modalHits.NoRect.Min.Y ? 0 : 1;
-        }
-        else if (controls.MenuYes.WasPressed
-            || controls.MenuConfirm.WasPressed
-            || (clicked && AppMenuHost.ContainsInclusive(modalHits.YesRect, cursorPos)))
-        {
-            choice = 0;
-        }
-        else if (controls.MenuNo.WasPressed
-            || (clicked && AppMenuHost.ContainsInclusive(modalHits.NoRect, cursorPos)))
-        {
-            choice = 1;
-        }
-        else if (!string.IsNullOrWhiteSpace(yn.ThirdLabel)
-            && (controls.MenuCloseLogbook.WasPressed
-                || controls.MenuCancel.WasPressed
-                || secondary
-                || (clicked && AppMenuHost.ContainsInclusive(modalHits.ThirdRect, cursorPos))))
-        {
-            choice = 2;
-        }
-        else if (controls.MenuCancel.WasPressed || secondary)
-        {
-            choice = 1;
-        }
+        var choice = PollYesNoChoice(in yn, in renderer.Hits.Modals, runtime.Data.Nav.CursorPos);
 
         if (choice < 0)
             return;
@@ -266,6 +249,9 @@ public class LevelShopModalController(
 
         if (!trade.TryCommitYesNoChoice(purpose, payloadIndex, choice))
             civic.CommitYesNoChoice(purpose, payloadIndex, choice);
+
+        if (purpose == ShopYesNoPurpose.InformantPaidChoice)
+            CompleteEntryInformantIfPending();
     }
 
     /// <summary>Polls dismiss input for a centered shop marble message box.</summary>
@@ -293,16 +279,74 @@ public class LevelShopModalController(
         });
     }
 
-    /// <summary>Polls mouse-click dismiss input for a bottom <c>MENUSCRN.IMG</c> strip message.</summary>
+    /// <summary>Polls click or key dismiss input for a bottom <c>MENUSCRN.IMG</c> strip message.</summary>
     public void UpdateStripMessageOverlay()
     {
+        var controls = menuHost.Controls;
         var mouse = menuHost.Mouse;
+        var mouseDismiss = menuHost.CanAcceptRawClick && (mouse.IsMainPressed() || mouse.IsSecondaryPressed());
+        var keyDismiss = controls.MenuAdvance.WasPressed || controls.MenuConfirm.WasPressed || controls.MenuCancel.WasPressed;
 
-        if (!menuHost.CanAcceptRawClick || (!mouse.IsMainPressed() && !mouse.IsSecondaryPressed()))
+        if (!mouseDismiss && !keyDismiss)
             return;
 
+        var onDismiss = runtime.Submodals.MessageBox.OnDismiss;
+        runtime.Submodals.MessageBox.OnDismiss = null;
         runtime.Submodals.MessageBox.Text = string.Empty;
         runtime.Data.Nav.ActiveOverlay = ShopOverlayKind.None;
+        onDismiss?.Invoke();
+    }
+
+    private int PollYesNoChoice(in ShopYesNoPromptState yn, in ShopModalHits modalHits, Vec2i cursorPos)
+    {
+        var controls = menuHost.Controls;
+        var keyboard = menuHost.Keyboard;
+        var mouse = menuHost.Mouse;
+        var canClick = menuHost.CanAcceptRawClick;
+        var clicked = canClick && mouse.IsMainPressed();
+        var secondary = canClick && mouse.IsSecondaryPressed();
+        var clickYes = clicked && AppMenuHost.ContainsInclusive(modalHits.YesRect, cursorPos);
+        var clickNo = clicked && AppMenuHost.ContainsInclusive(modalHits.NoRect, cursorPos);
+        var clickThird = clicked && AppMenuHost.ContainsInclusive(modalHits.ThirdRect, cursorPos);
+
+        if (yn.Purpose == ShopYesNoPurpose.RepairNewOrOld)
+        {
+            if (keyboard.IsKeyPressed(Keys.N) || controls.MenuConfirm.WasPressed || clickYes)
+                return 0;
+
+            if (keyboard.IsKeyPressed(Keys.O) || clickNo)
+                return 1;
+
+            if (keyboard.IsKeyPressed(Keys.C) || controls.MenuCancel.WasPressed || secondary || clickThird)
+                return 2;
+
+            return -1;
+        }
+
+        var isStackedQuest = yn.Purpose is ShopYesNoPurpose.AcceptTavernErrand or ShopYesNoPurpose.AcceptPalaceQuest;
+
+        if (isStackedQuest && clicked && modalHits.YesRect.Size.X > 0 && modalHits.NoRect.Size.X > 0)
+        {
+            var bounded = ClassicUiBoxHelper.ClampOrWarpMenuCursor(
+                cursorPos,
+                runtime.Data.Nav.StackedMenuOpenCursor,
+                modalHits.YesRect,
+                modalHits.NoRect);
+            return bounded.Y < modalHits.NoRect.Min.Y ? 0 : 1;
+        }
+
+        if (controls.MenuYes.WasPressed || controls.MenuConfirm.WasPressed || clickYes)
+            return 0;
+
+        if (controls.MenuNo.WasPressed || clickNo)
+            return 1;
+
+        var hitThirdKey = controls.MenuCloseLogbook.WasPressed || keyboard.IsKeyPressed(Keys.C) || controls.MenuCancel.WasPressed;
+
+        if (!string.IsNullOrWhiteSpace(yn.ThirdLabel) && (hitThirdKey || secondary || clickThird))
+            return 2;
+
+        return controls.MenuCancel.WasPressed || secondary ? 1 : -1;
     }
 
     private void ExecuteMenuAction(string label)
@@ -357,5 +401,32 @@ public class LevelShopModalController(
 
         if (!trade.TryCommitNumericInput(num.Purpose, num.TargetIndex, parsed))
             civic.CommitNumericInput(num.Purpose, num.TargetIndex, parsed);
+    }
+
+    private void CaptureStackedMenuExitCursor(int optionCount)
+    {
+        if (menuHost.IsModernUiActive)
+            return;
+
+        var rects = renderer.Hits.MenuRects;
+        var count = Math.Min(rects.Length, optionCount);
+
+        if (count <= 0)
+            return;
+
+        ref readonly var nav = ref runtime.Data.Nav;
+        var bounded = ClassicUiBoxHelper.ClampOrWarpMenuCursor(
+            nav.CursorPos,
+            nav.StackedMenuOpenCursor,
+            rects[0],
+            rects[count - 1]);
+        runtime.CaptureMenuExitCursor(bounded, nav.CursorPos);
+    }
+
+    private void CompleteEntryInformantIfPending()
+    {
+        var continuation = runtime.Data.HaggleFlow.OnEntryInformantComplete;
+        runtime.Data.HaggleFlow.OnEntryInformantComplete = null;
+        continuation?.Invoke();
     }
 }

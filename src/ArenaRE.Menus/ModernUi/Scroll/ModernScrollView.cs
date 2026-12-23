@@ -7,9 +7,11 @@ namespace ArenaRE;
 [App]
 public class ModernScrollView(
     ArenaRetroStyle style,
+    ArenaRetroScrollText scrollText,
     ModernScrollData data,
     ModernScrollTabsView tabsView)
 {
+    private readonly ModernTextScroll modalBodyScroll = new();
     /// <summary>Refreshes scroll data and optionally polls Modern controls for <paramref name="activeState"/>.</summary>
     public void Update(State activeState, double delta, bool pollInput = true) => data.Update(activeState, delta, pollInput);
 
@@ -119,7 +121,7 @@ public class ModernScrollView(
                 .SizeWeightTypeV(SizeWeightType.Self)
                 .SizeRelativeV(Vec2.Zero)
                 .SizeV((126f, 40f))
-                .TextV("CLOSE [Esc]")
+                .TextF(() => data.IsGamepadActive ? "CLOSE (B)" : "CLOSE [Esc]")
                 .OnClickF(data.CloseActive);
             style.Parchment.ParchmentButton(closeBtn, 4, () => false, isDanger: false);
             closeBtn.Mutate().FontSizeV(15);
@@ -148,30 +150,78 @@ public class ModernScrollView(
             .InnerSpacingV(16f);
         style.Parchment.ParchmentFooterStrip(footer);
         {
-            Node(footer, out var kbmRow)
-                .IsDisabledF(() => data.IsGamepadActive)
-                .SizeRelativeV((1f, 1f))
-                .InnerLayoutV(InnerLayout.HorizontalList)
-                .InnerSpacingV(16f);
-            {
-                style.Parchment.AddParchmentKeycapPrompt(kbmRow, "Q / E", "Switch Tab");
-                style.Parchment.AddParchmentKeycapPrompt(kbmRow, "R-Drag", "Pan Map");
-                style.Parchment.AddParchmentKeycapPrompt(kbmRow, "Click", "Place Note");
-                style.Parchment.AddParchmentKeycapPrompt(kbmRow, "Esc", "Return");
-            }
+            BuildLocalFooter(footer);
+            BuildTamrielFooter(footer);
+            BuildJournalFooter(footer);
+        }
+    }
 
-            Node(footer, out var padRow)
-                .IsDisabledF(() => !data.IsGamepadActive)
-                .SizeRelativeV((1f, 1f))
-                .InnerLayoutV(InnerLayout.HorizontalList)
-                .InnerSpacingV(16f);
-            {
-                style.AddGamepadPrompt(padRow, "LB/RB", ArenaRetroPalette.PadBumper, ArenaRetroPalette.FocusText, "Tabs");
-                style.AddGamepadPrompt(padRow, "LS", ArenaRetroPalette.PadBumper, ArenaRetroPalette.FocusText, "Pan");
-                style.AddGamepadPrompt(padRow, "X", ArenaRetroPalette.PadXBlue, Vec4.One, "Center / Find");
-                style.AddGamepadPrompt(padRow, "Y", ArenaRetroPalette.PadYGold, ArenaRetroPalette.DarkInk, "Note / Travel");
-                style.AddGamepadPrompt(padRow, "B", ArenaRetroPalette.PadBRed, Vec4.One, "Close");
-            }
+    private void BuildLocalFooter(EntMut footer)
+    {
+        Node(footer, out var kbm)
+            .IsDisabledF(() => data.IsGamepadActive || data.ActiveTab != ModernScrollTab.LocalMap)
+            .SizeRelativeV((1f, 1f)).InnerLayoutV(InnerLayout.HorizontalList).InnerSpacingV(16f);
+        {
+            style.Parchment.AddParchmentKeycapPrompt(kbm, "Q / E", "Switch Tab");
+            style.Parchment.AddParchmentKeycapPrompt(kbm, "R-Drag", "Pan Map");
+            style.Parchment.AddParchmentKeycapPrompt(kbm, "Click / N", "Note");
+            style.Parchment.AddParchmentKeycapPrompt(kbm, "Esc", "Return");
+        }
+
+        Node(footer, out var pad)
+            .IsDisabledF(() => !data.IsGamepadActive || data.ActiveTab != ModernScrollTab.LocalMap)
+            .SizeRelativeV((1f, 1f)).InnerLayoutV(InnerLayout.HorizontalList).InnerSpacingV(16f);
+        {
+            style.AddGamepadPrompt(pad, "LB/RB", ArenaRetroPalette.PadBumper, ArenaRetroPalette.FocusText, "Tabs");
+            style.AddGamepadPrompt(pad, "LS", ArenaRetroPalette.PadBumper, ArenaRetroPalette.FocusText, "Pan");
+            style.AddGamepadPrompt(pad, "X", ArenaRetroPalette.PadXBlue, Vec4.One, "Center");
+            style.AddGamepadPrompt(pad, "Y", ArenaRetroPalette.PadYGold, ArenaRetroPalette.DarkInk, "Add Note");
+            style.AddGamepadPrompt(pad, "B", ArenaRetroPalette.PadBRed, Vec4.One, "Close");
+        }
+    }
+
+    private void BuildTamrielFooter(EntMut footer)
+    {
+        Node(footer, out var kbm)
+            .IsDisabledF(() => data.IsGamepadActive || data.ActiveTab != ModernScrollTab.Tamriel)
+            .SizeRelativeV((1f, 1f)).InnerLayoutV(InnerLayout.HorizontalList).InnerSpacingV(16f);
+        {
+            style.Parchment.AddParchmentKeycapPrompt(kbm, "Q / E", "Switch Tab");
+            style.Parchment.AddParchmentKeycapPrompt(kbm, "Click / Enter", "Select");
+            style.Parchment.AddParchmentKeycapPrompt(kbm, "X / Y", "Find / Travel");
+            style.Parchment.AddParchmentKeycapPrompt(kbm, "Esc", "Back");
+        }
+
+        Node(footer, out var pad)
+            .IsDisabledF(() => !data.IsGamepadActive || data.ActiveTab != ModernScrollTab.Tamriel)
+            .SizeRelativeV((1f, 1f)).InnerLayoutV(InnerLayout.HorizontalList).InnerSpacingV(16f);
+        {
+            style.AddGamepadPrompt(pad, "LB/RB", ArenaRetroPalette.PadBumper, ArenaRetroPalette.FocusText, "Tabs");
+            style.AddGamepadPrompt(pad, "A", ArenaRetroPalette.PadAGreen, Vec4.One, "Select");
+            style.AddGamepadPrompt(pad, "X", ArenaRetroPalette.PadXBlue, Vec4.One, "Find");
+            style.AddGamepadPrompt(pad, "Y", ArenaRetroPalette.PadYGold, ArenaRetroPalette.DarkInk, "Travel");
+            style.AddGamepadPrompt(pad, "B", ArenaRetroPalette.PadBRed, Vec4.One, "Back");
+        }
+    }
+
+    private void BuildJournalFooter(EntMut footer)
+    {
+        Node(footer, out var kbm)
+            .IsDisabledF(() => data.IsGamepadActive || data.ActiveTab != ModernScrollTab.Journal)
+            .SizeRelativeV((1f, 1f)).InnerLayoutV(InnerLayout.HorizontalList).InnerSpacingV(16f);
+        {
+            style.Parchment.AddParchmentKeycapPrompt(kbm, "Q / E", "Switch Tab");
+            style.Parchment.AddParchmentKeycapPrompt(kbm, "Left / Right / Wheel", "Turn Page");
+            style.Parchment.AddParchmentKeycapPrompt(kbm, "Esc", "Close");
+        }
+
+        Node(footer, out var pad)
+            .IsDisabledF(() => !data.IsGamepadActive || data.ActiveTab != ModernScrollTab.Journal)
+            .SizeRelativeV((1f, 1f)).InnerLayoutV(InnerLayout.HorizontalList).InnerSpacingV(16f);
+        {
+            style.AddGamepadPrompt(pad, "LB/RB", ArenaRetroPalette.PadBumper, ArenaRetroPalette.FocusText, "Tabs");
+            style.AddGamepadPrompt(pad, "LT/RT", ArenaRetroPalette.PadBumper, ArenaRetroPalette.FocusText, "Turn Page");
+            style.AddGamepadPrompt(pad, "B", ArenaRetroPalette.PadBRed, Vec4.One, "Close");
         }
     }
 
@@ -188,7 +238,7 @@ public class ModernScrollView(
                 .IsFloatingV(true)
                 .AlignmentV(Alignment.Center)
                 .SizeRelativeV(Vec2.Zero)
-                .SizeV((560f, 0f))
+                .SizeF(() => ModernResponsiveLayout.FitWidth(dim, 560f, 0f, 36f))
                 .SizeInnerSumRelativeV((0f, 1f))
                 .PaddingV((28f, 22f, 28f, 20f))
                 .InnerLayoutV(InnerLayout.VerticalList)
@@ -205,15 +255,15 @@ public class ModernScrollView(
                     .TextColorV(ArenaRetroPalette.ParchmentHeading)
                     .TextF(() => travel.ModalTitle);
 
-                Node(dialog)
-                    .SizeRelativeV((1f, 0f))
-                    .SizeTextRelativeV((0f, 1f))
-                    .TextWrapV(true)
-                    .FontV(style.Fonts.Body)
-                    .FontSizeV(20)
-                    .TextAlignmentV(Alignment.Center)
-                    .TextColorV(ArenaRetroPalette.DarkInk)
-                    .TextF(() => travel.ModalBody);
+                scrollText.Add(dialog, modalBodyScroll, new(
+                    () => travel.ModalBody,
+                    style.Fonts.Body,
+                    20,
+                    () => ArenaRetroPalette.DarkInk,
+                    () => Alignment.Center,
+                    true,
+                    false,
+                    360f));
 
                 Node(dialog, out var btnRow)
                     .SizeRelativeV((1f, 0f))
@@ -226,14 +276,16 @@ public class ModernScrollView(
                         .IsDisabledF(() => !travel.ModalCanConfirm)
                         .SizeRelativeV((0f, 1f))
                         .SizeWeightV(1f)
-                        .TextV("CONFIRM [Enter]")
+                        .TextF(() => data.IsGamepadActive ? "CONFIRM (A)" : "CONFIRM [Enter]")
                         .OnClickF(() => travel.TriggerAction(3));
                     style.Parchment.ParchmentButton(okBtn, 0, () => true, isDanger: false);
 
                     Node(btnRow, out var backBtn)
                         .SizeRelativeV((0f, 1f))
                         .SizeWeightV(1f)
-                        .TextF(() => travel.ModalCanConfirm ? "CANCEL [Esc]" : "CONTINUE [Esc]")
+                        .TextF(() => travel.ModalCanConfirm
+                            ? (data.IsGamepadActive ? "CANCEL (B)" : "CANCEL [Esc]")
+                            : (data.IsGamepadActive ? "CONTINUE (B)" : "CONTINUE [Esc]"))
                         .OnClickF(() => travel.TriggerAction(4));
                     style.Parchment.ParchmentButton(backBtn, 1, () => !travel.ModalCanConfirm, isDanger: false);
                 }

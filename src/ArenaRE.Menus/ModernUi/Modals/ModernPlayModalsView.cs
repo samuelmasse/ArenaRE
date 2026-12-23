@@ -6,8 +6,17 @@ namespace ArenaRE;
 /// over the persistent Modern HUD without blinking or blocking the live 3D view unnecessarily.
 /// </summary>
 [App]
-public class ModernPlayModalsView(ArenaRetroStyle style, ModernPlayModalsData data)
+public class ModernPlayModalsView(
+    ArenaRetroStyle style,
+    ArenaRetroScrollbar scrollbar,
+    ArenaRetroScrollText scrollText,
+    ModernPlayModalsData data)
 {
+    private const float PickerRowHeight = 38f;
+    private const float PickerRowSpacing = 5f;
+
+    private readonly ModernTextScroll noticeScroll = new();
+    private readonly ModernTextScroll dialogScroll = new();
     /// <summary>Refreshes gameplay modal snapshot and optionally processes Modern controls.</summary>
     public void Update(LevelPlayState play, bool pollInput = true) => data.Update(play, pollInput);
 
@@ -43,48 +52,80 @@ public class ModernPlayModalsView(ArenaRetroStyle style, ModernPlayModalsData da
             .SizeInnerSumRelativeV((0f, 1f))
             .PaddingV((22f, 16f, 22f, 16f))
             .InnerLayoutV(InnerLayout.VerticalList)
-            .InnerSpacingV(10f);
+            .InnerSpacingV(10f)
+            .IsScrollableF(() => data.CanScroll)
+            .OnScrollF(w => data.ScrollByWheel(w.Y));
         style.MarbleSlab(card);
         {
-            Node(card)
+            Node(card, out var headRow)
                 .SizeRelativeV((1f, 0f))
                 .SizeV((0f, 28f))
-                .FontV(style.Fonts.Heading)
-                .FontSizeV(21)
-                .TextAlignmentV(Alignment.Center)
-                .TextColorV(ArenaRetroPalette.BrightGold)
-                .TextShadowOffsetV((2f, 2f))
-                .TextShadowColorV(ArenaRetroPalette.Black)
-                .TextF(() => data.Title);
-
-            Node(card, out var list)
-                .SizeRelativeV((1f, 0f))
-                .SizeInnerSumRelativeV((0f, 1f))
-                .InnerLayoutV(InnerLayout.VerticalList)
-                .InnerSpacingV(5f);
+                .InnerLayoutV(InnerLayout.HorizontalList)
+                .InnerSizingV(InnerSizing.HorizontalWeight);
             {
-                Node(list)
-                    .IsDisabledF(() => data.VisibleRowCount > 0)
-                    .SizeRelativeV((1f, 0f))
-                    .SizeV((0f, 34f))
-                    .FontV(style.Fonts.Body)
-                    .FontSizeV(19)
+                Node(headRow)
+                    .SizeRelativeV((0f, 1f))
+                    .SizeWeightV(1f)
+                    .FontV(style.Fonts.Heading)
+                    .FontSizeV(21)
                     .TextAlignmentV(Alignment.Center)
-                    .TextColorV(ArenaRetroPalette.MutedGold)
-                    .TextV("Nothing available.");
+                    .TextColorV(ArenaRetroPalette.BrightGold)
+                    .TextShadowOffsetV((2f, 2f))
+                    .TextShadowColorV(ArenaRetroPalette.Black)
+                    .TextF(() => data.Title);
 
-                for (var i = 0; i < ModernPlayModalsData.MaxVisibleRows; i++)
+                Node(headRow)
+                    .IsDisabledF(() => !data.CanScroll)
+                    .SizeWeightTypeV(SizeWeightType.Self)
+                    .SizeRelativeV(Vec2.Zero)
+                    .SizeTextRelativeV((1f, 0f))
+                    .SizeV((0f, 28f))
+                    .FontV(style.Fonts.Glyph)
+                    .FontSizeV(13)
+                    .TextAlignmentV(Alignment.Right | Alignment.Vertical)
+                    .TextColorV(ArenaRetroPalette.MutedGold)
+                    .TextF(() => data.RangeLabel);
+            }
+
+            Node(card, out var listRow)
+                .SizeRelativeV((1f, 0f))
+                .SizeF(() => (0f, ComputePickerHeight()))
+                .InnerLayoutV(InnerLayout.HorizontalList)
+                .InnerSizingV(InnerSizing.HorizontalWeight)
+                .InnerSpacingV(8f);
+            {
+                Node(listRow, out var list)
+                    .SizeRelativeV((1f, 1f))
+                    .InnerLayoutV(InnerLayout.VerticalList)
+                    .InnerSpacingV(PickerRowSpacing);
                 {
-                    var slot = i;
-                    Node(list, out var row)
-                        .IsDisabledF(() => slot >= data.VisibleRowCount)
+                    Node(list)
+                        .IsDisabledF(() => data.VisibleRowCount > 0)
                         .SizeRelativeV((1f, 0f))
-                        .SizeV((0f, 38f))
-                        .TextPaddingV((14f, 0f, 14f, 0f))
-                        .TextF(() => data.GetRowLabel(slot))
-                        .OnClickF(() => data.ActivatePickerRow(slot));
-                    style.MarbleRow(row, slot, () => data.SelectedSlot == slot);
+                        .SizeV((0f, 34f))
+                        .FontV(style.Fonts.Body)
+                        .FontSizeV(19)
+                        .TextAlignmentV(Alignment.Center)
+                        .TextColorV(ArenaRetroPalette.MutedGold)
+                        .TextV("Nothing available.");
+
+                    for (var i = 0; i < ModernPlayModalsData.MaxVisibleRows; i++)
+                    {
+                        var slot = i;
+                        Node(list, out var row)
+                            .IsDisabledF(() => slot >= data.VisibleRowCount)
+                            .SizeRelativeV((1f, 0f))
+                            .SizeV((0f, PickerRowHeight))
+                            .TextPaddingV((14f, 0f, 14f, 0f))
+                            .TextF(() => data.GetRowLabel(slot))
+                            .TooltipF(() => data.GetRowLabel(slot))
+                            .OnClickF(() => data.ActivatePickerRow(slot));
+                        style.MarbleRow(row, slot, () => data.SelectedSlot == slot);
+                    }
                 }
+
+                scrollbar.AddVertical(listRow, ArenaRetroScrollbar.BindList(
+                    () => data.ListScroll, data.ScrollBy, data.SetScrollFraction), false);
             }
 
             Node(card, out var btns)
@@ -129,17 +170,15 @@ public class ModernPlayModalsView(ArenaRetroStyle style, ModernPlayModalsData da
             .OnClickF(() => data.ResolveDialog(true));
         style.MarbleSlab(card);
         {
-            Node(card)
-                .SizeRelativeV((1f, 0f))
-                .SizeTextRelativeV((0f, 1f))
-                .TextWrapV(true)
-                .FontV(style.Fonts.Body)
-                .FontSizeV(21)
-                .TextAlignmentF(() => data.NoticeAlignment)
-                .TextColorV(ArenaRetroPalette.ClassicYellow)
-                .TextShadowOffsetV((2f, 2f))
-                .TextShadowColorV(ArenaRetroPalette.Black)
-                .TextF(() => data.BodyText);
+            scrollText.Add(card, noticeScroll, new(
+                () => data.BodyText,
+                style.Fonts.Body,
+                21,
+                () => ArenaRetroPalette.ClassicYellow,
+                () => data.NoticeAlignment,
+                false,
+                true,
+                420f));
 
             Node(card, out var ok)
                 .AlignmentV(Alignment.Horizontal)
@@ -177,17 +216,15 @@ public class ModernPlayModalsView(ArenaRetroStyle style, ModernPlayModalsData da
                 .TextShadowColorV(ArenaRetroPalette.Black)
                 .TextF(() => data.Title);
 
-            Node(card)
-                .SizeRelativeV((1f, 0f))
-                .SizeTextRelativeV((0f, 1f))
-                .TextWrapV(true)
-                .FontV(style.Fonts.Body)
-                .FontSizeV(21)
-                .TextAlignmentF(() => data.DialogAlignment)
-                .TextColorV(ArenaRetroPalette.ClassicYellow)
-                .TextShadowOffsetV((2f, 2f))
-                .TextShadowColorV(ArenaRetroPalette.Black)
-                .TextF(() => data.BodyText);
+            scrollText.Add(card, dialogScroll, new(
+                () => data.BodyText,
+                style.Fonts.Body,
+                21,
+                () => ArenaRetroPalette.ClassicYellow,
+                () => data.DialogAlignment,
+                false,
+                true,
+                380f));
 
             Node(card, out var riddleBox)
                 .IsDisabledF(() => data.Modal != ActivePlayModal.RiddlePrompt)
@@ -224,5 +261,11 @@ public class ModernPlayModalsView(ArenaRetroStyle style, ModernPlayModalsData da
                 style.StoneButton(secondary, 1, () => false, isDanger: false);
             }
         }
+    }
+
+    private float ComputePickerHeight()
+    {
+        var count = Math.Max(1, data.VisibleRowCount);
+        return count * PickerRowHeight + (count - 1) * PickerRowSpacing;
     }
 }

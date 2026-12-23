@@ -117,6 +117,15 @@ public class AppScopeMount(
 
         var level = runtime.ActiveLevel;
         runtime.ActiveLevel = null;
+
+        if (runtime.ActiveWorld != null)
+        {
+            level.Get<LevelAutomapPersistence>().PersistCurrentLevel();
+            var grid = level.Get<LevelVoxelGrid>();
+            var render = runtime.ActiveWorld.Get<WorldSession>().State.Carryover.Render;
+            render.CaptureFloorRowCarryover(grid.Meta.AreaKind, grid.WallPlane, grid.Meta.MapSize);
+        }
+
         scopes.Run<LevelLoaderScope>(level, static loader =>
         {
             loader.Get<LevelFrontendUnloader>().Run();

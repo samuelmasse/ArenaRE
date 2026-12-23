@@ -26,7 +26,7 @@ public class NpcTalkState(
     {
         NpcTalkMenuMode.MainMenu => renderer.GetMainMenuTitle(),
         NpcTalkMenuMode.WhereIsCategory => "WHERE IS...",
-        NpcTalkMenuMode.WhereIsSpecific => runtime.Menu.SpecificListTitle,
+        NpcTalkMenuMode.WhereIsSpecific => runtime.SpecificList.Title,
         NpcTalkMenuMode.RumorsMenu => renderer.GetRumorMenuTitle(),
         _ => "RESPONSE",
     };

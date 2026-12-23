@@ -15,7 +15,10 @@ public class TravelMapState(
     public bool IsTextEntryActive => runtime.View.Phase == TravelPhase.SearchInput;
 
     /// <summary>Gets whether a VGA palette fade or timed black/DAC hold is currently active.</summary>
-    public bool IsFading => runtime.Fade.IsFading;
+    public bool IsFading => runtime.Fade.IsFading || runtime.Transition.WaitingExitPitTick;
+
+    /// <summary>Gets whether the hotkey departure tail frame is waiting for a single game tick before fading out.</summary>
+    public bool IsWaitingExitPitTick => runtime.Transition.WaitingExitPitTick;
 
     /// <summary>Gets whether an LCG pixel dissolve modal transition is currently active.</summary>
     public bool IsDissolving => host.Dissolve.IsActive;
@@ -53,6 +56,25 @@ public class TravelMapState(
 
     /// <summary>Opens the province Find search prompt.</summary>
     public void ModernBeginSearch() => searchController.BeginSearchPrompt();
+
+    /// <summary>Submits the active province Find search query from Modern UI.</summary>
+    public void ModernSubmitSearch()
+    {
+        if (searchController.SubmitSearchQuery() is var matched and >= 0)
+            controller.SelectProvinceDestinationByIndex(matched);
+    }
+
+    /// <summary>Hit-tests a classic 320x200 Tamriel world map coordinate (-1 if none).</summary>
+    public int ModernHitTestWorldProvince(Vec2i classicPt) => controller.HitTestWorldProvince(classicPt);
+
+    /// <summary>Highlights hovered province <paramref name="provinceIndex"/> on the Tamriel world map.</summary>
+    public void ModernHoverWorldProvince(int provinceIndex) => controller.HoverWorldProvince(provinceIndex);
+
+    /// <summary>Hit-tests a classic 320x200 province map coordinate against visible locations (-1 if none).</summary>
+    public int ModernHitTestProvinceLocation(Vec2i classicPt) => controller.HitTestProvinceLocation(classicPt);
+
+    /// <summary>Highlights hovered location <paramref name="locationIndex"/> on the active province map.</summary>
+    public void ModernHoverProvinceLocation(int locationIndex) => controller.HoverProvinceLocation(locationIndex);
 
     /// <summary>Initiates overland travel to the currently selected province destination.</summary>
     public void ModernExecuteTravel() => controller.ExecuteSelectedTravel();

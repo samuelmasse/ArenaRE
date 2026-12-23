@@ -157,19 +157,24 @@ public class ModernSpellmakerView(
                 .TextPaddingV((12f, 0f, 12f, 0f))
                 .TextF(() => data.SpellNameDisplay)
                 .OnClickF(() => data.InvokeAction(3));
-            style.Parchment.ParchmentRow(nameBtn, 0, () => data.IsEditingName);
+            style.Parchment.ParchmentRow(nameBtn, 0, () => data.IsEditingName || (data.WorkbenchCol == 0 && data.WorkbenchRow == 0));
 
-            AddParchmentBtn(left, () => data.TargetLabel, 1, false, () => data.InvokeAction(1));
-            AddParchmentBtn(left, () => data.ElementLabel, 2, false, () => data.InvokeAction(2));
-            AddParchmentBtn(left, () => "+ ADD / MODIFY EFFECTS", 0, true, () => data.InvokeAction(0));
-            AddParchmentBtn(left, () => "CLEAR DRAFT", 3, false, () => data.InvokeAction(4));
+            AddParchmentBtn(left, () => data.TargetLabel, 1, 1, () => data.InvokeAction(1));
+            AddParchmentBtn(left, () => data.ElementLabel, 2, 2, () => data.InvokeAction(2));
+            AddParchmentBtn(left, () => "+ ADD / MODIFY EFFECTS", 0, 3, () => data.InvokeAction(0));
+            AddParchmentBtn(left, () => "CLEAR DRAFT", 3, 4, () => data.InvokeAction(4));
 
             Node(left)
                 .SizeRelativeV((1f, 0f))
                 .SizeWeightV(1f);
 
-            AddParchmentBtn(left, () => "INSCRIBE & BUY SPELL", 0, true, () => data.InvokeAction(5));
-            AddParchmentBtn(left, () => "EXIT SPELLMAKER [Esc]", 4, false, () => data.InvokeAction(6));
+            AddParchmentBtn(left, () => "INSCRIBE & BUY SPELL", 0, 5, () => data.InvokeAction(5));
+            AddParchmentBtn(
+                left,
+                () => data.IsGamepadActive ? "EXIT SPELLMAKER (B)" : "EXIT SPELLMAKER [Esc]",
+                4,
+                6,
+                () => data.InvokeAction(6));
         }
     }
 
@@ -223,10 +228,12 @@ public class ModernSpellmakerView(
             .OnClickF(() => data.ClickSlot(slot));
         ArenaRetroStyle.AddReactiveSolidBorder(
             card,
-            () => card.IsHoveredR || data.IsSlotOccupied(slot)
-                ? ArenaRetroPalette.ParchmentHeading
-                : ArenaRetroPalette.ParchmentBorder,
-            2f);
+            () => (data.WorkbenchCol == 1 && data.WorkbenchRow == slot)
+                ? ArenaRetroPalette.FocusGoldLight
+                : (card.IsHoveredR || data.IsSlotOccupied(slot)
+                    ? ArenaRetroPalette.ParchmentHeading
+                    : ArenaRetroPalette.ParchmentBorder),
+            2.5f);
         {
             Node(card)
                 .SizeWeightTypeV(SizeWeightType.Self)
@@ -263,13 +270,27 @@ public class ModernSpellmakerView(
             .InnerSpacingV(16f);
         style.Parchment.ParchmentFooterStrip(footer);
         {
-            style.Parchment.AddParchmentKeycapPrompt(footer, "Click Slot", "Add / Configure Effect");
-            style.Parchment.AddParchmentKeycapPrompt(footer, "Enter", "Confirm");
-            style.Parchment.AddParchmentKeycapPrompt(footer, "Esc", "Back / Exit");
+            Node(footer, out var kbm)
+                .IsDisabledF(() => data.IsGamepadActive)
+                .SizeRelativeV((1f, 1f)).InnerLayoutV(InnerLayout.HorizontalList).InnerSpacingV(16f);
+            {
+                style.Parchment.AddParchmentKeycapPrompt(kbm, "Arrows", "Navigate");
+                style.Parchment.AddParchmentKeycapPrompt(kbm, "Enter / Click", "Configure");
+                style.Parchment.AddParchmentKeycapPrompt(kbm, "Esc", "Back / Exit");
+            }
+
+            Node(footer, out var pad)
+                .IsDisabledF(() => !data.IsGamepadActive)
+                .SizeRelativeV((1f, 1f)).InnerLayoutV(InnerLayout.HorizontalList).InnerSpacingV(16f);
+            {
+                style.AddGamepadPrompt(pad, "LS/DPad", ArenaRetroPalette.PadBumper, ArenaRetroPalette.FocusText, "Navigate");
+                style.AddGamepadPrompt(pad, "A", ArenaRetroPalette.PadAGreen, Vec4.One, "Configure");
+                style.AddGamepadPrompt(pad, "B", ArenaRetroPalette.PadBRed, Vec4.One, "Back / Exit");
+            }
         }
     }
 
-    private void AddParchmentBtn(EntMut col, Func<string> label, int variant, bool primary, Action onClick)
+    private void AddParchmentBtn(EntMut col, Func<string> label, int variant, int focusRow, Action onClick)
     {
         Node(col, out var btn)
             .SizeWeightTypeV(SizeWeightType.Self)
@@ -277,7 +298,7 @@ public class ModernSpellmakerView(
             .SizeV((0f, 42f))
             .TextF(() => label())
             .OnClickF(onClick);
-        style.Parchment.ParchmentButton(btn, variant, () => primary, isDanger: false);
+        style.Parchment.ParchmentButton(btn, variant, () => data.WorkbenchCol == 0 && data.WorkbenchRow == focusRow, isDanger: false);
         btn.Mutate().FontSizeV(15);
     }
 }

@@ -30,13 +30,12 @@ public class LevelPlayStatusModalRenderer(
         };
 
         var hasAffliction = AppendAfflictionLines(lines, p, modals);
-        var activeSpells = CollectActiveSpellLabels(p, modals, ref hasAffliction);
+
+        if (HasActiveSpellOnPlayer(p))
+            AppendSpellConditionLines(lines, p, modals);
 
         if (!hasAffliction)
             lines.Add(FormatConditionLine(modals.ConditionNames, 0));
-
-        if (activeSpells.Count > 0)
-            AppendCompactSpellLines(lines, activeSpells);
 
         if ((p.Status.StatusFlags & WorldPlayer.StatusFlagFortified) != 0)
             AppendFortifiedAttributeLines(lines, p, tables.Items.AttributeNames);
@@ -103,31 +102,47 @@ public class LevelPlayStatusModalRenderer(
         return hasAffliction;
     }
 
-    private static List<string> CollectActiveSpellLabels(WorldPlayer p, PlayModalStrings modals, ref bool hasAffliction)
+    private static bool HasActiveSpellOnPlayer(WorldPlayer p)
+    {
+        var flags = p.Status.StatusFlags;
+        var blockedByAffliction = (flags & (WorldPlayer.StatusFlagDiseased
+            | WorldPlayer.StatusFlagPoisoned
+            | WorldPlayer.StatusFlagDrunk)) != 0;
+
+        if (!blockedByAffliction)
+        {
+            var slots = p.Attributes.ActiveEffects;
+
+            for (var i = 0; i < slots.Length; i++)
+            {
+                if (slots[i].Identity.IsActive && slots[i].Target.Offset == ActiveEffectSlot.PlayerTargetOffset)
+                    return true;
+            }
+        }
+
+        return p.Status.TimedSpellFlags != 0 || p.Vitals.MagicShield > 0;
+    }
+
+    private static void AppendSpellConditionLines(List<string> lines, WorldPlayer p, PlayModalStrings modals)
     {
         var spellBits = p.Status.TimedSpellFlags;
-        var activeSpells = new List<string>();
 
-        for (var bit = 0; bit < 13; bit++)
+        if (spellBits != 0)
         {
-            if ((spellBits & (1 << bit)) == 0)
-                continue;
+            for (var bit = 0; bit < 13; bit++)
+            {
+                var condIdx = 5 + bit;
 
-            if (bit == 9)
-                hasAffliction = true;
-
-            var condIdx = 5 + bit;
-            var label = bit == 8 ? "Light" : modals.ConditionNames[condIdx];
-            activeSpells.Add(label);
+                if ((spellBits & (1 << bit)) != 0 && condIdx != 0x0D)
+                    lines.Add(FormatConditionLine(modals.ConditionNames, condIdx));
+            }
         }
 
         if (p.Vitals.MagicShield > 0)
-            activeSpells.Add($"{modals.ConditionNames[0x12]} ({p.Vitals.MagicShield})");
+            lines.Add(FormatConditionLine(modals.ConditionNames, 0x12));
 
         if ((p.Status.StatusFlags & WorldPlayer.StatusFlagRegenerating) != 0)
-            activeSpells.Add(modals.ConditionNames[0x13]);
-
-        return activeSpells;
+            lines.Add(FormatConditionLine(modals.ConditionNames, 0x13));
     }
 
     private static string ResolveActiveDiseaseName(WorldPlayer player, string[] diseaseNames)
@@ -154,39 +169,6 @@ public class LevelPlayStatusModalRenderer(
 
     private static string FormatConditionLine(string[] conditionNames, int conditionIndex) =>
         $"You are {conditionNames[conditionIndex]}.";
-
-    private static void AppendCompactSpellLines(List<string> lines, List<string> activeSpells)
-    {
-        if (lines.Count + activeSpells.Count <= 10)
-        {
-            for (var i = 0; i < activeSpells.Count; i++)
-                lines.Add($"Active spell: {activeSpells[i]}.");
-
-            return;
-        }
-
-        var current = "Spells: ";
-
-        for (var i = 0; i < activeSpells.Count; i++)
-        {
-            var next = i == 0 || current.EndsWith("Spells: ", StringComparison.Ordinal)
-                ? current + activeSpells[i]
-                : $"{current}, {activeSpells[i]}";
-
-            if (next.Length <= 42)
-            {
-                current = next;
-            }
-            else
-            {
-                lines.Add(current);
-                current = activeSpells[i];
-            }
-        }
-
-        if (current.Length > 0)
-            lines.Add(current);
-    }
 
     private static void AppendFortifiedAttributeLines(List<string> lines, WorldPlayer player, string[] attributeNames)
     {

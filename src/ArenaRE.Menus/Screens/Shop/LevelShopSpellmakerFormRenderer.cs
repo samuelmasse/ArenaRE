@@ -9,7 +9,7 @@ public class LevelShopSpellmakerFormRenderer(AppMenuHost menuHost, LevelShopModa
 
     private string? lastCostFormName;
     private int lastCostSlotIndex = -1;
-    private string? widestPreviousCostText;
+    private readonly List<string> previousCostTexts = [];
 
     /// <summary>Renders an active Spellmaker parameter form centered on screen and writes its control hitboxes.</summary>
     public void DrawEffectForm(
@@ -27,7 +27,7 @@ public class LevelShopSpellmakerFormRenderer(AppMenuHost menuHost, LevelShopModa
         {
             lastCostFormName = form.FormPictureName;
             lastCostSlotIndex = formView.SlotIndex;
-            widestPreviousCostText = null;
+            previousCostTexts.Clear();
         }
 
         var img = !string.IsNullOrWhiteSpace(form.FormPictureName)
@@ -71,22 +71,19 @@ public class LevelShopSpellmakerFormRenderer(AppMenuHost menuHost, LevelShopModa
         int costY,
         string costText)
     {
-        if (!menuHost.IsModernUiActive && formImg != null && widestPreviousCostText != null)
+        if (!menuHost.IsModernUiActive && formImg != null && previousCostTexts.Count > 0)
         {
-            var prevW = font.MeasureText(widestPreviousCostText);
-            var curW = font.MeasureText(costText);
-
-            if (prevW > curW)
+            for (var i = 0; i < previousCostTexts.Count; i++)
             {
-                framebuffer.DrawText(font, widestPreviousCostText, new(costX, costY), 0xFF);
+                framebuffer.DrawText(font, previousCostTexts[i], new(costX, costY), 0xFF);
                 RestoreFormRect(framebuffer, formImg, fx, fy, costX - fx - 2, costY - fy);
             }
         }
 
         framebuffer.DrawText(font, costText, new(costX, costY), 0xFF);
 
-        if (widestPreviousCostText == null || font.MeasureText(costText) >= font.MeasureText(widestPreviousCostText))
-            widestPreviousCostText = costText;
+        if (previousCostTexts.Count == 0 || !string.Equals(previousCostTexts[^1], costText, StringComparison.Ordinal))
+            previousCostTexts.Add(costText);
     }
 
     private static void RestoreFormRect(
@@ -198,19 +195,47 @@ public class LevelShopSpellmakerFormRenderer(AppMenuHost menuHost, LevelShopModa
             var rect = new Box2i(new(cx, cy), new(cx + 9, cy + 13));
 
             if (isSelected)
-                framebuffer.FillRect(new(new(cx + 1, cy + 1), new(cx + 4, cy + 4)), 0xFF);
+            {
+                framebuffer.FillRect(new(new(cx + 1, cy + 1), new(cx + 4, cy + 4)), 0x00);
+
+                if (cx + 1 >= 0 && cy + 1 >= 0 && cx + 3 < ClassicFramebuffer.Width && cy + 3 < ClassicFramebuffer.Height)
+                {
+                    var pixels = framebuffer.Pixels;
+                    var row1 = (cy + 1) * ClassicFramebuffer.Width;
+                    var row2 = (cy + 2) * ClassicFramebuffer.Width;
+                    var row3 = (cy + 3) * ClassicFramebuffer.Width;
+                    pixels[row1 + cx + 1] = 0xFF;
+                    pixels[row1 + cx + 3] = 0xFF;
+                    pixels[row2 + cx + 2] = 0xFF;
+                    pixels[row3 + cx + 1] = 0xFF;
+                    pixels[row3 + cx + 3] = 0xFF;
+                }
+            }
 
             return rect;
         }
 
-        var rw = Math.Max(12, ctrl.ValPos.X - ctrl.CtrlPos.X);
-        var rh = Math.Max(10, ctrl.ValPos.Y - ctrl.CtrlPos.Y);
-        var box = new Box2i(new(cx, cy), new(cx + rw, cy + rh));
+        var exactW = ctrl.ValPos.X - ctrl.CtrlPos.X;
+        var exactH = ctrl.ValPos.Y - ctrl.CtrlPos.Y;
 
-        if (isSelected)
-            framebuffer.DrawRect(box, 0xD5);
+        if (isSelected && exactW > 0 && exactH > 0)
+        {
+            var xEnd = Math.Min(ClassicFramebuffer.Width, cx + exactW);
+            var yEnd = Math.Min(ClassicFramebuffer.Height, cy + exactH);
 
-        return box;
+            for (var py = Math.Max(0, cy); py < yEnd; py++)
+            {
+                var row = framebuffer.Pixels.Slice(py * ClassicFramebuffer.Width, ClassicFramebuffer.Width);
+
+                for (var px = Math.Max(0, cx); px < xEnd; px++)
+                {
+                    if (row[px] == 0xFF)
+                        row[px] = 0xD5;
+                }
+            }
+        }
+
+        return new Box2i(new(cx, cy), new(cx + Math.Max(12, exactW), cy + Math.Max(10, exactH)));
     }
 
     private void DrawDoneButton(

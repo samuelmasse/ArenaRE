@@ -1,12 +1,13 @@
 namespace ArenaRE;
 
-/// <summary>Groups the active level's ECS arena, loot registry, loot bag, and actor bag.</summary>
+/// <summary>Groups the active level's ECS arena, loot registry, loot bag, actor bag, and static flat bag.</summary>
 [Level]
 public class LevelPlayLootHub(
     LevelEntArena arena,
     LevelLootRegistry lootRegistry,
     LevelLootBag lootBag,
-    LevelActorBag actorBag)
+    LevelActorBag actorBag,
+    LevelFlatBag flatBag)
 {
     /// <summary>Gets the ECS entity arena.</summary>
     public LevelEntArena Arena => arena;
@@ -19,4 +20,7 @@ public class LevelPlayLootHub(
 
     /// <summary>Gets the ECS bag of active creature and townsfolk entities.</summary>
     public LevelActorBag ActorBag => actorBag;
+
+    /// <summary>Gets the ECS bag of active static and effect flat entities.</summary>
+    public LevelFlatBag FlatBag => flatBag;
 }

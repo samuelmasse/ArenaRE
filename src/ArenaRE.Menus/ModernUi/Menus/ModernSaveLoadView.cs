@@ -5,8 +5,14 @@ namespace ArenaRE;
 /// 5 large classic gold-bordered black save slots, detail/rename card, and adaptive KBM/Controller prompts.
 /// </summary>
 [App]
-public class ModernSaveLoadView(ArenaRetroStyle style, ModernSaveLoadData data)
+public class ModernSaveLoadView(
+    ArenaRetroStyle style,
+    ArenaRetroScrollbar scrollbar,
+    ArenaRetroScrollText scrollText,
+    ModernSaveLoadData data)
 {
+    private readonly ModernTextScroll detailScroll = new();
+    private readonly ModernTextScroll noticeScroll = new();
     /// <summary>Refreshes save slot summaries and optionally polls Modern controls.</summary>
     public void Update(LoadSaveState loadSave, bool pollInput = true) => data.Update(loadSave, pollInput);
 
@@ -24,7 +30,7 @@ public class ModernSaveLoadView(ArenaRetroStyle style, ModernSaveLoadData data)
                 .IsFloatingV(true)
                 .AlignmentV(Alignment.Center)
                 .SizeRelativeV(Vec2.Zero)
-                .SizeV((1040f, 596f))
+                .SizeF(() => ModernResponsiveLayout.FitSize(bg, 1040f, 596f, 32f, 32f))
                 .PaddingV((24f, 20f, 24f, 18f))
                 .InnerLayoutV(InnerLayout.VerticalList)
                 .InnerSizingV(InnerSizing.VerticalWeight)
@@ -82,11 +88,23 @@ public class ModernSaveLoadView(ArenaRetroStyle style, ModernSaveLoadData data)
 
             Node(bar).SizeRelativeV((0f, 1f)).SizeWeightV(1f);
 
+            Node(bar)
+                .IsDisabledF(() => !data.CanScroll)
+                .SizeWeightTypeV(SizeWeightType.Self)
+                .SizeRelativeV(Vec2.Zero)
+                .SizeTextRelativeV((1f, 0f))
+                .SizeV((0f, 42f))
+                .FontV(style.Fonts.Glyph)
+                .FontSizeV(14)
+                .TextAlignmentV(Alignment.Center)
+                .TextColorV(ArenaRetroPalette.MutedGold)
+                .TextF(() => data.RangeLabel);
+
             Node(bar, out var backBtn)
                 .SizeWeightTypeV(SizeWeightType.Self)
                 .SizeRelativeV(Vec2.Zero)
                 .SizeV((136f, 42f))
-                .TextV("BACK [Esc]")
+                .TextF(() => data.IsGamepadActive ? "BACK (B)" : "BACK [Esc]")
                 .OnClickF(data.Exit);
             style.StoneButton(backBtn, 3, () => false, isDanger: false);
             backBtn.Mutate().FontSizeV(16);
@@ -95,14 +113,26 @@ public class ModernSaveLoadView(ArenaRetroStyle style, ModernSaveLoadData data)
 
     private void BuildSlotList(EntMut mid)
     {
-        Node(mid, out var list)
+        Node(mid, out var slotRow)
             .SizeWeightTypeV(SizeWeightType.Self)
             .SizeRelativeV((0.58f, 1f))
-            .InnerLayoutV(InnerLayout.VerticalList)
-            .InnerSpacingV(10f);
+            .InnerLayoutV(InnerLayout.HorizontalList)
+            .InnerSizingV(InnerSizing.HorizontalWeight)
+            .InnerSpacingV(10f)
+            .IsScrollableF(() => data.CanScroll)
+            .OnScrollF(w => data.ScrollByWheel(w.Y));
         {
-            for (var i = 0; i < ModernSaveLoadData.VisibleSlots; i++)
-                BuildSlotCard(list, i);
+            Node(slotRow, out var list)
+                .SizeRelativeV((1f, 1f))
+                .InnerLayoutV(InnerLayout.VerticalList)
+                .InnerSpacingV(10f);
+            {
+                for (var i = 0; i < ModernSaveLoadData.VisibleSlots; i++)
+                    BuildSlotCard(list, i);
+            }
+
+            scrollbar.AddVertical(slotRow, ArenaRetroScrollbar.BindList(
+                () => data.SlotScroll, data.ScrollBy, data.SetScrollFraction), false);
         }
     }
 
@@ -116,6 +146,7 @@ public class ModernSaveLoadView(ArenaRetroStyle style, ModernSaveLoadData data)
             .PaddingV((16f, 10f, 16f, 10f))
             .InnerLayoutV(InnerLayout.VerticalList)
             .InnerSpacingV(4f)
+            .TooltipF(() => data.GetSlotTitle(row))
             .OnClickF(() =>
             {
                 if (data.SelectedRow == row)
@@ -180,22 +211,27 @@ public class ModernSaveLoadView(ArenaRetroStyle style, ModernSaveLoadData data)
                 .TextF(() => data.EditDraft);
             style.GoldFramedBox(editBox, () => true);
 
-            Node(detail)
-                .SizeRelativeV((1f, 0f))
-                .SizeWeightV(1f)
-                .TextWrapV(true)
-                .FontV(style.Fonts.Body)
-                .FontSizeV(19)
-                .TextAlignmentV(Alignment.Left | Alignment.Top)
-                .TextColorV(ArenaRetroPalette.FocusText)
-                .TextF(() => data.IsEditingLabel ? "Type a name for this saved game, then press Enter or click Save." : data.SelectedBody);
+            Node(detail, out var descWrap).SizeRelativeV((1f, 0f)).SizeWeightV(1f);
+            scrollText.Add(descWrap, detailScroll, new(
+                () => data.IsEditingLabel
+                    ? (data.IsGamepadActive
+                        ? "Use the on-screen keyboard to name this save, then press Start or Done."
+                        : "Type a name for this saved game, then press Enter or click Save.")
+                    : data.SelectedBody,
+                style.Fonts.Body,
+                19,
+                () => ArenaRetroPalette.FocusText,
+                () => Alignment.Left | Alignment.Top,
+                false,
+                true,
+                0f));
 
             Node(detail, out var primaryBtn)
                 .SizeWeightTypeV(SizeWeightType.Self)
                 .SizeRelativeV((1f, 0f))
                 .SizeV((0f, 48f))
                 .TextF(() => data.IsEditingLabel
-                    ? "CONFIRM SAVE [Enter]"
+                    ? (data.IsGamepadActive ? "CONFIRM SAVE (Start)" : "CONFIRM SAVE [Enter]")
                     : (data.IsSaveMode ? (data.IsSelectedOccupied ? "OVERWRITE SLOT" : "SAVE TO SLOT") : "LOAD SAVED GAME"))
                 .OnClickF(() =>
                 {
@@ -210,7 +246,7 @@ public class ModernSaveLoadView(ArenaRetroStyle style, ModernSaveLoadData data)
                 .IsDisabledF(() => !data.IsEditingLabel)
                 .SizeRelativeV((1f, 0f))
                 .SizeV((0f, 42f))
-                .TextV("CANCEL EDIT [Esc]")
+                .TextF(() => data.IsGamepadActive ? "CANCEL EDIT (B)" : "CANCEL EDIT [Esc]")
                 .OnClickF(() => data.ResolveEdit(false));
             style.StoneButton(cancelBtn, 1, () => false, isDanger: false);
         }
@@ -270,21 +306,22 @@ public class ModernSaveLoadView(ArenaRetroStyle style, ModernSaveLoadData data)
                 .InnerSpacingV(14f);
             style.OrnateMarbleWindow(box, tealVariant: false);
             {
-                Node(box)
-                    .SizeRelativeV((1f, 0f))
-                    .SizeWeightV(1f)
-                    .TextWrapV(true)
-                    .FontV(style.Fonts.Body)
-                    .FontSizeV(20)
-                    .TextAlignmentV(Alignment.Center)
-                    .TextColorV(ArenaRetroPalette.FocusText)
-                    .TextF(() => data.NoticeText);
+                Node(box, out var noticeWrap).SizeRelativeV((1f, 0f)).SizeWeightV(1f);
+                scrollText.Add(noticeWrap, noticeScroll, new(
+                    () => data.NoticeText,
+                    style.Fonts.Body,
+                    20,
+                    () => ArenaRetroPalette.FocusText,
+                    () => Alignment.Center,
+                    false,
+                    true,
+                    0f));
 
                 Node(box, out var ok)
                     .SizeWeightTypeV(SizeWeightType.Self)
                     .SizeRelativeV((1f, 0f))
                     .SizeV((0f, 44f))
-                    .TextV("CONTINUE [Enter]")
+                    .TextF(() => data.IsGamepadActive ? "CONTINUE (A)" : "CONTINUE [Enter]")
                     .OnClickF(data.DismissNotice);
                 style.StoneButton(ok, 0, () => true, isDanger: false);
             }

@@ -80,6 +80,7 @@ public class ModernHudQuickMenuData(AppModernControls modernControls)
         state.SelectedIndex = -1;
         state.ReticleOffset = Vec2.Zero;
         state.CancelledUntilRelease = false;
+        state.UsedStick = false;
     }
 
     /// <summary>Updates hold state, accumulates mouse-flick or stick vector, and commits the highlighted sector on release.</summary>
@@ -171,6 +172,12 @@ public class ModernHudQuickMenuData(AppModernControls modernControls)
                 var len = stick.Length;
                 var scale = len > 1f ? MaxReticleRadius / len : MaxReticleRadius;
                 state.ReticleOffset = stick * scale;
+                state.UsedStick = true;
+            }
+            else if (state.UsedStick)
+            {
+                state.ReticleOffset = Vec2.Zero;
+                state.UsedStick = false;
             }
         }
 
@@ -226,6 +233,7 @@ public class ModernHudQuickMenuData(AppModernControls modernControls)
     {
         public bool IsOpen;
         public bool CancelledUntilRelease;
+        public bool UsedStick;
         public int SelectedIndex;
         public Vec2 ReticleOffset;
     }

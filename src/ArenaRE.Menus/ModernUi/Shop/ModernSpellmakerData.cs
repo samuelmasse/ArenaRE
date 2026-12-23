@@ -46,11 +46,19 @@ public class ModernSpellmakerData(
     /// <summary>Gets the active picker or action-menu heading.</summary>
     public string PickerTitle => snap.PickerTitle;
     /// <summary>Gets the count of visible picker rows.</summary>
-    public int PickerRowCount => snap.PickerRowCount;
+    public int PickerRowCount => snap.PickerScroll.VisibleCount;
     /// <summary>Gets the highlighted picker slot index.</summary>
-    public int SelectedPickerSlot => snap.SelectedPickerSlot;
+    public int SelectedPickerSlot => snap.PickerScroll.SelectedSlot;
+    /// <summary>Gets the live scroll state for the active picker list.</summary>
+    public ModernListScroll PickerListScroll => snap.PickerScroll;
     /// <summary>Gets whether the active picker list spans more than one page.</summary>
-    public bool CanScrollPicker => snap.TotalPickerCount > MaxPickerRows;
+    public bool CanScrollPicker => snap.PickerScroll.CanScroll;
+    /// <summary>Gets the visible range badge (e.g. <c>1-9 / 28</c>) for the active picker list.</summary>
+    public string PickerRangeLabel => snap.PickerScroll.FormatRange();
+    /// <summary>Gets the focused Spellmaker workbench column (0=Controls, 1=Effect Slots).</summary>
+    public int WorkbenchCol => snap.WorkbenchCol;
+    /// <summary>Gets the focused Spellmaker workbench row within <see cref="WorkbenchCol"/>.</summary>
+    public int WorkbenchRow => snap.WorkbenchRow;
     /// <summary>Gets the active Effect Form title.</summary>
     public string FormTitle => snap.FormTitle;
     /// <summary>Gets the active Effect Form SP cost badge.</summary>
@@ -98,8 +106,7 @@ public class ModernSpellmakerData(
         {
             snap.LastSubOverlay = sm.SubOverlay;
             snap.LastPickerTitle = sm.Picker.SubListTitle ?? string.Empty;
-            snap.PickerScroll = 0;
-            snap.SelectedPickerSlot = 0;
+            snap.PickerScroll.Reset(MaxPickerRows);
         }
 
         PopulateDraftSummary(in sm);
@@ -120,11 +127,11 @@ public class ModernSpellmakerData(
     /// <summary>Activates visible picker or action-menu slot <paramref name="slot"/>.</summary>
     public void ActivatePickerSlot(int slot)
     {
-        if (snap.Shop == null || (uint)slot >= (uint)snap.PickerRowCount)
+        if (snap.Shop == null || (uint)slot >= (uint)snap.PickerScroll.VisibleCount)
             return;
 
-        snap.SelectedPickerSlot = slot;
-        var abs = snap.PickerScroll + slot;
+        snap.PickerScroll.SelectedSlot = slot;
+        var abs = snap.PickerScroll.ScrollOffset + slot;
 
         if (snap.SubOverlay == SpellmakerSubOverlayKind.EffectsActionMenu)
             snap.Shop.ModernSpellmakerSelectActionMenu(abs);
@@ -135,8 +142,22 @@ public class ModernSpellmakerData(
     /// <summary>Scrolls the active picker list by <paramref name="delta"/> rows.</summary>
     public void ScrollPicker(int delta)
     {
-        var maxScroll = Math.Max(0, snap.TotalPickerCount - MaxPickerRows);
-        snap.PickerScroll = Math.Clamp(snap.PickerScroll + delta, 0, maxScroll);
+        if (snap.PickerScroll.ScrollBy(delta) && snap.Shop?.BuildModernRenderModel().Payloads.Spellmaker is { } sm)
+            PopulatePicker(in sm);
+    }
+
+    /// <summary>Applies mouse wheel scrolling to the active picker list.</summary>
+    public void ScrollPickerWheel(float wheelY)
+    {
+        if (snap.PickerScroll.ScrollByWheel(wheelY) && snap.Shop?.BuildModernRenderModel().Payloads.Spellmaker is { } sm)
+            PopulatePicker(in sm);
+    }
+
+    /// <summary>Sets picker scroll offset from a normalized scrollbar track fraction.</summary>
+    public void SetPickerScrollFraction(float fraction)
+    {
+        if (snap.PickerScroll.SetFraction(fraction) && snap.Shop?.BuildModernRenderModel().Payloads.Spellmaker is { } sm)
+            PopulatePicker(in sm);
     }
 
     /// <summary>Steps an active Effect Form parameter control up or down.</summary>
@@ -149,8 +170,9 @@ public class ModernSpellmakerData(
     public void Reset()
     {
         snap.Shop = null;
-        snap.PickerScroll = 0;
-        snap.SelectedPickerSlot = 0;
+        snap.PickerScroll.Reset(MaxPickerRows);
+        snap.WorkbenchCol = 0;
+        snap.WorkbenchRow = 3;
     }
 
     private void PopulateDraftSummary(in ShopSpellmakerView sm)
@@ -167,9 +189,9 @@ public class ModernSpellmakerData(
             ? $"Cast Cost: {cost.Value.CastingSpCost} SP   |   Inscribe: {cost.Value.GoldCreationPrice:N0} GP"
             : "Cast Cost: 0 SP   |   Inscribe: 0 GP";
 
-        snap.TargetLabel = $"TARGET:  {FormatTarget(draft.TargetType)}";
+        snap.TargetLabel = $"TARGET:  {ModernSpellmakerSnap.FormatTarget(draft.TargetType)}";
         var needsElem = engine.IsElementRequired();
-        snap.ElementLabel = needsElem ? $"ELEMENT:  {FormatElement(draft.Element)}" : "ELEMENT:  Not Required";
+        snap.ElementLabel = needsElem ? $"ELEMENT:  {ModernSpellmakerSnap.FormatElement(draft.Element)}" : "ELEMENT:  Not Required";
 
         for (var s = 0; s < SpellmakerDraft.MaxEffectSlots; s++)
         {
@@ -198,21 +220,14 @@ public class ModernSpellmakerData(
 
         if (source == null || source.Count == 0)
         {
-            snap.TotalPickerCount = 0;
-            snap.PickerRowCount = 0;
-            snap.SelectedPickerSlot = 0;
+            snap.PickerScroll.SyncTotal(0, MaxPickerRows);
             return;
         }
 
-        snap.TotalPickerCount = source.Count;
-        snap.PickerScroll = Math.Clamp(snap.PickerScroll, 0, Math.Max(0, source.Count - MaxPickerRows));
-        var count = Math.Min(MaxPickerRows, Math.Max(0, source.Count - snap.PickerScroll));
+        snap.PickerScroll.SyncTotal(source.Count, MaxPickerRows);
 
-        for (var i = 0; i < count; i++)
-            pickerRows[i] = ModernShopRowParser.CleanText(source[snap.PickerScroll + i]);
-
-        snap.PickerRowCount = count;
-        snap.SelectedPickerSlot = Math.Clamp(snap.SelectedPickerSlot, 0, Math.Max(0, count - 1));
+        for (var i = 0; i < snap.PickerScroll.VisibleCount; i++)
+            pickerRows[i] = ModernShopRowParser.CleanText(source[snap.PickerScroll.ScrollOffset + i]);
     }
 
     private void PopulateForm(in ShopSpellmakerView sm)
@@ -235,7 +250,7 @@ public class ModernSpellmakerData(
             var ctrl = controls[i];
             var val = sm.Engine.Draft.ReadSlotWord(formView.SlotIndex, ctrl.FieldOffset);
             formIsCheckbox[i] = ctrl.IsCheckbox;
-            formLabels[i] = DescribeControl(in ctrl, i);
+            formLabels[i] = ModernSpellmakerSnap.DescribeControl(in ctrl, i);
 
             if (ctrl.IsCheckbox)
             {
@@ -262,9 +277,13 @@ public class ModernSpellmakerData(
             if (modernControls.MenuCancel.WasPressed) { CancelSubOverlay(); return; }
 
             var navY = modernControls.MenuNavigate.DigitalStep.Y;
+            var moved = (navY != 0 && snap.PickerScroll.StepSelection(navY))
+                | snap.PickerScroll.ScrollByStick(modernControls.MenuScroll.Value.Y, 1f / 60f);
 
-            if (navY != 0 && snap.PickerRowCount > 0) StepPicker(navY);
-            if (modernControls.MenuConfirm.WasPressed && snap.PickerRowCount > 0) ActivatePickerSlot(snap.SelectedPickerSlot);
+            if (moved) PopulatePicker(in sm);
+            if (modernControls.MenuConfirm.WasPressed && snap.PickerScroll.VisibleCount > 0)
+                ActivatePickerSlot(snap.PickerScroll.SelectedSlot);
+
             return;
         }
 
@@ -286,51 +305,42 @@ public class ModernSpellmakerData(
             return;
         }
 
-        if (modernControls.MenuCancel.WasPressed)
-            InvokeAction(6);
+        PollWorkbenchControls();
     }
 
-    private void StepPicker(int deltaY)
+    private void PollWorkbenchControls()
     {
-        var next = snap.SelectedPickerSlot + deltaY;
+        if (modernControls.MenuCancel.WasPressed) { InvokeAction(6); return; }
 
-        if (next < 0) { snap.PickerScroll = Math.Max(0, snap.PickerScroll - 1); snap.SelectedPickerSlot = 0; }
-        else if (next >= snap.PickerRowCount)
+        var nav = modernControls.MenuNavigate.DigitalStep;
+
+        if (nav.X != 0)
         {
-            snap.PickerScroll = Math.Min(Math.Max(0, snap.TotalPickerCount - MaxPickerRows), snap.PickerScroll + 1);
-            snap.SelectedPickerSlot = Math.Max(0, snap.PickerRowCount - 1);
+            snap.WorkbenchCol = snap.WorkbenchCol == 0 ? 1 : 0;
+            snap.WorkbenchRow = snap.WorkbenchCol == 0
+                ? Math.Clamp(snap.WorkbenchRow, 0, 6)
+                : Math.Clamp(snap.WorkbenchRow, 0, SpellmakerDraft.MaxEffectSlots - 1);
         }
-        else snap.SelectedPickerSlot = next;
+
+        if (nav.Y != 0)
+        {
+            var maxRows = snap.WorkbenchCol == 0 ? 7 : SpellmakerDraft.MaxEffectSlots;
+            snap.WorkbenchRow = (snap.WorkbenchRow + nav.Y + maxRows) % maxRows;
+        }
+
+        if (!modernControls.MenuConfirm.WasPressed)
+            return;
+
+        if (snap.WorkbenchCol == 1)
+        {
+            ClickSlot(Math.Clamp(snap.WorkbenchRow, 0, SpellmakerDraft.MaxEffectSlots - 1));
+            return;
+        }
+
+        var action = snap.WorkbenchRow switch
+        {
+            0 => 3, 1 => 1, 2 => 2, 3 => 0, 4 => 4, 5 => 5, _ => 6,
+        };
+        InvokeAction(action);
     }
-
-    private static string DescribeControl(in SpellmakerControlDescriptor ctrl, int index) => ctrl.FieldOffset switch
-    {
-        0x00 => "Base Minimum",
-        0x06 => "Base Maximum",
-        0x0C => "Per-Level Minimum",
-        0x12 => "Per-Level Maximum",
-        0x18 => "Level Interval / Chance",
-        0x1E => "Duration",
-        _ => ctrl.IsCheckbox ? $"Option {index + 1}" : $"Parameter {index + 1}",
-    };
-
-    private static string FormatTarget(SpellmakerTargetType target) => target switch
-    {
-        SpellmakerTargetType.Self => "Caster Only",
-        SpellmakerTargetType.Touch => "On Touch",
-        SpellmakerTargetType.RangedSingle => "Target at Range",
-        SpellmakerTargetType.AreaAroundCaster => "Area Around Caster",
-        SpellmakerTargetType.RangedArea => "Area at Range",
-        _ => target.ToString(),
-    };
-
-    private static string FormatElement(SpellmakerElement elem) => elem switch
-    {
-        SpellmakerElement.Fire => "Fire",
-        SpellmakerElement.Cold => "Cold",
-        SpellmakerElement.Poison => "Poison",
-        SpellmakerElement.Shock => "Shock",
-        SpellmakerElement.Magic => "Magic",
-        _ => "None",
-    };
 }

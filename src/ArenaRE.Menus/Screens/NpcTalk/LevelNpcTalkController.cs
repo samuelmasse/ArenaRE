@@ -75,9 +75,10 @@ public class LevelNpcTalkController(
         {
             Mode = NpcTalkMenuMode.MainMenu,
             CursorPos = host.CursorPosition,
+            OpenedCursorPos = host.CursorPosition,
             DialogueText = string.Empty,
-            SpecificListTitle = string.Empty,
         };
+        runtime.SpecificList.Title = string.Empty;
 
         if (isPilferingArmed)
         {
@@ -252,9 +253,10 @@ public class LevelNpcTalkController(
         {
             Mode = NpcTalkMenuMode.MainMenu,
             CursorPos = new(160, 100),
+            OpenedCursorPos = new(160, 100),
             DialogueText = string.Empty,
-            SpecificListTitle = string.Empty,
         };
+        runtime.SpecificList.Title = string.Empty;
         runtime.Flags.NpcDisplayName = dialogue.ResolveNpcDisplayName(in runtime.Identity);
     }
 
@@ -284,6 +286,7 @@ public class LevelNpcTalkController(
                 dialogue.SeedRumorsFromPitTicks();
                 runtime.Menu.Mode = NpcTalkMenuMode.RumorsMenu;
                 runtime.Menu.SelectedMenuIndex = 0;
+                runtime.Menu.OpenedCursorPos = host.CursorPosition;
                 break;
         }
     }
@@ -293,6 +296,7 @@ public class LevelNpcTalkController(
     {
         runtime.Menu.Mode = NpcTalkMenuMode.MainMenu;
         runtime.Menu.SelectedMenuIndex = 0;
+        runtime.Menu.OpenedCursorPos = host.CursorPosition;
     }
 
     /// <summary>Ends dialogue, restores RNG seed, and resumes the active level.</summary>
@@ -328,7 +332,7 @@ public class LevelNpcTalkController(
             list.Order.Add(perm[i]);
         }
 
-        runtime.Menu.SpecificListTitle = title;
+        runtime.SpecificList.Title = title;
         runtime.Menu.Mode = NpcTalkMenuMode.WhereIsSpecific;
         runtime.Menu.ListScroll = 0;
         runtime.Menu.ListSelected = 0;
