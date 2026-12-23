@@ -1,19 +1,5 @@
 namespace ArenaRE;
 
-/// <summary>Shared camera-space projection parameters for Modern Vulkan sky quads and 3D celestial bodies.</summary>
-public readonly record struct SkyPlaneContext(
-    float CamX,
-    float CamZ,
-    float EyeUp,
-    float SinH,
-    float CosH,
-    Vec2 CamRight,
-    Vec2 CamFwd,
-    Vec3 CamUp3,
-    Vec3 CamFwd3,
-    float MinVisPx,
-    float MaxVisPx);
-
 /// <summary>Projects and emits outdoor sun, Masser/Secunda moons, and dark-sky star clusters onto the Modern sky sphere.</summary>
 [Level]
 public class LevelVulkanCelestialBuilder(
@@ -250,8 +236,8 @@ public class LevelVulkanCelestialBuilder(
         out float horizonWorldY)
     {
         var horizonBias = 0.5f * pxScale * ctx.CamUp3.Y;
-        horizonWorldY = ctx.EyeUp + horizonBias;
-        return new Vec3(ctx.CamX, ctx.EyeUp, ctx.CamZ)
+        horizonWorldY = ctx.CamPos.Y + horizonBias;
+        return ctx.CamPos
             + dir * SkyRadius
             + camRight3 * (-pxScale)
             + ctx.CamUp3 * (0.5f * pxScale);

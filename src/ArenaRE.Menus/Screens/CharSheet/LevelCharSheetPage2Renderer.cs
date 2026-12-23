@@ -86,8 +86,8 @@ public class LevelCharSheetPage2Renderer(
 
         DrawQuestRows(screen, listFont, ctx.Overlays.QuestLines, ctx.Page.Scroll, ctx.Page.SelectedRow, rowIdx);
 
-        if (ctx.Overlays.PanelLines is { Count: > 0 })
-            DrawEquipPanelLines(screen, infoFont, listFont, ctx.Overlays);
+        if (ctx.Overlays.Panel.Lines is { Count: > 0 })
+            DrawEquipPanelLines(screen, infoFont, listFont, ctx.Overlays.Panel);
     }
 
     private static void DrawQuestRows(
@@ -139,17 +139,17 @@ public class LevelCharSheetPage2Renderer(
             screen.DrawText(listFont, spell.Value.Name, new(14, y), CharSheetLayout.SpellListColor);
         }
 
-        if (ctx.Overlays.PanelLines is { Count: > 0 })
-            DrawEquipPanelLines(screen, infoFont, listFont, ctx.Overlays);
+        if (ctx.Overlays.Panel.Lines is { Count: > 0 })
+            DrawEquipPanelLines(screen, infoFont, listFont, ctx.Overlays.Panel);
     }
 
     private static void DrawEquipPanelLines(
         ClassicFramebuffer screen,
         ArenaFont infoFont,
         ArenaFont listFont,
-        in CharSheetOverlayView overlays)
+        in CharSheetPanelView panel)
     {
-        var lines = overlays.PanelLines!;
+        var lines = panel.Lines!;
         var count = Math.Min(lines.Count, 4);
         var startY = count >= 4 ? 144 : count == 1 ? 160 : 149;
 
@@ -157,7 +157,7 @@ public class LevelCharSheetPage2Renderer(
         {
             var text = lines[i];
             var font = infoFont.MeasureText(text) <= 168 ? infoFont : listFont;
-            var color = i == 0 ? overlays.PanelFirstLineColor : overlays.PanelBodyColor;
+            var color = i == 0 ? panel.FirstLineColor : panel.BodyColor;
             screen.DrawTextCentered(font, text, 85, startY + i * 11, color);
         }
     }

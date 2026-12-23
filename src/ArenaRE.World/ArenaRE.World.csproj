@@ -2,6 +2,7 @@
 
     <ItemGroup>
         <PackageReference Include="System.IO.Hashing" Version="10.0.5" />
+        <Using Include="System.IO.Hashing" />
     </ItemGroup>
 
     <ItemGroup>

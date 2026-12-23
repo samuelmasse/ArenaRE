@@ -20,25 +20,19 @@ public static class LevelQuestAmbushText
         var savedCompleted = session.Quests.Runtime.HasCompletedPalaceQuest;
         session.Quests.Runtime.HasCompletedPalaceQuest = false;
 
-        try
+        if (activeSlot >= 0)
         {
-            if (activeSlot >= 0)
-            {
-                var binder = new WorldQuestTextBinder(content, session.Rng, session.Quests, session.TextEngine);
-                binder.PopulatePalaceQuestTextContext(ctx, activeSlot, session.Clock.TotalMinutes, null);
-                ctx.Quest.Actors.RecordMode = 0;
-            }
+            var binder = new WorldQuestTextBinder(content, session.Rng, session.Quests, session.TextEngine);
+            binder.PopulatePalaceQuestTextContext(ctx, activeSlot, session.Clock.TotalMinutes, null);
+            ctx.Quest.Actors.RecordMode = 0;
+        }
 
-            ctx.Quest.Extra.OpponentName = ResolveOpponentName(content, ambush.CreatureType);
-            var expanded = session.TextEngine.GetRandomExpandedText(ambush.AmbushTextId, session.Rng, ctx);
-            return string.IsNullOrEmpty(expanded)
-                ? null
-                : TextFormattingRules.WrapDosText(expanded, TextFormattingRules.DefaultWrapWidth);
-        }
-        finally
-        {
-            session.Quests.Runtime.HasCompletedPalaceQuest = savedCompleted;
-        }
+        ctx.Quest.Extra.OpponentName = ResolveOpponentName(content, ambush.CreatureType);
+        var expanded = session.TextEngine.GetRandomExpandedText(ambush.AmbushTextId, session.Rng, ctx);
+        session.Quests.Runtime.HasCompletedPalaceQuest = savedCompleted;
+        return string.IsNullOrEmpty(expanded)
+            ? null
+            : TextFormattingRules.WrapDosText(expanded, TextFormattingRules.DefaultWrapWidth);
     }
 
     private static int FindFirstActivePalaceQuestSlot(WorldQuests quests)

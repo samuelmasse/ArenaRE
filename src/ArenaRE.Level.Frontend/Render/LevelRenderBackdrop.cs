@@ -23,29 +23,7 @@ public class LevelRenderBackdrop(
         }
 
         var horizonY = state.Frame.Pose.HorizonY;
-        var lowerHeight = LevelRenderConstants.ViewportHeight - horizonY;
-        state.TexCache.LastBackdropChasmKind = 0;
-
-        if (lowerHeight > 0)
-        {
-            var chasmBackdropKind = state.TexCache.FloorAnimState switch
-            {
-                0 => (byte)0,
-                1 => LevelRenderConstants.ChasmWaterKind,
-                _ => state.Frame.World.IsOutdoor ? LevelRenderConstants.ChasmWaterKind : LevelRenderConstants.ChasmLavaKind,
-            };
-
-            if (chasmBackdropKind != 0 && DrawAnimatedChasmBackdrop(framebuffer, chasmBackdropKind, horizonY))
-            {
-                state.TexCache.LastBackdropChasmKind =
-                    chasmBackdropKind == LevelRenderConstants.ChasmLavaKind ? (byte)2 : (byte)1;
-            }
-            else
-            {
-                rasterizer.FillRect(
-                    framebuffer, 0, horizonY, LevelRenderConstants.ViewportWidth, lowerHeight, state.Frame.World.FogFillColor);
-            }
-        }
+        RenderLowerBackdrop(framebuffer, horizonY);
 
         if (state.Frame.World.IsOutdoor)
         {
@@ -53,17 +31,40 @@ public class LevelRenderBackdrop(
                 skyRenderer.SetVolcanoFrameCounter((uint)config.Options.DosFrameCounter);
 
             skyRenderer.RenderSkyAndHorizon(
-                framebuffer,
-                horizonY,
-                lightEngine.SuppressSkyGradientForStaleFog,
-                config.DeferOutdoorLightToPostRender,
-                lightEngine.PreserveDrawPageForStaleFog);
+                framebuffer, horizonY, lightEngine.SuppressSkyGradientForStaleFog,
+                config.DeferOutdoorLightToPostRender, lightEngine.PreserveDrawPageForStaleFog);
         }
         else if (state.Frame.Pose.EyeHeight < 0)
         {
             rasterizer.FillRect(
                 framebuffer, 0, 0, LevelRenderConstants.ViewportWidth, horizonY + 1, state.Frame.World.FogFillColor);
         }
+    }
+
+    private void RenderLowerBackdrop(ClassicFramebuffer framebuffer, int horizonY)
+    {
+        var lowerHeight = LevelRenderConstants.ViewportHeight - horizonY;
+        state.TexCache.LastBackdropChasmKind = 0;
+
+        if (lowerHeight <= 0)
+            return;
+
+        var chasmBackdropKind = state.TexCache.FloorAnimState switch
+        {
+            0 => (byte)0,
+            1 => LevelRenderConstants.ChasmWaterKind,
+            _ => state.Frame.World.IsOutdoor ? LevelRenderConstants.ChasmWaterKind : LevelRenderConstants.ChasmLavaKind,
+        };
+
+        if (chasmBackdropKind != 0 && DrawAnimatedChasmBackdrop(framebuffer, chasmBackdropKind, horizonY))
+        {
+            state.TexCache.LastBackdropChasmKind =
+                chasmBackdropKind == LevelRenderConstants.ChasmLavaKind ? (byte)2 : (byte)1;
+            return;
+        }
+
+        rasterizer.FillRect(
+            framebuffer, 0, horizonY, LevelRenderConstants.ViewportWidth, lowerHeight, state.Frame.World.FogFillColor);
     }
 
     /// <summary>Applies post-world fog overlay, outdoor precipitation streaks/flakes, and hurt-flash effects.</summary>

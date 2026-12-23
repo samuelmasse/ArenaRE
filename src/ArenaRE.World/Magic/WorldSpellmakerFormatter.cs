@@ -208,8 +208,7 @@ public class WorldSpellmakerFormatter(AppArenaContent content)
             sb.Append(ResolveDescriptionKindString(draft, slotIndex));
         else if (spec == 'e')
             sb.Append((draft.Flags & 0x0040) != 0 ? descStrings.Flag40Set : descStrings.Flag40Clear);
-        else
-            sb.Append((draft.Flags & 0x0080) != 0 ? descStrings.Flag80Set : descStrings.Flag80Clear);
+        else sb.Append((draft.Flags & 0x0080) != 0 ? descStrings.Flag80Set : descStrings.Flag80Clear);
     }
 
     private string ResolveDescriptionKindString(SpellmakerDraft draft, int slotIndex)

@@ -1,7 +1,7 @@
 namespace ArenaRE;
 
 /// <summary>Computes per-row UI diff spans and composites modal, steady subscreen, and two-buffer dissolve overlays.</summary>
-internal static class ModernOverlayRowCompositor
+public static class ModernOverlayRowCompositor
 {
     private const int Width = ClassicFramebuffer.Width;
 
@@ -57,35 +57,43 @@ internal static class ModernOverlayRowCompositor
             if (!maskUnrevealedBlack && maxX < minX)
                 continue;
 
-            var solid = rowIsSolid[y];
-            var rowOff = y * Width;
+            CompositeModalRow(
+                overlayRgba, packedPalette, modalSource, preModalWorld, revealMask,
+                y * Width, minX, maxX, rowIsSolid[y], hasMask, isDissolvingOut, maskUnrevealedBlack);
+        }
+    }
 
-            for (var x = 0; x < Width; x++)
+    private static void CompositeModalRow(
+        Span<uint> overlayRgba,
+        ReadOnlySpan<uint> packedPalette,
+        ReadOnlySpan<byte> modalSource,
+        ReadOnlySpan<byte> preModalWorld,
+        ReadOnlySpan<byte> revealMask,
+        int rowOff,
+        short minX,
+        short maxX,
+        bool solid,
+        bool hasMask,
+        bool isDissolvingOut,
+        bool maskUnrevealedBlack)
+    {
+        for (var x = 0; x < Width; x++)
+        {
+            var off = rowOff + x;
+
+            if (maskUnrevealedBlack && revealMask[off] == 0)
             {
-                var off = rowOff + x;
-
-                if (maskUnrevealedBlack && revealMask[off] == 0)
-                {
-                    overlayRgba[off] = packedPalette[0];
-                    continue;
-                }
-
-                var inSolidSpan = solid && x >= minX && x <= maxX;
-
-                if (!inSolidSpan && modalSource[off] == preModalWorld[off])
-                    continue;
-
-                if (hasMask)
-                {
-                    var revealed = revealMask[off] != 0;
-                    var showModal = isDissolvingOut ? !revealed : revealed;
-
-                    if (!showModal)
-                        continue;
-                }
-
-                overlayRgba[off] = packedPalette[modalSource[off]];
+                overlayRgba[off] = packedPalette[0];
+                continue;
             }
+
+            if (!(solid && x >= minX && x <= maxX) && modalSource[off] == preModalWorld[off])
+                continue;
+
+            if (hasMask && (isDissolvingOut ? revealMask[off] != 0 : revealMask[off] == 0))
+                continue;
+
+            overlayRgba[off] = packedPalette[modalSource[off]];
         }
     }
 
@@ -159,34 +167,41 @@ internal static class ModernOverlayRowCompositor
             if (!dissolveFromBlack && fMax < fMin && tMax < tMin)
                 continue;
 
-            var fSolid = fromIsSolid[y];
-            var tSolid = toIsSolid[y];
-            var rowOff = y * Width;
+            CompositeTwoBufferDissolveRow(
+                overlayRgba, packedPalette, fromPixels, toPixels, backdrop, revealMask,
+                y * Width, fMin, fMax, fromIsSolid[y], tMin, tMax, toIsSolid[y], dissolveFromBlack);
+        }
+    }
 
-            for (var x = 0; x < Width; x++)
+    private static void CompositeTwoBufferDissolveRow(
+        Span<uint> overlayRgba,
+        ReadOnlySpan<uint> packedPalette,
+        ReadOnlySpan<byte> fromPixels,
+        ReadOnlySpan<byte> toPixels,
+        ReadOnlySpan<byte> backdrop,
+        ReadOnlySpan<byte> revealMask,
+        int rowOff,
+        short fMin,
+        short fMax,
+        bool fSolid,
+        short tMin,
+        short tMax,
+        bool tSolid,
+        bool dissolveFromBlack)
+    {
+        for (var x = 0; x < Width; x++)
+        {
+            var off = rowOff + x;
+
+            if (revealMask.Length > off && revealMask[off] != 0)
             {
-                var off = rowOff + x;
-                var revealed = revealMask.Length > off && revealMask[off] != 0;
-
-                if (revealed)
-                {
-                    var inTo = tSolid && x >= tMin && x <= tMax;
-
-                    if (inTo || toPixels[off] != backdrop[off])
-                        overlayRgba[off] = packedPalette[toPixels[off]];
-                }
-                else if (dissolveFromBlack)
-                {
-                    overlayRgba[off] = packedPalette[0];
-                }
-                else
-                {
-                    var inFrom = fSolid && x >= fMin && x <= fMax;
-
-                    if (inFrom || fromPixels[off] != backdrop[off])
-                        overlayRgba[off] = packedPalette[fromPixels[off]];
-                }
+                if ((tSolid && x >= tMin && x <= tMax) || toPixels[off] != backdrop[off])
+                    overlayRgba[off] = packedPalette[toPixels[off]];
             }
+            else if (dissolveFromBlack)
+                overlayRgba[off] = packedPalette[0];
+            else if ((fSolid && x >= fMin && x <= fMax) || fromPixels[off] != backdrop[off])
+                overlayRgba[off] = packedPalette[fromPixels[off]];
         }
     }
 

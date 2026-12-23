@@ -1,7 +1,7 @@
 namespace ArenaRE;
 
 /// <summary>Classic 320x200 indexed pixel buffers holding the frozen 3D backdrop and pixel dissolve endpoints.</summary>
-internal struct NpcTalkScreenBuffers
+public struct NpcTalkScreenBuffers
 {
     public byte[] Backdrop;
     public byte[] DissolveFrom;

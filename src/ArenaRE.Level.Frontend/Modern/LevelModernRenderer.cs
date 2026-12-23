@@ -36,7 +36,7 @@ public unsafe class LevelModernRenderer(
     public void ResetInterpolation(bool resetPitch) => snapshot.Reset(resetPitch);
 
     /// <summary>Captures pre-draw flat and projectile frames before Classic world rendering advances animations.</summary>
-    public void CapturePreDrawEntitySnapshots() => snapshot.StagePreDrawEntities(spriteBuilder.LiveFlats);
+    public void CapturePreDrawEntSnapshots() => snapshot.StagePreDrawEnts(spriteBuilder.LiveFlats);
 
     /// <summary>Stages pre-tick camera, light, voxel, door, actor, flat, loot, and projectile state after Classic draw.</summary>
     public void CapturePreTickSnapshot()
@@ -165,13 +165,8 @@ public unsafe class LevelModernRenderer(
         TryRenderScenePass(paletteRgba8, detailRings, interpAlpha, blankViewport, false, out swapExtent, out compassHeading);
 
     private bool TryRenderScenePass(
-        ReadOnlySpan<byte> paletteRgba8,
-        int detailRings,
-        float interpAlpha,
-        bool blankViewport,
-        bool fullHeight,
-        out VkExtent2D swapExtent,
-        out int compassHeading)
+        ReadOnlySpan<byte> paletteRgba8, int detailRings, float interpAlpha, bool blankViewport, bool fullHeight,
+        out VkExtent2D swapExtent, out int compassHeading)
     {
         swapExtent = default;
         compassHeading = 0;
@@ -192,15 +187,37 @@ public unsafe class LevelModernRenderer(
         var renderScale = renderSettings.RenderScale;
         var scaled = renderScale != AppRenderSettings.DefaultRenderScale;
         var targetExtent = scaled ? LevelVulkanSceneTarget.ComputeScaledExtent(swapExtent, renderScale) : swapExtent;
-
         var (vpRect, focalX, focalY) = LevelVulkanSceneMath.ComputeViewport(targetExtent, fullHeight);
+        var (skyPush, worldPush) = BuildScenePushConstants(
+            slot, paletteRgba8, in camera, detailRings, interpAlpha, focalX, focalY);
+        var uploaded = UploadVertexStreams(slot);
+        var cmd = frameContext.CommandBuffer;
+        var (colorView, depthView) = sceneTarget.AcquireAttachments(cmd, targetExtent, scaled);
+
+        LevelVulkanScenePassRecorder.RecordScenePass(
+            vk.Vk, in pipelines.Handles, assets.GetSceneDescriptorSet(slot), cmd,
+            colorView, depthView, targetExtent, vpRect, in skyPush, in worldPush, in uploaded, blankViewport);
+
+        if (scaled)
+            sceneTarget.BlitToSwapchain(cmd, swapExtent, renderScale);
+        else frameContext.MarkRendered();
+
+        compassHeading = !renderSettings.IsModernUiActive && interpAlpha <= 0f
+            ? snapshot.LiveCompassHeading
+            : ((int)MathF.Round(camera.HeadingSteps)) & 0x1FF;
+        return true;
+    }
+
+    private (ArenaSkyPushConstants SkyPush, ArenaWorldPushConstants WorldPush) BuildScenePushConstants(
+        int slot, ReadOnlySpan<byte> paletteRgba8, in InterpolatedCameraPose camera,
+        int detailRings, float interpAlpha, float focalX, float focalY)
+    {
         var allowClassicClip = !renderSettings.IsModernUiActive
             && interpAlpha <= 0f
             && MathF.Abs(camera.PitchRad) <= 0.0001f
             && focalX >= 0.99f;
         var viewProj = LevelVulkanSceneMath.BuildViewProjection(in camera, focalX, focalY, allowClassicClip);
         var hurtTint = ComputeHurtTint();
-
         var (chasmFrame, waterShadeRow, backdropChasmKind, ceilingPlaneHeight, floorUsedNormalLight, liveTempWalls, liveTempWallCount) =
             worldBuilder.CaptureRenderCarryoverAndTempWalls();
         var light = snapshot.HasLightSnapshot
@@ -225,23 +242,7 @@ public unsafe class LevelModernRenderer(
         var worldPush = LevelVulkanSceneMath.BuildWorldPushConstants(
             lightEngine, assets, in light, in camera, viewProj, lightCount, maxDrawDist, hurtTint, interpAlpha,
             renderSettings.IsModernUiActive, useClassicFogGrid);
-
-        var uploaded = UploadVertexStreams(slot);
-        var cmd = frameContext.CommandBuffer;
-        var (colorView, depthView) = sceneTarget.AcquireAttachments(cmd, targetExtent, scaled);
-
-        LevelVulkanScenePassRecorder.RecordScenePass(
-            vk.Vk, pipelines, assets, cmd, slot, colorView, depthView, targetExtent, vpRect,
-            in skyPush, in worldPush, in uploaded, blankViewport);
-
-        if (scaled)
-            sceneTarget.BlitToSwapchain(cmd, swapExtent, renderScale);
-        else frameContext.MarkRendered();
-
-        compassHeading = !renderSettings.IsModernUiActive && interpAlpha <= 0f
-            ? snapshot.LiveCompassHeading
-            : ((int)MathF.Round(camera.HeadingSteps)) & 0x1FF;
-        return true;
+        return (skyPush, worldPush);
     }
 
     private ModernLightSnapshot CaptureCurrentLightSnapshot(

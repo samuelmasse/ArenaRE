@@ -1,7 +1,7 @@
 namespace ArenaRE;
 
 /// <summary>Serializes <see cref="WorldPlayer"/> identity, stats, modifiers, inventory, spells, and effects into DOS save data.</summary>
-internal static class WorldSavePlayerMapper
+public static class WorldSavePlayerMapper
 {
     private const int MaxKnownSpells = 160;
 

@@ -72,38 +72,31 @@ public class LevelSkyLightningRenderer(
         celestials.EnsureSkyGraphicsLoaded();
         var flashColors = content.Catalog.Tables.Domains.Media.Renderer.SkyMotion.LightningFlashColors;
         LevelSkyMath.FillSkyRect(fb, 0, 0, LevelSkyConstants.ScreenWidth, horizonY, flashColors[frame]);
-
-        if (projection.TryProjectSkyObject(effects.Lightning.BoltWorldX, effects.Lightning.BoltWorldY, horizonY, out var proj)
-            && proj.Visible)
-        {
-            var bolts = state.Celestials.BoltSprites;
-            var bolt = (uint)effects.Lightning.BoltVariant < LevelSkyConstants.LightningVariantCount
-                ? bolts[effects.Lightning.BoltVariant]
-                : null;
-
-            if (bolt != null && frame < bolt.Frames.Count)
-            {
-                var imgW = bolt.Size.X;
-                var imgH = bolt.Size.Y;
-                var dstX = (short)proj.ScreenX - (imgW >> 1);
-                var dstY = proj.HorizonY - imgH + 1;
-                LevelSkyMath.BlitClippedTransparent(
-                    fb,
-                    dstX,
-                    dstY,
-                    imgW,
-                    imgH,
-                    bolt.Frames[frame],
-                    state.Clip.ClipLeft,
-                    state.Clip.ClipTop,
-                    state.Clip.ClipRight,
-                    horizonY,
-                    null,
-                    -1);
-            }
-        }
-
+        DrawProjectedBolt(fb, horizonY, frame);
         AdvanceActiveBolt();
+    }
+
+    private void DrawProjectedBolt(ClassicFramebuffer fb, int horizonY, int frame)
+    {
+        if (!projection.TryProjectSkyObject(effects.Lightning.BoltWorldX, effects.Lightning.BoltWorldY, horizonY, out var proj)
+            || !proj.Visible)
+            return;
+
+        var bolts = state.Celestials.BoltSprites;
+        var bolt = (uint)effects.Lightning.BoltVariant < LevelSkyConstants.LightningVariantCount
+            ? bolts[effects.Lightning.BoltVariant]
+            : null;
+
+        if (bolt == null || frame >= bolt.Frames.Count)
+            return;
+
+        var imgW = bolt.Size.X;
+        var imgH = bolt.Size.Y;
+        var dstX = (short)proj.ScreenX - (imgW >> 1);
+        var dstY = proj.HorizonY - imgH + 1;
+        LevelSkyMath.BlitClippedTransparent(
+            fb, dstX, dstY, imgW, imgH, bolt.Frames[frame],
+            state.Clip.ClipLeft, state.Clip.ClipTop, state.Clip.ClipRight, horizonY, null, -1);
     }
 
     private void TrySpawnSpontaneousBolt()
@@ -137,9 +130,6 @@ public class LevelSkyLightningRenderer(
             effects.Lightning.BoltFrameIndex = -1;
             effects.Lightning.PendingThunderSound = true;
         }
-        else
-        {
-            effects.Lightning.BoltFrameIndex = nextFrame;
-        }
+        else effects.Lightning.BoltFrameIndex = nextFrame;
     }
 }

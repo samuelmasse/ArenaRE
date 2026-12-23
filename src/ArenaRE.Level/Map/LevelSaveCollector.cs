@@ -24,13 +24,7 @@ public class LevelSaveCollector(
         FlushStatesWorkingFile();
 
         var mapSize = grid.Meta.MapSize;
-        var isOutdoors = grid.Meta.AreaKind is ArenaAreaKind.City or ArenaAreaKind.Wilderness;
-        var wallCopy = ClonePlaneWithMargins(grid.WallPlane, mapSize, OutOfBoundsWallSentinel);
-        var floorCopy = ClonePlaneWithMargins(grid.FloorPlane, mapSize, 0);
-        var ceilCopy = isOutdoors
-            ? ClonePlaneWithMargins(grid.CeilingPlane, mapSize, 0)
-            : new ushort[LevelVoxelGrid.GridCells];
-
+        var (wallCopy, floorCopy, ceilCopy) = CloneMapPlanes(mapSize);
         entSerializer.StampActiveLootFlats(wallCopy, floorCopy, mapSize);
         entSerializer.SerializeBlocks(
             out var actorSlots,
@@ -39,8 +33,6 @@ public class LevelSaveCollector(
             out var pileCount,
             out var timerBlock);
 
-        var locks = grid.Annotations.BuildPersistedLocks();
-        var triggers = grid.Annotations.BuildPersistedTriggers();
         var meta = session.State.Save.Meta;
         levelInput = new(
             wallCopy,
@@ -56,13 +48,24 @@ public class LevelSaveCollector(
         var runtimeMeta = BuildRuntimeMeta(pileCount, actorSlots);
         extras = new(
             meta.SavedLevelFlags,
-            locks,
-            triggers,
+            grid.Annotations.BuildPersistedLocks(),
+            grid.Annotations.BuildPersistedTriggers(),
             creatureBlock,
             pileBlock,
             timerBlock,
             null,
             new WorldSaveExtendedState(view, runtimeMeta));
+    }
+
+    private (ushort[] Wall, ushort[] Floor, ushort[] Ceil) CloneMapPlanes(Vec2i mapSize)
+    {
+        var isOutdoors = grid.Meta.AreaKind is ArenaAreaKind.City or ArenaAreaKind.Wilderness;
+        var wallCopy = ClonePlaneWithMargins(grid.WallPlane, mapSize, OutOfBoundsWallSentinel);
+        var floorCopy = ClonePlaneWithMargins(grid.FloorPlane, mapSize, 0);
+        var ceilCopy = isOutdoors
+            ? ClonePlaneWithMargins(grid.CeilingPlane, mapSize, 0)
+            : new ushort[LevelVoxelGrid.GridCells];
+        return (wallCopy, floorCopy, ceilCopy);
     }
 
     private void FlushStatesWorkingFile()

@@ -180,7 +180,14 @@ public class AppControls(RootInputActions actions, RootInputPrompts prompts)
         actions.DefineContext("OverlayModal", InputPriority.Modal, InputBlockPolicy.PassThrough, false),
     ];
 
-    private static DigitalAction[] DefineDigitals(RootInputActions actions)
+    private static DigitalAction[] DefineDigitals(RootInputActions actions) =>
+    [
+        .. DefineGameplayDigitals(actions),
+        .. DefineMenuDigitals(actions),
+        .. DefineOverlayDigitals(actions),
+    ];
+
+    private static DigitalAction[] DefineGameplayDigitals(RootInputActions actions)
     {
         var hold = InputActionOptions.DefaultHold;
         var exact = InputActionOptions.DefaultDigital;
@@ -213,32 +220,36 @@ public class AppControls(RootInputActions actions, RootInputPrompts prompts)
             actions.DefineDigital("Gameplay", "ToggleCompass", "Toggle Compass HUD", "Gameplay", any, hold, InputBinding.Key(Keys.F8)),
             actions.DefineDigital("Gameplay", "Logbook", "Open Logbook", "Gameplay", any, hold, InputBinding.Key(Keys.L)),
             actions.DefineDigital("Gameplay", "CampRest", "Camp / Rest", "Gameplay", any, hold, InputBinding.Key(Keys.R)),
-
-            actions.DefineDigital("Automap", "Close", "Close Automap", InputBinding.Key(Keys.Escape)),
-
-            actions.DefineDigital("Menu", "Confirm", "Confirm / Select", InputBinding.Key(Keys.Enter), InputBinding.Key(Keys.KeypadEnter)),
-            actions.DefineDigital("Menu", "Advance", "Continue / Next Page", InputBinding.Key(Keys.Space)),
-            actions.DefineDigital("Menu", "Cancel", "Cancel / Back", InputBinding.Key(Keys.Escape)),
-            actions.DefineDigital("Menu", "Home", "Jump to First Item", InputBinding.Key(Keys.Home)),
-            actions.DefineDigital("Menu", "End", "Jump to Last Item", InputBinding.Key(Keys.End)),
-            actions.DefineDigital("Menu", "Yes", "Confirm Yes", InputBinding.Key(Keys.Y)),
-            actions.DefineDigital("Menu", "No", "Confirm No", InputBinding.Key(Keys.N)),
-            actions.DefineDigital("Menu", "Tab", "Close Character Sheet / Alternate", InputBinding.Key(Keys.Tab)),
-            actions.DefineDigital("Menu", "CloseLogbook", "Close Logbook / Leave", InputBinding.Key(Keys.L)),
-            actions.DefineDigital("Menu", "Rescan", "Rescan / Rest Interrupt / Reroll", InputBinding.Key(Keys.R)),
-            actions.DefineDigital("Menu", "Find", "Travel Map Find / Portrait Next", InputBinding.Key(Keys.F)),
-            actions.DefineDigital("Menu", "Travel", "Travel Map Go", InputBinding.Key(Keys.T)),
-
-            actions.DefineDigital("Overlay", "ToggleRenderer", "Toggle Classic / Modern Renderer", InputBinding.Key(Keys.F5)),
-            actions.DefineDigital("Overlay", "ToggleUiMode", "Toggle Classic / Modern UI", InputBinding.Key(Keys.F6)),
-            actions.DefineDigital("Overlay", "ToggleMusicBackend", "Toggle MIDI / OPL2 Music", InputBinding.Key(Keys.F7)),
-            actions.DefineDigital("Overlay", "ToggleDisplaySettings", "Open Display & Rendering Settings", InputBinding.Key(Keys.F10)),
-
-            actions.DefineDigital("OverlayModal", "CloseModal", "Close Display Settings", InputBinding.Key(Keys.Escape)),
-            actions.DefineDigital("OverlayModal", "FineStep", "Step FPS Cap by 10", "OverlayModal", any, hold,
-                InputBinding.Modifier(InputModifierMask.Shift)),
         ];
     }
+
+    private static DigitalAction[] DefineMenuDigitals(RootInputActions actions) =>
+    [
+        actions.DefineDigital("Automap", "Close", "Close Automap", InputBinding.Key(Keys.Escape)),
+        actions.DefineDigital("Menu", "Confirm", "Confirm / Select", InputBinding.Key(Keys.Enter), InputBinding.Key(Keys.KeypadEnter)),
+        actions.DefineDigital("Menu", "Advance", "Continue / Next Page", InputBinding.Key(Keys.Space)),
+        actions.DefineDigital("Menu", "Cancel", "Cancel / Back", InputBinding.Key(Keys.Escape)),
+        actions.DefineDigital("Menu", "Home", "Jump to First Item", InputBinding.Key(Keys.Home)),
+        actions.DefineDigital("Menu", "End", "Jump to Last Item", InputBinding.Key(Keys.End)),
+        actions.DefineDigital("Menu", "Yes", "Confirm Yes", InputBinding.Key(Keys.Y)),
+        actions.DefineDigital("Menu", "No", "Confirm No", InputBinding.Key(Keys.N)),
+        actions.DefineDigital("Menu", "Tab", "Close Character Sheet / Alternate", InputBinding.Key(Keys.Tab)),
+        actions.DefineDigital("Menu", "CloseLogbook", "Close Logbook / Leave", InputBinding.Key(Keys.L)),
+        actions.DefineDigital("Menu", "Rescan", "Rescan / Rest Interrupt / Reroll", InputBinding.Key(Keys.R)),
+        actions.DefineDigital("Menu", "Find", "Travel Map Find / Portrait Next", InputBinding.Key(Keys.F)),
+        actions.DefineDigital("Menu", "Travel", "Travel Map Go", InputBinding.Key(Keys.T)),
+    ];
+
+    private static DigitalAction[] DefineOverlayDigitals(RootInputActions actions) =>
+    [
+        actions.DefineDigital("Overlay", "ToggleRenderer", "Toggle Classic / Modern Renderer", InputBinding.Key(Keys.F5)),
+        actions.DefineDigital("Overlay", "ToggleUiMode", "Toggle Classic / Modern UI", InputBinding.Key(Keys.F6)),
+        actions.DefineDigital("Overlay", "ToggleMusicBackend", "Toggle MIDI / OPL2 Music", InputBinding.Key(Keys.F7)),
+        actions.DefineDigital("Overlay", "ToggleDisplaySettings", "Open Display & Rendering Settings", InputBinding.Key(Keys.F10)),
+        actions.DefineDigital("OverlayModal", "CloseModal", "Close Display Settings", InputBinding.Key(Keys.Escape)),
+        actions.DefineDigital("OverlayModal", "FineStep", "Step FPS Cap by 10", "OverlayModal", InputPlayerRouting.AnyPlayer,
+            InputActionOptions.DefaultHold, InputBinding.Modifier(InputModifierMask.Shift)),
+    ];
 
     private static AxisAction[] DefineAxes(RootInputActions actions) =>
     [

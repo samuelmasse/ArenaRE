@@ -28,7 +28,8 @@ public class ModernEscapeData(
         "EXIT GAME",
     ];
 
-    private EscapeSnap snap = new()
+    private EscapeNavState nav;
+    private EscapeLabels labels = new()
     {
         SfxText = "10",
         MusicText = "10",
@@ -39,55 +40,58 @@ public class ModernEscapeData(
     };
 
     /// <summary>Gets whether a gamepad is currently active.</summary>
-    public bool IsGamepadActive => snap.IsGamepadActive;
+    public bool IsGamepadActive => nav.IsGamepadActive;
     /// <summary>Gets whether Quit Confirmation is currently active instead of the main Escape menu.</summary>
-    public bool IsQuitConfirm => snap.IsQuitConfirm;
+    public bool IsQuitConfirm => nav.IsQuitConfirm;
     /// <summary>Gets the currently highlighted main menu button index (0..6).</summary>
-    public int SelectedIndex => snap.SelectedIndex;
+    public int SelectedIndex => nav.SelectedIndex;
     /// <summary>Gets whether keyboard/gamepad focus is currently on the right Quick Options column.</summary>
-    public bool IsQuickOptionsFocused => snap.FocusCol == 1;
+    public bool IsQuickOptionsFocused => nav.FocusCol == 1;
     /// <summary>Gets the currently highlighted Quick Option row (0..5) when <see cref="IsQuickOptionsFocused"/>.</summary>
-    public int QuickOptionIndex => snap.QuickIndex;
+    public int QuickOptionIndex => nav.QuickIndex;
     /// <summary>Gets the formatted classic green SFX volume numeral (0..10).</summary>
-    public string SfxText => snap.SfxText;
+    public string SfxText => labels.SfxText;
     /// <summary>Gets the formatted classic green Music volume numeral (0..10).</summary>
-    public string MusicText => snap.MusicText;
+    public string MusicText => labels.MusicText;
     /// <summary>Gets the formatted classic 3D Detail Rings value.</summary>
-    public string DetailText => snap.DetailText;
+    public string DetailText => labels.DetailText;
     /// <summary>Gets the active detail ring segment count (0..10) for the flat 2D green bar.</summary>
-    public int DetailSegments => snap.DetailSegments;
+    public int DetailSegments => labels.DetailSegments;
     /// <summary>Gets the current renderer toggle label.</summary>
-    public string RendererText => snap.RendererText;
+    public string RendererText => labels.RendererText;
     /// <summary>Gets the current UI mode toggle label.</summary>
-    public string UiModeText => snap.UiModeText;
+    public string UiModeText => labels.UiModeText;
     /// <summary>Gets the current music synthesizer label.</summary>
-    public string SynthText => snap.SynthText;
+    public string SynthText => labels.SynthText;
 
     /// <summary>Gets the label for Escape menu button <paramref name="index"/>.</summary>
     public static string GetLabel(int index) => (uint)index < (uint)MenuLabels.Length ? MenuLabels[index] : string.Empty;
 
+    /// <summary>Refreshes audio/detail/mode readouts and polls Modern controls.</summary>
+    public void Update(LevelPlayState play) => Update(play, true);
+
     /// <summary>Refreshes audio/detail/mode readouts and optionally polls Modern controls.</summary>
-    public void Update(LevelPlayState play, bool pollInput = true)
+    public void Update(LevelPlayState play, bool pollInput)
     {
-        snap.Play = play;
-        snap.IsGamepadActive = menuFocus.IsGamepadActive;
-        snap.IsQuitConfirm = play.CurrentModal == ActivePlayModal.QuitConfirm;
-        snap.SfxText = ((audio.SfxVolumeLevel + 5) / 10).ToString(CultureInfo.InvariantCulture);
-        snap.MusicText = ((audio.MusicVolumeLevel + 5) / 10).ToString(CultureInfo.InvariantCulture);
+        nav.Play = play;
+        nav.IsGamepadActive = menuFocus.IsGamepadActive;
+        nav.IsQuitConfirm = play.CurrentModal == ActivePlayModal.QuitConfirm;
+        labels.SfxText = ((audio.SfxVolumeLevel + 5) / 10).ToString(CultureInfo.InvariantCulture);
+        labels.MusicText = ((audio.MusicVolumeLevel + 5) / 10).ToString(CultureInfo.InvariantCulture);
 
         var rings = play.RenderHelper.RenderHub.Renderer3D.DetailRings;
-        snap.DetailText = rings.ToString(CultureInfo.InvariantCulture);
+        labels.DetailText = rings.ToString(CultureInfo.InvariantCulture);
         var span = Math.Max(1, LevelClassic3DRenderer.MaxDetailRings - LevelClassic3DRenderer.MinDetailRings);
-        snap.DetailSegments = Math.Clamp((int)MathF.Round((rings - LevelClassic3DRenderer.MinDetailRings) / (float)span * 10f), 1, 10);
-        snap.RendererText = renderSettings.IsModern
-            ? (snap.IsGamepadActive ? "MODERN" : "MODERN [F5]")
-            : (snap.IsGamepadActive ? "CLASSIC" : "CLASSIC [F5]");
-        snap.UiModeText = renderSettings.IsModernUiActive
-            ? (snap.IsGamepadActive ? "MODERN" : "MODERN [F6]")
-            : (snap.IsGamepadActive ? "CLASSIC" : "CLASSIC [F6]");
-        snap.SynthText = audio.MusicBackend == ArenaMusicBackend.GeneralMidi
-            ? (snap.IsGamepadActive ? "MIDI" : "MIDI [F7]")
-            : (snap.IsGamepadActive ? "OPL2" : "OPL2 [F7]");
+        labels.DetailSegments = Math.Clamp((int)MathF.Round((rings - LevelClassic3DRenderer.MinDetailRings) / (float)span * 10f), 1, 10);
+        labels.RendererText = renderSettings.IsModern
+            ? (nav.IsGamepadActive ? "MODERN" : "MODERN [F5]")
+            : (nav.IsGamepadActive ? "CLASSIC" : "CLASSIC [F5]");
+        labels.UiModeText = renderSettings.IsModernUiActive
+            ? (nav.IsGamepadActive ? "MODERN" : "MODERN [F6]")
+            : (nav.IsGamepadActive ? "CLASSIC" : "CLASSIC [F6]");
+        labels.SynthText = audio.MusicBackend == ArenaMusicBackend.GeneralMidi
+            ? (nav.IsGamepadActive ? "MIDI" : "MIDI [F7]")
+            : (nav.IsGamepadActive ? "OPL2" : "OPL2 [F7]");
 
         if (pollInput)
             PollControls(play);
@@ -96,13 +100,13 @@ public class ModernEscapeData(
     /// <summary>Executes Escape menu button <paramref name="index"/>.</summary>
     public void ActivateButton(int index)
     {
-        if (snap.Play == null)
+        if (nav.Play == null)
             return;
 
-        snap.SelectedIndex = Math.Clamp(index, 0, ButtonCount - 1);
-        var opts = snap.Play.ModalDispatcher.OptionsSave;
+        nav.SelectedIndex = Math.Clamp(index, 0, ButtonCount - 1);
+        var opts = nav.Play.ModalDispatcher.OptionsSave;
 
-        switch (snap.SelectedIndex)
+        switch (nav.SelectedIndex)
         {
             case 0: opts.ModernResume(); break;
             case 1: opts.ModernOpenSave(); break;
@@ -115,22 +119,22 @@ public class ModernEscapeData(
     }
 
     /// <summary>Confirms or cancels exiting to desktop from the Quit Confirmation dialog.</summary>
-    public void ConfirmQuit(bool quit) => snap.Play?.ModalDispatcher.OptionsSave.ModernConfirmQuit(quit);
+    public void ConfirmQuit(bool quit) => nav.Play?.ModalDispatcher.OptionsSave.ModernConfirmQuit(quit);
 
     /// <summary>Steps SFX volume by +/-10% with sound preview.</summary>
-    public void StepSfx(int dir) => snap.Play?.ModalDispatcher.OptionsSave.ModernAdjustSfx(dir * 10);
+    public void StepSfx(int dir) => nav.Play?.ModalDispatcher.OptionsSave.ModernAdjustSfx(dir * 10);
 
     /// <summary>Steps Music volume by +/-10%.</summary>
-    public void StepMusic(int dir) => snap.Play?.ModalDispatcher.OptionsSave.ModernAdjustMusic(dir * 10);
+    public void StepMusic(int dir) => nav.Play?.ModalDispatcher.OptionsSave.ModernAdjustMusic(dir * 10);
 
     /// <summary>Steps 3D detail rings by +/-2.</summary>
     public void StepDetail(int dir)
     {
-        if (snap.Play == null)
+        if (nav.Play == null)
             return;
 
-        var cur = snap.Play.RenderHelper.RenderHub.Renderer3D.DetailRings;
-        snap.Play.ModalDispatcher.OptionsSave.ModernSetDetailRings(cur + dir * 2);
+        var cur = nav.Play.RenderHelper.RenderHub.Renderer3D.DetailRings;
+        nav.Play.ModalDispatcher.OptionsSave.ModernSetDetailRings(cur + dir * 2);
     }
 
     /// <summary>Toggles Renderer (0), UI Mode (1), or Music Synth (2).</summary>
@@ -146,15 +150,15 @@ public class ModernEscapeData(
     /// <summary>Clears cached state on unmount.</summary>
     public void Reset()
     {
-        snap.Play = null;
-        snap.SelectedIndex = 0;
-        snap.FocusCol = 0;
-        snap.QuickIndex = 0;
+        nav.Play = null;
+        nav.SelectedIndex = 0;
+        nav.FocusCol = 0;
+        nav.QuickIndex = 0;
     }
 
     private void PollControls(LevelPlayState play)
     {
-        if (snap.IsQuitConfirm)
+        if (nav.IsQuitConfirm)
         {
             if (modernControls.MenuConfirm.WasPressed)
                 ConfirmQuit(true);
@@ -172,41 +176,54 @@ public class ModernEscapeData(
 
         if (modernControls.MenuTabPrev.WasPressed || modernControls.MenuTabNext.WasPressed)
         {
-            snap.FocusCol = menuFocus.ShowFocusHighlight && snap.FocusCol == 1 ? 0 : 1;
+            nav.FocusCol = menuFocus.ShowFocusHighlight && nav.FocusCol == 1 ? 0 : 1;
             menuFocus.ActivateKeyboardNavigation();
         }
 
-        var nav = modernControls.MenuNavigate.DigitalStep;
-        var adj = modernControls.MenuAdjust.DigitalStep;
+        var step = modernControls.MenuNavigate.DigitalStep;
 
-        if (snap.FocusCol == 0)
+        if (nav.FocusCol == 0)
+            PollLeftColumn(step);
+        else PollRightColumn(step, modernControls.MenuAdjust.DigitalStep);
+    }
+
+    private void PollLeftColumn(Vec2i step)
+    {
+        if (step.X > 0)
         {
-            if (nav.X > 0) { snap.FocusCol = 1; return; }
-            if (nav.Y != 0) snap.SelectedIndex = menuFocus.StepWrapping(snap.SelectedIndex, nav.Y, ButtonCount);
-            if (modernControls.MenuConfirm.WasPressed && menuFocus.ShowFocusHighlight) ActivateButton(snap.SelectedIndex);
+            nav.FocusCol = 1;
             return;
         }
 
-        if (nav.Y != 0)
-            snap.QuickIndex = menuFocus.StepWrapping(snap.QuickIndex, nav.Y, QuickOptionCount);
+        if (step.Y != 0)
+            nav.SelectedIndex = menuFocus.StepWrapping(nav.SelectedIndex, step.Y, ButtonCount);
 
-        if (nav.X < 0 && snap.QuickIndex >= 3)
+        if (modernControls.MenuConfirm.WasPressed && menuFocus.ShowFocusHighlight)
+            ActivateButton(nav.SelectedIndex);
+    }
+
+    private void PollRightColumn(Vec2i step, int adj)
+    {
+        if (step.Y != 0)
+            nav.QuickIndex = menuFocus.StepWrapping(nav.QuickIndex, step.Y, QuickOptionCount);
+
+        if (step.X < 0 && nav.QuickIndex >= 3)
         {
-            snap.FocusCol = 0;
+            nav.FocusCol = 0;
             return;
         }
 
-        var step = adj != 0 ? adj : nav.X;
+        var dir = adj != 0 ? adj : step.X;
 
-        if (step != 0)
-            AdjustQuickOption(step);
+        if (dir != 0)
+            AdjustQuickOption(dir);
         else if (modernControls.MenuConfirm.WasPressed && menuFocus.ShowFocusHighlight)
             AdjustQuickOption(1);
     }
 
     private void AdjustQuickOption(int dir)
     {
-        switch (snap.QuickIndex)
+        switch (nav.QuickIndex)
         {
             case 0: StepSfx(dir); break;
             case 1: StepMusic(dir); break;
@@ -217,20 +234,24 @@ public class ModernEscapeData(
         }
     }
 
-    private struct EscapeSnap
+    private struct EscapeNavState
     {
         public LevelPlayState? Play;
+        public int SelectedIndex;
+        public int FocusCol;
+        public int QuickIndex;
+        public bool IsGamepadActive;
+        public bool IsQuitConfirm;
+    }
+
+    private struct EscapeLabels
+    {
         public string SfxText;
         public string MusicText;
         public string DetailText;
         public string RendererText;
         public string UiModeText;
         public string SynthText;
-        public int SelectedIndex;
-        public int FocusCol;
-        public int QuickIndex;
         public int DetailSegments;
-        public bool IsGamepadActive;
-        public bool IsQuitConfirm;
     }
 }

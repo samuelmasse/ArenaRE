@@ -67,14 +67,8 @@ public class LevelRenderFlatSprites(
 
     /// <summary>Draws a static map flat sprite and records its screen-space pick region.</summary>
     public void DrawMapFlatSprite(
-        ClassicFramebuffer framebuffer,
-        int col,
-        int row,
-        int flatIdx,
-        int baseYWorld,
-        bool wallPass,
-        int bagIndex,
-        SpriteScalerStackSlot stackSlot)
+        ClassicFramebuffer framebuffer, int col, int row, int flatIdx, int baseYWorld,
+        bool wallPass, int bagIndex, SpriteScalerStackSlot stackSlot)
     {
         var infFlats = grid.Meta.Inf?.Flats;
 
@@ -100,47 +94,19 @@ public class LevelRenderFlatSprites(
             || (Math.Abs(rotX) >= LevelRenderConstants.FlatWideCullX && rotZ < LevelRenderConstants.FlatWideCullZ))
             return;
 
-        var yDelta = (int)def.YOffset + (def.IsHanging ? -state.Frame.World.CeilingHeight : 0);
-        var relBaseY = baseYWorld + yDelta + state.Frame.Pose.EyeHeight;
+        var relBaseY = baseYWorld + (int)def.YOffset + (def.IsHanging ? -state.Frame.World.CeilingHeight : 0) + state.Frame.Pose.EyeHeight;
         var animTick = config.Options.DosFrameCounter >= 0 ? (uint)config.Options.DosFrameCounter : session.Clock.PitTicks;
-        var frameIdx = asset.Frames.Count > 1 ? (int)((animTick & 0xFFu) % (uint)asset.Frames.Count) : 0;
-        var spriteFrame = asset.Frames[frameIdx];
+        var spriteFrame = asset.Frames[asset.Frames.Count > 1 ? (int)((animTick & 0xFFu) % (uint)asset.Frames.Count) : 0];
         var projIn = new SpriteProjectionInput(rotX, rotZ, relBaseY, spriteFrame.Size.X, spriteFrame.Size.Y);
 
         if (!LevelSpriteProjectionMath.ComputeFlatProjection(
-                in projIn,
-                in state.Frame.Pose.Camera,
-                def.IsQuarterDepth,
-                def.IsDoubleScale,
-                0,
-                asset.IsPackedDfa,
-                rasterizer.ClipBottom - 1,
-                out var projRect))
-        {
-            return;
-        }
-
-        if (grid.Meta.AreaKind != ArenaAreaKind.City
-            && asset.IsPackedDfa
-            && spriteFrame.Pixels.Length > WorldRenderCarryover.ScratchTierBaseOffset)
-        {
-            session.State.Carryover.Render.CaptureScratchTierWindow(
-                spriteFrame.Pixels, WorldRenderCarryover.ScratchTierBaseOffset);
-        }
-
-        var fullbright = def.IsFullbright || state.Frame.Light.IsFullDaylight;
-        var shadeRow = fullbright ? 0 : lightEngine.EvaluateLightAt(worldX, worldZ, -1, false);
-
-        if (!fullbright && !def.IsTranslucent && state.Frame.Light.LightRowLimit > 0 && shadeRow >= state.Frame.Light.LightRowLimit)
+                in projIn, in state.Frame.Pose.Camera, def.IsQuarterDepth, def.IsDoubleScale,
+                0, asset.IsPackedDfa, rasterizer.ClipBottom - 1, out var projRect))
             return;
 
-        var blit = new SpriteBlitParams(
-            new(projRect.ScreenX, projRect.ScreenY, projRect.DstWidth, projRect.DstHeight, spriteFrame.Size.X, spriteFrame.Size.Y),
-            new(false, fullbright, def.IsTranslucent, def.IsReflectPuddle, !asset.IsPackedDfa && asset.BitsPerPixel != 8, stackSlot),
-            new(shadeRow, state.Frame.World.LightTable, 0, 0, 0));
-        DrawClippedAboveBottomRow(framebuffer, spriteFrame.Pixels, in blit);
-        picker.RecordSpritePickHit(
-            Classic3DPickKind.StaticFlat, bagIndex, new(col, row), flatIdx, new(worldX, worldZ, -baseYWorld), rotZ, in projRect);
+        DrawProjectedMapFlat(
+            framebuffer, col, row, flatIdx, baseYWorld, bagIndex, stackSlot,
+            in def, asset, in spriteFrame, worldX, worldZ, rotZ, in projRect);
     }
 
     /// <summary>Draws an active spell or arrow projectile Ent and advances its draw-synced animation frame.</summary>
@@ -167,24 +133,10 @@ public class LevelRenderFlatSprites(
             var projIn = new SpriteProjectionInput(rotX, rotZ, relBaseY, spriteFrame.Size.X, spriteFrame.Size.Y);
 
             if (LevelSpriteProjectionMath.ComputeFramedSpriteProjection(
-                    in projIn,
-                    in state.Frame.Pose.Camera,
-                    isQuarterDepth,
-                    ent.SpellId < 0 ? 0x0400 : 0,
-                    false,
-                    LevelRasterConstants.DefaultActorHeightScale,
-                    out var projRect))
+                    in projIn, in state.Frame.Pose.Camera, isQuarterDepth,
+                    ent.SpellId < 0 ? 0x0400 : 0, false, LevelRasterConstants.DefaultActorHeightScale, out var projRect))
             {
-                if (grid.Meta.AreaKind != ArenaAreaKind.City && spriteFrame.PackedScratchTierSlice is { Length: > 0 } tierSlice)
-                    session.State.Carryover.Render.CaptureScratchTierWindow(tierSlice, 0);
-
-                var blit = new SpriteBlitParams(
-                    new(projRect.ScreenX, projRect.ScreenY, projRect.DstWidth, projRect.DstHeight, spriteFrame.Size.X, spriteFrame.Size.Y),
-                    new(false, true, false, false, !asset.IsPackedDfa && asset.BitsPerPixel != 8),
-                    new(0, state.Frame.World.LightTable, 0, 0, 0));
-                rasterizer.DrawScaledSprite(framebuffer, spriteFrame.Pixels, in blit);
-                picker.RecordSpritePickHit(
-                    Classic3DPickKind.None, -1, new(ent.Position.X >> 7, ent.Position.Y >> 7), ent.FlatIndex, ent.Position, rotZ, in projRect);
+                DrawProjectedFramedEnt(framebuffer, ent, asset, in spriteFrame, rotZ, in projRect, true, 0);
             }
         }
 
@@ -216,27 +168,18 @@ public class LevelRenderFlatSprites(
         var infFlats = grid.Meta.Inf?.Flats;
         InfFlatEntry? def = infFlats != null && (uint)ent.FlatIndex < (uint)infFlats.Count ? infFlats[ent.FlatIndex] : null;
         var fullbright = (def?.IsFullbright ?? false) || state.Frame.Light.IsFullDaylight;
-        var shadeRow = fullbright ? 0 : lightEngine.EvaluateLightAt(worldX, worldZ, -1, false);
+        var shadeRow = EvaluateFlatShade(worldX, worldZ, fullbright, def?.IsTranslucent ?? false);
 
-        if (!fullbright && !(def?.IsTranslucent ?? false) && state.Frame.Light.LightRowLimit > 0
-            && shadeRow >= state.Frame.Light.LightRowLimit)
+        if (shadeRow < 0)
             return;
 
-        var frameIdx = asset.Frames.Count > 1 ? (int)((session.Clock.PitTicks >> 1) % asset.Frames.Count) : 0;
-        var spriteFrame = asset.Frames[frameIdx];
-        var yDelta = def.HasValue ? (int)def.Value.YOffset : 0;
-        var relBaseY = -ent.Position.Z + yDelta + state.Frame.Pose.EyeHeight;
+        var spriteFrame = asset.Frames[asset.Frames.Count > 1 ? (int)((session.Clock.PitTicks >> 1) % asset.Frames.Count) : 0];
+        var relBaseY = -ent.Position.Z + (def.HasValue ? (int)def.Value.YOffset : 0) + state.Frame.Pose.EyeHeight;
         var projIn = new SpriteProjectionInput(rotX, rotZ, relBaseY, spriteFrame.Size.X, spriteFrame.Size.Y);
 
         if (!LevelSpriteProjectionMath.ComputeFlatProjection(
-                in projIn,
-                in state.Frame.Pose.Camera,
-                def?.IsQuarterDepth ?? false,
-                def?.IsDoubleScale ?? false,
-                0,
-                asset.IsPackedDfa,
-                rasterizer.ClipBottom - 1,
-                out var projRect))
+                in projIn, in state.Frame.Pose.Camera, def?.IsQuarterDepth ?? false, def?.IsDoubleScale ?? false,
+                0, asset.IsPackedDfa, rasterizer.ClipBottom - 1, out var projRect))
             return;
 
         var isPacked = !asset.IsPackedDfa && asset.BitsPerPixel != 8;
@@ -297,21 +240,13 @@ public class LevelRenderFlatSprites(
             var projIn = new SpriteProjectionInput(rotX, rotZ, relBaseY, spriteFrame.Size.X, spriteFrame.Size.Y);
 
             if (LevelSpriteProjectionMath.ComputeFramedSpriteProjection(
-                    in projIn, in state.Frame.Pose.Camera, false, 0, false, LevelRasterConstants.DefaultActorHeightScale, out var projRect))
+                    in projIn, in state.Frame.Pose.Camera, false, 0, false,
+                    LevelRasterConstants.DefaultActorHeightScale, out var projRect))
             {
-                if (grid.Meta.AreaKind != ArenaAreaKind.City && spriteFrame.PackedScratchTierSlice is { Length: > 0 } tierSlice)
-                    session.State.Carryover.Render.CaptureScratchTierWindow(tierSlice, 0);
-
                 var isLitHitSplatter = ent.FlatIndex is 0x18 or 0x19 or 0x1A;
                 var fullbright = !isLitHitSplatter || state.Frame.Light.IsFullDaylight;
                 var shadeRow = fullbright ? 0 : lightEngine.EvaluateLightAt(worldX, worldZ, -1, false);
-                var blit = new SpriteBlitParams(
-                    new(projRect.ScreenX, projRect.ScreenY, projRect.DstWidth, projRect.DstHeight, spriteFrame.Size.X, spriteFrame.Size.Y),
-                    new(false, fullbright, false, false, !asset.IsPackedDfa && asset.BitsPerPixel != 8),
-                    new(shadeRow, state.Frame.World.LightTable, 0, 0, 0));
-                rasterizer.DrawScaledSprite(framebuffer, spriteFrame.Pixels, in blit);
-                picker.RecordSpritePickHit(
-                    Classic3DPickKind.None, -1, new(ent.Position.X >> 7, ent.Position.Y >> 7), ent.FlatIndex, ent.Position, rotZ, in projRect);
+                DrawProjectedFramedEnt(framebuffer, ent, asset, in spriteFrame, rotZ, in projRect, fullbright, shadeRow);
             }
         }
 
@@ -323,6 +258,62 @@ public class LevelRenderFlatSprites(
                 && state.TempWalls.PendingEffectRemovalCount < state.TempWalls.PendingEffectRemovals.Length)
                 state.TempWalls.PendingEffectRemovals[state.TempWalls.PendingEffectRemovalCount++] = ent;
         }
+    }
+
+    private void DrawProjectedMapFlat(
+        ClassicFramebuffer framebuffer, int col, int row, int flatIdx, int baseYWorld, int bagIndex,
+        SpriteScalerStackSlot stackSlot, in InfFlatEntry def, LevelSpriteAsset asset,
+        in LevelSpriteFrame spriteFrame, int worldX, int worldZ, short rotZ, in ProjectedSpriteRect projRect)
+    {
+        if (grid.Meta.AreaKind != ArenaAreaKind.City
+            && asset.IsPackedDfa
+            && spriteFrame.Pixels.Length > WorldRenderCarryover.ScratchTierBaseOffset)
+        {
+            session.State.Carryover.Render.CaptureScratchTierWindow(
+                spriteFrame.Pixels, WorldRenderCarryover.ScratchTierBaseOffset);
+        }
+
+        var fullbright = def.IsFullbright || state.Frame.Light.IsFullDaylight;
+        var shadeRow = EvaluateFlatShade(worldX, worldZ, fullbright, def.IsTranslucent);
+
+        if (shadeRow < 0)
+            return;
+
+        var blit = new SpriteBlitParams(
+            new(projRect.ScreenX, projRect.ScreenY, projRect.DstWidth, projRect.DstHeight, spriteFrame.Size.X, spriteFrame.Size.Y),
+            new(false, fullbright, def.IsTranslucent, def.IsReflectPuddle, !asset.IsPackedDfa && asset.BitsPerPixel != 8, stackSlot),
+            new(shadeRow, state.Frame.World.LightTable, 0, 0, 0));
+        DrawClippedAboveBottomRow(framebuffer, spriteFrame.Pixels, in blit);
+        picker.RecordSpritePickHit(
+            Classic3DPickKind.StaticFlat, bagIndex, new(col, row), flatIdx, new(worldX, worldZ, -baseYWorld), rotZ, in projRect);
+    }
+
+    private void DrawProjectedFramedEnt(
+        ClassicFramebuffer framebuffer, EntMutIdx ent, LevelSpriteAsset asset,
+        in LevelSpriteFrame spriteFrame, short rotZ, in ProjectedSpriteRect projRect, bool fullbright, int shadeRow)
+    {
+        if (grid.Meta.AreaKind != ArenaAreaKind.City && spriteFrame.PackedScratchTierSlice is { Length: > 0 } tierSlice)
+            session.State.Carryover.Render.CaptureScratchTierWindow(tierSlice, 0);
+
+        var blit = new SpriteBlitParams(
+            new(projRect.ScreenX, projRect.ScreenY, projRect.DstWidth, projRect.DstHeight, spriteFrame.Size.X, spriteFrame.Size.Y),
+            new(false, fullbright, false, false, !asset.IsPackedDfa && asset.BitsPerPixel != 8),
+            new(shadeRow, state.Frame.World.LightTable, 0, 0, 0));
+        rasterizer.DrawScaledSprite(framebuffer, spriteFrame.Pixels, in blit);
+        picker.RecordSpritePickHit(
+            Classic3DPickKind.None, -1, new(ent.Position.X >> 7, ent.Position.Y >> 7),
+            ent.FlatIndex, ent.Position, rotZ, in projRect);
+    }
+
+    private int EvaluateFlatShade(int worldX, int worldZ, bool fullbright, bool isTranslucent)
+    {
+        var shadeRow = fullbright ? 0 : lightEngine.EvaluateLightAt(worldX, worldZ, -1, false);
+
+        if (!fullbright && !isTranslucent && state.Frame.Light.LightRowLimit > 0
+            && shadeRow >= state.Frame.Light.LightRowLimit)
+            return -1;
+
+        return shadeRow;
     }
 
     private LevelSpriteAsset? ResolveProjectileAsset(EntMutIdx ent)

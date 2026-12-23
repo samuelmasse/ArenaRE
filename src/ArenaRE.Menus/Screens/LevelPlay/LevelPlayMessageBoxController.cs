@@ -65,19 +65,8 @@ public class LevelPlayMessageBoxController(
             framebuffer.DrawTextCentered(ui.FontA, options.TopBannerText, ClassicFramebuffer.Width / 2, 20, 0x3E);
 
         ui.DrawMessageBox(
-            framebuffer,
-            ui.MarbleTiles,
-            ResolveFont(options.Font),
-            text,
-            options.TextColor,
-            options.Margin,
-            true,
-            true,
-            0,
-            0,
-            0,
-            options.ClipBottom,
-            options.LeftAlignLines);
+            framebuffer, ui.MarbleTiles, ResolveFont(options.Font), text, options.TextColor, options.Margin,
+            true, true, 0, 0, 0, options.ClipBottom, options.LeftAlignLines);
     }
 
     /// <summary>Dissolves the currently rendered camp or main-quest stacked menu out to the clean 3D backdrop.</summary>
@@ -102,12 +91,8 @@ public class LevelPlayMessageBoxController(
 
         var ctx = renderHelper.BuildModalRenderContext(drawCursor: true);
         var edit = new PlayModalEditContext(
-            runtime.Modal.ModalCursor.ActiveRiddle,
-            null,
-            null,
-            null,
-            runtime.Modal.ModalCursor.ModalOpenCursorPos,
-            runtime.Modal.PalaceQuestState.IsPromptActive);
+            runtime.Modal.ModalCursor.ActiveRiddle, null, null, null,
+            runtime.Modal.ModalCursor.ModalOpenCursorPos, runtime.Modal.PalaceQuestState.IsPromptActive);
         modalRenderer.Render(in ctx, in edit);
         framebuffer.Pixels.CopyTo(mb.ModalBoxPixels);
 
@@ -251,22 +236,7 @@ public class LevelPlayMessageBoxController(
             RestoreShakenAfterDismiss(framebuffer, bufs, savedRegion);
 
         if (drawHud)
-        {
-            var backdropBlank = !menuHost.IsModernUiActive
-                && bufs.ModalBackdropPixels.AsSpan(0, LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width)
-                    .IndexOfAnyExcept((byte)0) < 0;
-            renderHelper.RenderHudOverlaysPreservingWeapon(
-                framebuffer,
-                render.Input.CursorPosition,
-                true,
-                savedRegion,
-                HudRenderOptions.OverlaysOnly);
-            LevelPlayWorldLookup.ClearRow146(framebuffer);
-            framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
-
-            if (backdropBlank)
-                runtime.Core.ModernHold.HoldBlankViewportWithOverlaysUntilNextTick = true;
-        }
+            RedrawHudAfterDissolveOut(framebuffer, bufs, savedRegion);
 
         if (suppressCursor)
             runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
@@ -277,6 +247,20 @@ public class LevelPlayMessageBoxController(
             render.Input.RestoreCursorRegion(savedRegion);
 
         onDismiss?.Invoke();
+    }
+
+    private void RedrawHudAfterDissolveOut(ClassicFramebuffer framebuffer, LevelPlayBuffers bufs, int savedRegion)
+    {
+        var backdropBlank = !menuHost.IsModernUiActive
+            && bufs.ModalBackdropPixels.AsSpan(0, LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width)
+                .IndexOfAnyExcept((byte)0) < 0;
+        renderHelper.RenderHudOverlaysPreservingWeapon(
+            framebuffer, render.Input.CursorPosition, true, savedRegion, HudRenderOptions.OverlaysOnly);
+        LevelPlayWorldLookup.ClearRow146(framebuffer);
+        framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
+
+        if (backdropBlank)
+            runtime.Core.ModernHold.HoldBlankViewportWithOverlaysUntilNextTick = true;
     }
 
     private void RestoreShakenAfterDismiss(ClassicFramebuffer framebuffer, LevelPlayBuffers bufs, int savedRegion)

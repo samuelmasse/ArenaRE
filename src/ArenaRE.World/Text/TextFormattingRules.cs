@@ -51,8 +51,7 @@ public static class TextFormattingRules
                     var next = i + 1 < chars.Length ? chars[i + 1] : '\0';
                     keep = emitted != 0 && next != ' ';
                 }
-                else
-                    keep = ch != '\r' && IsAsciiAlnum(ch);
+                else keep = ch != '\r' && IsAsciiAlnum(ch);
             }
 
             if (keep)

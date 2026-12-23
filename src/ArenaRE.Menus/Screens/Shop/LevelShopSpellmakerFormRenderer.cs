@@ -192,50 +192,54 @@ public class LevelShopSpellmakerFormRenderer(AppMenuHost menuHost, LevelShopModa
 
         if (ctrl.IsCheckmarkGlyph)
         {
-            var rect = new Box2i(new(cx, cy), new(cx + 9, cy + 13));
-
             if (isSelected)
-            {
-                framebuffer.FillRect(new(new(cx + 1, cy + 1), new(cx + 4, cy + 4)), 0x00);
+                DrawCheckmarkGlyph(framebuffer, cx, cy);
 
-                if (cx + 1 >= 0 && cy + 1 >= 0 && cx + 3 < ClassicFramebuffer.Width && cy + 3 < ClassicFramebuffer.Height)
-                {
-                    var pixels = framebuffer.Pixels;
-                    var row1 = (cy + 1) * ClassicFramebuffer.Width;
-                    var row2 = (cy + 2) * ClassicFramebuffer.Width;
-                    var row3 = (cy + 3) * ClassicFramebuffer.Width;
-                    pixels[row1 + cx + 1] = 0xFF;
-                    pixels[row1 + cx + 3] = 0xFF;
-                    pixels[row2 + cx + 2] = 0xFF;
-                    pixels[row3 + cx + 1] = 0xFF;
-                    pixels[row3 + cx + 3] = 0xFF;
-                }
-            }
-
-            return rect;
+            return new Box2i(new(cx, cy), new(cx + 9, cy + 13));
         }
 
         var exactW = ctrl.ValPos.X - ctrl.CtrlPos.X;
         var exactH = ctrl.ValPos.Y - ctrl.CtrlPos.Y;
 
         if (isSelected && exactW > 0 && exactH > 0)
-        {
-            var xEnd = Math.Min(ClassicFramebuffer.Width, cx + exactW);
-            var yEnd = Math.Min(ClassicFramebuffer.Height, cy + exactH);
-
-            for (var py = Math.Max(0, cy); py < yEnd; py++)
-            {
-                var row = framebuffer.Pixels.Slice(py * ClassicFramebuffer.Width, ClassicFramebuffer.Width);
-
-                for (var px = Math.Max(0, cx); px < xEnd; px++)
-                {
-                    if (row[px] == 0xFF)
-                        row[px] = 0xD5;
-                }
-            }
-        }
+            HighlightCheckboxRegion(framebuffer, cx, cy, exactW, exactH);
 
         return new Box2i(new(cx, cy), new(cx + Math.Max(12, exactW), cy + Math.Max(10, exactH)));
+    }
+
+    private static void DrawCheckmarkGlyph(ClassicFramebuffer framebuffer, int cx, int cy)
+    {
+        framebuffer.FillRect(new(new(cx + 1, cy + 1), new(cx + 4, cy + 4)), 0x00);
+
+        if (cx + 1 < 0 || cy + 1 < 0 || cx + 3 >= ClassicFramebuffer.Width || cy + 3 >= ClassicFramebuffer.Height)
+            return;
+
+        var pixels = framebuffer.Pixels;
+        var row1 = (cy + 1) * ClassicFramebuffer.Width;
+        var row2 = (cy + 2) * ClassicFramebuffer.Width;
+        var row3 = (cy + 3) * ClassicFramebuffer.Width;
+        pixels[row1 + cx + 1] = 0xFF;
+        pixels[row1 + cx + 3] = 0xFF;
+        pixels[row2 + cx + 2] = 0xFF;
+        pixels[row3 + cx + 1] = 0xFF;
+        pixels[row3 + cx + 3] = 0xFF;
+    }
+
+    private static void HighlightCheckboxRegion(ClassicFramebuffer framebuffer, int cx, int cy, int exactW, int exactH)
+    {
+        var xEnd = Math.Min(ClassicFramebuffer.Width, cx + exactW);
+        var yEnd = Math.Min(ClassicFramebuffer.Height, cy + exactH);
+
+        for (var py = Math.Max(0, cy); py < yEnd; py++)
+        {
+            var row = framebuffer.Pixels.Slice(py * ClassicFramebuffer.Width, ClassicFramebuffer.Width);
+
+            for (var px = Math.Max(0, cx); px < xEnd; px++)
+            {
+                if (row[px] == 0xFF)
+                    row[px] = 0xD5;
+            }
+        }
     }
 
     private void DrawDoneButton(

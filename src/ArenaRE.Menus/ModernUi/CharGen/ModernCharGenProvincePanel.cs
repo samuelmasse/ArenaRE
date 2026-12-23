@@ -4,7 +4,7 @@ namespace ArenaRE;
 /// Builds the floating parchment Homeland selector, interactive full-screen Tamriel map hit-area,
 /// and bottom confirmation banner for <see cref="CharCreationStage.SelectProvince"/>.
 /// </summary>
-internal static class ModernCharGenProvincePanel
+public static class ModernCharGenProvincePanel
 {
     /// <summary>Mounts the unencapsulated Tamriel province selection UI under <paramref name="root"/>.</summary>
     public static void Build(EntMut root, ArenaRetroStyle style, ModernCharGenData data, RootUi ui)

@@ -193,35 +193,9 @@ public static class LevelRasterMath
     }
 
     private static bool IntersectEdgeAgainstPlane(
-        in ClipVertex3D outer,
-        in ClipVertex3D inner,
-        byte planeMask,
-        bool saturateOnOverflow,
-        out ClipVertex3D result)
+        in ClipVertex3D outer, in ClipVertex3D inner, byte planeMask, bool saturateOnOverflow, out ClipVertex3D result)
     {
-        short numer;
-        short denom;
-
-        if (planeMask == LevelRasterConstants.OutcodeTop)
-        {
-            denom = (short)((ushort)outer.Y - (ushort)inner.Y - (ushort)outer.Z + (ushort)inner.Z);
-            numer = (short)((ushort)inner.Z - (ushort)inner.Y);
-        }
-        else if (planeMask == LevelRasterConstants.OutcodeBottom)
-        {
-            denom = (short)((ushort)inner.Y + (ushort)inner.Z - (ushort)outer.Z - (ushort)outer.Y);
-            numer = (short)((ushort)inner.Z + (ushort)inner.Y);
-        }
-        else if (planeMask == LevelRasterConstants.OutcodeRight)
-        {
-            denom = (short)((ushort)outer.Z - (ushort)outer.X + (ushort)inner.X - (ushort)inner.Z);
-            numer = (short)((ushort)inner.X - (ushort)inner.Z);
-        }
-        else
-        {
-            denom = (short)((ushort)inner.X + (ushort)inner.Z - (ushort)outer.Z - (ushort)outer.X);
-            numer = (short)((ushort)inner.Z + (ushort)inner.X);
-        }
+        var (numer, denom) = ComputePlaneIntersectionTerms(in outer, in inner, planeMask);
 
         if (!TryFixed15Div(numer, denom, saturateOnOverflow, out var factor))
         {
@@ -240,10 +214,26 @@ public static class LevelRasterMath
         };
         var clippedU = LerpFixed15(inner.U, outer.U, factor);
         var clippedV = outer.V == inner.V ? inner.V : LerpFixed15(inner.V, outer.V, factor);
-        var outcode = ComputeViewOutcode(clippedX, clippedY, clippedZ);
-        result = new(clippedX, clippedY, clippedZ, outcode, clippedU, clippedV);
+        result = new(clippedX, clippedY, clippedZ, ComputeViewOutcode(clippedX, clippedY, clippedZ), clippedU, clippedV);
         return true;
     }
+
+    private static (short Numer, short Denom) ComputePlaneIntersectionTerms(
+        in ClipVertex3D outer, in ClipVertex3D inner, byte planeMask) => planeMask switch
+    {
+        LevelRasterConstants.OutcodeTop => (
+            (short)((ushort)inner.Z - (ushort)inner.Y),
+            (short)((ushort)outer.Y - (ushort)inner.Y - (ushort)outer.Z + (ushort)inner.Z)),
+        LevelRasterConstants.OutcodeBottom => (
+            (short)((ushort)inner.Z + (ushort)inner.Y),
+            (short)((ushort)inner.Y + (ushort)inner.Z - (ushort)outer.Z - (ushort)outer.Y)),
+        LevelRasterConstants.OutcodeRight => (
+            (short)((ushort)inner.X - (ushort)inner.Z),
+            (short)((ushort)outer.Z - (ushort)outer.X + (ushort)inner.X - (ushort)inner.Z)),
+        _ => (
+            (short)((ushort)inner.Z + (ushort)inner.X),
+            (short)((ushort)inner.X + (ushort)inner.Z - (ushort)outer.Z - (ushort)outer.X)),
+    };
 
     private static bool TryFixed15Div(short numerator, short denominator, bool saturateOnOverflow, out short quotient)
     {

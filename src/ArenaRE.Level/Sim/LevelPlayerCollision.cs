@@ -9,12 +9,6 @@ public class LevelPlayerCollision(
     LevelActorOccupancy occupancy,
     LevelPlayerMotorState state)
 {
-    private const int PitFloorHeight = -80;
-    private const int CityWaterFloorHeight = -50;
-    private const int IndoorWaterFloorHeight = -25;
-    private const int ShallowWaterFloorHeight = -10;
-    private const int WildBoatWaterFloorHeight = -1;
-
     /// <summary>Moves the player with acceleration ramp/decay along <paramref name="moveHeading"/>.</summary>
     public void WalkWithAccel(int speed, int moveHeading, bool moveHeld, bool isHeld)
     {
@@ -42,11 +36,8 @@ public class LevelPlayerCollision(
         var oldX = pose.Position.X;
         var oldY = pose.Position.Y;
 
-        var doubledSpeed = (short)(ushort)(speed + speed);
         var trig = content.IsLoaded ? content.Catalog.TrigTables : (ArenaTrigTables?)null;
-        var (sinVal, cosVal) = PlayerMotorRules.LookupTrig(trig, moveHeading);
-        var stepX = (short)((uint)(doubledSpeed * sinVal) >> 16);
-        var stepY = (short)((uint)(doubledSpeed * cosVal) >> 16);
+        var (stepX, stepY) = PlayerCollisionRules.ComputeMoveDelta(trig, speed, moveHeading);
 
         var newX = oldX + stepX;
         var newY = oldY + stepY;
@@ -110,25 +101,14 @@ public class LevelPlayerCollision(
             return PlayerMotorRules.StandingEyeHeight;
         }
 
-        var floorWord = grid.GetFloor(tx, ty);
-        var isWaterWalking = physics.HasFlag(PlayerPhysicsFlags.LevitateActive);
-        var isWaterWalkSupported = isWaterWalking && curHeight >= 0 && curHeight <= PlayerMotorRules.WaterWalkMaxHeight;
-
-        if (floorWord < LevelVoxelGrid.ChasmFloorThreshold || isWaterWalkSupported)
-            return PlayerMotorRules.StandingEyeHeight;
-
-        if ((floorWord >> 8) == 0x0C)
-            return PitFloorHeight;
-
-        inWater = true;
-        var inBoat = physics.HasFlag(PlayerPhysicsFlags.InBoat);
-
-        if (!grid.Meta.IsOutdoorSky)
-            return inBoat ? ShallowWaterFloorHeight : IndoorWaterFloorHeight;
-
-        return grid.Meta.AreaKind == ArenaAreaKind.Wilderness
-            ? (inBoat ? WildBoatWaterFloorHeight : ShallowWaterFloorHeight)
-            : CityWaterFloorHeight;
+        return PlayerCollisionRules.ComputeFloorChasmHeight(
+            grid.GetFloor(tx, ty),
+            curHeight,
+            physics.HasFlag(PlayerPhysicsFlags.LevitateActive),
+            physics.HasFlag(PlayerPhysicsFlags.InBoat),
+            grid.Meta.IsOutdoorSky,
+            grid.Meta.AreaKind,
+            out inWater);
     }
 
     private bool StepVerticalFall(int targetFloor, int heightNow)
@@ -291,37 +271,35 @@ public class LevelPlayerCollision(
         if (meta.LevelUpTextureId > 0 && cellByte == (byte)meta.LevelUpTextureId)
         {
             if (grid.IsFacingWallByte(tx, ty, pose.Heading, cellByte))
-            {
-                if (state.InPlaceFloorChangeHandler?.Invoke(LevelTransitionKind.StairsUp) == true)
-                {
-                    levelChangedThisMove = true;
-                    pose.InPlaceFloorChangedThisMove = true;
-                }
-                else pose.PendingStairDirection = -1;
-            }
+                TriggerStairTransition(LevelTransitionKind.StairsUp, -1, ref levelChangedThisMove);
 
             return;
         }
 
-        if (meta.LevelDownTextureId > 0 && cellByte == (byte)meta.LevelDownTextureId)
+        if (meta.LevelDownTextureId > 0
+            && cellByte == (byte)meta.LevelDownTextureId
+            && !grid.Meta.IsNoDescend
+            && grid.IsFacingWallByte(tx, ty, pose.Heading, cellByte))
         {
-            if (!grid.Meta.IsNoDescend && grid.IsFacingWallByte(tx, ty, pose.Heading, cellByte))
-            {
-                if (state.InPlaceFloorChangeHandler?.Invoke(LevelTransitionKind.StairsDown) == true)
-                {
-                    levelChangedThisMove = true;
-                    pose.InPlaceFloorChangedThisMove = true;
-                }
-                else pose.PendingStairDirection = 1;
-            }
+            TriggerStairTransition(LevelTransitionKind.StairsDown, 1, ref levelChangedThisMove);
         }
+    }
+
+    private void TriggerStairTransition(LevelTransitionKind kind, int fallbackDir, ref bool levelChangedThisMove)
+    {
+        var pose = state.Pose;
+
+        if (state.InPlaceFloorChangeHandler?.Invoke(kind) == true)
+        {
+            levelChangedThisMove = true;
+            pose.InPlaceFloorChangedThisMove = true;
+        }
+        else pose.PendingStairDirection = fallbackDir;
     }
 
     private int TryClimbOut(bool reverseHeading, int heading, int candX, int candY)
     {
-        var adjustedHeading = reverseHeading ? ((heading - PlayerMotorRules.HeadingHalfTurn) & PlayerMotorRules.HeadingMask) : heading;
-
-        if (adjustedHeading >= PlayerMotorRules.HeadingAxisTolerance && adjustedHeading < PlayerMotorRules.HeadingAxisUpperBound)
+        if (!PlayerCollisionRules.CanClimbOutAtHeading(reverseHeading, heading))
             return 2;
 
         var physics = state.Physics;
@@ -330,10 +308,9 @@ public class LevelPlayerCollision(
         if (above.CellValue != 0 || physics.HasFlag(PlayerPhysicsFlags.InBoat))
             return 2;
 
-        var hasFastClimb = session.Player.Identity.ClassByte == PlayerMotorRules.ClassByteAcrobat
-            || session.Player.Identity.RaceIndex == PlayerMotorRules.RaceKhajiit;
         var pose = state.Pose;
-        var nextZ = pose.Position.Z + PlayerMotorRules.ClimbBaseStep + (hasFastClimb ? PlayerMotorRules.ClimbFastExtra : 0);
+        var nextZ = PlayerCollisionRules.ComputeClimbNextZ(
+            pose.Position.Z, session.Player.Identity.ClassByte, session.Player.Identity.RaceIndex);
         pose.Position = new(pose.Position.X, pose.Position.Y, nextZ);
 
         if (nextZ > 0)

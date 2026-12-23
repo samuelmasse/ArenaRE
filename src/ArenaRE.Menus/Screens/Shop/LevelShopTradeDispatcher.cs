@@ -1,10 +1,11 @@
 namespace ArenaRE;
 
-/// <summary>Routes Equipment Store and Mages Guild menu, list, numeric, confirmation, and spell-preview actions.</summary>
+/// <summary>Routes Equipment Store, Repair, and Mages Guild menu, list, numeric, confirmation, and spell-preview actions.</summary>
 [Level]
 public class LevelShopTradeDispatcher(
     LevelShopRuntime runtime,
     LevelShopStoreController store,
+    LevelShopRepairController repair,
     LevelShopGuildController guild,
     LevelShopSpellPreviewController spellPreview,
     LevelShopSpellmakerController spellmaker)
@@ -18,8 +19,17 @@ public class LevelShopTradeDispatcher(
     /// <summary>Returns from the guild spell preview back to the spell list for Modern UI.</summary>
     public void ModernSpellPreviewBack() => spellPreview.ModernBackToList();
 
-    /// <summary>Executes an Equipment Store menu label.</summary>
-    public void ExecuteStoreMenuAction(string label) => store.ExecuteMenuAction(label);
+    /// <summary>Executes an Equipment Store menu label, routing Repair to <see cref="LevelShopRepairController"/>.</summary>
+    public void ExecuteStoreMenuAction(string label)
+    {
+        if (label == "Repair")
+        {
+            repair.OpenRepairFlow();
+            return;
+        }
+
+        store.ExecuteMenuAction(label);
+    }
 
     /// <summary>Executes a Mages Guild menu label, including Spellmaker entry.</summary>
     public void ExecuteGuildMenuAction(string label)
@@ -55,15 +65,15 @@ public class LevelShopTradeDispatcher(
                 return true;
 
             case ShopListPurpose.StoreRepairInventory when (uint)index < (uint)invMap.Count:
-                store.BeginRepairSlot(invMap[index]);
+                repair.BeginRepairSlot(invMap[index]);
                 return true;
 
             case ShopListPurpose.StoreRepairJobs:
-                store.SelectClaimRepairJob(index);
+                repair.SelectClaimRepairJob(index);
                 return true;
 
             case ShopListPurpose.StoreRepairReasons:
-                store.SelectRepairReason(index);
+                repair.SelectRepairReason(index);
                 return true;
 
             case ShopListPurpose.GuildBuyPotions:
@@ -97,11 +107,11 @@ public class LevelShopTradeDispatcher(
                 return true;
 
             case ShopNumericPromptPurpose.RepairGoldOffer:
-                store.CommitRepairGoldOffer(parsed);
+                repair.CommitRepairGoldOffer(parsed);
                 return true;
 
             case ShopNumericPromptPurpose.RepairDaysOffer:
-                store.CommitRepairDaysOffer(parsed);
+                repair.CommitRepairDaysOffer(parsed);
                 return true;
 
             default:
@@ -122,11 +132,11 @@ public class LevelShopTradeDispatcher(
                 return true;
 
             case ShopYesNoPurpose.RepairNewOrOld:
-                store.CommitRepairNewOrOldChoice(choice);
+                repair.CommitRepairNewOrOldChoice(choice);
                 return true;
 
             case ShopYesNoPurpose.ConfirmRepairQuote:
-                store.CommitRepairQuoteChoice(payloadIndex, choice);
+                repair.CommitRepairQuoteChoice(payloadIndex, choice);
                 return true;
 
             case ShopYesNoPurpose.ConfirmGuildIdentify:

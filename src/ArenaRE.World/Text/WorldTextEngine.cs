@@ -232,8 +232,7 @@ public class WorldTextEngine(
             rewritten.Append("%%");
             i++;
         }
-        else
-            rewritten.Append('%');
+        else rewritten.Append('%');
     }
 
     private string ResolveHaggleCategory(TextExpansionContext ctx)

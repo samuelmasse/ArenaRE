@@ -16,13 +16,7 @@ public class LevelFloorReload(
     public void FinalizeSpecialArea()
     {
         ClearQuestFlatPlacedFlag();
-        floorHistory.RecordLoadedFloor(
-            descriptor.AreaKind,
-            descriptor.MifName,
-            descriptor.ProvinceIndex,
-            descriptor.LocationId,
-            descriptor.Seed,
-            descriptor.FloorIndex);
+        RecordLoadedFloor(descriptor.MifName, descriptor.FloorIndex);
         entSpawner.SpawnLevelEnts(grid.Meta.Inf, true);
     }
 
@@ -44,13 +38,7 @@ public class LevelFloorReload(
         session.Geography.Weather.ConsumePreLevelWeatherDropInitRng(session.Rng);
         LoadOrInitLevelStates();
         ApplyProceduralDungeonQuestPlacement();
-        floorHistory.RecordLoadedFloor(
-            descriptor.AreaKind,
-            effectiveMifName,
-            descriptor.ProvinceIndex,
-            descriptor.LocationId,
-            descriptor.Seed,
-            session.Geography.Place.CurrentFloorLevel);
+        RecordLoadedFloor(effectiveMifName, session.Geography.Place.CurrentFloorLevel);
         entSpawner.SpawnLevelEnts(grid.Meta.Inf, true);
         entSpawner.GenerateTreasurePiles();
         return true;
@@ -74,7 +62,7 @@ public class LevelFloorReload(
             descriptor.Seed,
             descriptor.FloorIndex);
 
-        floorIdx = ResolveInitialFloorIndex(mif, isSameLocation);
+        floorIdx = LevelFloorPopulationRules.ResolveInitialFloorIndex(mif, descriptor.FloorIndex, isSameLocation);
         session.Geography.Place.CurrentFloorLevel = floorIdx;
 
         var mifLevel = mif.Levels[floorIdx];
@@ -87,18 +75,16 @@ public class LevelFloorReload(
         PopulateCryptCreaturesIfNeeded(inf);
         LoadOrInitLevelStates();
         ClearQuestFlatPlacedFlag();
-        PromotePalaceQueenFlatsIfNeeded();
+        var rulerSeed = session.Geography.Place.LocationNameSeed != 0
+            ? session.Geography.Place.LocationNameSeed
+            : session.Geography.Location.LocationSeed;
+        LevelFloorPopulationRules.PromotePalaceQueenFlats(
+            descriptor.AreaKind, session.Geography.Place.BuildingKind, rulerSeed, grid.WallPlane);
         session.State.Save.Meta.SavedInfName = infName;
         session.State.Save.Meta.SavedMapSize = mif.GridSize;
 
         startPlacer.PlaceAfterMifLoad(mif, inf, floorIdx, arrivalDirection, previousTile);
-        floorHistory.RecordLoadedFloor(
-            descriptor.AreaKind,
-            loadedName,
-            descriptor.ProvinceIndex,
-            descriptor.LocationId,
-            descriptor.Seed,
-            floorIdx);
+        RecordLoadedFloor(loadedName, floorIdx);
         entSpawner.SpawnLevelEnts(inf, true);
 
         if (descriptor.AreaKind is ArenaAreaKind.Dungeon or ArenaAreaKind.Interior)
@@ -106,23 +92,6 @@ public class LevelFloorReload(
 
         startPlacer.RevealAutomapAtPlayer();
         return true;
-    }
-
-    private bool TryReadMif(ref string loadedName, out MifMap mif)
-    {
-        if (!content.Archive.TryReadAllBytes(loadedName, out var mifBytes))
-        {
-            loadedName = WorldGeography.StartDungeonMif;
-
-            if (!content.Archive.TryReadAllBytes(loadedName, out mifBytes))
-            {
-                mif = null!;
-                return false;
-            }
-        }
-
-        mif = MifMap.Parse(mifBytes);
-        return mif.Levels.Count > 0;
     }
 
     /// <summary>Reloads a hand-crafted or procedural dungeon floor in-place during stair transitions.</summary>
@@ -180,6 +149,28 @@ public class LevelFloorReload(
         return rawMifName;
     }
 
+    /// <summary>Persists active dungeon floor locks and triggers into session working <c>STATES</c> storage.</summary>
+    public void SaveCurrentLevelStates() =>
+        LevelFloorPopulationRules.SaveWorkingStates(
+            session.Geography.Location, session.Geography.Place, session.State.Archive.WorkingFiles, grid.Annotations);
+
+    private bool TryReadMif(ref string loadedName, out MifMap mif)
+    {
+        if (!content.Archive.TryReadAllBytes(loadedName, out var mifBytes))
+        {
+            loadedName = WorldGeography.StartDungeonMif;
+
+            if (!content.Archive.TryReadAllBytes(loadedName, out mifBytes))
+            {
+                mif = null!;
+                return false;
+            }
+        }
+
+        mif = MifMap.Parse(mifBytes);
+        return mif.Levels.Count > 0;
+    }
+
     private bool ReloadProceduralFloorInPlace(string effectiveMifName, int targetFloor)
     {
         entSpawner.DisposeAllFlats();
@@ -190,13 +181,7 @@ public class LevelFloorReload(
         LoadOrInitLevelStates();
         ApplyProceduralDungeonQuestPlacement();
         grid.Meta.EffectFlatsQuarterDepth = false;
-        floorHistory.RecordLoadedFloor(
-            descriptor.AreaKind,
-            effectiveMifName,
-            descriptor.ProvinceIndex,
-            descriptor.LocationId,
-            descriptor.Seed,
-            session.Geography.Place.CurrentFloorLevel);
+        RecordLoadedFloor(effectiveMifName, session.Geography.Place.CurrentFloorLevel);
         entSpawner.SpawnLevelEnts(grid.Meta.Inf, false);
         entSpawner.GenerateTreasurePiles();
         startPlacer.UnstickPlayerFromWallIfNeeded();
@@ -230,13 +215,7 @@ public class LevelFloorReload(
         session.State.Save.Meta.SavedInfName = infName;
         session.State.Save.Meta.SavedMapSize = mif.GridSize;
 
-        floorHistory.RecordLoadedFloor(
-            descriptor.AreaKind,
-            effectiveMifName,
-            descriptor.ProvinceIndex,
-            descriptor.LocationId,
-            descriptor.Seed,
-            targetFloor);
+        RecordLoadedFloor(effectiveMifName, targetFloor);
         entSpawner.SpawnLevelEnts(inf, false);
 
         if (descriptor.AreaKind is ArenaAreaKind.Dungeon or ArenaAreaKind.Interior)
@@ -251,26 +230,13 @@ public class LevelFloorReload(
         MifMap mif, MifLevel mifLevel, InfDescriptor? inf, List<Vec2i>? fallbackTargets, bool isFloorReload)
     {
         grid.Reset(mif.GridSize, descriptor.AreaKind, inf);
-
-        if (descriptor.AreaKind == ArenaAreaKind.City)
-            session.State.Carryover.Render.LastLoadedMonsterSpriteTypeId = 0;
-
-        if (!isFloorReload)
-        {
-            var treeTail = mifLevel.LastLzhufTreeTail.Length > 0 ? mifLevel.LastLzhufTreeTail : mif.LastLzhufTreeTail;
-
-            if (treeTail.Length > 0 && descriptor.AreaKind != ArenaAreaKind.City)
-                session.State.Carryover.Render.CaptureScratchArmorWindow(treeTail, 0);
-        }
-
-        if (inf != null && descriptor.AreaKind is ArenaAreaKind.Dungeon or ArenaAreaKind.Interior or ArenaAreaKind.StartDungeon)
-            session.State.Carryover.Render.CaptureSkyPageTextResidue(inf.BuildPackedTextBytes());
+        LevelFloorPopulationRules.CaptureMifRenderCarryover(
+            descriptor.AreaKind, mif, mifLevel, inf, session.State.Carryover.Render, isFloorReload);
 
         if (isFloorReload)
             grid.Meta.EffectFlatsQuarterDepth = false;
-        CopyPlane(mifLevel.Floor, grid.FloorPlane, mif.GridSize);
-        CopyPlane(mifLevel.Walls, grid.WallPlane, mif.GridSize);
-        CopyPlane(mifLevel.Ceiling, grid.CeilingPlane, mif.GridSize);
+
+        LevelFloorPopulationRules.CopyMifPlanes(mifLevel, mif.GridSize, grid.FloorPlane, grid.WallPlane, grid.CeilingPlane);
         grid.FillPlaneMargins();
 
         IReadOnlyList<Vec2i> targets = mifLevel.Targets.Count > 0
@@ -279,59 +245,9 @@ public class LevelFloorReload(
         grid.Annotations.SetAnnotations(mifLevel.Locks, mifLevel.Triggers, targets, mifLevel.Lights);
     }
 
-    /// <summary>Persists active dungeon floor locks and triggers into session working <c>STATES</c> storage.</summary>
-    public void SaveCurrentLevelStates()
-    {
-        var geo = session.Geography;
-
-        if (!DosCompanionCodec.IsStatesKept(geo.Location.LocationKind, geo.Location.LocationId))
-            return;
-
-        var workingFiles = session.State.Archive.WorkingFiles;
-
-        if (!workingFiles.TryGetValue("STATES", out var statesBuf) || statesBuf.Length < DosSaveCodec.StatesFileBytes)
-        {
-            statesBuf = new byte[DosSaveCodec.StatesFileBytes];
-            workingFiles["STATES"] = statesBuf;
-        }
-
-        var recIdx = DosCompanionCodec.ComputeStatesRecordIndex(
-            geo.Location.ProvinceIndex,
-            geo.Location.LocationId,
-            geo.Place.CurrentFloorLevel);
-        DosCompanionCodec.WriteStatesRecord(
-            statesBuf,
-            recIdx,
-            grid.Annotations.BuildPersistedTriggers(),
-            grid.Annotations.BuildPersistedLocks());
-    }
-
-    private void LoadOrInitLevelStates()
-    {
-        var geo = session.Geography;
-
-        if (!DosCompanionCodec.IsStatesKept(geo.Location.LocationKind, geo.Location.LocationId))
-            return;
-
-        var workingFiles = session.State.Archive.WorkingFiles;
-        var recIdx = DosCompanionCodec.ComputeStatesRecordIndex(
-            geo.Location.ProvinceIndex,
-            geo.Location.LocationId,
-            geo.Place.CurrentFloorLevel);
-        var offset = recIdx * DosSaveCodec.StatesRecordBytes;
-
-        if (workingFiles.TryGetValue("STATES", out var statesBuf)
-            && recIdx >= 0
-            && offset + DosSaveCodec.StatesRecordBytes <= statesBuf.Length
-            && statesBuf[offset] != 0)
-        {
-            var saved = DosCompanionCodec.ReadStatesRecord(statesBuf, recIdx);
-            grid.Annotations.ApplyPersistedStates(saved.Locks, saved.Triggers);
-            return;
-        }
-
-        SaveCurrentLevelStates();
-    }
+    private void LoadOrInitLevelStates() =>
+        LevelFloorPopulationRules.LoadOrInitWorkingStates(
+            session.Geography.Location, session.Geography.Place, session.State.Archive.WorkingFiles, grid.Annotations);
 
     private void ClearQuestFlatPlacedFlag() =>
         session.State.Flags.PendingFlags =
@@ -347,21 +263,9 @@ public class LevelFloorReload(
             return;
 
         Span<byte> itemFlats = stackalloc byte[WorldQuestDungeonPlacement.ItemFlatTableLength];
-        itemFlats.Fill(WorldQuestDungeonPlacement.UnsetFlatSentinel);
-
-        foreach (var (itemId, flatIdx) in inf.ItemFlats)
-        {
-            if ((uint)itemId < (uint)itemFlats.Length)
-                itemFlats[itemId] = (byte)flatIdx;
-        }
-
-        var targets = grid.Annotations.Targets;
-        var targetCount = targets.Count;
-        ushort[] targetCoords = targetCount > 0 ? new ushort[targetCount] : [];
-
-        for (var i = 0; i < targetCount; i++)
-            targetCoords[i] = (ushort)(((targets[i].Y & 0xFF) << 8) | (targets[i].X & 0xFF));
-
+        LevelFloorPopulationRules.FillQuestItemFlats(inf, itemFlats);
+        var targetCoords = LevelFloorPopulationRules.PackTargetCoords(grid.Annotations.Targets);
+        var targetCount = targetCoords.Length;
         var placement = new WorldQuestDungeonPlacement(content, session.Quests);
         var result = placement.OnLevelEnteredQuests(
             descriptor.AreaKind,
@@ -380,133 +284,35 @@ public class LevelFloorReload(
             grid.Meta.MapSize.Y,
             ref session.State.Flags.PendingFlags);
 
-        if (!result.PlacedArtifactChest && !result.PlacedSideQuestFlats)
-            return;
-
-        var updatedTargets = new Vec2i[targetCount];
-
-        for (var i = 0; i < targetCount; i++)
-            updatedTargets[i] = new(targetCoords[i] & 0xFF, targetCoords[i] >> 8);
-
-        grid.Annotations.SetTargets(updatedTargets);
+        if (result.PlacedArtifactChest || result.PlacedSideQuestFlats)
+            grid.Annotations.SetTargets(LevelFloorPopulationRules.UnpackTargetCoords(targetCoords, targetCount));
     }
 
     private void PopulateCryptCreaturesIfNeeded(InfDescriptor? inf)
     {
-        if (descriptor.AreaKind != ArenaAreaKind.Interior
-            || session.Geography.Place.BuildingKind != WorldGeography.BuildingKindCrypt
-            || inf == null
-            || !content.IsLoaded)
-        {
-            return;
-        }
-
-        var cryptTable = content.Catalog.Tables.Domains.LevelSim.WorldGen.CryptSpawnTable;
-        var targets = grid.Annotations.Targets;
-
-        if (cryptTable.Length < 2 || targets.Count == 0)
+        if (!content.IsLoaded)
             return;
 
-        var geo = session.Geography;
-        var wildFineX = geo.Outdoor.AreaKind == ArenaAreaKind.Wilderness ? geo.Outdoor.Position.X : 0;
-        var wildFineY = geo.Outdoor.AreaKind == ArenaAreaKind.Wilderness ? geo.Outdoor.Position.Y : 0;
-        var automapKey = DosAutomapCodec.ComputeAutomapKey(
-            false,
-            (int)grid.Meta.AreaKind,
-            false,
-            geo.Location.LocationKind,
-            geo.Location.ProvinceIndex,
-            geo.Location.LocationId,
-            geo.Place.CurrentFloorLevel,
-            (session.State.Flags.GameFlags & 0x4000) != 0,
-            geo.Outdoor.WildBlockOrigin.X,
-            geo.Outdoor.WildBlockOrigin.Y,
-            wildFineX,
-            wildFineY);
-
-        var entryIdx = ArenaRng.FromSeed(automapKey).Range(0, cryptTable.Length / 2);
-        var rawCount = cryptTable[entryIdx * 2];
-        var kindIdx = (byte)(cryptTable[entryIdx * 2 + 1] - 1);
-
-        if (!inf.ItemFlats.TryGetValue(32 + kindIdx, out var flatId))
-            return;
-
-        var hasValid = false;
-
-        for (var i = 0; i < targets.Count; i++)
-        {
-            if (targets[i].X != 0xFF || targets[i].Y != 0xFF)
-            {
-                hasValid = true;
-                break;
-            }
-        }
-
-        if (!hasValid)
-            return;
-
-        var rng = session.Rng;
-        var iterations = rawCount == 0 ? 0x10000 : rawCount;
-        var mapWord = (ushort)(0x8200 | (flatId & 0xFF));
-
-        for (var step = 0; step < iterations; step++)
-        {
-            var cycle = new LootRngCycleDetector(rng);
-
-            while (true)
-            {
-                var pt = targets[rng.Range(0, targets.Count)];
-
-                if (pt.X != 0xFF || pt.Y != 0xFF)
-                {
-                    if ((uint)pt.X < LevelVoxelGrid.GridDim && (uint)pt.Y < LevelVoxelGrid.GridDim)
-                        grid.WallPlane[(pt.Y << 7) | pt.X] = mapWord;
-
-                    break;
-                }
-
-                if (cycle.CheckCycled(rng))
-                    return;
-            }
-        }
+        LevelFloorPopulationRules.PopulateCryptCreatures(
+            descriptor.AreaKind,
+            session.Geography.Location,
+            session.Geography.Place,
+            session.Geography.Outdoor,
+            session.State.Flags.GameFlags,
+            inf,
+            content.Catalog.Tables.Domains.LevelSim.WorldGen.CryptSpawnTable,
+            grid.Annotations.Targets,
+            session.Rng,
+            grid.WallPlane);
     }
 
-    private void PromotePalaceQueenFlatsIfNeeded()
-    {
-        var rulerSeed = session.Geography.Place.LocationNameSeed != 0
-            ? session.Geography.Place.LocationNameSeed
-            : session.Geography.Location.LocationSeed;
-
-        if (descriptor.AreaKind != ArenaAreaKind.Interior
-            || session.Geography.Place.BuildingKind != WorldGeography.BuildingKindPalace
-            || !ArenaSprintfFormatter.IsRulerFemale((byte)(rulerSeed & 0xFFu)))
-        {
-            return;
-        }
-
-        var wall = grid.WallPlane;
-
-        for (var i = 0; i < wall.Length; i++)
-        {
-            var w = wall[i];
-
-            if ((w >> 12) == 0x8 && (w & 0x00FF) == 0)
-                wall[i] = (ushort)((w & 0xFF00) | 1);
-        }
-    }
-
-    private int ResolveInitialFloorIndex(MifMap mif, bool isSameLocation)
-    {
-        if (!isSameLocation
-            && descriptor.FloorIndex == 0
-            && mif.StartingLevelIndex > 0
-            && mif.StartingLevelIndex < mif.Levels.Count)
-        {
-            return mif.StartingLevelIndex;
-        }
-
-        return Math.Clamp(descriptor.FloorIndex, 0, mif.Levels.Count - 1);
-    }
+    private void RecordLoadedFloor(string mifName, int floorIdx) => floorHistory.RecordLoadedFloor(
+        descriptor.AreaKind,
+        mifName,
+        descriptor.ProvinceIndex,
+        descriptor.LocationId,
+        descriptor.Seed,
+        floorIdx);
 
     private string ResolveLevelInfName(MifLevel mifLevel) =>
         string.IsNullOrWhiteSpace(mifLevel.InfoFileName) && descriptor.AreaKind == ArenaAreaKind.Dungeon
@@ -523,23 +329,4 @@ public class LevelFloorReload(
 
     private int ResolveArchiveEntrySize(string assetName) =>
         content.Archive.TryGetEntrySize(assetName, out var size) ? size : -1;
-
-    private static void CopyPlane(ushort[] src, ushort[] dst, Vec2i size)
-    {
-        if (src.Length == 0)
-            return;
-
-        var maxY = Math.Min(size.Y, LevelVoxelGrid.GridDim);
-        var maxX = Math.Min(size.X, LevelVoxelGrid.GridDim);
-
-        for (var y = 0; y < maxY; y++)
-        {
-            var srcOff = y * size.X;
-
-            if (srcOff + maxX > src.Length)
-                break;
-
-            src.AsSpan(srcOff, maxX).CopyTo(dst.AsSpan(y << 7, maxX));
-        }
-    }
 }

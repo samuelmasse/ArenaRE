@@ -20,6 +20,20 @@ public class LevelPlayLevelUpController(
     {
         audio.PlaySfx("FANFARE1.VOC", 1f, 0f);
         var notice = renderHelper.Content.Catalog.Tables.Domains.UiScreens.PlayUi.Hud.LevelNoticeText;
+        PrepareLevelUpDissolveBackdrop(advancePitOnExit);
+
+        ref var df = ref runtime.Modal.DissolveFlags;
+        df.ModalDrawHudOnDismiss = advancePitOnExit;
+        df.ModalSuppressCursorOnDismiss = true;
+        Action onDismiss = () => FinishLevelUpDismiss(
+            bonusPoints, advancePitOnExit, runDeferredClockOnExit, deferredLevelsGained);
+        messageBox.OpenMessageBox(
+            notice,
+            new(0x60, runtime.Core.CursorSave.ActiveClipBottom, 5, onDismiss, false, PlayMessageFont.Arena, null, false));
+    }
+
+    private void PrepareLevelUpDissolveBackdrop(bool advancePitOnExit)
+    {
         var framebuffer = renderHelper.MenuHost.Screen;
         var bufs = runtime.Buffers;
         var mb = runtime.ModalBuffers;
@@ -32,8 +46,7 @@ public class LevelPlayLevelUpController(
         }
         else framebuffer.Pixels.CopyTo(bufs.ModalDissolveFromPixels);
 
-        ref var df = ref runtime.Modal.DissolveFlags;
-        df.ModalHasPreSavedVram = true;
+        runtime.Modal.DissolveFlags.ModalHasPreSavedVram = true;
         bufs.WorldHudNoCursorPixels.AsSpan().CopyTo(framebuffer.Pixels);
 
         if (!advancePitOnExit)
@@ -43,25 +56,7 @@ public class LevelPlayLevelUpController(
         }
 
         renderHelper.RenderHudOverlaysPreservingWeapon(
-            framebuffer,
-            renderHelper.RenderHub.Input.CursorPosition,
-            true,
-            -1,
-            HudRenderOptions.OverlaysOnlyNoEffectMessage);
-
-        df.ModalDrawHudOnDismiss = advancePitOnExit;
-        df.ModalSuppressCursorOnDismiss = true;
-        messageBox.OpenMessageBox(
-            notice,
-            new(
-                0x60,
-                runtime.Core.CursorSave.ActiveClipBottom,
-                5,
-                () => FinishLevelUpDismiss(bonusPoints, advancePitOnExit, runDeferredClockOnExit, deferredLevelsGained),
-                false,
-                PlayMessageFont.Arena,
-                null,
-                false));
+            framebuffer, renderHelper.RenderHub.Input.CursorPosition, true, -1, HudRenderOptions.OverlaysOnlyNoEffectMessage);
     }
 
     private void FinishLevelUpDismiss(

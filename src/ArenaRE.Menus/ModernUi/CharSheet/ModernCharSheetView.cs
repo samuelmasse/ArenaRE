@@ -15,8 +15,12 @@ public class ModernCharSheetView(
 {
     private readonly ModernTextScroll questScroll = new();
     private readonly ModernTextScroll modalScroll = new();
+
+    /// <summary>Refreshes character sheet data and processes Modern KBM/Controller controls.</summary>
+    public void Update(CharSheetState sheet) => data.Update(sheet, true);
+
     /// <summary>Refreshes character sheet data and optionally processes Modern KBM/Controller controls.</summary>
-    public void Update(CharSheetState sheet, bool pollInput = true) => data.Update(sheet, pollInput);
+    public void Update(CharSheetState sheet, bool pollInput) => data.Update(sheet, pollInput);
 
     /// <summary>Clears cached character sheet state when closing.</summary>
     public void Reset() => data.Reset();

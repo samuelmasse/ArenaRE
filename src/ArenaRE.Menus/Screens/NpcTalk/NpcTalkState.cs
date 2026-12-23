@@ -217,10 +217,7 @@ public class NpcTalkState(
         if ((uint)picked >= (uint)list.Labels.Count)
             return;
 
-        var origIdx = picked < list.Order.Count && (uint)list.Order[picked] < (uint)list.Choices.Count
-            ? list.Order[picked]
-            : picked;
-        var chosen = list.Choices[origIdx];
+        var chosen = list.ResolveChoice(picked);
         var res = controller.Directions.TellWayToSquare(in runtime.Identity, chosen.Tile.X, chosen.Tile.Y, chosen.GeneratedName);
         runtime.Menu.DialogueText = res.ResponseText;
         runtime.Menu.CloseAfterReply = false;

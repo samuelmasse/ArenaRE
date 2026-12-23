@@ -4,6 +4,7 @@ namespace ArenaRE;
 [Level]
 public class LevelShopPalaceController(
     WorldSession session,
+    WorldCityQuestDirectory cityQuestDirectory,
     WorldShopQuestBundle quests,
     WorldShopTextContexts textContexts,
     LevelShopRuntime runtime,
@@ -183,7 +184,7 @@ public class LevelShopPalaceController(
             (byte)session.Player.Identity.Level,
             session.Player.Identity.ClassIndex,
             session.ActiveCityData,
-            _ => WorldCityQuestGenerator.ResolveCityBuildingDirectory(geo),
+            _ => cityQuestDirectory.ResolveCityBuildingDirectory(),
             out var slotIdx))
         {
             var shopCtx = textContexts.BuildShopContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName, null);
@@ -194,6 +195,15 @@ public class LevelShopPalaceController(
             return;
         }
 
+        PrepareAndPresentPalaceOffer(slotIdx, geo, in id, in profile);
+    }
+
+    private void PrepareAndPresentPalaceOffer(
+        int slotIdx,
+        WorldGeography geo,
+        in ShopBuildingIdentityState id,
+        in ShopBuildingProfileState profile)
+    {
         ref readonly var rec = ref session.Quests.Slots.PalaceQuests[slotIdx];
         var questCtx = textContexts.BuildPalaceQuestContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName, in rec);
         var dungeonName = quests.SideQuests.TextBinder.ExpandPersonDungeonName(slotIdx, questCtx);

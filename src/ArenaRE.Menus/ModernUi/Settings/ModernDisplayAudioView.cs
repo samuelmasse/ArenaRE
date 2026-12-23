@@ -15,12 +15,13 @@ public class ModernDisplayAudioView(
     private const int DisplayRowCount = 5;
     private const int TotalRowCount = 12;
 
-    private readonly record struct ChoiceOption(Func<string> Text, Func<bool> Active, Action Click);
-
     private NavState nav;
 
     /// <summary>Updates active input device hint and polls keyboard/controller navigation across all settings.</summary>
-    public void Update(bool pollInput = true)
+    public void Update() => Update(true);
+
+    /// <summary>Updates active input device hint and optionally polls keyboard/controller navigation.</summary>
+    public void Update(bool pollInput)
     {
         nav.IsGamepad = menuFocus.IsGamepadActive;
 
@@ -326,6 +327,8 @@ public class ModernDisplayAudioView(
         var next = (cur + dir + 3) % 3;
         actions.SetForegroundFps(next == 0 ? 0 : (next == 1 ? 60 : 120));
     }
+
+    private readonly record struct ChoiceOption(Func<string> Text, Func<bool> Active, Action Click);
 
     private struct NavState
     {

@@ -101,7 +101,9 @@ public class LevelMagicSystem(
     /// <summary>Resolves the currently pending aimed cast using horizontal cursor position <paramref name="cursorX"/>.</summary>
     public bool ResolvePendingCast(int cursorX) => caster.ResolvePendingCast(null, cursorX, 159);
 
-    /// <summary>Resolves the currently pending cast using <paramref name="touchTarget"/> for touch spells or <paramref name="cursorX"/> for aimed bolts.</summary>
+    /// <summary>
+    /// Resolves the pending cast using <paramref name="touchTarget"/> for touch spells or <paramref name="cursorX"/> for aimed bolts.
+    /// </summary>
     public bool ResolvePendingCast(MagicSpellTarget touchTarget, int cursorX) =>
         caster.ResolvePendingCast(touchTarget, cursorX, 159);
 

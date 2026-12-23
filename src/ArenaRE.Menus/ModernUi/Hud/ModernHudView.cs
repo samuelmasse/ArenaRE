@@ -15,14 +15,27 @@ public class ModernHudView(
     private const float BarMaxHeight = 82f;
 
     /// <summary>Refreshes cached HUD snapshot values and dynamic sprites from <paramref name="play"/>.</summary>
+    public void Update(LevelPlayState play, AppRenderSettings renderSettings, double delta) =>
+        data.Update(play, renderSettings, delta);
+
+    /// <summary>Refreshes cached HUD snapshot values and dynamic sprites with overlay visibility flags.</summary>
     public void Update(
         LevelPlayState play,
         AppRenderSettings renderSettings,
         double delta,
-        bool overlayActive = false,
-        bool suppressMessages = false,
-        bool hasMeleeDirection = false,
-        Vec2 meleeDirectionOffset = default) =>
+        bool overlayActive,
+        bool suppressMessages) =>
+        data.Update(play, renderSettings, delta, overlayActive, suppressMessages);
+
+    /// <summary>Refreshes cached HUD snapshot values, dynamic sprites, and melee directional pip state.</summary>
+    public void Update(
+        LevelPlayState play,
+        AppRenderSettings renderSettings,
+        double delta,
+        bool overlayActive,
+        bool suppressMessages,
+        bool hasMeleeDirection,
+        Vec2 meleeDirectionOffset) =>
         data.Update(play, renderSettings, delta, overlayActive, suppressMessages, hasMeleeDirection, meleeDirectionOffset);
 
     /// <summary>Clears transient HUD state when leaving live gameplay.</summary>

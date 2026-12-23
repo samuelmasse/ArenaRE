@@ -17,8 +17,12 @@ public class ModernPlayModalsView(
 
     private readonly ModernTextScroll noticeScroll = new();
     private readonly ModernTextScroll dialogScroll = new();
+
+    /// <summary>Refreshes gameplay modal snapshot and processes Modern controls.</summary>
+    public void Update(LevelPlayState play) => data.Update(play, true);
+
     /// <summary>Refreshes gameplay modal snapshot and optionally processes Modern controls.</summary>
-    public void Update(LevelPlayState play, bool pollInput = true) => data.Update(play, pollInput);
+    public void Update(LevelPlayState play, bool pollInput) => data.Update(play, pollInput);
 
     /// <summary>Clears cached references on unmount.</summary>
     public void Reset() => data.Reset();

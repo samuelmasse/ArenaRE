@@ -1,8 +1,5 @@
 namespace ArenaRE;
 
-/// <summary>Parsed multi-column row values for a Modern Shop catalog or service menu entry.</summary>
-public readonly record struct ModernShopRow(string Name, string Spec1, string Spec2, string Price);
-
 /// <summary>
 /// Parses Arena classic tab-stop shop list rows (<c>\t031Name\n\t2011\n\t228.5\n\t2351 gp</c>,
 /// <c>\t20025 gp\nSpell</c>, and <c>Item - 25g</c>) into clean structured table columns.

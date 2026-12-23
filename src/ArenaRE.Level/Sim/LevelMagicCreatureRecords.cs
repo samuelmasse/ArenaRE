@@ -48,8 +48,7 @@ public class LevelMagicCreatureRecords(
             classByte = humClass;
             raceOrType = humRace;
         }
-        else
-            PopulateMonsterMagicProfile(actor.CreatureTypeId, def, attrs, out spellFlags, out classByte);
+        else PopulateMonsterMagicProfile(actor.CreatureTypeId, def, attrs, out spellFlags, out classByte);
 
         var baseAttrs = new byte[WorldPlayer.AttributeCount];
         attrs.AsSpan().CopyTo(baseAttrs);
@@ -107,13 +106,11 @@ public class LevelMagicCreatureRecords(
     {
         if ((timedFlags & LevelMagicConstants.TimedFlagSilence) != 0)
             actor.Flags |= LevelEntFlags.Silenced;
-        else
-            actor.Flags &= ~LevelEntFlags.Silenced;
+        else actor.Flags &= ~LevelEntFlags.Silenced;
 
         if ((timedFlags & LevelMagicConstants.TimedFlagInvisibility) != 0)
             actor.Flags |= LevelEntFlags.Invisible;
-        else
-            actor.Flags &= ~LevelEntFlags.Invisible;
+        else actor.Flags &= ~LevelEntFlags.Invisible;
     }
 
     private void PopulateMonsterMagicProfile(
@@ -180,6 +177,25 @@ public class LevelMagicCreatureRecords(
     public byte ReadCreatureSegmentByte(int creatureSegOffset)
     {
         var isFloorZero = session.Geography.Place.CurrentFloorLevel == 0;
+
+        if (TryReadScratchSegmentByte(creatureSegOffset, isFloorZero, out var scratchByte))
+            return scratchByte;
+
+        if (grid.Meta.AreaKind == ArenaAreaKind.StartDungeon
+            && isFloorZero
+            && session.Geography.Location.ActiveMifName.Equals(LevelDoorRules.ImperialPalaceMif, StringComparison.OrdinalIgnoreCase))
+        {
+            return session.State.Carryover.Render.SpellPreviewPinnedBlock ? (byte)0x70 : (byte)0;
+        }
+
+        if (grid.Meta.AreaKind is ArenaAreaKind.Dungeon or ArenaAreaKind.StartDungeon && isFloorZero)
+            return 0x70;
+
+        return ReadWallPlaneSegmentByte(creatureSegOffset, session.State.Carryover.Render);
+    }
+
+    private bool TryReadScratchSegmentByte(int creatureSegOffset, bool isFloorZero, out byte value)
+    {
         var isProceduralNonZeroFloor = grid.Meta.AreaKind == ArenaAreaKind.Dungeon
             && !isFloorZero
             && DungeonLocationRules.IsProceduralDungeonMarker(session.Geography.Location.ActiveMifName);
@@ -193,7 +209,8 @@ public class LevelMagicCreatureRecords(
             && renderCarry.HasScratchTierWindow
             && (uint)scratchIdx < (uint)WorldRenderCarryover.ScratchTierWindowBytes)
         {
-            return renderCarry.ReadScratchTierByte(scratchIdx);
+            value = renderCarry.ReadScratchTierByte(scratchIdx);
+            return true;
         }
 
         var armorIdx = creatureSegOffset - 0x5D7E;
@@ -203,26 +220,26 @@ public class LevelMagicCreatureRecords(
             && (uint)armorIdx < (uint)WorldRenderCarryover.ScratchArmorWindowBytes)
         {
             if (renderCarry.HasScratchArmorWindow)
-                return renderCarry.ReadScratchArmorByte(armorIdx);
+            {
+                value = renderCarry.ReadScratchArmorByte(armorIdx);
+                return true;
+            }
 
             if (grid.Meta.AreaKind is ArenaAreaKind.Wilderness or ArenaAreaKind.Dungeon or ArenaAreaKind.StartDungeon)
             {
                 var entryOff = creatureSegOffset - 0x5B54;
                 var tableWord = (ushort)(entryOff & ~1);
-                return (entryOff & 1) == 0 ? (byte)(tableWord & 0xFF) : (byte)(tableWord >> 8);
+                value = (entryOff & 1) == 0 ? (byte)(tableWord & 0xFF) : (byte)(tableWord >> 8);
+                return true;
             }
         }
 
-        if (grid.Meta.AreaKind == ArenaAreaKind.StartDungeon
-            && isFloorZero
-            && session.Geography.Location.ActiveMifName.Equals(LevelDoorRules.ImperialPalaceMif, StringComparison.OrdinalIgnoreCase))
-        {
-            return renderCarry.SpellPreviewPinnedBlock ? (byte)0x70 : (byte)0;
-        }
+        value = 0;
+        return false;
+    }
 
-        if (grid.Meta.AreaKind is ArenaAreaKind.Dungeon or ArenaAreaKind.StartDungeon && isFloorZero)
-            return 0x70;
-
+    private byte ReadWallPlaneSegmentByte(int creatureSegOffset, WorldRenderCarryover renderCarry)
+    {
         var wallSegByteOffset = creatureSegOffset - 0x2100;
         var tx = (wallSegByteOffset & 0xFF) >> 1;
         var ty = (wallSegByteOffset >> 8) & 0x7F;

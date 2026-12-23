@@ -83,46 +83,59 @@ public class LevelCityTownsfolkSpawner(
 
         var px = motor.Position.X;
         var py = motor.Position.Y;
-        var sine = content.Catalog.TrigTables.Sine;
-        var cosine = content.Catalog.TrigTables.Cosine;
 
         for (var attempt = 0; attempt < 512; attempt++)
         {
-            var angle = rng.Next() & 0x01FF;
-            var distX = (short)((rng.Next() & 0x03FF) + 0x0800);
-            var stepX = (short)((uint)(distX * sine[angle]) >> 16);
-            var distY = (short)((rng.Next() & 0x03FF) + 0x0800);
-            var stepY = (short)((uint)(distY * cosine[angle]) >> 16);
-
-            var candX = (ushort)(px + stepX);
-
-            if ((short)candX < 0 || (short)candX >= (short)maxX)
+            if (!TrySampleTownsfolkTile(rng, px, py, maxX, maxY, out centeredPos))
                 continue;
-
-            var candY = (ushort)(py + stepY);
-
-            if ((short)candY < 0 || (short)candY >= (short)maxY)
-                continue;
-
-            var cx = (candX & ~0x7F) + 64;
-            var cy = (candY & ~0x7F) + 64;
-            var tx = cx >> 7;
-            var ty = cy >> 7;
-
-            if (!grid.InBounds(tx, ty)
-                || grid.GetWall(tx, ty) != 0
-                || grid.GetFloor(tx, ty) >= LevelVoxelGrid.ChasmFloorThreshold)
-            {
-                continue;
-            }
 
             var roll = rng.Next();
-            centeredPos = new(cx, cy);
             colorMask = roll & 0x7FFF;
             heading = roll & 0x0180;
             return true;
         }
 
         return false;
+    }
+
+    private bool TrySampleTownsfolkTile(ArenaRng rng, int px, int py, int maxX, int maxY, out Vec2i centeredPos)
+    {
+        var trig = content.Catalog.TrigTables;
+        var angle = rng.Next() & 0x01FF;
+        var distX = (short)((rng.Next() & 0x03FF) + 0x0800);
+        var stepX = (short)((uint)(distX * trig.Sine[angle]) >> 16);
+        var distY = (short)((rng.Next() & 0x03FF) + 0x0800);
+        var stepY = (short)((uint)(distY * trig.Cosine[angle]) >> 16);
+        var candX = (ushort)(px + stepX);
+
+        if ((short)candX < 0 || (short)candX >= (short)maxX)
+        {
+            centeredPos = default;
+            return false;
+        }
+
+        var candY = (ushort)(py + stepY);
+
+        if ((short)candY < 0 || (short)candY >= (short)maxY)
+        {
+            centeredPos = default;
+            return false;
+        }
+
+        var cx = (candX & ~0x7F) + 64;
+        var cy = (candY & ~0x7F) + 64;
+        var tx = cx >> 7;
+        var ty = cy >> 7;
+
+        if (!grid.InBounds(tx, ty)
+            || grid.GetWall(tx, ty) != 0
+            || grid.GetFloor(tx, ty) >= LevelVoxelGrid.ChasmFloorThreshold)
+        {
+            centeredPos = default;
+            return false;
+        }
+
+        centeredPos = new(cx, cy);
+        return true;
     }
 }

@@ -27,7 +27,6 @@ public class LevelPlayerMotor(
     public PlayerMotorMessages Messages => state.Messages;
     /// <summary>Gets weapon swing animation and red hurt-flash feedback state.</summary>
     public PlayerMotorFeedback Feedback => state.Feedback;
-
     /// <summary>Gets current player tile X coordinate.</summary>
     public int TileX => state.Pose.Position.X >> 7;
     /// <summary>Gets current player tile Y coordinate.</summary>
@@ -47,7 +46,6 @@ public class LevelPlayerMotor(
     /// <summary>Gets whether the player receives Khajiit or Acrobat fast climbing.</summary>
     public bool HasFastClimb => session.Player.Identity.ClassByte == PlayerMotorRules.ClassByteAcrobat
         || session.Player.Identity.RaceIndex == PlayerMotorRules.RaceKhajiit;
-
     /// <summary>Gets the eye-behind-player camera world position.</summary>
     public Vec3i CameraPosition => PlayerMotorRules.ComputeCameraPosition(
         state.Pose.Position,
@@ -105,30 +103,13 @@ public class LevelPlayerMotor(
     }
 
     /// <summary>Places the player cleanly at <paramref name="position"/> facing <paramref name="heading"/>.</summary>
-    public void Place(Vec3i position, int heading)
-    {
-        var inBoat = (session.State.Flags.PendingFlags & PlayerMotorRules.PendingFlagInBoat) != 0;
-        var inWater = position.Z < StandingEyeHeight && grid.GetChasmKind(position.X >> 7, position.Y >> 7) >= 2;
-        var motorCarry = session.State.Carryover.Motor;
-        state.ResetForPlacement(position, heading, inBoat, inWater, motorCarry.LastStepX, motorCarry.LastStepY);
-
-        var levitateActive = grid.Meta.IsLoadedFromSave
-            ? (session.State.Save.Meta.SavedLevelFlags & 0x0001) != 0
-            : motorCarry.LevitateActive;
-        SetLevitateActive(levitateActive);
-        RefreshCachedMovementSpeeds();
-        hazards.SyncClassicSoundListener();
-    }
+    public void Place(Vec3i position, int heading) => hazards.PlacePlayer(position, heading);
 
     /// <summary>Snapshots the player's current tile coordinate onto <see cref="LevelSoundQueue"/> for classic attenuation.</summary>
     public void SyncClassicSoundListener() => hazards.SyncClassicSoundListener();
 
     /// <summary>Sets the active levitation bob flag on both local physics state and session carryover.</summary>
-    public void SetLevitateActive(bool active)
-    {
-        state.Physics.SetFlag(PlayerPhysicsFlags.LevitateActive, active);
-        session.State.Carryover.Motor.LevitateActive = active;
-    }
+    public void SetLevitateActive(bool active) => hazards.SetLevitateActive(active);
 
     /// <summary>Shows a timed top-banner HUD notification for <paramref name="ticks"/> ticks.</summary>
     public void ShowMessage(string text, int ticks) => state.Messages.ShowMessage(text, ticks);
@@ -137,42 +118,20 @@ public class LevelPlayerMotor(
     public void ResetWalkAcceleration() => state.Physics.WalkAccel = 0;
 
     /// <summary>Teleports world X/Y for a rest dream spawn and resets camera offset without resetting bobbing.</summary>
-    public void TeleportDreamSpawn(int worldX, int worldY)
-    {
-        state.Pose.Position = new(worldX, worldY, state.Pose.Position.Z);
-        state.Physics.SetFlag(PlayerPhysicsFlags.HasSteppedPhysics, false);
-    }
+    public void TeleportDreamSpawn(int worldX, int worldY) => state.TeleportDreamSpawn(worldX, worldY);
 
     /// <summary>Sets the synchronous in-place dungeon floor reload handler invoked on stair wall contact.</summary>
     public void SetInPlaceFloorChangeHandler(Func<LevelTransitionKind, bool>? handler) =>
         state.InPlaceFloorChangeHandler = handler;
 
     /// <summary>Applies heading flip, walk-acceleration reset, and floor-text clear during in-place floor changes.</summary>
-    public void ApplyInPlaceFloorChange(int newHeading)
-    {
-        state.Pose.Heading = newHeading;
-        state.Physics.WalkAccel = 0;
-        state.Messages.ClearLevelText();
-    }
+    public void ApplyInPlaceFloorChange(int newHeading) => state.ApplyInPlaceFloorChange(newHeading);
 
     /// <summary>Consumes and clears any pending walk-in stair direction (-1 = up, +1 = down, 0 = none).</summary>
-    public int ConsumePendingStairDirection()
-    {
-        var dir = state.Pose.PendingStairDirection;
-        state.Pose.PendingStairDirection = 0;
-        return dir;
-    }
+    public int ConsumePendingStairDirection() => state.ConsumePendingStairDirection();
 
     /// <summary>Resolves the active eye height for 3D floor and ceiling row table construction.</summary>
-    public int ResolveRowTableEyeHeight(int currentEyeHeight)
-    {
-        var physics = state.Physics;
-
-        if (physics.RowTableEyeHeight <= 0 && currentEyeHeight > 0)
-            physics.RowTableEyeHeight = currentEyeHeight;
-
-        return physics.RowTableEyeHeight > 0 ? physics.RowTableEyeHeight : currentEyeHeight;
-    }
+    public int ResolveRowTableEyeHeight(int currentEyeHeight) => state.ResolveRowTableEyeHeight(currentEyeHeight);
 
     /// <summary>Computes unit forward vector for current 0..511 heading (+sin, +cos).</summary>
     public (double Fx, double Fy) GetForwardVector()
@@ -200,19 +159,8 @@ public class LevelPlayerMotor(
             return;
         }
 
-        if (state.Pose.Position.Z < StandingEyeHeight)
-            return;
-
-        if (grid.GetWall(TileX, TileY) == 0 && grid.GetFloor(TileX, TileY) >= LevelVoxelGrid.ChasmFloorThreshold)
-            return;
-
-        physics.JumpCounter = PlayerMotorRules.InitialJumpCounter;
-
-        if (!isRunning || physics.WalkSpeed >= PlayerMotorRules.RunningJumpMinSpeed)
-            return;
-
-        physics.WalkSpeed = PlayerMotorRules.RunningJumpMinSpeed;
-        physics.WalkAccel = PlayerMotorRules.RunningJumpAccel;
+        PlayerMotorRules.ArmGroundedJump(
+            physics, state.Pose.Position.Z, grid.GetWall(TileX, TileY), grid.GetFloor(TileX, TileY), isRunning);
     }
 
     /// <summary>Computes movement speed from base walk speed, backward halving, swimming penalty, and 0..256 fraction.</summary>
@@ -228,6 +176,10 @@ public class LevelPlayerMotor(
     /// <summary>Re-evaluates vertical floor/chasm contact and falling state at the current pose.</summary>
     public void UpdateVerticalPhysics() => collision.UpdateVerticalPhysics();
 
+    /// <summary>Refreshes the cached base walk and turn speeds from current Speed and encumbrance.</summary>
+    public void RefreshCachedMovementSpeeds() => state.Physics.CachedMovementSpeeds = PlayerMotorRules.ComputeMovementSpeeds(
+        session.Player.Attributes.Attrs256[(int)PlayerAttribute.Speed], session.Player.Status.EncumbranceByte);
+
     /// <summary>Advances movement, turning, jumping, climbing, gravity, hazards, and bobbing using directional inputs.</summary>
     public void StepTick(float forwardInput, float strafeInput, float turnInput) =>
         StepTick(new(forwardInput, strafeInput, turnInput, -1, false, false, false, false), true, true);
@@ -235,25 +187,9 @@ public class LevelPlayerMotor(
     /// <summary>Advances movement, turning, jumping, climbing, gravity, hazards, and bobbing by one 18.2 Hz tick.</summary>
     public void StepTick(PlayerMotorInput input, bool stepWalkBob, bool stepHudTextTimers)
     {
-        if (stepHudTextTimers)
-            state.Messages.StepTimers(new(CameraPosition.X >> 7, CameraPosition.Y >> 7));
-
-        state.Feedback.StepHurtFlash();
-        SyncBoatCarryover();
-
-        if (hazards.CheckHeldDrowning() || session.Player.IsDead)
+        if (!hazards.BeginMovementTick(input.IsLeftMouseDown, stepHudTextTimers))
             return;
 
-        var physics = state.Physics;
-        physics.SetFlag(PlayerPhysicsFlags.LastLeftMouseDown, input.IsLeftMouseDown);
-
-        if (physics.ClimbCounter > 0)
-            physics.ClimbCounter--;
-
-        if (physics.HasFlag(PlayerPhysicsFlags.LevitateActive))
-            hazards.ApplyLevitationBob();
-
-        physics.SetFlag(PlayerPhysicsFlags.IsClimbing, false);
         var isHeld = (session.Player.Status.StatusFlags & PlayerMotorRules.PlayerStateHeld) != 0;
 
         if (!StepJump(isHeld))
@@ -261,35 +197,8 @@ public class LevelPlayerMotor(
 
         state.Pose.PreVerticalPhysicsPosition = state.Pose.Position;
         collision.UpdateVerticalPhysics();
-
-        if (PlayerMotorRules.ShouldDecayWalkAccel(input.IsLeftMouseDown, session.State.Flags.UiFlags, physics.JumpCounter))
-            physics.WalkAccel = Math.Max(0, physics.WalkAccel - PlayerMotorRules.WalkAccelStepDown);
-
-        hazards.UpdateWaterAreaFlats();
-        SetLevitateActive(IsLevitating);
-        hazards.TickLavaHazard();
-
-        if (stepWalkBob)
-            hazards.UpdateWalkBobAndFootsteps();
-
-        physics.SetFlag(PlayerPhysicsFlags.HasSteppedPhysics, true);
-        state.Pose.FrameParity ^= 1;
-        var cam = CameraPosition;
-        grid.RevealAutomapAround(cam.X >> 7, cam.Y >> 7, content);
+        hazards.FinishMovementTick(input.IsLeftMouseDown, stepWalkBob);
     }
-
-    private void SyncBoatCarryover()
-    {
-        var inBoat = (session.State.Flags.PendingFlags & PlayerMotorRules.PendingFlagInBoat) != 0;
-        state.Physics.SetFlag(PlayerPhysicsFlags.InBoat, inBoat);
-
-        if (inBoat)
-            session.State.Carryover.IsWeaponDrawn = false;
-    }
-
-    /// <summary>Refreshes the cached base walk and turn speeds from current Speed and encumbrance.</summary>
-    public void RefreshCachedMovementSpeeds() => state.Physics.CachedMovementSpeeds = PlayerMotorRules.ComputeMovementSpeeds(
-        session.Player.Attributes.Attrs256[(int)PlayerAttribute.Speed], session.Player.Status.EncumbranceByte);
 
     private (int BaseWalkSpeed, int TurnSpeed) GetCurrentMovementSpeeds()
     {
@@ -311,22 +220,17 @@ public class LevelPlayerMotor(
         if (physics.JumpCounter == 0)
             return false;
 
-        physics.SetFlag(PlayerPhysicsFlags.NoFall, true);
-        var pose = state.Pose;
-        var nextZ = Math.Min(grid.Meta.CeilingHeight, pose.Position.Z + PlayerMotorRules.JumpStepsTable[physics.JumpCounter - 1]);
-        pose.Position = new(pose.Position.X, pose.Position.Y, nextZ);
-
-        if (nextZ > 0)
-            physics.RowTableEyeHeight = nextZ;
-
-        var strength = session.Player.Attributes.Attrs256[(int)PlayerAttribute.Strength];
-        collision.WalkWithAccel(((physics.WalkSpeed & 0xFF) * strength) >> 7, pose.Heading, true, isHeld);
+        var (horizSpeed, decrementCounter) = PlayerMotorRules.AdvanceJumpStep(
+            physics,
+            state.Pose,
+            grid.Meta.CeilingHeight,
+            session.Player.Attributes.Attrs256[(int)PlayerAttribute.Strength],
+            session.State.Flags.PendingFlags,
+            session.Player.Identity.ClassByte);
+        collision.WalkWithAccel(horizSpeed, state.Pose.Heading, true, isHeld);
         physics.SetFlag(PlayerPhysicsFlags.JumpCooldown, true);
 
-        var hasSlowJump = (session.State.Flags.PendingFlags & PlayerMotorRules.PendingFlagSlowJump) != 0
-            || session.Player.Identity.ClassByte == PlayerMotorRules.ClassByteAcrobat;
-
-        if (!(hasSlowJump && (pose.FrameParity & 1) != 0))
+        if (decrementCounter)
             physics.JumpCounter--;
 
         return true;
@@ -365,12 +269,8 @@ public class LevelPlayerMotor(
             ? (ushort)(session.State.Flags.UiFlags | PlayerMotorRules.UiFlagArrowKeyActive)
             : (ushort)(session.State.Flags.UiFlags & ~PlayerMotorRules.UiFlagArrowKeyActive);
 
-        var isMouseFraction = input.IsLeftMouseDown || input.IsCoasting;
-        var hasForward = MathF.Abs(input.Forward) > 0.001f || (isMouseFraction && input.ViewportCursorRegion is 0 or 1 or 2 or 7);
-        var hasStrafe = MathF.Abs(input.Strafe) > 0.001f || (isMouseFraction && input.ViewportCursorRegion is 6 or 8);
-        var hasTurn = MathF.Abs(input.Turn) > 0.001f;
-        var mouseTurnFirst = input.IsLeftMouseDown && input.ViewportCursorRegion is 0 or 2;
-        var moveHeld = !input.IsCoasting;
+        var (isMouseFraction, hasForward, hasStrafe, hasTurn, mouseTurnFirst, moveHeld) =
+            PlayerMotorRules.DecodeGroundControlFlags(input);
         var physics = state.Physics;
         physics.SetFlag(PlayerPhysicsFlags.LastNonCenterRegion, input.ViewportCursorRegion >= 0 && input.ViewportCursorRegion != 4);
 

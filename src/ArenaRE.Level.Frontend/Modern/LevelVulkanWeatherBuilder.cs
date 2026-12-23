@@ -134,38 +134,45 @@ public class LevelVulkanWeatherBuilder(
             camRight.X * (perpX * perpInvLen) + camUp.X * (perpY * perpInvLen),
             camUp.Y * (perpY * perpInvLen),
             camRight.Y * (perpX * perpInvLen) + camUp.Z * (perpY * perpInvLen));
+        var dropDelta = new Vec3(
+            camRight.X * dxWorld + camUp.X * dyWorld,
+            camUp.Y * dyWorld,
+            camRight.Y * dxWorld + camUp.Z * dyWorld);
 
         for (var tileRow = -layout.ExtraTiles.Y; tileRow <= layout.ExtraTiles.Y; tileRow++)
         {
             for (var tileCol = -layout.ExtraTiles.X; tileCol <= layout.ExtraTiles.X; tileCol++)
-            {
-                var phaseY = tileCol == 0 && tileRow == 0 ? 0f : (((tileCol * 53 + tileRow * 37) & 0x7F) % ClassicHeight);
+                EmitRainTile(dst, drops, in layout, tileCol, tileRow, dropDelta, halfSide, flags);
+        }
+    }
 
-                for (var i = 0; i < drops.Length; i++)
-                {
-                    ref readonly var d = ref drops[i];
+    private static void EmitRainTile(
+        GpuSpriteVertexBuffer dst, RainDropState[] drops, in PrecipTileLayout layout,
+        int tileCol, int tileRow, Vec3 dropDelta, Vec3 halfSide, uint flags)
+    {
+        var phaseY = tileCol == 0 && tileRow == 0 ? 0f : (((tileCol * 53 + tileRow * 37) & 0x7F) % ClassicHeight);
+        var camRight = layout.CamRight;
+        var camUp = layout.CamUp;
 
-                    if (!d.HasDrawPosition)
-                        continue;
+        for (var i = 0; i < drops.Length; i++)
+        {
+            ref readonly var d = ref drops[i];
 
-                    var rawY = ((short)d.DrawY + 0.25f + phaseY) % ClassicHeight;
-                    var lx = (((short)d.DrawX + 0.5f - HalfClassicWidth) * layout.Scale.X + tileCol * ClassicWidth) * WeatherPixelScale;
-                    var ly = ((HorizonCenterY - rawY) * layout.Scale.Y - tileRow * ClassicHeight) * WeatherPixelScale;
+            if (!d.HasDrawPosition)
+                continue;
 
-                    if (MathF.Abs(lx) > layout.MaxVis.X || MathF.Abs(ly) > layout.MaxVis.Y)
-                        continue;
+            var rawY = ((short)d.DrawY + 0.25f + phaseY) % ClassicHeight;
+            var lx = (((short)d.DrawX + 0.5f - HalfClassicWidth) * layout.Scale.X + tileCol * ClassicWidth) * WeatherPixelScale;
+            var ly = ((HorizonCenterY - rawY) * layout.Scale.Y - tileRow * ClassicHeight) * WeatherPixelScale;
 
-                    var topPos = new Vec3(
-                        layout.BasePos.X + camRight.X * lx + camUp.X * ly,
-                        layout.BasePos.Y + camUp.Y * ly,
-                        layout.BasePos.Z + camRight.Y * lx + camUp.Z * ly);
-                    var botPos = new Vec3(
-                        topPos.X + camRight.X * dxWorld + camUp.X * dyWorld,
-                        topPos.Y + camUp.Y * dyWorld,
-                        topPos.Z + camRight.Y * dxWorld + camUp.Z * dyWorld);
-                    dst.AddSlantedStreak(topPos, botPos, halfSide, LevelVulkanAssets.FallbackTexId, flags);
-                }
-            }
+            if (MathF.Abs(lx) > layout.MaxVis.X || MathF.Abs(ly) > layout.MaxVis.Y)
+                continue;
+
+            var topPos = new Vec3(
+                layout.BasePos.X + camRight.X * lx + camUp.X * ly,
+                layout.BasePos.Y + camUp.Y * ly,
+                layout.BasePos.Z + camRight.Y * lx + camUp.Z * ly);
+            dst.AddSlantedStreak(topPos, topPos + dropDelta, halfSide, LevelVulkanAssets.FallbackTexId, flags);
         }
     }
 

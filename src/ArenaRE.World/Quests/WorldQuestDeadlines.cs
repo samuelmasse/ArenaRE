@@ -208,24 +208,7 @@ public class WorldQuestDeadlines(AppArenaContent content, ArenaRng rng, WorldQue
         var goalDone = rec.Header.GoalReached;
 
         if (stage == QuestStage.Escort)
-        {
-            if (currentMinutes < deadline - MainQuestCatalog.MinutesPerDay)
-                return false;
-
-            if (deadline < currentMinutes)
-            {
-                if (!rec.Header.Warned)
-                {
-                    rec.Header.Warned = true;
-                    events.Add(new(QuestDeadlineEventKind.EscortWarning, slotIndex, stage, QuestRules.TextEscortWarning));
-                }
-
-                return false;
-            }
-
-            failText = QuestRules.TextEscortFailed;
-            return true;
-        }
+            return EvaluateEscortHourlyDeadline(ref rec, slotIndex, currentMinutes, deadline, events, out failText);
 
         if (stage == QuestStage.Fetch)
         {
@@ -250,5 +233,33 @@ public class WorldQuestDeadlines(AppArenaContent content, ArenaRng rng, WorldQue
         }
 
         return !(stage == QuestStage.Guard && goalDone) && currentMinutes >= deadline;
+    }
+
+    private static bool EvaluateEscortHourlyDeadline(
+        ref PalaceQuestRecord rec,
+        int slotIndex,
+        uint currentMinutes,
+        uint deadline,
+        List<QuestDeadlineEvent> events,
+        out ushort? failText)
+    {
+        failText = null;
+
+        if (currentMinutes < deadline - MainQuestCatalog.MinutesPerDay)
+            return false;
+
+        if (deadline < currentMinutes)
+        {
+            if (!rec.Header.Warned)
+            {
+                rec.Header.Warned = true;
+                events.Add(new(QuestDeadlineEventKind.EscortWarning, slotIndex, QuestStage.Escort, QuestRules.TextEscortWarning));
+            }
+
+            return false;
+        }
+
+        failText = QuestRules.TextEscortFailed;
+        return true;
     }
 }

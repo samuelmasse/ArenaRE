@@ -84,33 +84,18 @@ public class LevelWallSpanRasterizer(LevelRasterState state, LevelWallColumnRast
     }
 
     private void DrawFarColumn(
-        ClassicFramebuffer fb,
-        ReadOnlySpan<byte> colMajorTexture,
-        in WallSpanEndpoints span,
-        LightTable? lightTable,
-        bool fullDaylight,
-        byte fogFillColor,
-        short screenX,
-        short topY,
-        short botY,
-        int texCol,
-        short lightStep88,
-        ref ushort curLight88)
+        ClassicFramebuffer fb, ReadOnlySpan<byte> colMajorTexture, in WallSpanEndpoints span,
+        LightTable? lightTable, bool fullDaylight, byte fogFillColor,
+        short screenX, short topY, short botY, int texCol, short lightStep88, ref ushort curLight88)
     {
         var slice = new WallColumnTexSlice(
-            texCol,
-            span.Texture.TextureHeight,
-            span.Texture.TextureStartRow,
-            span.Texture.TopWallRepeats,
-            span.Lighting.DissolveFrame);
+            texCol, span.Texture.TextureHeight, span.Texture.TextureStartRow,
+            span.Texture.TopWallRepeats, span.Lighting.DissolveFrame);
 
         if (fullDaylight)
         {
             var unshaded = new WallColumnParams(
-                screenX,
-                topY,
-                botY,
-                slice,
+                screenX, topY, botY, slice,
                 new(PolyShadingMode.Unshaded, null, 0, 0, span.Lighting.TransparentZero));
             columns.DrawWallColumn(fb, colMajorTexture, in unshaded);
             return;
@@ -130,10 +115,7 @@ public class LevelWallSpanRasterizer(LevelRasterState state, LevelWallColumnRast
 
         var rowA = Math.Clamp(shadeRow, 0, LevelRasterConstants.WallMaxShadeRow);
         var shaded = new WallColumnParams(
-            screenX,
-            topY,
-            botY,
-            slice,
+            screenX, topY, botY, slice,
             new(PolyShadingMode.Shaded, lightTable, rowA, rowA, span.Lighting.TransparentZero));
         columns.DrawWallColumn(fb, colMajorTexture, in shaded);
     }

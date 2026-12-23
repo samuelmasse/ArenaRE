@@ -26,8 +26,11 @@ public class ArenaRetroStyle(
     /// <summary>Gets whether keyboard or gamepad focus highlights should render instead of pointer hover.</summary>
     public bool ShowFocusHighlight => focus.ShowFocusHighlight;
 
+    /// <summary>Applies an ornate dark-indigo marble window framed with 1994 Celtic gold filigree and gold corners.</summary>
+    public void OrnateMarbleWindow(EntMut node) => OrnateMarbleWindow(node, false);
+
     /// <summary>Applies an ornate dark-indigo or teal marble window framed with 1994 Celtic gold filigree and gold corners.</summary>
-    public void OrnateMarbleWindow(EntMut node, bool tealVariant = false)
+    public void OrnateMarbleWindow(EntMut node, bool tealVariant)
     {
         if (tealVariant)
             TealPanel(node);
@@ -202,19 +205,7 @@ public class ArenaRetroStyle(
             .InnerLayoutV(InnerLayout.HorizontalList)
             .InnerSpacingV(7f);
         AddKeycap(item, keyText);
-        Node(item)
-            .SizeWeightTypeV(SizeWeightType.Self)
-            .SizeRelativeV(Vec2.Zero)
-            .SizeTextRelativeV((1f, 0f))
-            .SizeV((0f, 24f))
-            .AlignmentV(Alignment.Vertical)
-            .FontV(fonts.Glyph)
-            .FontSizeV(15)
-            .TextAlignmentV(Alignment.Left | Alignment.Vertical)
-            .TextColorV(ArenaRetroPalette.FocusText)
-            .TextShadowOffsetV((2f, 2f))
-            .TextShadowColorV(ArenaRetroPalette.Black)
-            .TextV(label);
+        AddPromptCaption(item, label);
     }
 
     /// <summary>Mounts a crisp flat 2D keyboard keycap badge (KBM mode only).</summary>
@@ -262,21 +253,7 @@ public class ArenaRetroStyle(
             AddSolidBorder(badge, ArenaRetroPalette.Black, 2f);
 
             if (!string.IsNullOrEmpty(label))
-            {
-                Node(item)
-                    .SizeWeightTypeV(SizeWeightType.Self)
-                    .SizeRelativeV(Vec2.Zero)
-                    .SizeTextRelativeV((1f, 0f))
-                    .SizeV((0f, 24f))
-                    .AlignmentV(Alignment.Vertical)
-                    .FontV(fonts.Glyph)
-                    .FontSizeV(15)
-                    .TextAlignmentV(Alignment.Left | Alignment.Vertical)
-                    .TextColorV(ArenaRetroPalette.FocusText)
-                    .TextShadowOffsetV((2f, 2f))
-                    .TextShadowColorV(ArenaRetroPalette.Black)
-                    .TextV(label);
-            }
+                AddPromptCaption(item, label);
         }
     }
 
@@ -318,6 +295,25 @@ public class ArenaRetroStyle(
         AddReactiveEdgeRule(node, Alignment.Right, (0f, 1f), (thickness, 0f), color);
     }
 
+    /// <summary>Returns whether <paramref name="node"/> should highlight from active focus nav or pointer hover.</summary>
+    public bool IsHighlighted(EntMut node, Func<bool> externalHighlight) =>
+        focus.ShowFocusHighlight ? externalHighlight() : node.IsHoveredR;
+
+    private void AddPromptCaption(EntMut item, string label) =>
+        Node(item)
+            .SizeWeightTypeV(SizeWeightType.Self)
+            .SizeRelativeV(Vec2.Zero)
+            .SizeTextRelativeV((1f, 0f))
+            .SizeV((0f, 24f))
+            .AlignmentV(Alignment.Vertical)
+            .FontV(fonts.Glyph)
+            .FontSizeV(15)
+            .TextAlignmentV(Alignment.Left | Alignment.Vertical)
+            .TextColorV(ArenaRetroPalette.FocusText)
+            .TextShadowOffsetV((2f, 2f))
+            .TextShadowColorV(ArenaRetroPalette.Black)
+            .TextV(label);
+
     private void AddCornerRivets(EntMut node)
     {
         AddRivet(node, 0, Alignment.Top | Alignment.Left, (4f, 4f));
@@ -329,10 +325,6 @@ public class ArenaRetroStyle(
     private void AddRivet(EntMut node, int corner, Alignment alignment, Vec2 offset) =>
         Node(node).IsFloatingV(true).IsPostSizedV(true).AlignmentV(alignment).OffsetV(offset)
             .SizeRelativeV(Vec2.Zero).SizeV((14f, 14f)).TextureF(() => sprites.GetRivet(corner));
-
-    /// <summary>Returns whether <paramref name="node"/> should highlight from active focus nav or pointer hover.</summary>
-    public bool IsHighlighted(EntMut node, Func<bool> externalHighlight) =>
-        focus.ShowFocusHighlight ? externalHighlight() : node.IsHoveredR;
 
     private Vec4 ResolveButtonTextColor(EntMut node, Func<bool> externalHighlight, bool isDanger) =>
         IsHighlighted(node, externalHighlight)

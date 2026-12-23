@@ -172,14 +172,7 @@ public class WorldTravelMapController(
             || (host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed())
             || (clicked && btnHit == 2))
         {
-            if (prov != null && runtime.View.SelectedProvince != WorldTravelLocationRules.ImperialProvinceIndex)
-            {
-                var exitNearest = WorldTravelLocationRules.FindNearestVisibleLocation(
-                    prov.Value, runtime.View.SelectedProvince, runtime.View.CursorPos.X, runtime.View.CursorPos.Y);
-                runtime.View.HoveredLocationIdx = exitNearest.LocationIndex;
-            }
-
-            transitions.CloseProvinceMap();
+            CloseProvinceWithHoverSync(prov);
             return false;
         }
 
@@ -195,30 +188,47 @@ public class WorldTravelMapController(
             return false;
         }
 
+        UpdateProvinceSelection(prov.Value, btnHit, prevHoveredLocationIdx, clicked);
+        return false;
+    }
+
+    private void CloseProvinceWithHoverSync(ProvinceRecord? prov)
+    {
+        if (prov != null && runtime.View.SelectedProvince != WorldTravelLocationRules.ImperialProvinceIndex)
+        {
+            var exitNearest = WorldTravelLocationRules.FindNearestVisibleLocation(
+                prov.Value, runtime.View.SelectedProvince, runtime.View.CursorPos.X, runtime.View.CursorPos.Y);
+            runtime.View.HoveredLocationIdx = exitNearest.LocationIndex;
+        }
+
+        transitions.CloseProvinceMap();
+    }
+
+    private void UpdateProvinceSelection(ProvinceRecord prov, int btnHit, int prevHoveredLocationIdx, bool clicked)
+    {
+        var controls = host.Controls;
         var isImperial = runtime.View.SelectedProvince == WorldTravelLocationRules.ImperialProvinceIndex;
 
         if (!isImperial)
         {
             var nearest = WorldTravelLocationRules.FindNearestVisibleLocation(
-                prov.Value, runtime.View.SelectedProvince, runtime.View.CursorPos.X, runtime.View.CursorPos.Y);
+                prov, runtime.View.SelectedProvince, runtime.View.CursorPos.X, runtime.View.CursorPos.Y);
             runtime.View.HoveredLocationIdx = nearest.LocationIndex;
         }
 
         var nav = controls.MenuNavigate.DigitalStep;
 
         if (nav.X > 0 || nav.Y > 0)
-            StepVisibleLocation(prov.Value, 1);
+            StepVisibleLocation(prov, 1);
         else if (nav.X < 0 || nav.Y < 0)
-            StepVisibleLocation(prov.Value, -1);
+            StepVisibleLocation(prov, -1);
 
         var targetIdx = isImperial ? 0 : runtime.View.HoveredLocationIdx;
 
         if (clicked && btnHit < 0)
-            destinations.SelectProvinceDestination(prov.Value, targetIdx, prevHoveredLocationIdx);
+            destinations.SelectProvinceDestination(prov, targetIdx, prevHoveredLocationIdx);
         else if (controls.MenuConfirm.WasPressed)
-            destinations.SelectProvinceDestination(prov.Value, targetIdx, targetIdx);
-
-        return false;
+            destinations.SelectProvinceDestination(prov, targetIdx, targetIdx);
     }
 
     /// <summary>Handles dismissing the Journey Summary parchment box.</summary>

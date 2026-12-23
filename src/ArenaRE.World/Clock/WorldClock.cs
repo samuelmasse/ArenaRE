@@ -216,38 +216,12 @@ public class WorldClock
     public TimeOfDayPeriod GetTimeOfDayPeriod() => GetTimeOfDayPeriod(totalMinutes);
 
     /// <summary>Classifies <paramref name="minutes"/> into one of Arena's 7 time-of-day periods.</summary>
-    public static TimeOfDayPeriod GetTimeOfDayPeriod(uint minutes)
-    {
-        var minuteOfDay = (int)(minutes % MinutesPerDay);
-        var hour = minuteOfDay / MinutesPerHour;
-        var minute = minuteOfDay % MinutesPerHour;
-
-        if (hour >= 12)
-        {
-            var pmHour = hour - 12;
-
-            if (pmHour == 0 && minute == 0)
-                return TimeOfDayPeriod.Noon;
-
-            if (pmHour < 6)
-                return TimeOfDayPeriod.Afternoon;
-
-            return pmHour < 9 ? TimeOfDayPeriod.Evening : TimeOfDayPeriod.Night;
-        }
-
-        if (hour == 0 && minute == 0)
-            return TimeOfDayPeriod.Midnight;
-
-        if (hour < 3)
-            return TimeOfDayPeriod.Night;
-
-        return hour < 6 ? TimeOfDayPeriod.EarlyMorning : TimeOfDayPeriod.Morning;
-    }
+    public static TimeOfDayPeriod GetTimeOfDayPeriod(uint minutes) => WorldClockRules.GetTimeOfDayPeriod(minutes);
 
     /// <summary>Formats the current clock time and period using period labels from <paramref name="clockCatalog"/>.</summary>
     public string FormatTimeOfDay(ClockAndPlayerCatalog clockCatalog)
     {
-        var period = GetTimeOfDayPeriod(totalMinutes);
+        var period = WorldClockRules.GetTimeOfDayPeriod(totalMinutes);
         return $"{Hour12}:{Minute:D2} {clockCatalog.TimeOfDayPeriodLabels[(int)period]}";
     }
 
@@ -260,79 +234,23 @@ public class WorldClock
 
     /// <summary>Searches sorted holiday days for today's day-of-year.</summary>
     public bool SearchHoliday(CalendarCatalog calendar, out int holidayIndex) =>
-        SearchHoliday(totalMinutes, calendar, out holidayIndex);
+        WorldClockRules.SearchHoliday(totalMinutes, calendar, out holidayIndex);
 
     /// <summary>Searches sorted holiday days for <paramref name="minutes"/>.</summary>
-    public static bool SearchHoliday(uint minutes, CalendarCatalog calendar, out int holidayIndex)
-    {
-        var dayOfYear = (int)((minutes % MinutesPerYear) / MinutesPerDay);
-
-        if (dayOfYear > MaxHolidayDay)
-        {
-            holidayIndex = -1;
-            return false;
-        }
-
-        var days = calendar.HolidayDaysOfYear;
-
-        for (var i = 0; i < days.Length; i++)
-        {
-            var entryDay = days[i];
-
-            if (entryDay == dayOfYear)
-            {
-                holidayIndex = i;
-                return true;
-            }
-
-            if (entryDay > dayOfYear || (i > 0 && entryDay == 0))
-            {
-                holidayIndex = -1;
-                return false;
-            }
-        }
-
-        holidayIndex = -1;
-        return false;
-    }
+    public static bool SearchHoliday(uint minutes, CalendarCatalog calendar, out int holidayIndex) =>
+        WorldClockRules.SearchHoliday(minutes, calendar, out holidayIndex);
 
     /// <summary>Resolves today's holiday shop record when today is a Tamriel holiday.</summary>
-    public bool TryGetHolidayShopRecord(ExeDataCatalog catalog, out HolidayShopRecord record)
-    {
-        if (!SearchHoliday(catalog.Calendar, out var holidayIdx))
-        {
-            record = default;
-            return false;
-        }
-
-        var data = catalog.Tables.World.HolidayShopData;
-        var baseOff = holidayIdx * WorldTables.HolidayEntryBytes;
-
-        if (baseOff + WorldTables.HolidayEntryBytes > data.Length)
-        {
-            record = default;
-            return false;
-        }
-
-        record = new(holidayIdx, data[baseOff], data[baseOff + 1], data[baseOff + 2], data[baseOff + 3],
-            data[baseOff + 4], data[baseOff + 5]);
-        return true;
-    }
+    public bool TryGetHolidayShopRecord(ExeDataCatalog catalog, out HolidayShopRecord record) =>
+        WorldClockRules.TryGetHolidayShopRecord(totalMinutes, catalog, out record);
 
     /// <summary>Returns whether today is a holiday affecting <paramref name="shopLocationType"/>.</summary>
     public bool IsActiveShopHoliday(ExeDataCatalog catalog, byte shopLocationType) =>
         TryGetHolidayShopRecord(catalog, out var rec) && rec.ShopLocationType == shopLocationType;
 
     /// <summary>Scales <paramref name="basePrice"/> by the active holiday quarter-multiplier at <paramref name="serviceOffset"/>.</summary>
-    public uint ComputeHolidayPrice(ExeDataCatalog catalog, uint basePrice, int serviceOffset)
-    {
-        if (!TryGetHolidayShopRecord(catalog, out var rec))
-            return basePrice;
-
-        uint factor = rec.GetServiceFactor(serviceOffset);
-        var scaled = (basePrice * factor) >> 2;
-        return scaled == 0 && factor != 0 ? 1u : scaled;
-    }
+    public uint ComputeHolidayPrice(ExeDataCatalog catalog, uint basePrice, int serviceOffset) =>
+        WorldClockRules.ComputeHolidayPrice(totalMinutes, catalog, basePrice, serviceOffset);
 
     /// <summary>Applies today's holiday multiplier to <paramref name="basePrice"/> for <paramref name="shopLocationType"/>.</summary>
     public uint ApplyShopHolidayPrice(
@@ -348,27 +266,7 @@ public class WorldClock
     }
 
     /// <summary>Formats the current Tamriel date string.</summary>
-    public string FormatDate(CalendarCatalog calendar)
-    {
-        var displayDay = Day + 1;
-        var weekday = calendar.WeekdayNames[displayDay % calendar.WeekdayNames.Count];
-        var monthName = calendar.MonthNames[Math.Clamp(Month, 0, calendar.MonthNames.Count - 1)];
-        var ordinal = GetOrdinal(displayDay, calendar.Ordinals);
-        return $"{weekday}, {displayDay}{ordinal} of {monthName} in the year 3E {Year}";
-    }
-
-    private static string GetOrdinal(int day, IReadOnlyList<string> ordinals)
-    {
-        if (ordinals.Count < 10)
-            return "th";
-
-        var mod100 = day % 100;
-
-        if (mod100 is >= 11 and <= 13)
-            return ordinals[0];
-
-        return ordinals[day % 10];
-    }
+    public string FormatDate(CalendarCatalog calendar) => WorldClockRules.FormatDate(Year, Month, Day, calendar);
 
     private struct SkyClockState
     {

@@ -4,8 +4,8 @@ namespace ArenaRE;
 [Level]
 public class LevelCityBuilder(
     Log log,
-    AppArenaContent content,
     WorldSession session,
+    WorldCityQuestGenerator cityQuestGenerator,
     LevelVoxelGrid grid,
     LevelPlayerMotor motor,
     LevelCityLocationBuilder locBuilder,
@@ -27,6 +27,7 @@ public class LevelCityBuilder(
         session.Geography.ApplyOutdoorWeather(session.Rng, session.Clock.SkyDay);
         session.Geography.Weather.ConsumePreLevelWeatherDropInitRng(session.Rng);
 
+        var content = session.Content;
         var infName = CityLocationRules.SelectOutdoorInfName(
             false,
             loc.Coords.ClimateCode,
@@ -49,7 +50,7 @@ public class LevelCityBuilder(
             StampProceduralCityBlocks(loc);
 
         directory.PopulateCityInfo(loc, inf);
-        WorldCityQuestGenerator.GeneratePlaceQuests(session, content);
+        cityQuestGenerator.GeneratePlaceQuests();
         directory.ExportCityWildernessBlocks(mapSize);
         UpdateSaveMetadata(infName, mapSize);
         PlacePlayerInCity(baseMif);
@@ -117,7 +118,7 @@ public class LevelCityBuilder(
     {
         var dim = loc.Identity.GridDimension;
         var cellCount = dim * dim;
-        var worldTables = content.Catalog.Tables.World;
+        var worldTables = session.Content.Catalog.Tables.World;
         Span<byte> plan = stackalloc byte[CityPlanRules.CityPlanCells];
         CityPlanRules.ReserveCityBlocks(plan, loc.Template.ReserveListIndex, worldTables);
 
@@ -152,7 +153,7 @@ public class LevelCityBuilder(
 
     private void MergeCityBlock(int dstX0, int dstY0, string blockName)
     {
-        if (!content.Archive.TryReadAllBytes(blockName, out var bytes))
+        if (!session.Content.Archive.TryReadAllBytes(blockName, out var bytes))
             return;
 
         var block = MifMap.Parse(bytes);

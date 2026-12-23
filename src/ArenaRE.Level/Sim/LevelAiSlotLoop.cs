@@ -32,10 +32,10 @@ public class LevelAiSlotLoop(
             }
 
             if (slot < LevelAiRules.MaxTownsfolkSlots)
-                state.Counters.DosPeopleActiveCount++;
+                state.Counters.Slots.DosPeopleActiveCount++;
             else
             {
-                state.Counters.DosCreaturesActiveCount++;
+                state.Counters.Slots.DosCreaturesActiveCount++;
                 occupancy.SetActiveSquare(slot - LevelAiRules.MaxTownsfolkSlots, -1);
             }
 
@@ -48,8 +48,7 @@ public class LevelAiSlotLoop(
                 creatureStepper.StepDeadActor(ent, elapsedMinutes);
             else if (ent.Kind == LevelEntKind.Townsfolk)
                 stepTownsfolk(ent);
-            else
-                creatureStepper.StepCreature(ent, elapsedMinutes);
+            else creatureStepper.StepCreature(ent, elapsedMinutes);
 
             UpdatePostStepSlotState(slot, ent);
         }
@@ -81,7 +80,7 @@ public class LevelAiSlotLoop(
                 occupancy.SetActiveSquare(slot - LevelAiRules.MaxTownsfolkSlots, sq);
 
                 if ((ent.Flags & LevelEntFlags.Surrendered) == 0)
-                    state.Counters.LatchedNearCreatureCount++;
+                    state.Counters.Slots.LatchedNearCreatureCount++;
             }
 
             if (ent.Kind != LevelEntKind.Creature)
@@ -90,7 +89,7 @@ public class LevelAiSlotLoop(
             pool.EnsureActorComponents(ent);
 
             if ((ent.ActorFlags & ActorBehaviorFlags.IsActiveSlot) != 0 && (ent.Flags & LevelEntFlags.Alerted) != 0)
-                state.Counters.ActiveCreatureCount++;
+                state.Counters.Slots.ActiveCreatureCount++;
         }
 
         WakeNearbyCreatures(ref nearCreatures, ref nearPos, ref nearSound);
@@ -110,11 +109,11 @@ public class LevelAiSlotLoop(
 
             if (dist < LevelAiRules.CreatureActiveRadius
                 && (ent.ActorFlags & ActorBehaviorFlags.IsActiveSlot) == 0
-                && state.Counters.ActiveCreatureCount < LevelAiRules.MaxActiveCreatures)
+                && state.Counters.Slots.ActiveCreatureCount < LevelAiRules.MaxActiveCreatures)
             {
                 ent.ActorFlags |= ActorBehaviorFlags.IsActiveSlot;
                 ent.Flags |= LevelEntFlags.Alerted;
-                state.Counters.ActiveCreatureCount++;
+                state.Counters.Slots.ActiveCreatureCount++;
             }
 
             if ((ent.ActorFlags & ActorBehaviorFlags.IsActiveSlot) != 0)

@@ -6,18 +6,10 @@ public class VisionState(
     AppAudio audio,
     AppMenuHost host,
     AppCutsceneMediaPlayer media,
-    AppCutsceneSlideLoader slideLoader,
-    AppWorldLifecycle lifecycle,
     WorldSession session,
-    WorldAreaTransitions transitions) : State
+    WorldVisionPlaybackController playback) : State
 {
     private readonly VisionRuntime runtime = new();
-
-    private bool IsCurrentPreMovie =>
-        (uint)runtime.Flags.SegmentIndex < (uint)runtime.Segments.Count
-        && runtime.Segments[runtime.Flags.SegmentIndex].TextId == 0;
-
-    private int ActiveClipBottom => IsCurrentPreMovie ? LevelClassicHudRenderer.HudTopY : VisionCatalog.MovieClipBottom + 1;
 
     /// <summary>Gets whether the vision sequence (including exit fade) has completed.</summary>
     public bool IsCompleted => runtime.Flags.IsCompleted;
@@ -62,7 +54,7 @@ public class VisionState(
             return;
 
         if (!media.TryAdvancePageManually(ref runtime.Subtitles, runtime.Lines.Count))
-            AdvanceSegment();
+            playback.AdvanceSegment(runtime);
     }
 
     /// <summary>Skips the active vision segment immediately for Modern UI/gamepad cancel controls.</summary>
@@ -71,63 +63,14 @@ public class VisionState(
         if (runtime.Buffers.Fade.IsFading || runtime.Buffers.Fade.IsFadingOut)
             return;
 
-        AdvanceSegment();
+        playback.AdvanceSegment(runtime);
     }
 
     /// <inheritdoc />
-    public override void Load()
-    {
-        runtime.Lines.Clear();
-        runtime.Buffers.CancelledBackdrop = null;
-        var req = runtime.ConfiguredRequest;
-
-        if (req.Flags.ReturnToActiveLevel)
-            session.State.Carryover.Render.ClearScratchTierWindow();
-
-        CutsceneScriptBuilder.BuildVisionSegments(req, runtime.Segments);
-        runtime.Flags = new()
-        {
-            SegmentIndex = -1,
-            ReturnToActiveLevel = req.Flags.ReturnToActiveLevel,
-        };
-
-        var deferIntroMusicAndSpeech = !host.IsModernUiActive
-            && !req.Flags.ReturnToActiveLevel
-            && req.TextId == VisionCatalog.IntroVisionTemplateId;
-
-        if (!deferIntroMusicAndSpeech && !req.Flags.KeepCurrentSong && !string.IsNullOrWhiteSpace(req.Assets.SongName))
-        {
-            var expectedKey = AppAudioSelector.NormalizeTrackKey(req.Assets.SongName);
-
-            if (!req.Flags.ReturnToActiveLevel
-                || host.IsModernUiActive
-                || !string.Equals(audio.ActiveSongName, expectedKey, StringComparison.OrdinalIgnoreCase))
-            {
-                if (req.Flags.ReturnToActiveLevel)
-                    audio.SavePreVisionSong();
-
-                audio.PlayMusic(req.Assets.SongName);
-            }
-
-            runtime.Flags.StartedOwnMusic = true;
-        }
-
-        var preMovieCancelled = slideLoader.TryCancelHeldPreMovie(runtime);
-        StartNextSegmentImmediate(preMovieCancelled || deferIntroMusicAndSpeech);
-
-        if (runtime.Flags.SegmentIndex < runtime.Segments.Count)
-            StartEntryPrePresentHold(req, preMovieCancelled);
-    }
+    public override void Load() => playback.Load(runtime);
 
     /// <inheritdoc />
-    public override void Unload()
-    {
-        runtime.Flags.IsCompleted = true;
-        audio.StopSpeech();
-
-        if (runtime.Flags.StartedOwnMusic)
-            audio.StopMusic();
-    }
+    public override void Unload() => playback.Unload(runtime);
 
     /// <inheritdoc />
     public override void Update(double delta)
@@ -147,7 +90,7 @@ public class VisionState(
             if (!controls.MenuAdvance.IsDown && !controls.MenuConfirm.IsDown)
             {
                 runtime.Flags.WaitingCancelKeyRelease = false;
-                AdvanceSegment();
+                playback.AdvanceSegment(runtime);
             }
 
             return;
@@ -155,29 +98,13 @@ public class VisionState(
 
         if (!host.IsOverlayCapturingInput && controls.MenuCancel.WasPressed)
         {
-            AdvanceSegment();
+            playback.AdvanceSegment(runtime);
             return;
         }
 
-        var finishedMovie = media.AdvanceMovieFrame(
-            delta, ref runtime.Flic, runtime.Buffers.VramPixels, ActiveClipBottom, true, runtime.Flags.LoopMovie);
-
-        if (media.LastAdvancedPitTicks > 0)
+        if (AdvanceMovieAndCheckFinished(delta))
         {
-            session.Clock.AdvanceBiosTicks(media.LastAdvancedPitTicks);
-            session.Clock.ResetPitTicksOnly();
-        }
-
-        var reachedPreMovieLastFrame = !finishedMovie
-            && IsCurrentPreMovie
-            && !runtime.Flags.LoopMovie
-            && runtime.Flic.Movie != null
-            && runtime.Flic.Decoder != null
-            && runtime.Flic.Decoder.CurrentFrame >= Math.Min(runtime.Flic.Movie.FrameCount, runtime.Flic.Movie.Frames.Count) - 1;
-
-        if (finishedMovie || reachedPreMovieLastFrame)
-        {
-            AdvanceSegment();
+            playback.AdvanceSegment(runtime);
             return;
         }
 
@@ -185,7 +112,29 @@ public class VisionState(
     }
 
     /// <inheritdoc />
-    public override void Render() => slideLoader.RenderVisionFrame(runtime);
+    public override void Render() => playback.RenderFrame(runtime);
+
+    private bool AdvanceMovieAndCheckFinished(double delta)
+    {
+        var clipBottom = WorldVisionPlaybackController.GetActiveClipBottom(runtime);
+        var finishedMovie = media.AdvanceMovieFrame(
+            delta, ref runtime.Flic, runtime.Buffers.VramPixels, clipBottom, true, runtime.Flags.LoopMovie);
+
+        if (media.LastAdvancedPitTicks > 0)
+        {
+            session.Clock.AdvanceBiosTicks(media.LastAdvancedPitTicks);
+            session.Clock.ResetPitTicksOnly();
+        }
+
+        if (finishedMovie)
+            return true;
+
+        return WorldVisionPlaybackController.IsCurrentPreMovie(runtime)
+            && !runtime.Flags.LoopMovie
+            && runtime.Flic.Movie != null
+            && runtime.Flic.Decoder != null
+            && runtime.Flic.Decoder.CurrentFrame >= Math.Min(runtime.Flic.Movie.FrameCount, runtime.Flic.Movie.Frames.Count) - 1;
+    }
 
     private void HandlePlaybackInput()
     {
@@ -195,7 +144,7 @@ public class VisionState(
         {
             if (!host.IsModernUiActive && (controls.MenuAdvance.IsDown || controls.MenuConfirm.IsDown))
                 runtime.Flags.WaitingCancelKeyRelease = true;
-            else AdvanceSegment();
+            else playback.AdvanceSegment(runtime);
 
             return;
         }
@@ -203,7 +152,7 @@ public class VisionState(
         if (host.CanAcceptRawClick && host.Mouse.IsMainPressed())
         {
             if (!media.TryAdvancePageManually(ref runtime.Subtitles, runtime.Lines.Count))
-                AdvanceSegment();
+                playback.AdvanceSegment(runtime);
 
             return;
         }
@@ -211,307 +160,7 @@ public class VisionState(
         if (runtime.Subtitles.HasSpeech && !audio.IsSpeechPlaying)
         {
             if (media.AdvanceSpeechHalf(ref runtime.Subtitles, runtime.Lines.Count, runtime.Flags.LoopMovie))
-                AdvanceSegment();
-        }
-    }
-
-    private void StartEntryPrePresentHold(VisionRequest req, bool preMovieCancelled)
-    {
-        if (host.IsModernUiActive)
-        {
-            if (preMovieCancelled)
-                media.StartSegmentSpeech(ref runtime.Subtitles);
-
-            PresentFrame1();
-            return;
-        }
-
-        if (!preMovieCancelled
-            && req.TextId == VisionCatalog.IntroVisionTemplateId
-            && !req.Flags.ReturnToActiveLevel)
-        {
-            runtime.Flags.PrePresentStage = 2;
-            runtime.Buffers.Fade.StartBlackHold(30, () =>
-            {
-                StartVisionMusicIfOwned(req);
-                runtime.Buffers.Fade.StartBlackHold(27, () =>
-                {
-                    media.StartSegmentSpeech(ref runtime.Subtitles);
-                    StartFrame1BlackHold();
-                });
-            });
-            return;
-        }
-
-        var preBlackRetraces = preMovieCancelled
-            ? 33
-            : req.Flags.ReturnToActiveLevel
-                ? 0
-                : 3;
-
-        if (preBlackRetraces > 0)
-        {
-            runtime.Flags.PrePresentStage = 2;
-            runtime.Buffers.Fade.StartBlackHold(preBlackRetraces, () =>
-            {
-                if (preMovieCancelled)
-                    media.StartSegmentSpeech(ref runtime.Subtitles);
-
-                StartFrame1BlackHold();
-            });
-        }
-        else StartFrame1BlackHold();
-    }
-
-    private void StartFrame1BlackHold()
-    {
-        runtime.Flags.PrePresentStage = 1;
-        runtime.Buffers.Fade.StartBlackHold(1, PresentFrame1);
-    }
-
-    private void PresentFrame1()
-    {
-        runtime.Flags.PrePresentStage = 0;
-        runtime.Buffers.Fade.Reset();
-
-        if (!IsCurrentPreMovie)
-            media.DecodeAndPresentNextFrame(ref runtime.Flic, runtime.Buffers.VramPixels, ActiveClipBottom, true);
-    }
-
-    private void StartNextSegmentImmediate(bool deferSpeechStart)
-    {
-        audio.StopSpeech();
-
-        while (true)
-        {
-            runtime.Flags.SegmentIndex++;
-
-            if (runtime.Flags.SegmentIndex >= runtime.Segments.Count)
-            {
-                CompleteVisionImmediate();
-                return;
-            }
-
-            var segment = runtime.Segments[runtime.Flags.SegmentIndex];
-            var movie = host.Assets.TryLoadMovie(segment.MovieName);
-
-            if (movie == null && segment.TextId <= 0)
-                continue;
-
-            slideLoader.InitializeVisionSegment(session, runtime, segment, movie, deferSpeechStart);
-            return;
-        }
-    }
-
-    private void AdvanceSegment()
-    {
-        audio.StopSpeech();
-
-        if (runtime.Flags.SegmentIndex + 1 >= runtime.Segments.Count)
-        {
-            FinishVision();
-            return;
-        }
-
-        if (host.IsModernUiActive)
-        {
-            StartNextSegmentImmediate(false);
-
-            if (runtime.Flags.SegmentIndex < runtime.Segments.Count)
-                PresentFrame1();
-
-            return;
-        }
-
-        var isPreMovie = IsCurrentPreMovie;
-        var fadeBetween = (uint)runtime.Flags.SegmentIndex < (uint)runtime.Segments.Count
-            && runtime.Segments[runtime.Flags.SegmentIndex].FadeOutAfter;
-
-        if (isPreMovie && fadeBetween)
-        {
-            runtime.Buffers.CancelledBackdrop = [.. runtime.Buffers.VramPixels];
-            runtime.Buffers.Fade.StartFullHold(
-                ClassicPaletteFade.ReadPaletteLeadRetraces,
-                () => runtime.Buffers.Fade.StartFadeOut(() =>
-                {
-                    StartNextSegmentImmediate(false);
-
-                    if (runtime.Flags.SegmentIndex < runtime.Segments.Count)
-                        StartFrame1BlackHold();
-                }));
-        }
-        else if (fadeBetween)
-        {
-            if (runtime.Flags.StartedOwnMusic)
-            {
-                audio.StopMusic();
-
-                if (runtime.Flags.ReturnToActiveLevel)
-                    ResumePreVisionMusic(audio.SavedPreVisionSong);
-            }
-
-            runtime.Buffers.Fade.StartFadeOut(() =>
-            {
-                StartNextSegmentImmediate(true);
-
-                if (runtime.Flags.SegmentIndex < runtime.Segments.Count)
-                {
-                    runtime.Flags.PrePresentStage = 2;
-                    runtime.Buffers.Fade.StartBlackHold(3, () =>
-                    {
-                        StartVisionMusicIfOwned(runtime.ConfiguredRequest);
-                        runtime.Buffers.Fade.StartBlackHold(27, () =>
-                        {
-                            media.StartSegmentSpeech(ref runtime.Subtitles);
-                            StartFrame1BlackHold();
-                        });
-                    });
-                }
-            });
-        }
-        else StartNextSegmentImmediate(false);
-    }
-
-    private void FinishVision()
-    {
-        if (host.IsModernUiActive)
-        {
-            CompleteVisionImmediate();
-            return;
-        }
-
-        RecordPendingLogbookEntries();
-        audio.StopSpeech();
-        var fade = runtime.Buffers.Fade;
-
-        if (runtime.Flags.ReturnToActiveLevel)
-        {
-            if (runtime.Flags.StartedOwnMusic)
-            {
-                audio.StopMusic();
-                runtime.Flags.StartedOwnMusic = false;
-                ResumePreVisionMusic(audio.ConsumePreVisionSong());
-            }
-
-            Span<byte> blackPal = stackalloc byte[ArenaPalette.RawByteCount];
-            fade.StartDirectUpload(host.Screen.PaletteRgb6, blackPal, CompleteVisionImmediate);
-            return;
-        }
-
-        if (runtime.ConfiguredRequest.TextId == VisionCatalog.EmperorAudienceTemplateId)
-        {
-            StartEmperorAudienceExitFade(fade);
-            return;
-        }
-
-        if (runtime.Flags.StartedOwnMusic)
-        {
-            audio.StopMusic();
-            runtime.Flags.StartedOwnMusic = false;
-        }
-
-        fade.StartFadeOut(CompleteVisionImmediate);
-    }
-
-    private void StartVisionMusicIfOwned(VisionRequest req)
-    {
-        if (req.Flags.KeepCurrentSong || string.IsNullOrWhiteSpace(req.Assets.SongName))
-            return;
-
-        audio.StopMusic();
-        audio.PlayMusic(req.Assets.SongName);
-        runtime.Flags.StartedOwnMusic = true;
-    }
-
-    private void ResumePreVisionMusic(string? savedSong)
-    {
-        var areaKind = session.Geography.Location.AreaKind;
-
-        if (areaKind == ArenaAreaKind.Interior && !string.IsNullOrWhiteSpace(lifecycle.ActiveInteriorMusicTrack))
-        {
-            audio.PlayMusic(lifecycle.ActiveInteriorMusicTrack);
-            return;
-        }
-
-        if (areaKind is ArenaAreaKind.StartDungeon or ArenaAreaKind.Dungeon
-            && IsDungeonMusicTrack(savedSong)
-            && !string.IsNullOrWhiteSpace(lifecycle.ActiveDungeonMusicTrack))
-        {
-            audio.PlayMusic(lifecycle.ActiveDungeonMusicTrack);
-            return;
-        }
-
-        if (!string.IsNullOrWhiteSpace(savedSong))
-            audio.PlayMusic(savedSong);
-    }
-
-    private static bool IsDungeonMusicTrack(string? trackName) =>
-        trackName is { Length: 12 }
-        && trackName.StartsWith("DUNGEON", StringComparison.OrdinalIgnoreCase)
-        && trackName[7] is >= '1' and <= '5'
-        && trackName.EndsWith(".XMI", StringComparison.OrdinalIgnoreCase);
-
-    private void StartEmperorAudienceExitFade(ClassicPaletteFade fade) => fade.StartFadeOut(() =>
-    {
-        if (runtime.Flags.StartedOwnMusic)
-        {
-            audio.StopMusic();
-            runtime.Flags.StartedOwnMusic = false;
-        }
-
-        runtime.Flags.PrePresentStage = 2;
-        fade.StartBlackHold(3, () =>
-        {
-            runtime.Flags.PrePresentStage = runtime.Buffers.CancelledBackdrop != null ? 3 : 2;
-            fade.StartBlackHold(39, () =>
-            {
-                runtime.Flags.PrePresentStage = 2;
-                fade.StartBlackHold(39, CompleteVisionImmediate);
-            });
-        });
-    });
-
-    private void CompleteVisionImmediate()
-    {
-        runtime.Flags.IsCompleted = true;
-        RecordPendingLogbookEntries();
-        audio.StopSpeech();
-
-        if (runtime.Flags.StartedOwnMusic)
-        {
-            audio.StopMusic();
-            runtime.Flags.StartedOwnMusic = false;
-        }
-
-        if (runtime.Flags.ReturnToActiveLevel)
-        {
-            session.Clock.ResetPitTicksOnly();
-            lifecycle.ResumeCurrentLevel();
-        }
-        else if (runtime.ConfiguredRequest.TextId == VisionCatalog.EmperorAudienceTemplateId)
-        {
-            transitions.ApplyEmperorAudienceCompletion();
-            lifecycle.EnterActiveLevel();
-        }
-        else
-        {
-            transitions.ApplyIntroVisionCompletion();
-            lifecycle.EnterActiveLevel();
-        }
-    }
-
-    private void RecordPendingLogbookEntries()
-    {
-        if (!host.IsModernUiActive)
-            return;
-
-        for (var i = 0; i < runtime.Segments.Count; i++)
-        {
-            if (runtime.Segments[i].RecordLogbookEntry
-                && WorldLogbookJournal.TryBuildMainQuestDreamSummary(session, runtime.Segments[i].TextId, out var summary))
-            {
-                WorldLogbookJournal.AppendEntryIfMissing(session, summary);
-            }
+                playback.AdvanceSegment(runtime);
         }
     }
 }

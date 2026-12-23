@@ -4,14 +4,14 @@ namespace ArenaRE;
 /// Synthesizes a seamless text-free <c>MENU.IMG</c> parchment scroll (preserving the authentic wooden rollers,
 /// torn deckled edges, and continuous closed ruby-and-vine baroque frame) and soft-alpha calligraphic flourish.
 /// </summary>
-internal static class ArenaMenuScrollBuilder
+public static class ArenaMenuScrollBuilder
 {
     private const int MenuCropX0 = 28;
     private const int MenuCropW = 272;
     private const int MenuCropH = 200;
 
     /// <summary>Builds the blank <c>MENU.IMG</c> scroll and soft-alpha symmetric botanical flourish.</summary>
-    internal static (Texture2D BlankScroll, Texture2D Flourish) Build(
+    public static (Texture2D BlankScroll, Texture2D Flourish) Build(
         ImgGraphic menu,
         IGraphics2DBackend graphics,
         ReadOnlySpan<Vec4u8> pal) =>
@@ -22,26 +22,7 @@ internal static class ArenaMenuScrollBuilder
         var parchPool = CollectSortedParchmentPool(menu, pal);
         var srcW = menu.Size.X;
         var srcH = menu.Size.Y;
-        var isInk = new bool[srcW * srcH];
-
-        for (var y = 0; y < srcH; y++)
-        {
-            var row = y * srcW;
-
-            for (var x = 0; x < srcW; x++)
-            {
-                var idx = menu.Pixels[row + x];
-
-                if (idx == 0)
-                    continue;
-
-                var c = pal[idx];
-                var luma = ComputeLuma(c);
-                var isRed = c.X > 105 && c.Y < 70 && c.Z < 70;
-                isInk[row + x] = luma < 118 || isRed;
-            }
-        }
-
+        var isInk = BuildInkMask(menu, pal);
         var pixels = new Vec4u8[MenuCropW * MenuCropH];
 
         for (var y = 0; y < MenuCropH; y++)
@@ -72,6 +53,33 @@ internal static class ArenaMenuScrollBuilder
         }
 
         return CreateClampTex(graphics, MenuCropW, MenuCropH, pixels);
+    }
+
+    private static bool[] BuildInkMask(ImgGraphic menu, ReadOnlySpan<Vec4u8> pal)
+    {
+        var srcW = menu.Size.X;
+        var srcH = menu.Size.Y;
+        var isInk = new bool[srcW * srcH];
+
+        for (var y = 0; y < srcH; y++)
+        {
+            var row = y * srcW;
+
+            for (var x = 0; x < srcW; x++)
+            {
+                var idx = menu.Pixels[row + x];
+
+                if (idx == 0)
+                    continue;
+
+                var c = pal[idx];
+                var luma = ComputeLuma(c);
+                var isRed = c.X > 105 && c.Y < 70 && c.Z < 70;
+                isInk[row + x] = luma < 118 || isRed;
+            }
+        }
+
+        return isInk;
     }
 
     private static Texture2D BuildCleanFlourish(ImgGraphic menu, IGraphics2DBackend graphics, ReadOnlySpan<Vec4u8> pal)

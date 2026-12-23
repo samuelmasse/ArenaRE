@@ -157,13 +157,8 @@ public static class LevelModernPicker
     }
 
     private static void PickFlats(
-        LevelVoxelGrid grid,
-        LevelTextureBank textures,
-        LevelFlatBag flatBag,
-        in PickRayContext ctx,
-        ref float bestDepth,
-        ref Classic3DPickHit bestHit,
-        ref bool found)
+        LevelVoxelGrid grid, LevelTextureBank textures, LevelFlatBag flatBag,
+        in PickRayContext ctx, ref float bestDepth, ref Classic3DPickHit bestHit, ref bool found)
     {
         var ents = flatBag.Ents;
         var infFlats = grid.Meta.Inf?.Flats;
@@ -184,29 +179,21 @@ public static class LevelModernPicker
             if (!grid.InBounds(col, row))
                 continue;
 
-            var flatIdx = ent.FlatIndex;
-            var wallWord = grid.WallPlane[(row << 7) | col];
+            var flatIdx = ResolveFlatPickIndex(grid, ent, col, row);
 
-            if ((wallWord >> 12) == 0x8 && (wallWord & 0x0200) == 0)
-                flatIdx = wallWord & 0xFF;
-
-            if ((uint)flatIdx >= (uint)infFlats.Count)
-                continue;
-
-            var asset = textures.GetFlatSprite(flatIdx);
-
-            if (asset == null || asset.Frames.Count == 0)
+            if ((uint)flatIdx >= (uint)infFlats.Count || textures.GetFlatSprite(flatIdx) is not { Frames.Count: > 0 } asset)
                 continue;
 
             var def = infFlats[flatIdx];
             var frame = asset.Frames[0];
             var scale = (def.IsDoubleScale ? 2f : 1f) * (def.IsQuarterDepth ? 4f : 1f);
             var botUp = ent.Position.Z - def.YOffset + (def.IsHanging ? ctx.CeilH : 0);
+            var topUp = botUp + frame.Size.Y * scale;
             var wx = (col << 7) + 64f;
             var wz = (row << 7) + 64f;
-            var topUp = botUp + frame.Size.Y * scale;
 
-            if (!TryMatchBillboard(in ctx, wx, wz, botUp, topUp, frame.Size.X * scale * 0.5f, bestDepth, out var depth, out var rect))
+            if (!TryMatchBillboard(
+                    in ctx, wx, wz, botUp, topUp, frame.Size.X * scale * 0.5f, bestDepth, out var depth, out var rect))
                 continue;
 
             bestDepth = depth;
@@ -215,6 +202,12 @@ public static class LevelModernPicker
                 Classic3DPickKind.StaticFlat, i, new(col, row), flatIdx,
                 new((col << 7) + 64, (row << 7) + 64, ent.Position.Z), (int)MathF.Round(depth), rect, false);
         }
+    }
+
+    private static int ResolveFlatPickIndex(LevelVoxelGrid grid, EntMutIdx ent, int col, int row)
+    {
+        var wallWord = grid.WallPlane[(row << 7) | col];
+        return (wallWord >> 12) == 0x8 && (wallWord & 0x0200) == 0 ? wallWord & 0xFF : ent.FlatIndex;
     }
 
     private static bool TryMatchBillboard(
@@ -257,35 +250,15 @@ public static class LevelModernPicker
     }
 
     private static bool TryCastGridRay(
-        LevelVoxelGrid grid,
-        float camX,
-        float camZ,
-        float rx,
-        float rz,
-        float maxDepth,
-        bool stopOnDoors,
-        out int hitCol,
-        out int hitRow,
-        out float hitDepth,
-        out ushort hitWall)
+        LevelVoxelGrid grid, float camX, float camZ, float rx, float rz, float maxDepth, bool stopOnDoors,
+        out int hitCol, out int hitRow, out float hitDepth, out ushort hitWall)
     {
         hitCol = 0;
         hitRow = 0;
         hitDepth = maxDepth;
         hitWall = 0;
-
-        var col = (int)MathF.Floor(camX / LevelVoxelGrid.TileUnits);
-        var row = (int)MathF.Floor(camZ / LevelVoxelGrid.TileUnits);
-        var stepX = rx >= 0f ? 1 : -1;
-        var stepZ = rz >= 0f ? 1 : -1;
-        var absRx = MathF.Abs(rx);
-        var absRz = MathF.Abs(rz);
-        var tDeltaX = absRx > 1e-6f ? LevelVoxelGrid.TileUnits / absRx : float.PositiveInfinity;
-        var tDeltaZ = absRz > 1e-6f ? LevelVoxelGrid.TileUnits / absRz : float.PositiveInfinity;
-        var nextBorderX = (col + (stepX > 0 ? 1 : 0)) * (float)LevelVoxelGrid.TileUnits;
-        var nextBorderZ = (row + (stepZ > 0 ? 1 : 0)) * (float)LevelVoxelGrid.TileUnits;
-        var tMaxX = absRx > 1e-6f ? (nextBorderX - camX) / rx : float.PositiveInfinity;
-        var tMaxZ = absRz > 1e-6f ? (nextBorderZ - camZ) / rz : float.PositiveInfinity;
+        InitDdaAxis(camX, rx, out var col, out var stepX, out var tDeltaX, out var tMaxX);
+        InitDdaAxis(camZ, rz, out var row, out var stepZ, out var tDeltaZ, out var tMaxZ);
         var t = 0f;
 
         for (var step = 0; step < 96 && t <= maxDepth; step++)
@@ -308,18 +281,7 @@ public static class LevelModernPicker
 
             var wallWord = grid.GetWall(col, row);
 
-            if (wallWord == 0)
-                continue;
-
-            var kind = wallWord >> 12;
-
-            if (kind == 0x8)
-                continue;
-
-            if (kind == 0xA && (wallWord & 0x0100) == 0)
-                continue;
-
-            if (!stopOnDoors && (kind is 0x9 or 0xB))
+            if (!IsGridRayBlocker(wallWord, stopOnDoors))
                 continue;
 
             hitCol = col;
@@ -330,6 +292,29 @@ public static class LevelModernPicker
         }
 
         return false;
+    }
+
+    private static void InitDdaAxis(float origin, float dir, out int cell, out int step, out float tDelta, out float tMax)
+    {
+        cell = (int)MathF.Floor(origin / LevelVoxelGrid.TileUnits);
+        step = dir >= 0f ? 1 : -1;
+        var absDir = MathF.Abs(dir);
+        tDelta = absDir > 1e-6f ? LevelVoxelGrid.TileUnits / absDir : float.PositiveInfinity;
+        var border = (cell + (step > 0 ? 1 : 0)) * (float)LevelVoxelGrid.TileUnits;
+        tMax = absDir > 1e-6f ? (border - origin) / dir : float.PositiveInfinity;
+    }
+
+    private static bool IsGridRayBlocker(ushort wallWord, bool stopOnDoors)
+    {
+        if (wallWord == 0)
+            return false;
+
+        var kind = wallWord >> 12;
+
+        if (kind == 0x8 || (kind == 0xA && (wallWord & 0x0100) == 0))
+            return false;
+
+        return stopOnDoors || kind is not (0x9 or 0xB);
     }
 
     private readonly record struct PickRayContext(

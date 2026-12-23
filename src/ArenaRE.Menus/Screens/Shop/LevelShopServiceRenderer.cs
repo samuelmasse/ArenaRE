@@ -6,6 +6,7 @@ public class LevelShopServiceRenderer(
     AppMenuHost menuHost,
     LevelShopBackdropRenderer backdrop,
     LevelShopModalRenderer modals,
+    LevelShopHaggleRenderer haggleRenderer,
     LevelShopSpellmakerRenderer spellmaker)
 {
     private ShopRenderHits hits;
@@ -101,7 +102,7 @@ public class LevelShopServiceRenderer(
                 DrawListOverlay(in model);
                 break;
             case ShopOverlayKind.Haggle when model.Payloads.Haggle is { } haggle:
-                modals.DrawHaggleModal(in haggle, model.CursorPos, ref hits.Haggle);
+                haggleRenderer.DrawHaggleModal(in haggle, model.CursorPos, ref hits.Haggle);
                 break;
             case ShopOverlayKind.NumericInput when model.Payloads.NumericInput is { } num:
                 modals.DrawNumericInputModal(in num, model.CursorPos, ref hits.Modals);

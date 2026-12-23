@@ -6,17 +6,20 @@ public readonly record struct ModernOverlayFrameInput(
     Vec2i CursorPos,
     Vec2i ViewportCursorPos,
     int CursorRegion,
-    bool DrawLiveOverlays,
-    bool DrawWeapon,
-    bool DrawCursor,
-    bool ExtendBoatEdges,
-    bool IsModalOpen,
-    bool IsFullViewportModal,
-    bool IsDissolving,
-    bool IsDissolvingOut,
-    bool BlankViewport,
-    bool PresentOpaqueFramebuffer,
-    bool HideCompass,
+    ModernOverlayFlags Flags,
     Vec2i? PrePhysicsTile,
-    string? RestBannerText,
-    bool DissolveFromBlack);
+    string? RestBannerText)
+{
+    public bool DrawLiveOverlays => (Flags & ModernOverlayFlags.DrawLiveOverlays) != 0;
+    public bool DrawWeapon => (Flags & ModernOverlayFlags.DrawWeapon) != 0;
+    public bool DrawCursor => (Flags & ModernOverlayFlags.DrawCursor) != 0;
+    public bool ExtendBoatEdges => (Flags & ModernOverlayFlags.ExtendBoatEdges) != 0;
+    public bool IsModalOpen => (Flags & ModernOverlayFlags.IsModalOpen) != 0;
+    public bool IsFullViewportModal => (Flags & ModernOverlayFlags.IsFullViewportModal) != 0;
+    public bool IsDissolving => (Flags & ModernOverlayFlags.IsDissolving) != 0;
+    public bool IsDissolvingOut => (Flags & ModernOverlayFlags.IsDissolvingOut) != 0;
+    public bool BlankViewport => (Flags & ModernOverlayFlags.BlankViewport) != 0;
+    public bool PresentOpaqueFramebuffer => (Flags & ModernOverlayFlags.PresentOpaqueFramebuffer) != 0;
+    public bool HideCompass => (Flags & ModernOverlayFlags.HideCompass) != 0;
+    public bool DissolveFromBlack => (Flags & ModernOverlayFlags.DissolveFromBlack) != 0;
+}

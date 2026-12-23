@@ -67,8 +67,7 @@ public static class WorldActiveEffectRules
 
             if (slot.Timing.RemainingTicks > 0)
                 StepPhaseA(player, slot, isPlayerTarget, classDef);
-            else
-                StepPhaseB(player, slot, isPlayerTarget, classDef);
+            else StepPhaseB(player, slot, isPlayerTarget, classDef);
         }
     }
 

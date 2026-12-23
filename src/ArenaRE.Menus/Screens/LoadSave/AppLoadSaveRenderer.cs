@@ -26,26 +26,7 @@ public class AppLoadSaveRenderer(AppArenaContent content, AppMenuHost host, AppS
 
         if (host.Overlay.IsModernUiOwningScreen)
         {
-            if (!uiState.ReturnToTitle && host.RenderSettings.IsModern && scopeMount.ActiveLevel is { } level)
-            {
-                var modern = level.Get<LevelModernRenderer>();
-
-                if (modern is { CanRender: true })
-                {
-                    var detailRings = level.Get<LevelClassic3DRenderer>().DetailRings;
-                    modern.RenderModernUiScene(
-                        screen.PaletteRgba8,
-                        detailRings,
-                        0f,
-                        blankViewport: false,
-                        drawLiveOverlays: true,
-                        drawWeapon: modern.IsWeaponDrawn);
-                    return;
-                }
-            }
-
-            screen.Clear(0);
-            host.Presenter.Present(screen, buffers.Fade);
+            RenderModernUiBackdrop(screen, buffers, in uiState);
             return;
         }
 
@@ -64,12 +45,8 @@ public class AppLoadSaveRenderer(AppArenaContent content, AppMenuHost host, AppS
         }
 
         RenderSlotsBase(
-            buffers,
-            uiState,
-            editState,
-            editState.EditingLabel,
-            editState.EditingLabel && editState.CursorBlinkOn,
-            !editState.EditingLabel);
+            buffers, uiState, editState,
+            editState.EditingLabel, editState.EditingLabel && editState.CursorBlinkOn, !editState.EditingLabel);
 
         if (!string.IsNullOrEmpty(uiState.NoticeText))
         {
@@ -78,6 +55,30 @@ public class AppLoadSaveRenderer(AppArenaContent content, AppMenuHost host, AppS
                 screen, host.Ui.MarbleTiles, host.Ui.ArenaFont, uiState.NoticeText, color, 8, true, true, 0, 0, 140, 143);
         }
 
+        host.Presenter.Present(screen, buffers.Fade);
+    }
+
+    private void RenderModernUiBackdrop(ClassicFramebuffer screen, LoadSaveBuffers buffers, in LoadSaveUiState uiState)
+    {
+        if (!uiState.ReturnToTitle && host.RenderSettings.IsModern && scopeMount.ActiveLevel is { } level)
+        {
+            var modern = level.Get<LevelModernRenderer>();
+
+            if (modern is { CanRender: true })
+            {
+                var detailRings = level.Get<LevelClassic3DRenderer>().DetailRings;
+                modern.RenderModernUiScene(
+                    screen.PaletteRgba8,
+                    detailRings,
+                    0f,
+                    blankViewport: false,
+                    drawLiveOverlays: true,
+                    drawWeapon: modern.IsWeaponDrawn);
+                return;
+            }
+        }
+
+        screen.Clear(0);
         host.Presenter.Present(screen, buffers.Fade);
     }
 
@@ -159,9 +160,7 @@ public class AppLoadSaveRenderer(AppArenaContent content, AppMenuHost host, AppS
             screen.DrawImage(bg);
         }
         else if (host.Assets.WorldPalette != null)
-        {
             screen.SetPalette(host.Assets.WorldPalette);
-        }
     }
 
     private void DrawSlotRows(

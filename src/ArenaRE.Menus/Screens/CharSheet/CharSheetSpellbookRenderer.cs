@@ -7,52 +7,17 @@ public static class CharSheetSpellbookRenderer
 
     /// <summary>Draws <c>CHARSPEL.IMG</c>, spell info, optional rename/delete overlay, and cursor onto <paramref name="screen"/>.</summary>
     public static Box2i[] DrawSpellPagePixels(
-        AppMenuHost host,
-        WorldSession session,
-        WorldSpellmaker spellmaker,
-        ClassicFramebuffer screen,
-        in CharSheetSpellbookState state,
-        Vec2i cursorPos,
-        bool drawCursor)
+        AppMenuHost host, WorldSession session, WorldSpellmaker spellmaker,
+        ClassicFramebuffer screen, in CharSheetSpellbookState state, Vec2i cursorPos, bool drawCursor)
     {
-        var confirmRects = Array.Empty<Box2i>();
-        var bg = host.Assets.TryGetImage("CHARSPEL.IMG") ?? host.Assets.TryGetImage("SPELLMKR.IMG");
-
-        if (bg != null)
-        {
-            if (bg.Palette != null)
-                screen.SetPalette(bg.Palette);
-
-            screen.DrawImage(bg);
-        }
-        else screen.Clear(0);
-
+        DrawSpellPageBackdrop(host, screen);
         var font = host.Ui.ArenaFont ?? host.Ui.TeenyFont;
-        var list = session.Player.Pack.KnownSpellIds;
-        var spellOpt = state.Edit.StaleDisplayedSpell;
-
-        if (spellOpt == null && (uint)state.SpellIndex < (uint)list.Count)
-            spellOpt = session.State.Archive.TryGetSpell(list[state.SpellIndex]);
+        var spellOpt = ResolveDisplayedSpell(session, in state);
 
         if (font != null && spellOpt is { } spell)
-        {
             DrawSpellDetails(session, spellmaker, screen, font, in spell, state.Edit.IsRenaming ? state.Edit.NameEdit : null);
-        }
 
-        if (!string.IsNullOrEmpty(state.DeleteConfirmPrompt))
-        {
-            confirmRects = host.Ui.DrawStackedMenu(
-                screen,
-                host.Ui.SpellPartsTiles ?? host.Ui.MarbleTiles,
-                host.Ui.ArenaFont ?? font,
-                state.DeleteConfirmPrompt,
-                YesNoOptions,
-                cursorPos,
-                CharSheetLayout.SpellPageConfirmTextColor,
-                CharSheetLayout.SpellPageConfirmHighlightColor,
-                5,
-                ClassicFramebuffer.Height);
-        }
+        var confirmRects = DrawDeleteConfirmMenu(host, screen, font, in state, cursorPos);
 
         if (drawCursor && !state.Edit.IsRenaming)
         {
@@ -66,13 +31,56 @@ public static class CharSheetSpellbookRenderer
         return confirmRects;
     }
 
+    private static void DrawSpellPageBackdrop(AppMenuHost host, ClassicFramebuffer screen)
+    {
+        var bg = host.Assets.TryGetImage("CHARSPEL.IMG") ?? host.Assets.TryGetImage("SPELLMKR.IMG");
+
+        if (bg == null)
+        {
+            screen.Clear(0);
+            return;
+        }
+
+        if (bg.Palette != null)
+            screen.SetPalette(bg.Palette);
+
+        screen.DrawImage(bg);
+    }
+
+    private static SpellDefinition? ResolveDisplayedSpell(WorldSession session, in CharSheetSpellbookState state)
+    {
+        if (state.Edit.StaleDisplayedSpell is { } stale)
+            return stale;
+
+        var list = session.Player.Pack.KnownSpellIds;
+        return (uint)state.SpellIndex < (uint)list.Count
+            ? session.State.Archive.TryGetSpell(list[state.SpellIndex])
+            : null;
+    }
+
+    private static Box2i[] DrawDeleteConfirmMenu(
+        AppMenuHost host, ClassicFramebuffer screen, ArenaFont? fallbackFont,
+        in CharSheetSpellbookState state, Vec2i cursorPos)
+    {
+        if (string.IsNullOrEmpty(state.DeleteConfirmPrompt))
+            return [];
+
+        return host.Ui.DrawStackedMenu(
+            screen,
+            host.Ui.SpellPartsTiles ?? host.Ui.MarbleTiles,
+            host.Ui.ArenaFont ?? fallbackFont,
+            state.DeleteConfirmPrompt,
+            YesNoOptions,
+            cursorPos,
+            CharSheetLayout.SpellPageConfirmTextColor,
+            CharSheetLayout.SpellPageConfirmHighlightColor,
+            5,
+            ClassicFramebuffer.Height);
+    }
+
     private static void DrawSpellDetails(
-        WorldSession session,
-        WorldSpellmaker spellmaker,
-        ClassicFramebuffer screen,
-        ArenaFont font,
-        in SpellDefinition spell,
-        ClassicLineEdit? activeNameEdit)
+        WorldSession session, WorldSpellmaker spellmaker, ClassicFramebuffer screen,
+        ArenaFont font, in SpellDefinition spell, ClassicLineEdit? activeNameEdit)
     {
         var draft = new SpellmakerDraft();
         draft.LoadFromSpellDefinition(spell);
@@ -99,7 +107,12 @@ public static class CharSheetSpellbookRenderer
         screen.DrawText(font, elemName, new(244, 48), CharSheetLayout.SpellPageTextColor);
         screen.DrawText(font, tgtName, new(50, 59), CharSheetLayout.SpellPageTextColor);
         screen.DrawText(font, castingSpCost.ToString(CultureInfo.InvariantCulture), new(260, 59), CharSheetLayout.SpellPageTextColor);
+        DrawSpellEffectSlots(spellmaker, screen, font, draft);
+    }
 
+    private static void DrawSpellEffectSlots(
+        WorldSpellmaker spellmaker, ClassicFramebuffer screen, ArenaFont font, SpellmakerDraft draft)
+    {
         var y = 82;
 
         for (var slot = 0; slot < SpellmakerDraft.MaxEffectSlots && y < 174; slot++)

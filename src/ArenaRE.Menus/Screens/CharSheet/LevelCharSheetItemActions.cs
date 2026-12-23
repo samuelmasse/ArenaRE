@@ -142,15 +142,17 @@ public class LevelCharSheetItemActions(
         p.ComputeEncumbranceByte();
         var feedback = !string.IsNullOrEmpty(motor.Messages.HudMessage)
             ? motor.Messages.HudMessage
-            : outcome switch
-            {
-                MagicUseItemOutcome.Drunk => "Potion consumed.",
-                MagicUseItemOutcome.Broke => "The item broke!",
-                MagicUseItemOutcome.AlreadyUsedToday => "Already used today.",
-                _ => "Item used.",
-            };
+            : FormatUseItemOutcome(outcome);
         return CharSheetActionFeedback.Single(feedback, CharSheetLayout.SheetTextDesc, CharSheetLayout.SheetTextBright);
     }
+
+    private static string FormatUseItemOutcome(MagicUseItemOutcome outcome) => outcome switch
+    {
+        MagicUseItemOutcome.Drunk => "Potion consumed.",
+        MagicUseItemOutcome.Broke => "The item broke!",
+        MagicUseItemOutcome.AlreadyUsedToday => "Already used today.",
+        _ => "Item used.",
+    };
 
     /// <summary>Validates drop eligibility and builds a Yes/No confirmation prompt or refusal feedback.</summary>
     public CharSheetActionFeedback RequestDropSelectedItem(

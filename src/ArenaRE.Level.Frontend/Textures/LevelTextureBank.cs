@@ -211,7 +211,9 @@ public class LevelTextureBank(
         bool isFemale, int relativeOctant, int animFrame, out LevelSpriteFrame frame, out bool flipX) =>
         townsfolk.GetTownsfolkSprite(isFemale, relativeOctant, animFrame, null, null, out frame, out flipX);
 
-    /// <summary>Returns whether a loaded monster sprite overflowed into the stale townsfolk sprite slot for <paramref name="viewIdx"/>.</summary>
+    /// <summary>
+    /// Returns whether a loaded monster sprite overflowed into the stale townsfolk sprite slot for <paramref name="viewIdx"/>.
+    /// </summary>
     public bool IsStaleTownsfolkSlotClobberedByCreature(bool isFemale, int viewIdx) =>
         creatures.IsStaleTownsfolkSlotClobberedByCreature(isFemale, viewIdx);
 

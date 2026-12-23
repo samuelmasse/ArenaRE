@@ -44,13 +44,9 @@ public class LevelCombatStrikeService(
             effects.ResolveActorClassByte(target),
             hitLoc);
 
-        if (!hitRoll.Hit)
-        {
-            sounds.EnqueueAtPlayer("CLANK.VOC", target.Position, 0.80f, LevelSoundQueue.AutoPriority, 4);
-            return;
-        }
-
-        if (!CanPlayerWeaponHurtTarget(target, isCreature))
+        if (!hitRoll.Hit
+            || !LevelCombatStrikeRules.CanPlayerWeaponHurtTarget(
+                player.Pack.GetEquippedWeapon(), target, isCreature, content.Catalog.Tables.Combat.MaterialNeededTable))
         {
             sounds.EnqueueAtPlayer("CLANK.VOC", target.Position, 0.80f, LevelSoundQueue.AutoPriority, 4);
             return;
@@ -143,7 +139,10 @@ public class LevelCombatStrikeService(
         var isCreature = (target.Flags & LevelEntFlags.Humanoid) == 0;
 
         if (!(isCreature && target.CreatureTypeId is 0x0E or 0x16))
-            ClearActiveEffectsOnTarget(target);
+        {
+            LevelCombatStrikeRules.ClearAllEffectsOnTarget(
+                session.Player.Attributes.ActiveEffects, session.Player.Hud, target);
+        }
 
         target.Flags |= LevelEntFlags.Dead;
         target.Flags &= ~(LevelEntFlags.Solid | LevelEntFlags.Alerted);
@@ -170,7 +169,8 @@ public class LevelCombatStrikeService(
                 return;
             }
 
-            ClearActiveEffectsOnTarget(target);
+            LevelCombatStrikeRules.ClearAllEffectsOnTarget(
+                session.Player.Attributes.ActiveEffects, session.Player.Hud, target);
         }
 
         AwardXp(effects.ComputeActorXpReward(target, isCreature));
@@ -203,7 +203,8 @@ public class LevelCombatStrikeService(
 
         session.Player.Hud.HudPortraitDirty = true;
         session.Quests.Slots.SyncSideQuestsView(session.Clock.TotalMinutes, session.ActiveCityData);
-        ClearActiveEffectsOnTarget(target);
+        LevelCombatStrikeRules.ClearAllEffectsOnTarget(
+            session.Player.Attributes.ActiveEffects, session.Player.Hud, target);
 
         var surrenderMessage = FormatSurrenderMessage(yieldResult.SlotIndex, target);
         target.Flags |= LevelEntFlags.Surrendered;
@@ -229,18 +230,7 @@ public class LevelCombatStrikeService(
             return;
 
         var northWall = grid.InBounds(tx, ty - 1) ? grid.GetWall(tx, ty - 1) : (ushort)0;
-
-        if (northWall != 0)
-        {
-            var x = ent.Position.X;
-            var shiftedX = (x & 0x7F) >= 0x40 ? (x & ~0x7F) + 0xC0 : (x & ~0x7F) - 0x40;
-            ent.Position = new(shiftedX, ent.Position.Y, ent.Position.Z);
-            return;
-        }
-
-        var y = ent.Position.Y;
-        var shiftedY = (y & 0x7F) >= 0x40 ? (y & ~0x7F) + 0xC0 : (y & ~0x7F) - 0x40;
-        ent.Position = new(ent.Position.X, shiftedY, ent.Position.Z);
+        ent.Position = LevelCombatStrikeRules.ComputeDoorShiftedCorpsePosition(ent.Position, northWall != 0);
     }
 
     private (int DefMod, int DefArmorAt) ResolveTargetDefense(EntMutIdx target, bool isCreature, int hitLoc)
@@ -253,22 +243,6 @@ public class LevelCombatStrikeService(
         }
 
         return (effects.ResolveActorAgilityMod(target, isCreature), isCreature ? 0 : Math.Max(0, target.ArmorRating));
-    }
-
-    private bool CanPlayerWeaponHurtTarget(EntMutIdx target, bool isCreature)
-    {
-        var wep = session.Player.Pack.GetEquippedWeapon();
-        var golemCheck = LevelCombatMath.CheckGolemMaterial(target.CreatureTypeId, isCreature, wep);
-
-        if (golemCheck.CanHurt)
-            return true;
-
-        if (golemCheck.Detail != -1)
-            return false;
-
-        var highCheck = LevelCombatMath.CheckHighCreatureMaterial(
-            target.CreatureTypeId, isCreature, wep, content.Catalog.Tables.Combat.MaterialNeededTable);
-        return highCheck.CanHurt || highCheck.Detail == -1;
     }
 
     private ushort ApplyWeaponEnchantments(EntMutIdx target, bool targetIsCreature, ushort damage)
@@ -302,21 +276,10 @@ public class LevelCombatStrikeService(
     private int CommitDamageToCreature(EntMutIdx target, int signedDamage, ushort wordDamage)
     {
         target.Hp -= signedDamage;
-        ApplyVampiricHeal(wordDamage);
+        LevelCombatStrikeRules.ApplyVampiricHeal(session.Player.Pack.Inventory, session.Player.Vitals, wordDamage);
         EvaluateKillCheck(target);
         state.Cooldowns.AttackCooldownTicks = LevelCombatRules.AttackCooldownFrames;
         return signedDamage;
-    }
-
-    private void ApplyVampiricHeal(ushort damage)
-    {
-        var player = session.Player;
-
-        if (LevelCombatInventoryRules.FindEquippedRawType(player.Pack.Inventory, LevelCombatRules.ArtifactEbonyBlade) < 0)
-            return;
-
-        var heal = (short)damage >> 1;
-        player.Vitals.Hp = Math.Min(player.Vitals.MaxHp, player.Vitals.Hp + heal);
     }
 
     private void EvaluateKillCheck(EntMutIdx target)
@@ -356,46 +319,6 @@ public class LevelCombatStrikeService(
         session.Quests.Slots.SyncSideQuestsView(session.Clock.TotalMinutes, session.ActiveCityData);
     }
 
-    private void ClearActiveEffectsOnTarget(EntMutIdx target)
-    {
-        var hasRecordId = false;
-        ushort recordId = 0;
-
-        if (target.HasActorSlot && target.ActorSlot >= LevelAiRules.MaxTownsfolkSlots)
-        {
-            recordId = (ushort)((target.ActorSlot - LevelAiRules.MaxTownsfolkSlots) * 0x041E);
-            hasRecordId = true;
-        }
-        else if (target.HasActorMagic)
-        {
-            recordId = target.ActorMagic.Profile.RecordId;
-            hasRecordId = true;
-        }
-
-        if (hasRecordId)
-        {
-            var activeSlots = session.Player.Attributes.ActiveEffects;
-
-            for (var i = 0; i < activeSlots.Length; i++)
-            {
-                var slot = activeSlots[i];
-
-                if (slot.Identity.IsActive
-                    && slot.Target.Offset == recordId
-                    && slot.Target.Segment == LevelMagicConstants.CreatureTargetSegment)
-                {
-                    slot.Clear();
-                    session.Player.Hud.HudPortraitDirty = true;
-                }
-            }
-        }
-
-        if (target.HasActorMagic)
-            target.ActorMagic.StatusFlags = (ushort)(target.ActorMagic.StatusFlags & 0xFF00);
-
-        target.Flags &= ~(LevelEntFlags.Paralyzed | LevelEntFlags.Silenced | LevelEntFlags.Invisible);
-    }
-
     private string FormatSurrenderMessage(int slotIndex, EntMutIdx target)
     {
         var rawTemplate = content.Catalog.Tables.Domains.LevelSim.CombatAndAi.SurrenderTemplate;
@@ -403,12 +326,11 @@ public class LevelCombatStrikeService(
         if (string.IsNullOrEmpty(rawTemplate))
             return $"The {effects.ResolveActorDisplayName(target)} surrenders!";
 
-        var ctx = new TextExpansionContext();
-        ctx.Npc.SubjectGender = session.Player.Identity.IsFemale ? SubjectGender.Female : SubjectGender.Male;
-        ctx.World.CityRulerSeed = session.Geography.Place.LocationNameSeed != 0
+        var rulerSeed = session.Geography.Place.LocationNameSeed != 0
             ? session.Geography.Place.LocationNameSeed
             : session.Geography.Location.LocationSeed;
-        ctx.World.ClockTotalMinutes = session.Clock.TotalMinutes;
+        var ctx = LevelCombatStrikeRules.BuildSurrenderContext(
+            session.Player.Identity.IsFemale, rulerSeed, session.Clock.TotalMinutes);
         var binder = new WorldQuestTextBinder(content, session.Rng, session.Quests, session.TextEngine);
         binder.PopulatePalaceQuestTextContext(ctx, slotIndex, session.Clock.TotalMinutes, null);
         return session.TextEngine.ExpandMacros(rawTemplate, ctx, session.Rng);

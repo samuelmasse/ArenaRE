@@ -1,7 +1,7 @@
 namespace ArenaRE;
 
 /// <summary>Shared keyboard line-editing, caret-blink, and hotkey helpers for character creation.</summary>
-internal static class CharCreationInputHelper
+public static class CharCreationInputHelper
 {
     public const int MaxCharacterNameLength = 18;
     private const double CaretBlinkHalfPeriodSeconds = 0.28;

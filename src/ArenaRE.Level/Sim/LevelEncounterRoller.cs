@@ -13,12 +13,11 @@ public class LevelEncounterRoller(
 {
     private const ushort AmbushRowStride = 0x0045;
     private const ushort AmbushEntryStride = 3;
-    private const int EncounterMaxCappedLevel = 20;
 
     /// <summary>Returns whether any live hostile creature or hostile NPC actor is currently active in the level.</summary>
     public bool HasHostileEnemiesNearby()
     {
-        if (aiState.Counters.LatchedNearCreatureCount > 0)
+        if (aiState.Counters.Slots.LatchedNearCreatureCount > 0)
             return true;
 
         var ents = actors.Ents;
@@ -218,8 +217,14 @@ public class LevelEncounterRoller(
         var creatureCount = questsCat.Misc.AmbushTable[entryOffset + 1];
         var creatureLevel = questsCat.Misc.AmbushTable[entryOffset + 2];
 
-        if ((!nightFlag && IsCreatureBlockedInDaytime(creatureType)) || creatureType == 0 || creatureCount == 0)
+        var dayExcluded = questsCat.Rolls.DayExcludedCreatures;
+
+        if ((!nightFlag && LevelEncounterRules.IsCreatureBlockedInDaytime(dayExcluded, creatureType))
+            || creatureType == 0
+            || creatureCount == 0)
+        {
             return null;
+        }
 
         session.State.Flags.GameFlags = (ushort)(session.State.Flags.GameFlags & ~LevelClockRules.GameFlagClearOnEncounter);
         state.IsResting = false;
@@ -245,8 +250,9 @@ public class LevelEncounterRoller(
             effectiveLevel = (byte)(session.Quests.StaffPiecesCollected + session.Player.Identity.Level);
         }
 
-        var targetLevel = RollEncounterTargetLevel(effectiveLevel, mainQuestEncounter);
-        var pickedIdx = PickMatrixSlot(matrix, tableRow, targetLevel);
+        var targetLevel = LevelEncounterRules.RollEncounterTargetLevel(
+            session.Rng, effectiveLevel, session.Player.Identity.Level, mainQuestEncounter);
+        var pickedIdx = LevelEncounterRules.PickMatrixSlot(session.Rng, matrix, tableRow, targetLevel);
 
         if ((uint)pickedIdx >= (uint)entries.Length)
             return null;
@@ -258,69 +264,8 @@ public class LevelEncounterRoller(
         return new(tableRow, pickedIdx, entry.Count, entry.CreatureType, entry.Level, false, 0, jagarWarning);
     }
 
-    private byte RollEncounterTargetLevel(int effectiveLevel, bool mainQuestEncounter)
-    {
-        var cappedLevel = Math.Min(effectiveLevel + 1, EncounterMaxCappedLevel);
-        var bound = session.Rng.RollExclusive(4) + cappedLevel;
-        var chosen = 0;
-
-        for (var guard = 0; guard < 128; guard++)
-        {
-            var rolled = session.Rng.RollCappedDice(bound << 1);
-            chosen = rolled > bound ? bound - (rolled - bound) : rolled;
-            var half = bound >> 1;
-
-            if (chosen >= half)
-                break;
-
-            bound = half + half;
-        }
-
-        if (chosen == 0)
-            chosen = 1;
-
-        var playerLevel = session.Player.Identity.Level;
-
-        if (playerLevel == 0 && chosen >= 2)
-            chosen = session.Rng.RollExclusive(3);
-
-        if (mainQuestEncounter && (byte)(chosen & 0xFF) < playerLevel)
-            chosen = (byte)(playerLevel - session.Rng.RollExclusive(3));
-
-        return (byte)(chosen & 0xFF);
-    }
-
-    private int PickMatrixSlot(byte[] matrix, int tableRow, byte targetLevel)
-    {
-        var rowBase = tableRow * EncounterTables.MatrixCols;
-        Span<int> matched = stackalloc int[2];
-        var matchedCount = 0;
-
-        for (var idx = 0; idx < EncounterTables.MatrixCols && rowBase + idx < matrix.Length; idx++)
-        {
-            if (matrix[rowBase + idx] != targetLevel)
-                continue;
-
-            matched[matchedCount++] = idx;
-
-            if (matchedCount == 2)
-                break;
-        }
-
-        if (matchedCount == 0)
-            return -1;
-
-        var pickSlot = (session.Rng.Next() & 1u) != 0 && matchedCount > 1 ? 1 : 0;
-        return matched[pickSlot];
-    }
-
-    private bool IsInBuildingSquare()
-    {
-        var wallWord = grid.GetWall(motor.TileX, motor.TileY);
-        var lo = (byte)(wallWord & 0xFF);
-        var hi = (byte)(wallWord >> 8);
-        return (short)wallWord > 0 && hi != lo;
-    }
+    private bool IsInBuildingSquare() =>
+        LevelEncounterRules.IsBuildingWallSquare(grid.GetWall(motor.TileX, motor.TileY));
 
     private bool HasActiveTownsfolk()
     {
@@ -331,22 +276,6 @@ public class LevelEncounterRoller(
             var ent = ents[i];
 
             if (ent.IsAlive && ent.Kind == LevelEntKind.Townsfolk && (ent.Flags & LevelEntFlags.Dead) == 0)
-                return true;
-        }
-
-        return false;
-    }
-
-    private bool IsCreatureBlockedInDaytime(byte creatureType)
-    {
-        var table = content.Catalog.Tables.Domains.WorldDomain.Quests.Rolls.DayExcludedCreatures;
-
-        for (var i = 0; i < table.Length; i++)
-        {
-            if (table[i] == 0)
-                return false;
-
-            if (table[i] == creatureType)
                 return true;
         }
 

@@ -49,14 +49,8 @@ public class LevelVulkanProjectileSpriteEmitter(
     }
 
     private void EmitSingleProjectile(
-        GpuSpriteVertexBuffer opaqueVerts,
-        in SpriteBuildContext ctx,
-        ReadOnlySpan<ushort> wallPlane,
-        Vec3 pos,
-        int spellId,
-        int flatIndex,
-        int animFrame,
-        int animTimer)
+        GpuSpriteVertexBuffer opaqueVerts, in SpriteBuildContext ctx, ReadOnlySpan<ushort> wallPlane,
+        Vec3 pos, int spellId, int flatIndex, int animFrame, int animTimer)
     {
         if (ctx.UseClassicProjection ? !ctx.IsWithinDrawRings(pos.X, pos.Y) : !ctx.IsWithinRange(pos.X, pos.Y))
             return;
@@ -86,9 +80,15 @@ public class LevelVulkanProjectileSpriteEmitter(
             return;
         }
 
-        var scaleMod = spellId < 0 ? 4f : 1f;
-        var scaledW = frame.Size.X * scaleMod;
-        var scaledH = frame.Size.Y * scaleMod;
+        EmitModernProjectileBillboard(opaqueVerts, in ctx, pos, frame.Size, spellId < 0 ? 4f : 1f, isQuarter, wallPullScale, texId);
+    }
+
+    private static void EmitModernProjectileBillboard(
+        GpuSpriteVertexBuffer opaqueVerts, in SpriteBuildContext ctx, Vec3 pos, Vec2i frameSize,
+        float scaleMod, bool isQuarter, float wallPullScale, uint texId)
+    {
+        var scaledW = frameSize.X * scaleMod;
+        var scaledH = frameSize.Y * scaleMod;
         var depthMult = isQuarter ? 4f : 1f;
         var topUp = ctx.EyeUp + (pos.Z + scaledH - ctx.EyeUp) * wallPullScale;
         var botUp = ctx.EyeUp + (pos.Z + scaledH - scaledH * depthMult - ctx.EyeUp) * wallPullScale;
@@ -108,7 +108,7 @@ public class LevelVulkanProjectileSpriteEmitter(
 
         opaqueVerts.AddBillboard(
             (drawX, drawZ), botUp, topUp, halfW, 0f, 0f, ctx.CamRightXZ, ctx.CamFwdXZ,
-            frame.Size.X, frame.Size.Y, false, texId, GpuSpriteVertex.FlagFullbright);
+            frameSize.X, frameSize.Y, false, texId, GpuSpriteVertex.FlagFullbright);
     }
 
     private LevelSpriteAsset? ResolveProjectileAsset(int spellId, int flatIndex, int animTimer)

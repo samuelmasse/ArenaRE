@@ -5,12 +5,8 @@ namespace ArenaRE;
 public class LevelCharSheetSpellbookController(
     AppMenuHost host,
     WorldSession session,
-    WorldSpellmaker spellmaker)
+    LevelCharSheetTransitions transitions)
 {
-    private readonly byte[] transitionPixels = new byte[ClassicFramebuffer.PixelCount];
-    private readonly byte[] transitionPalRgb6 = new byte[ArenaPalette.RawByteCount];
-    private readonly byte[] dissolveFromPixels = new byte[ClassicFramebuffer.PixelCount];
-    private readonly byte[] dissolveToPixels = new byte[ClassicFramebuffer.PixelCount];
     private CharSheetSpellbookState state = new() { ConfirmRects = [] };
 
     /// <summary>Gets whether the full-screen <c>CHARSPEL.IMG</c> spellbook viewer is open.</summary>
@@ -20,65 +16,29 @@ public class LevelCharSheetSpellbookController(
     public bool IsRenaming => state.IsOpen && state.Edit.IsRenaming;
 
     /// <summary>Gets whether a Page 2 modal dissolve is currently active.</summary>
-    public bool IsDissolving => host.Dissolve.IsActive;
+    public bool IsDissolving => transitions.IsDissolving;
 
     /// <summary>Resets all spellbook parchment and dissolve transition state.</summary>
     public void Reset()
     {
-        host.Dissolve.Cancel();
+        transitions.CancelDissolve();
         state = new() { ConfirmRects = [] };
     }
 
     /// <summary>Advances any active pixel dissolve; returns true while dissolving.</summary>
-    public bool UpdateDissolve(double delta)
-    {
-        if (!host.Dissolve.IsActive)
-            return false;
-
-        if (host.Dissolve.Update(delta))
-        {
-            var pending = state.PendingDissolveAction;
-            state.PendingDissolveAction = null;
-            pending?.Invoke();
-        }
-
-        return true;
-    }
+    public bool UpdateDissolve(double delta) => transitions.UpdateDissolve(delta, ref state);
 
     /// <summary>Captures before/after frames and dissolves a Page 2 marble message box in.</summary>
-    public void StartModalDissolveIn(Action renderBefore, Action applyModalState, Action renderAfterNoCursor)
-    {
-        if (host.IsModernUiActive)
-        {
-            applyModalState();
-            return;
-        }
-
-        renderBefore();
-        host.Screen.Pixels.CopyTo(dissolveFromPixels);
-        applyModalState();
-        renderAfterNoCursor();
-        host.Screen.Pixels.CopyTo(dissolveToPixels);
-        state.PendingDissolveAction = null;
-        host.Dissolve.Start(dissolveFromPixels, dissolveToPixels);
-    }
+    public void StartModalDissolveIn(Action renderBefore, Action applyModalState, Action renderAfterNoCursor) =>
+        transitions.StartModalDissolveIn(ref state, renderBefore, applyModalState, renderAfterNoCursor);
 
     /// <summary>Captures before/after frames and dissolves a Page 2 marble message box out.</summary>
-    public void StartModalDissolveOut(Action renderBefore, Action renderAfterCleanNoCursor, Action onComplete)
-    {
-        if (host.IsModernUiActive)
-        {
-            onComplete();
-            return;
-        }
+    public void StartModalDissolveOut(Action renderBefore, Action renderAfterCleanNoCursor, Action onComplete) =>
+        transitions.StartModalDissolveOut(ref state, renderBefore, renderAfterCleanNoCursor, onComplete);
 
-        renderBefore();
-        host.Screen.Pixels.CopyTo(dissolveFromPixels);
-        renderAfterCleanNoCursor();
-        host.Screen.Pixels.CopyTo(dissolveToPixels);
-        state.PendingDissolveAction = onComplete;
-        host.Dissolve.Start(dissolveFromPixels, dissolveToPixels);
-    }
+    /// <summary>Renders active dissolves, spell-page transitions, or the <c>CHARSPEL.IMG</c> parchment when active.</summary>
+    public bool TryRender(ClassicFramebuffer screen, ClassicPaletteFade fade, Vec2i cursorPos, bool drawCursor) =>
+        transitions.TryRender(screen, fade, ref state, cursorPos, drawCursor);
 
     /// <summary>Transitions from Page 2 into the full-screen <c>CHARSPEL.IMG</c> viewer for <paramref name="spellIndex"/>.</summary>
     public void OpenSpellPage(CharSheetRuntime runtime, int spellIndex, Action renderCurrentPage2WithCursor)
@@ -90,39 +50,24 @@ public class LevelCharSheetSpellbookController(
         state.DeleteConfirmPrompt = null;
         state.ConfirmRects = [];
         state.Edit = default;
-        runtime.Page.ReturnedFromSpellbook = false;
+        runtime.Page.Display.ReturnedFromSpellbook = false;
 
-        if (host.IsModernUiActive)
-        {
+        var started = transitions.TryStartOpenSpellPageTransition(
+            runtime.Fade,
+            renderCurrentPage2WithCursor,
+            () =>
+            {
+                state.ShowClearedBlack = false;
+                state.UseTransitionPixels = true;
+            },
+            () =>
+            {
+                state.UseTransitionPixels = false;
+                state.IsOpen = true;
+            });
+
+        if (!started)
             state.IsOpen = true;
-            return;
-        }
-
-        var charSpelPal = (host.Assets.TryGetImage("CHARSPEL.IMG") ?? host.Assets.TryGetImage("SPELLMKR.IMG"))?.Palette;
-        var sheetPal = host.Assets.TryGetPalette("CHARSHT.COL") ?? host.Assets.WorldPalette;
-
-        if (charSpelPal == null || sheetPal == null)
-        {
-            state.IsOpen = true;
-            return;
-        }
-
-        renderCurrentPage2WithCursor();
-        host.Screen.Pixels.CopyTo(transitionPixels);
-        sheetPal.Rgb6.CopyTo(transitionPalRgb6);
-        state.ShowClearedBlack = false;
-        state.UseTransitionPixels = true;
-
-        runtime.Fade.StartFullHold(
-            ClassicPaletteFade.ReadPaletteLeadRetraces,
-            () => runtime.Fade.StartDirectUpload(
-                transitionPalRgb6,
-                charSpelPal.Rgb6,
-                () =>
-                {
-                    state.UseTransitionPixels = false;
-                    state.IsOpen = true;
-                }));
     }
 
     /// <summary>Polls inline rename, Next/Previous Spell, Delete Spell, and Exit controls on <c>CHARSPEL.IMG</c>.</summary>
@@ -148,9 +93,12 @@ public class LevelCharSheetSpellbookController(
             return;
         }
 
-        if (host.Controls.MenuCancel.WasPressed
-            || rightClicked
-            || (clicked && cursor.X != 5 && cursor.Y >= CharSheetLayout.SpellPageBarMinY && cursor.X >= CharSheetLayout.SpellPageExitMinX))
+        var exitClicked = clicked
+            && cursor.X != 5
+            && cursor.Y >= CharSheetLayout.SpellPageBarMinY
+            && cursor.X >= CharSheetLayout.SpellPageExitMinX;
+
+        if (host.Controls.MenuCancel.WasPressed || rightClicked || exitClicked)
         {
             CloseSpellPage(runtime);
             return;
@@ -159,22 +107,25 @@ public class LevelCharSheetSpellbookController(
         if (!clicked || cursor.X == 5 || cursor.Y < CharSheetLayout.SpellPageBarMinY)
             return;
 
+        HandleBottomBarClick(runtime, cursor.X);
+    }
+
+    private void HandleBottomBarClick(CharSheetRuntime runtime, int cursorX)
+    {
         var count = session.Player.Pack.KnownSpellIds.Count;
 
-        if (cursor.X <= CharSheetLayout.SpellPageNextMaxX)
+        if (cursorX <= CharSheetLayout.SpellPageNextMaxX)
         {
             if (state.SpellIndex + 1 < count)
                 SwitchSpellPage(runtime, state.SpellIndex + 1);
         }
-        else if (cursor.X is >= CharSheetLayout.SpellPagePrevMinX and <= CharSheetLayout.SpellPagePrevMaxX)
+        else if (cursorX is >= CharSheetLayout.SpellPagePrevMinX and <= CharSheetLayout.SpellPagePrevMaxX)
         {
             if (state.SpellIndex > 0)
                 SwitchSpellPage(runtime, state.SpellIndex - 1);
         }
-        else if (cursor.X is >= CharSheetLayout.SpellPageDeleteMinX and <= CharSheetLayout.SpellPageDeleteMaxX)
-        {
+        else if (cursorX is >= CharSheetLayout.SpellPageDeleteMinX and <= CharSheetLayout.SpellPageDeleteMaxX)
             BeginDeletePrompt(runtime);
-        }
     }
 
     private void BeginSpellNameEdit(int clickX)
@@ -225,68 +176,27 @@ public class LevelCharSheetSpellbookController(
 
     private void SwitchSpellPage(CharSheetRuntime runtime, int nextIndex)
     {
-        if (host.IsModernUiActive)
-        {
-            state.Edit.StaleDisplayedSpell = null;
-            state.SpellIndex = nextIndex;
-            return;
-        }
-
-        var charSpelPal = (host.Assets.TryGetImage("CHARSPEL.IMG") ?? host.Assets.TryGetImage("SPELLMKR.IMG"))?.Palette;
-
-        if (charSpelPal == null)
-        {
-            state.Edit.StaleDisplayedSpell = null;
-            state.SpellIndex = nextIndex;
-            return;
-        }
-
-        DrawSpellPagePixels(host.Screen, runtime.CursorPos, true);
-        host.Screen.Pixels.CopyTo(transitionPixels);
-        charSpelPal.Rgb6.CopyTo(transitionPalRgb6);
-        state.ShowClearedBlack = false;
-        state.UseTransitionPixels = true;
-        runtime.Fade.StartFullHold(
-            ClassicPaletteFade.FastFadeRetraces,
+        var started = transitions.TryStartSwitchSpellPageTransition(
+            runtime.Fade,
+            ref state,
+            runtime.CursorPos,
+            () =>
+            {
+                state.ShowClearedBlack = false;
+                state.UseTransitionPixels = true;
+            },
             () =>
             {
                 state.UseTransitionPixels = false;
                 state.Edit.StaleDisplayedSpell = null;
                 state.SpellIndex = nextIndex;
             });
-    }
 
-    /// <summary>Renders active dissolves, spell-page transitions, or the <c>CHARSPEL.IMG</c> parchment when active.</summary>
-    public bool TryRender(ClassicFramebuffer screen, ClassicPaletteFade fade, Vec2i cursorPos, bool drawCursor)
-    {
-        if (host.Dissolve.IsActive)
+        if (!started)
         {
-            host.Dissolve.ApplyTo(screen);
-            host.Presenter.Present(screen, fade);
-            return true;
+            state.Edit.StaleDisplayedSpell = null;
+            state.SpellIndex = nextIndex;
         }
-
-        if (state.ShowClearedBlack)
-        {
-            screen.Clear(0);
-            host.Presenter.Present(screen, fade);
-            return true;
-        }
-
-        if (state.UseTransitionPixels)
-        {
-            transitionPixels.AsSpan().CopyTo(screen.Pixels);
-            screen.SetPaletteRgb6(transitionPalRgb6);
-            host.Presenter.Present(screen, fade);
-            return true;
-        }
-
-        if (!state.IsOpen)
-            return false;
-
-        DrawSpellPagePixels(screen, cursorPos, drawCursor);
-        host.Presenter.Present(screen, fade);
-        return true;
     }
 
     private void BeginDeletePrompt(CharSheetRuntime runtime)
@@ -317,7 +227,7 @@ public class LevelCharSheetSpellbookController(
         if (controls.MenuYes.WasPressed || controls.MenuConfirm.WasPressed || yesClicked)
         {
             StartModalDissolveOut(
-                () => DrawSpellPagePixels(host.Screen, runtime.CursorPos, true),
+                () => transitions.DrawSpellPagePixels(host.Screen, ref state, runtime.CursorPos, true),
                 () => DrawSpellPageWithoutDeletePrompt(host.Screen, runtime.CursorPos),
                 () =>
                 {
@@ -331,7 +241,7 @@ public class LevelCharSheetSpellbookController(
         if (controls.MenuNo.WasPressed || controls.MenuCancel.WasPressed || rightClicked || noClicked)
         {
             StartModalDissolveOut(
-                () => DrawSpellPagePixels(host.Screen, runtime.CursorPos, true),
+                () => transitions.DrawSpellPagePixels(host.Screen, ref state, runtime.CursorPos, true),
                 () => DrawSpellPageWithoutDeletePrompt(host.Screen, runtime.CursorPos),
                 () =>
                 {
@@ -345,7 +255,7 @@ public class LevelCharSheetSpellbookController(
     {
         var savedPrompt = state.DeleteConfirmPrompt;
         state.DeleteConfirmPrompt = null;
-        DrawSpellPagePixels(screen, cursorPos, false);
+        transitions.DrawSpellPagePixels(screen, ref state, cursorPos, false);
         state.DeleteConfirmPrompt = savedPrompt;
     }
 
@@ -375,9 +285,8 @@ public class LevelCharSheetSpellbookController(
         }
 
         var nextMark = oldIndex > 0 ? oldIndex - 1 : 0;
-        var lastIndex = list.Count - 1;
 
-        if (nextMark == lastIndex)
+        if (nextMark == list.Count - 1)
         {
             state.SpellIndex = nextMark;
             state.Edit.StaleDisplayedSpell = host.IsModernUiActive ? null : deletedSpell;
@@ -400,35 +309,17 @@ public class LevelCharSheetSpellbookController(
             return;
         }
 
-        DrawSpellPagePixels(host.Screen, runtime.CursorPos, true);
-        host.Screen.Pixels.CopyTo(transitionPixels);
-        host.Screen.PaletteRgb6.CopyTo(transitionPalRgb6);
-        state.ShowClearedBlack = false;
-        state.UseTransitionPixels = true;
-
-        var sheetPal = host.Assets.TryGetPalette("CHARSHT.COL") ?? host.Assets.WorldPalette;
-        runtime.Fade.StartFadeOut(
+        transitions.StartCloseSpellPageTransition(
+            runtime.Fade,
+            ref state,
+            runtime.CursorPos,
             () =>
             {
-                state.ShowClearedBlack = true;
-
-                if (sheetPal != null)
-                {
-                    Span<byte> blackPal = stackalloc byte[ArenaPalette.RawByteCount];
-                    runtime.Fade.StartDirectUpload(
-                        blackPal,
-                        sheetPal.Rgb6,
-                        () => CompleteCloseSpellPage(runtime));
-                }
-                else
-                {
-                    runtime.Fade.StartBlackHold(
-                        ClassicPaletteFade.FastFadeRetraces,
-                        () => CompleteCloseSpellPage(runtime));
-                }
+                state.ShowClearedBlack = false;
+                state.UseTransitionPixels = true;
             },
-            ClassicPaletteFade.DefaultFadeOutSteps,
-            ClassicPaletteFade.FastFadeRetraces);
+            () => state.ShowClearedBlack = true,
+            () => CompleteCloseSpellPage(runtime));
     }
 
     private void CompleteCloseSpellPage(CharSheetRuntime runtime)
@@ -440,18 +331,8 @@ public class LevelCharSheetSpellbookController(
         state.DeleteConfirmPrompt = null;
         state.ConfirmRects = [];
         state.Edit = default;
-        runtime.Page.ReturnedFromSpellbook = !host.IsModernUiActive;
+        runtime.Page.Display.ReturnedFromSpellbook = !host.IsModernUiActive;
         runtime.Page.Scroll = 0;
         runtime.Page.SelectedRow = 0;
     }
-
-    private void DrawSpellPagePixels(ClassicFramebuffer screen, Vec2i cursorPos, bool drawCursor) =>
-        state.ConfirmRects = CharSheetSpellbookRenderer.DrawSpellPagePixels(
-            host,
-            session,
-            spellmaker,
-            screen,
-            in state,
-            cursorPos,
-            drawCursor);
 }

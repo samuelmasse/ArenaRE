@@ -131,7 +131,7 @@ public static class LevelRenderMath
     /// <summary>Unpacks the 2-bit upper wall tier index from a ceiling-plane tile word.</summary>
     public static int UnpackUpperWallTier(ushort tileWord) => ((tileWord >> 7) & 1) | (((tileWord >> 15) & 1) << 1);
 
-    /// <summary>Computes a deterministic 15-bit townsfolk clothing color band mask from entity identity.</summary>
+    /// <summary>Computes a deterministic 15-bit townsfolk clothing color band mask from ent identity.</summary>
     public static ushort ComputeTownsfolkColorMask(EntMutIdx ent)
     {
         if (ent.HasPaletteSeed && ent.PaletteSeed != 0)

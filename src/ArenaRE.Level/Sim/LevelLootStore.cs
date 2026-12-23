@@ -157,10 +157,7 @@ public class LevelLootStore(
                 pendingDisposals.Add(ents[i]);
         }
 
-        for (var i = 0; i < pendingDisposals.Count; i++)
-            arena.TryDispose(pendingDisposals[i]);
-
-        pendingDisposals.Clear();
+        DisposePending();
 
         var pile = TryGetRaw(pileIndex);
 
@@ -181,10 +178,7 @@ public class LevelLootStore(
         for (var i = 0; i < ents.Length; i++)
             pendingDisposals.Add(ents[i]);
 
-        for (var i = 0; i < pendingDisposals.Count; i++)
-            arena.TryDispose(pendingDisposals[i]);
-
-        pendingDisposals.Clear();
+        DisposePending();
         piles.Clear();
     }
 
@@ -261,6 +255,36 @@ public class LevelLootStore(
         return marked;
     }
 
+    /// <summary>Clears a loot pile's map flat word on the wall or floor plane.</summary>
+    public void ClearPileFlatOnMap(int tx, int ty)
+    {
+        if (!grid.InBounds(tx, ty))
+            return;
+
+        if ((grid.GetWall(tx, ty) >> 12) == 8)
+            grid.SetWall(tx, ty, 0);
+        else grid.SetFloor(tx, ty, (ushort)(grid.GetFloor(tx, ty) & 0xFF00));
+    }
+
+    /// <summary>Computes the resting elevation for a floor pile placed on tile (<paramref name="tx"/>, <paramref name="ty"/>).</summary>
+    public int ComputeTileElevation(int tx, int ty)
+    {
+        var wallWord = grid.GetWall(tx, ty);
+        return (wallWord & 0x8000) == 0 && wallWord != 0
+            ? ((wallWord & 0xFF) != (wallWord >> 8) ? grid.GetWallTopHeight(wallWord) : grid.Meta.CeilingHeight)
+            : 0;
+    }
+
+    /// <summary>Resolves the flat index for a map item slot, falling back to the default treasure flat.</summary>
+    public int ResolveItemFlatId(int itemSlot) => LevelLootMapLookup.ResolveItemFlatId(grid.Meta.Inf, itemSlot);
+
+    /// <summary>Resolves the default treasure bag flat sprite index for the active level.</summary>
+    public int ResolveLootFlatIndex() => LevelLootMapLookup.ResolveLootFlatIndex(grid.Meta.Inf);
+
+    /// <summary>Resolves the 1-based dungeon key ID placed at tile (<paramref name="tx"/>, <paramref name="ty"/>).</summary>
+    public byte ResolveKeyIdAt(int tx, int ty) =>
+        LevelLootMapLookup.ResolveKeyIdAt(grid.Meta.Inf, grid.Annotations.Triggers, grid.Meta.AreaKind, tx, ty);
+
     private void DisposeStaticFlatsAtTile(int tx, int ty)
     {
         pendingDisposals.Clear();
@@ -278,84 +302,14 @@ public class LevelLootStore(
             }
         }
 
+        DisposePending();
+    }
+
+    private void DisposePending()
+    {
         for (var i = 0; i < pendingDisposals.Count; i++)
             arena.TryDispose(pendingDisposals[i]);
 
         pendingDisposals.Clear();
-    }
-
-    /// <summary>Clears a loot pile's map flat word on the wall or floor plane.</summary>
-    public void ClearPileFlatOnMap(int tx, int ty)
-    {
-        if (!grid.InBounds(tx, ty))
-            return;
-
-        if ((grid.GetWall(tx, ty) >> 12) == 8)
-            grid.SetWall(tx, ty, 0);
-        else
-            grid.SetFloor(tx, ty, (ushort)(grid.GetFloor(tx, ty) & 0xFF00));
-    }
-
-    /// <summary>Computes the resting elevation for a floor pile placed on tile (<paramref name="tx"/>, <paramref name="ty"/>).</summary>
-    public int ComputeTileElevation(int tx, int ty)
-    {
-        var wallWord = grid.GetWall(tx, ty);
-        return (wallWord & 0x8000) == 0 && wallWord != 0
-            ? ((wallWord & 0xFF) != (wallWord >> 8) ? grid.GetWallTopHeight(wallWord) : grid.Meta.CeilingHeight)
-            : 0;
-    }
-
-    /// <summary>Resolves the flat index for a map item slot, falling back to the default treasure flat.</summary>
-    public int ResolveItemFlatId(int itemSlot)
-    {
-        if (grid.Meta.Inf != null && grid.Meta.Inf.ItemFlats.TryGetValue(itemSlot, out var flat))
-            return flat;
-
-        return ResolveLootFlatIndex();
-    }
-
-    /// <summary>Resolves the default treasure bag flat sprite index for the active level.</summary>
-    public int ResolveLootFlatIndex()
-    {
-        if (grid.Meta.Inf == null)
-            return 0;
-
-        if (grid.Meta.Inf.ItemFlats.TryGetValue(4, out var treasureFlat))
-            return treasureFlat;
-
-        if (grid.Meta.Inf.ItemFlats.TryGetValue(3, out var equipFlat))
-            return equipFlat;
-
-        if (grid.Meta.Inf.ItemFlats.TryGetValue(2, out var bodyFlat))
-            return bodyFlat;
-
-        return 0;
-    }
-
-    /// <summary>Resolves the 1-based dungeon key ID placed at tile (<paramref name="tx"/>, <paramref name="ty"/>).</summary>
-    public byte ResolveKeyIdAt(int tx, int ty)
-    {
-        var triggers = grid.Annotations.Triggers;
-
-        for (var i = 0; i < triggers.Count; i++)
-        {
-            var trig = triggers[i];
-
-            if (trig.X != tx || trig.Y != ty || trig.TextIndex < 0 || grid.Meta.Inf == null)
-                continue;
-
-            if (grid.Meta.Inf.TextEntries.TryGetValue(trig.TextIndex, out var raw))
-            {
-                var clean = raw.Trim();
-
-                if (clean.Length > 1 && clean[0] == '+'
-                    && byte.TryParse(clean.AsSpan(1), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
-                {
-                    return parsed;
-                }
-            }
-        }
-
-        return grid.Meta.AreaKind == ArenaAreaKind.StartDungeon ? (byte)10 : (byte)1;
     }
 }

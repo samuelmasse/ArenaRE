@@ -61,7 +61,10 @@ public class LevelLightTableLoader(
     }
 
     /// <summary>Activates the fog shading table once per fog state and writes the fog lamp glow color.</summary>
-    public bool SetupFogLightTable(ClassicFramebuffer? fb, bool preserveZeroPrefix = false)
+    public bool SetupFogLightTable(ClassicFramebuffer? fb) => SetupFogLightTable(fb, false);
+
+    /// <summary>Activates the fog shading table once per fog state, optionally preserving zeroed dark-row low indices.</summary>
+    public bool SetupFogLightTable(ClassicFramebuffer? fb, bool preserveZeroPrefix)
     {
         EnsureTablesInitialized();
         ref var fogFlags = ref state.FogFlags;

@@ -16,8 +16,11 @@ public class ModernCharGenView(
     private static readonly string[] StepLabels = ["1. Class", "2. Identity", "3. Homeland", "4. Stats", "5. Portrait"];
     private readonly ModernTextScroll quizBodyScroll = new();
 
+    /// <summary>Updates wizard snapshot and polls Modern input controls from <paramref name="state"/>.</summary>
+    public void Update(CharCreationState state) => data.Update(state, true);
+
     /// <summary>Updates wizard snapshot and optionally polls Modern input controls from <paramref name="state"/>.</summary>
-    public void Update(CharCreationState state, bool pollInput = true) => data.Update(state, pollInput);
+    public void Update(CharCreationState state, bool pollInput) => data.Update(state, pollInput);
 
     /// <summary>Mounts the atmospheric Character Creation overlay under <paramref name="parent"/>.</summary>
     public EntMut Create(EntMut parent)

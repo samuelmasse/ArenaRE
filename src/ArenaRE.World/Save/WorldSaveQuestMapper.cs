@@ -1,7 +1,7 @@
 namespace ArenaRE;
 
 /// <summary>Maps playthrough quest tables to and from exact binary DOS SAVEENGN quest blocks.</summary>
-internal static class WorldSaveQuestMapper
+public static class WorldSaveQuestMapper
 {
     private const int MainQuestBytes = 11;
     private const int ArtifactQuestBytes = 19;
@@ -161,8 +161,10 @@ internal static class WorldSaveQuestMapper
         }
 
         if (!anyAssigned)
+        {
             dst[0] = QuestSlotTables.EncodeFaceId(
                 player.Identity.RaceIndex, player.Identity.FaceIndex, player.Identity.IsFemale);
+        }
 
         return dst;
     }

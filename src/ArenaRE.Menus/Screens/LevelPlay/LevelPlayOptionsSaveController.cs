@@ -60,7 +60,7 @@ public class LevelPlayOptionsSaveController(
     {
         renderHelper.RenderHub.Renderer3D.DetailRings = Math.Clamp(
             rings, LevelClassic3DRenderer.MinDetailRings, LevelClassic3DRenderer.MaxDetailRings);
-        renderHelper.SyncAudioDetailFromRings(audio);
+        audio.SetDetailLevel(renderHelper.ComputeAudioDetailLevelPercent());
     }
 
     /// <summary>Polls button clicks, sliders, and hotkeys on the <c>OP.IMG</c> Options modal.</summary>
@@ -147,13 +147,9 @@ public class LevelPlayOptionsSaveController(
         else if (clicked && AppMenuHost.ContainsInclusive(LevelPlayModalLayout.OptSoundDnRect, cursor))
             audio.AdjustSfxVolume(-1);
         else if (clicked && AppMenuHost.ContainsInclusive(LevelPlayModalLayout.OptMusicUpRect, cursor))
-        {
             audio.AdjustMusicVolume(1);
-        }
         else if (clicked && AppMenuHost.ContainsInclusive(LevelPlayModalLayout.OptMusicDnRect, cursor))
-        {
             audio.AdjustMusicVolume(-1);
-        }
         else if ((clicked || held) && AppMenuHost.ContainsInclusive(LevelPlayModalLayout.OptDetailRect, cursor))
         {
             var rings = Math.Clamp(
@@ -161,7 +157,7 @@ public class LevelPlayOptionsSaveController(
                 LevelClassic3DRenderer.MinDetailRings,
                 LevelClassic3DRenderer.MaxDetailRings);
             renderHelper.RenderHub.Renderer3D.DetailRings = rings;
-            renderHelper.SyncAudioDetailFromRings(audio);
+            audio.SetDetailLevel(renderHelper.ComputeAudioDetailLevelPercent());
         }
     }
 

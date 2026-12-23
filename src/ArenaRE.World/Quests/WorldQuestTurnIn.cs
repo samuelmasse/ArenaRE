@@ -130,8 +130,7 @@ public class WorldQuestTurnIn(
                 textId = turnIn.CompletionTextId;
                 results.Add(turnIn);
             }
-            else
-                continue;
+            else continue;
 
             EnqueueNegatedText(textId, true, i);
         }
@@ -175,8 +174,7 @@ public class WorldQuestTurnIn(
                 textId = turnIn.CompletionTextId;
                 results.Add(turnIn);
             }
-            else
-                continue;
+            else continue;
 
             EnqueueNegatedText(textId, false, i);
         }

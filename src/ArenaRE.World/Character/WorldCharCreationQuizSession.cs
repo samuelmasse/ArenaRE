@@ -12,17 +12,14 @@ public class WorldCharCreationQuizSession(AppArenaContent content, ArenaRng rng)
 
     private readonly List<QuizQuestion> activeQuestions = [];
     private readonly List<List<QuizScrollLine>> activeScrollLines = [];
-    private readonly Dictionary<int, List<QuizScrollLine>> rawQuizByNumber = [];
     private readonly HashSet<int> usedNumbers = [];
-    private readonly Dictionary<int, QuizQuestion> questionsByNumber = [];
-    private IReadOnlyList<QuizQuestion> allQuestions = [];
-    private ClassesDat? classesDat;
+    private LoadedQuizData loaded = new() { RawQuizByNumber = [], QuestionsByNumber = [], AllQuestions = [] };
 
     /// <summary>Gets the rolled 10-question sequence for the current quiz run.</summary>
     public IReadOnlyList<QuizQuestion> ActiveQuestions => activeQuestions;
 
     /// <summary>Gets whether the full 10-question pool and class resolution table are loaded.</summary>
-    public bool HasFullQuiz => allQuestions.Count >= QuestionsPerRun && classesDat != null;
+    public bool HasFullQuiz => loaded.AllQuestions.Count >= QuestionsPerRun && loaded.ClassesDat != null;
 
     /// <summary>Gets the pre-parsed scroll lines for question <paramref name="questionIndex"/>, or null when out of range.</summary>
     public IReadOnlyList<QuizScrollLine>? GetScrollLines(int questionIndex) =>
@@ -33,25 +30,25 @@ public class WorldCharCreationQuizSession(AppArenaContent content, ArenaRng rng)
     {
         activeQuestions.Clear();
         activeScrollLines.Clear();
-        rawQuizByNumber.Clear();
+        loaded.RawQuizByNumber.Clear();
         usedNumbers.Clear();
-        questionsByNumber.Clear();
-        allQuestions = [];
-        classesDat = null;
+        loaded.QuestionsByNumber.Clear();
+        loaded.AllQuestions = [];
+        loaded.ClassesDat = null;
 
         if (!content.IsLoaded)
             return;
 
         if (content.Archive.TryReadAllBytes("CLASSES.DAT", out var classesBytes))
-            classesDat = ClassesDat.Parse(classesBytes);
+            loaded.ClassesDat = ClassesDat.Parse(classesBytes);
 
         if (!content.Archive.TryReadAllBytes("QUESTION.TXT", out var qBytes))
             return;
 
-        allQuestions = QuestionTxt.Parse(qBytes).Questions;
+        loaded.AllQuestions = QuestionTxt.Parse(qBytes).Questions;
 
-        for (var i = 0; i < allQuestions.Count; i++)
-            questionsByNumber[allQuestions[i].Number] = allQuestions[i];
+        for (var i = 0; i < loaded.AllQuestions.Count; i++)
+            loaded.QuestionsByNumber[loaded.AllQuestions[i].Number] = loaded.AllQuestions[i];
 
         ParseRawQuizLines(qBytes);
     }
@@ -67,7 +64,7 @@ public class WorldCharCreationQuizSession(AppArenaContent content, ArenaRng rng)
     /// <summary>Rolls one unique question from the 1..40 pool using the world RNG and appends it to the active session.</summary>
     public bool RollNextQuestion()
     {
-        if (allQuestions.Count == 0 || activeQuestions.Count >= Math.Min(QuestionsPerRun, allQuestions.Count))
+        if (loaded.AllQuestions.Count == 0 || activeQuestions.Count >= Math.Min(QuestionsPerRun, loaded.AllQuestions.Count))
             return false;
 
         var guard = 0;
@@ -77,16 +74,16 @@ public class WorldCharCreationQuizSession(AppArenaContent content, ArenaRng rng)
             guard++;
             var pickedNumber = (int)(rng.Next() % QuestionPoolSize) + 1;
 
-            if (!usedNumbers.Add(pickedNumber) || !questionsByNumber.TryGetValue(pickedNumber, out var q))
+            if (!usedNumbers.Add(pickedNumber) || !loaded.QuestionsByNumber.TryGetValue(pickedNumber, out var q))
                 continue;
 
             AddQuestion(q);
             return true;
         }
 
-        for (var i = 0; i < allQuestions.Count; i++)
+        for (var i = 0; i < loaded.AllQuestions.Count; i++)
         {
-            var q = allQuestions[i];
+            var q = loaded.AllQuestions[i];
 
             if (!usedNumbers.Add(q.Number))
                 continue;
@@ -102,7 +99,7 @@ public class WorldCharCreationQuizSession(AppArenaContent content, ArenaRng rng)
     public void RollNewSession()
     {
         BeginIncrementalSession();
-        var targetCount = Math.Min(QuestionsPerRun, allQuestions.Count);
+        var targetCount = Math.Min(QuestionsPerRun, loaded.AllQuestions.Count);
 
         while (activeQuestions.Count < targetCount && RollNextQuestion())
         {
@@ -111,15 +108,15 @@ public class WorldCharCreationQuizSession(AppArenaContent content, ArenaRng rng)
 
     /// <summary>Resolves the final class index (0..17) from accumulated Warrior/Thief/Mage answer counts.</summary>
     public int ResolveClassId(int warriorCount, int thiefCount, int mageCount) =>
-        classesDat != null
-            ? classesDat.ResolveClassId(warriorCount, thiefCount, mageCount) & 0x1F
+        loaded.ClassesDat != null
+            ? loaded.ClassesDat.ResolveClassId(warriorCount, thiefCount, mageCount) & 0x1F
             : FallbackClassIndex;
 
     private void AddQuestion(QuizQuestion question)
     {
         activeQuestions.Add(question);
 
-        if (rawQuizByNumber.TryGetValue(question.Number, out var rawLines))
+        if (loaded.RawQuizByNumber.TryGetValue(question.Number, out var rawLines))
             activeScrollLines.Add(rawLines);
         else activeScrollLines.Add([]);
     }
@@ -170,7 +167,7 @@ public class WorldCharCreationQuizSession(AppArenaContent content, ArenaRng rng)
         finalized.AddRange(lines);
         finalized.Add(new(string.Empty, -1));
         finalized.Add(new(string.Empty, -1));
-        rawQuizByNumber[questionNumber] = finalized;
+        loaded.RawQuizByNumber[questionNumber] = finalized;
         lines.Clear();
     }
 
@@ -201,5 +198,13 @@ public class WorldCharCreationQuizSession(AppArenaContent content, ArenaRng rng)
         }
 
         return line.TrimEnd();
+    }
+
+    private struct LoadedQuizData
+    {
+        public Dictionary<int, List<QuizScrollLine>> RawQuizByNumber;
+        public Dictionary<int, QuizQuestion> QuestionsByNumber;
+        public IReadOnlyList<QuizQuestion> AllQuestions;
+        public ClassesDat? ClassesDat;
     }
 }

@@ -21,7 +21,8 @@ public class ModernScrollData(
     private readonly ModernScrollNoteList noteList = new();
     private readonly string[] journalLines = new string[MaxVisibleJournalLines];
     private readonly bool[] journalHeaders = new bool[MaxVisibleJournalLines];
-    private ScrollState state = new()
+    private ScrollBindState bind;
+    private ScrollTextState text = new()
     {
         LocationTitle = string.Empty,
         DateSubtitle = string.Empty,
@@ -30,23 +31,23 @@ public class ModernScrollData(
     };
 
     /// <summary>Gets the active parchment tab.</summary>
-    public ModernScrollTab ActiveTab => state.ActiveTab;
+    public ModernScrollTab ActiveTab => bind.ActiveTab;
     /// <summary>Gets the Tamriel World &amp; Province Travel sub-model.</summary>
     public ModernScrollTravelData Travel => travelData;
     /// <summary>Gets whether a gamepad is currently active for adaptive footer prompts.</summary>
-    public bool IsGamepadActive => state.IsGamepadActive;
+    public bool IsGamepadActive => bind.IsGamepadActive;
     /// <summary>Gets the active area or province heading shown in the scroll header.</summary>
-    public string LocationTitle => state.LocationTitle;
+    public string LocationTitle => text.LocationTitle;
     /// <summary>Gets the formatted Tamriel date/time subtitle shown in the scroll header.</summary>
-    public string DateSubtitle => state.DateSubtitle;
+    public string DateSubtitle => text.DateSubtitle;
     /// <summary>Gets the live cropped 180x126 Automap or 320x200 Tamriel/Province texture.</summary>
-    public Texture2D? MapTexture => state.ActiveTab == ModernScrollTab.Tamriel ? travelData.MapTexture : state.AutomapTexture;
+    public Texture2D? MapTexture => bind.ActiveTab == ModernScrollTab.Tamriel ? travelData.MapTexture : bind.AutomapTexture;
     /// <summary>Gets whether Automap notes are permitted in the current area.</summary>
-    public bool NotesAllowed => state.NotesAllowed;
+    public bool NotesAllowed => bind.NotesAllowed;
     /// <summary>Gets whether inline Automap note text entry is active.</summary>
-    public bool IsEditingNote => state.IsEditingNote;
+    public bool IsEditingNote => bind.IsEditingNote;
     /// <summary>Gets the live inline Automap note draft text with caret.</summary>
-    public string NoteDraftDisplay => state.NoteDraftDisplay;
+    public string NoteDraftDisplay => text.NoteDraftDisplay;
     /// <summary>Gets the number of visible note cards in the Automap sidebar.</summary>
     public int NoteCount => noteList.VisibleCount;
     /// <summary>Gets the scroll state for the Automap notes list.</summary>
@@ -56,9 +57,9 @@ public class ModernScrollData(
     /// <summary>Gets the formatted visible range label for Automap notes.</summary>
     public string NotesRangeLabel => noteList.RangeLabel;
     /// <summary>Gets the current formatted Journal page indicator.</summary>
-    public string JournalPageLabel => state.JournalPageLabel;
+    public string JournalPageLabel => text.JournalPageLabel;
     /// <summary>Gets the count of visible wrapped lines on the current Journal page.</summary>
-    public int JournalLineCount => state.JournalLineCount;
+    public int JournalLineCount => text.JournalLineCount;
 
     /// <summary>Gets the visible text for Automap note card <paramref name="slot"/>.</summary>
     public string GetNoteLabel(int slot) => noteList.GetLabel(slot);
@@ -67,20 +68,23 @@ public class ModernScrollData(
     /// <summary>Gets whether Journal line <paramref name="slot"/> is styled as a section header.</summary>
     public bool IsJournalHeader(int slot) => (uint)slot < (uint)journalHeaders.Length && journalHeaders[slot];
 
+    /// <summary>Updates the scroll model from the active <see cref="State"/> and polls Modern controls.</summary>
+    public void Update(State activeState, double delta) => Update(activeState, delta, true);
+
     /// <summary>Updates the scroll model from the active <see cref="State"/> and optionally polls Modern controls.</summary>
-    public void Update(State activeState, double delta, bool pollInput = true)
+    public void Update(State activeState, double delta, bool pollInput)
     {
-        state.IsGamepadActive = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
+        bind.IsGamepadActive = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
         RefreshHeaderMetadata();
 
         if (activeState is AutomapState automap)
             UpdateAutomap(automap, delta, pollInput);
         else if (activeState is TravelMapState travel)
         {
-            state.ActiveTab = ModernScrollTab.Tamriel;
-            state.Automap = null;
-            state.Logbook = null;
-            state.IsEditingNote = false;
+            bind.ActiveTab = ModernScrollTab.Tamriel;
+            bind.Automap = null;
+            bind.Logbook = null;
+            bind.IsEditingNote = false;
             travelData.Update(travel, SwitchTab, pollInput);
         }
         else if (activeState is LogbookState logbook)
@@ -90,7 +94,7 @@ public class ModernScrollData(
     /// <summary>Switches the active scroll tab via <see cref="AppWorldLifecycle"/>.</summary>
     public void SwitchTab(ModernScrollTab tab)
     {
-        if (tab == state.ActiveTab || !lifecycle.HasActiveWorld)
+        if (tab == bind.ActiveTab || !lifecycle.HasActiveWorld)
             return;
 
         if (tab == ModernScrollTab.LocalMap)
@@ -103,79 +107,79 @@ public class ModernScrollData(
     /// <summary>Closes the active scroll screen and resumes live 3D gameplay.</summary>
     public void CloseActive()
     {
-        if (state.Automap != null)
-            state.Automap.ModernClose();
-        else if (state.ActiveTab == ModernScrollTab.Tamriel)
+        if (bind.Automap != null)
+            bind.Automap.ModernClose();
+        else if (bind.ActiveTab == ModernScrollTab.Tamriel)
             travelData.CloseToLevel();
-        else if (state.Logbook != null)
-            state.Logbook.ModernClose();
+        else if (bind.Logbook != null)
+            bind.Logbook.ModernClose();
     }
 
     /// <summary>Pans the local Automap by <paramref name="dx"/> / <paramref name="dy"/>.</summary>
-    public void PanAutomap(int dx, int dy) => state.Automap?.ModernPan(dx, dy);
+    public void PanAutomap(int dx, int dy) => bind.Automap?.ModernPan(dx, dy);
     /// <summary>Recenters the local Automap on the player.</summary>
-    public void CenterAutomap() => state.Automap?.ModernCenter();
+    public void CenterAutomap() => bind.Automap?.ModernCenter();
     /// <summary>Opens the inline Automap note editor.</summary>
-    public void BeginAddNote() => state.Automap?.ModernBeginAddNote();
+    public void BeginAddNote() => bind.Automap?.ModernBeginAddNote();
 
     /// <summary>Opens or edits an Automap note at classic screen coordinates <paramref name="sx"/>, <paramref name="sy"/>.</summary>
-    public void BeginNoteAtScreenPos(int sx, int sy) => state.Automap?.ModernBeginNoteAtScreenPos(sx, sy);
+    public void BeginNoteAtScreenPos(int sx, int sy) => bind.Automap?.ModernBeginNoteAtScreenPos(sx, sy);
 
     /// <summary>Opens the inline editor for note slot <paramref name="slot"/>.</summary>
     public void EditNoteSlot(int slot)
     {
         var idx = noteList.GetNoteIndex(slot);
 
-        if (state.Automap != null && idx >= 0)
-            state.Automap.ModernEditNote(idx);
+        if (bind.Automap != null && idx >= 0)
+            bind.Automap.ModernEditNote(idx);
     }
 
     /// <summary>Scrolls the Automap notes list by <paramref name="delta"/> rows.</summary>
-    public void ScrollNotesBy(int delta) => noteList.ScrollBy(delta, state.Automap);
+    public void ScrollNotesBy(int delta) => noteList.ScrollBy(delta, bind.Automap);
 
     /// <summary>Applies mouse wheel scrolling to the Automap notes list.</summary>
-    public void ScrollNotesWheel(float wheelY) => noteList.ScrollWheel(wheelY, state.Automap);
+    public void ScrollNotesWheel(float wheelY) => noteList.ScrollWheel(wheelY, bind.Automap);
 
     /// <summary>Sets Automap notes scroll offset from a normalized scrollbar track fraction.</summary>
-    public void SetNotesScrollFraction(float fraction) => noteList.SetFraction(fraction, state.Automap);
+    public void SetNotesScrollFraction(float fraction) => noteList.SetFraction(fraction, bind.Automap);
 
     /// <summary>Commits or cancels the inline Automap note editor.</summary>
     public void FinishNoteEdit(bool commit)
     {
         if (commit)
-            state.Automap?.ModernCommitNote();
-        else state.Automap?.ModernCancelNote();
+            bind.Automap?.ModernCommitNote();
+        else bind.Automap?.ModernCancelNote();
     }
 
     /// <summary>Steps the Journal page forward or backward by <paramref name="delta"/>.</summary>
     public void StepJournalPage(int delta)
     {
-        if (state.Logbook != null)
-            state.Logbook.SetPage(state.Logbook.PageIndex + delta);
+        if (bind.Logbook != null)
+            bind.Logbook.SetPage(bind.Logbook.PageIndex + delta);
     }
 
     /// <summary>Turns Journal pages via mouse wheel delta (<paramref name="wheelY"/> &gt; 0 previous page).</summary>
     public void ScrollJournalWheel(float wheelY)
     {
-        if (MathF.Abs(wheelY) < 0.001f || state.Logbook == null)
+        if (MathF.Abs(wheelY) < 0.001f || bind.Logbook == null)
             return;
 
-        state.JournalWheelRem -= wheelY;
-        var steps = (int)MathF.Truncate(state.JournalWheelRem);
+        text.JournalWheelRem -= wheelY;
+        var steps = (int)MathF.Truncate(text.JournalWheelRem);
 
         if (steps == 0)
             return;
 
-        state.JournalWheelRem -= steps;
+        text.JournalWheelRem -= steps;
         StepJournalPage(steps);
     }
 
     /// <summary>Clears cached references when unmounting the scroll view.</summary>
     public void Reset()
     {
-        state.Automap = null;
-        state.Logbook = null;
-        state.JournalWheelRem = 0f;
+        bind.Automap = null;
+        bind.Logbook = null;
+        text.JournalWheelRem = 0f;
         noteList.Reset();
         travelData.Reset();
     }
@@ -188,7 +192,7 @@ public class ModernScrollData(
             return;
 
         var loc = session.Geography.Location;
-        state.LocationTitle = !string.IsNullOrWhiteSpace(loc.LocationName)
+        text.LocationTitle = !string.IsNullOrWhiteSpace(loc.LocationName)
             ? loc.LocationName
             : (!session.Quests.EscapedStartDungeon ? "Imperial Dungeons" : "Tamriel");
         var day = (int)((session.Clock.TotalMinutes % WorldClock.MinutesPerMonth) / WorldClock.MinutesPerDay) + 1;
@@ -196,29 +200,29 @@ public class ModernScrollData(
         var minute = session.Clock.MinuteOfDay % WorldClock.MinutesPerHour;
         var hour12 = hour24 % 12 == 0 ? 12 : hour24 % 12;
         var amPm = hour24 < 12 ? "AM" : "PM";
-        state.DateSubtitle = $"Day {day} - {hour12}:{minute:D2} {amPm}";
+        text.DateSubtitle = $"Day {day} - {hour12}:{minute:D2} {amPm}";
     }
 
     private void UpdateAutomap(AutomapState automap, double delta, bool pollInput)
     {
-        state.ActiveTab = ModernScrollTab.LocalMap;
-        state.Automap = automap;
-        state.Logbook = null;
+        bind.ActiveTab = ModernScrollTab.LocalMap;
+        bind.Automap = automap;
+        bind.Logbook = null;
         travelData.Reset();
-        state.NotesAllowed = automap.AreNotesAllowed;
-        state.IsEditingNote = automap.Runtime.NoteEdit.EditingNote;
-        state.NoteDraftDisplay = state.IsEditingNote ? $"{automap.Runtime.NoteEdit.DraftNote}_" : string.Empty;
+        bind.NotesAllowed = automap.AreNotesAllowed;
+        bind.IsEditingNote = automap.Runtime.NoteEdit.EditingNote;
+        text.NoteDraftDisplay = bind.IsEditingNote ? $"{automap.Runtime.NoteEdit.DraftNote}_" : string.Empty;
 
         noteList.Populate(automap);
         automap.ModernDrawPixels();
-        state.AutomapTexture = dynamicSprites.UpdateCroppedClassicView(
+        bind.AutomapTexture = dynamicSprites.UpdateCroppedClassicView(
             appFramebuffer.Screen,
             AutomapRules.ViewportOriginX,
             AutomapRules.ViewportOriginY,
             AutomapRules.ViewCols * AutomapRules.CellPixels,
             AutomapRules.ViewRows * AutomapRules.CellPixels);
 
-        if (!pollInput || state.IsEditingNote)
+        if (!pollInput || bind.IsEditingNote)
             return;
 
         noteList.ScrollStick(modernControls.MenuScroll.Value.Y, (float)delta, automap);
@@ -240,7 +244,7 @@ public class ModernScrollData(
         if (panStep.X != 0 || panStep.Y != 0)
         {
             automap.ModernPan(panStep.X, panStep.Y);
-            state.PanTimer = 0.0;
+            text.PanTimer = 0.0;
             return;
         }
 
@@ -248,16 +252,16 @@ public class ModernScrollData(
 
         if (MathF.Abs(panVec.X) < 0.35f && MathF.Abs(panVec.Y) < 0.35f)
         {
-            state.PanTimer = 0.0;
+            text.PanTimer = 0.0;
             return;
         }
 
-        state.PanTimer += delta;
+        text.PanTimer += delta;
 
-        if (state.PanTimer < 0.08)
+        if (text.PanTimer < 0.08)
             return;
 
-        state.PanTimer = 0.0;
+        text.PanTimer = 0.0;
         var dx = panVec.X > 0.35f ? 1 : (panVec.X < -0.35f ? -1 : 0);
         var dy = panVec.Y > 0.35f ? 1 : (panVec.Y < -0.35f ? -1 : 0);
         automap.ModernPan(dx, dy);
@@ -265,12 +269,12 @@ public class ModernScrollData(
 
     private void UpdateLogbook(LogbookState logbook, bool pollInput)
     {
-        state.ActiveTab = ModernScrollTab.Journal;
-        state.Automap = null;
-        state.Logbook = logbook;
-        state.IsEditingNote = false;
+        bind.ActiveTab = ModernScrollTab.Journal;
+        bind.Automap = null;
+        bind.Logbook = logbook;
+        bind.IsEditingNote = false;
         travelData.Reset();
-        state.JournalPageLabel = $"Page {logbook.PageIndex + 1} / {logbook.PageCount}";
+        text.JournalPageLabel = $"Page {logbook.PageIndex + 1} / {logbook.PageCount}";
 
         var lines = logbook.WrappedLines;
         var start = logbook.PageIndex * MaxVisibleJournalLines;
@@ -293,7 +297,7 @@ public class ModernScrollData(
             }
         }
 
-        state.JournalLineCount = count;
+        text.JournalLineCount = count;
 
         if (!pollInput)
             return;
@@ -311,12 +315,19 @@ public class ModernScrollData(
             StepJournalPage(-1);
     }
 
-    private struct ScrollState
+    private struct ScrollBindState
     {
         public ModernScrollTab ActiveTab;
         public AutomapState? Automap;
         public LogbookState? Logbook;
         public Texture2D? AutomapTexture;
+        public bool IsGamepadActive;
+        public bool NotesAllowed;
+        public bool IsEditingNote;
+    }
+
+    private struct ScrollTextState
+    {
         public string LocationTitle;
         public string DateSubtitle;
         public string NoteDraftDisplay;
@@ -324,8 +335,5 @@ public class ModernScrollData(
         public int JournalLineCount;
         public float JournalWheelRem;
         public double PanTimer;
-        public bool IsGamepadActive;
-        public bool NotesAllowed;
-        public bool IsEditingNote;
     }
 }

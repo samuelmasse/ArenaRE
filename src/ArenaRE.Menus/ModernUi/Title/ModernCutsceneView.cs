@@ -14,8 +14,11 @@ public class ModernCutsceneView(
     private readonly ModernTextScroll epilogueScroll = new();
     private CutsceneSnap snap = new() { Text = string.Empty };
 
+    /// <summary>Refreshes subtitle text and polls Modern confirm/cancel controls for <paramref name="vision"/>.</summary>
+    public void UpdateVision(VisionState vision) => UpdateVision(vision, true);
+
     /// <summary>Refreshes subtitle text and optionally polls Modern confirm/cancel controls for <paramref name="vision"/>.</summary>
-    public void UpdateVision(VisionState vision, bool pollInput = true)
+    public void UpdateVision(VisionState vision, bool pollInput)
     {
         snap.Text = vision.ModernGetSubtitleText();
         snap.IsRiaBlue = vision.IsRiaBlueSubtitle;
@@ -31,8 +34,11 @@ public class ModernCutsceneView(
             vision.ModernCancel();
     }
 
+    /// <summary>Refreshes subtitle or epilogue text and polls Modern controls for <paramref name="ending"/>.</summary>
+    public void UpdateEnding(EndingSequenceState ending) => UpdateEnding(ending, true);
+
     /// <summary>Refreshes subtitle or epilogue text and optionally polls Modern controls for <paramref name="ending"/>.</summary>
-    public void UpdateEnding(EndingSequenceState ending, bool pollInput = true)
+    public void UpdateEnding(EndingSequenceState ending, bool pollInput)
     {
         snap.Text = ending.ModernGetSubtitleText();
         snap.IsRiaBlue = !ending.IsVictory && !ending.IsFullScreenEpilogue;

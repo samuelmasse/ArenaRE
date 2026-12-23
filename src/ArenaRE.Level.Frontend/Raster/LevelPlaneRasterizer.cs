@@ -27,21 +27,10 @@ public class LevelPlaneRasterizer(LevelRasterState state)
 
     /// <summary>Rasterizes one horizontal floor or ceiling scanline with 64x64 UV wrapping and 8-segment shading.</summary>
     public void DrawPlaneScanline(
-        ClassicFramebuffer fb,
-        int screenY,
-        ReadOnlySpan<byte> rowMajorTexture64x64,
-        int uFixed16,
-        int vFixed16,
-        int duFixed16,
-        int dvFixed16,
-        ReadOnlySpan<int> ninePointShadeRows88,
-        LightTable? lightTable,
-        bool fullDaylight,
-        bool isCeiling,
-        byte darkFillColor,
-        int nextRowStartShade88,
-        int seg0StartShadeOverride88,
-        LevelTextureBank? textureBank)
+        ClassicFramebuffer fb, int screenY, ReadOnlySpan<byte> rowMajorTexture64x64,
+        int uFixed16, int vFixed16, int duFixed16, int dvFixed16,
+        ReadOnlySpan<int> ninePointShadeRows88, LightTable? lightTable, bool fullDaylight, bool isCeiling,
+        byte darkFillColor, int nextRowStartShade88, int seg0StartShadeOverride88, LevelTextureBank? textureBank)
     {
         if (screenY < state.Viewport.ClipTop
             || screenY > state.Viewport.ClipBottom
@@ -62,21 +51,8 @@ public class LevelPlaneRasterizer(LevelRasterState state)
         }
 
         DrawShadedPlaneScanline(
-            fb.Pixels,
-            dst,
-            width,
-            rowMajorTexture64x64,
-            (uint)uFixed16,
-            (uint)vFixed16,
-            duFixed16,
-            dvFixed16,
-            ninePointShadeRows88,
-            lightTable,
-            isCeiling,
-            darkFillColor,
-            nextRowStartShade88,
-            seg0StartShadeOverride88,
-            textureBank);
+            fb.Pixels, dst, width, rowMajorTexture64x64, (uint)uFixed16, (uint)vFixed16, duFixed16, dvFixed16,
+            ninePointShadeRows88, lightTable, isCeiling, darkFillColor, nextRowStartShade88, seg0StartShadeOverride88, textureBank);
     }
 
     private static void DrawUnshadedPlaneScanline(
@@ -107,21 +83,10 @@ public class LevelPlaneRasterizer(LevelRasterState state)
     }
 
     private void DrawShadedPlaneScanline(
-        Span<byte> pixels,
-        int dst,
-        int width,
-        ReadOnlySpan<byte> rowMajorTexture64x64,
-        uint curU,
-        uint curV,
-        int duFixed16,
-        int dvFixed16,
-        ReadOnlySpan<int> ninePointShadeRows88,
-        LightTable lightTable,
-        bool isCeiling,
-        byte darkFillColor,
-        int nextRowStartShade88,
-        int seg0StartShadeOverride88,
-        LevelTextureBank? textureBank)
+        Span<byte> pixels, int dst, int width, ReadOnlySpan<byte> rowMajorTexture64x64,
+        uint curU, uint curV, int duFixed16, int dvFixed16, ReadOnlySpan<int> ninePointShadeRows88,
+        LightTable lightTable, bool isCeiling, byte darkFillColor, int nextRowStartShade88,
+        int seg0StartShadeOverride88, LevelTextureBank? textureBank)
     {
         var lut = lightTable.EmsEntries;
         var maxRow = lightTable.RowCount - 1;
@@ -158,29 +123,39 @@ public class LevelPlaneRasterizer(LevelRasterState state)
                 continue;
             }
 
-            for (var p = 0; p < pairsPerSeg; p++)
+            DrawShadedPlaneSegment(
+                pixels, rowMajorTexture64x64, lut, maxRow, pairsPerSeg, stepU2, stepV2,
+                emsShadeFp, shadeStep, textureBank, ref dst, ref curU, ref curV);
+        }
+    }
+
+    private static void DrawShadedPlaneSegment(
+        Span<byte> pixels, ReadOnlySpan<byte> rowMajorTexture64x64, ReadOnlySpan<byte> lut,
+        int maxRow, int pairsPerSeg, uint stepU2, uint stepV2, ushort emsShadeFp, ushort shadeStep,
+        LevelTextureBank? textureBank, ref int dst, ref uint curU, ref uint curV)
+    {
+        for (var p = 0; p < pairsPerSeg; p++)
+        {
+            curU += stepU2;
+            curV += stepV2;
+            var tx = (int)(curU >> 16) & (LevelRasterConstants.TextureDim - 1);
+            var ty = (int)(curV >> 16) & (LevelRasterConstants.TextureDim - 1);
+            var texel = rowMajorTexture64x64[(tx << 6) | ty];
+            byte shaded;
+
+            if (emsShadeFp >= 0xF000)
             {
-                curU += stepU2;
-                curV += stepV2;
-                var tx = (int)(curU >> 16) & (LevelRasterConstants.TextureDim - 1);
-                var ty = (int)(curV >> 16) & (LevelRasterConstants.TextureDim - 1);
-                var texel = rowMajorTexture64x64[(tx << 6) | ty];
-                byte shaded;
-
-                if (emsShadeFp >= 0xF000)
-                {
-                    var shadeRow = Math.Min((emsShadeFp - 0xF000) >> 8, maxRow);
-                    shaded = lut[shadeRow * LightTable.Columns + texel];
-                }
-                else shaded = textureBank != null
-                    ? textureBank.ReadFirstBankTextureByte((emsShadeFp & 0xFF00) | texel)
-                    : lut[maxRow * LightTable.Columns + texel];
-
-                pixels[dst] = shaded;
-                pixels[dst + 1] = shaded;
-                dst += 2;
-                emsShadeFp = (ushort)(emsShadeFp + shadeStep);
+                var shadeRow = Math.Min((emsShadeFp - 0xF000) >> 8, maxRow);
+                shaded = lut[shadeRow * LightTable.Columns + texel];
             }
+            else shaded = textureBank != null
+                ? textureBank.ReadFirstBankTextureByte((emsShadeFp & 0xFF00) | texel)
+                : lut[maxRow * LightTable.Columns + texel];
+
+            pixels[dst] = shaded;
+            pixels[dst + 1] = shaded;
+            dst += 2;
+            emsShadeFp = (ushort)(emsShadeFp + shadeStep);
         }
     }
 }

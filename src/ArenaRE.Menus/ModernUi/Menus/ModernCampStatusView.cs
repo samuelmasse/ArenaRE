@@ -20,77 +20,22 @@ public class ModernCampStatusView(
         HoursValue = 4,
     };
 
+    /// <summary>Refreshes camp/status modal state and processes KBM/Controller controls.</summary>
+    public void Update(LevelPlayState play) => Update(play, true);
+
     /// <summary>Refreshes camp/status modal state and optionally processes KBM/Controller controls.</summary>
-    public void Update(LevelPlayState play, bool pollInput = true)
+    public void Update(LevelPlayState play, bool pollInput)
     {
         snap.Play = play;
         snap.Modal = play.CurrentModal;
         snap.IsGamepadActive = menuFocus.IsGamepadActive;
 
         if (snap.Modal == ActivePlayModal.StatusDetail)
-        {
-            snap.StatusBody = play.RenderHelper.ModalRenderer.StatusRenderer.BuildStatusSummaryText();
-
-            if (pollInput && (modernControls.MenuConfirm.WasPressed || modernControls.MenuCancel.WasPressed))
-                DismissStatus();
-
-            return;
-        }
-
-        if (snap.Modal == ActivePlayModal.CampRest)
-        {
-            var roomHrs = play.Runtime.Core.Selection.ActiveCampRoomHours;
-            snap.CampSubtitle = roomHrs > 0 ? $"Rented room ({roomHrs} hrs remaining)" : string.Empty;
-
-            if (!pollInput)
-                return;
-
-            if (modernControls.MenuCancel.WasPressed)
-            {
-                play.ModalDispatcher.Camp.ModernCancelCamp();
-                return;
-            }
-
-            var navY = modernControls.MenuNavigate.DigitalStep.Y;
-
-            if (navY != 0)
-                snap.SelectedCampRow = menuFocus.StepWrapping(snap.SelectedCampRow, navY, 3);
-
-            if (modernControls.MenuConfirm.WasPressed && menuFocus.ShowFocusHighlight)
-                ActivateCampChoice(snap.SelectedCampRow);
-
-            return;
-        }
-
-        if (snap.Modal == ActivePlayModal.CampHoursPrompt)
-        {
-            var raw = play.Runtime.ModalBuffers.CampHoursEdit.Text;
-
-            if (int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) && parsed > 0)
-                snap.HoursValue = Math.Clamp(parsed, 1, 999);
-
-            snap.HoursDisplay = $"{snap.HoursValue} {(snap.HoursValue == 1 ? "HOUR" : "HOURS")}";
-
-            if (!pollInput)
-                return;
-
-            var adj = modernControls.MenuAdjust.DigitalStep;
-            var navX = modernControls.MenuNavigate.DigitalStep.X;
-
-            if (adj != 0)
-                StepHours(adj);
-            else if (navX != 0)
-                StepHours(navX);
-            else if (modernControls.MenuTabPrev.WasPressed)
-                StepHours(-5);
-            else if (modernControls.MenuTabNext.WasPressed)
-                StepHours(5);
-
-            if (modernControls.MenuConfirm.WasPressed)
-                CommitRestHours();
-            else if (modernControls.MenuCancel.WasPressed)
-                play.ModalDispatcher.Camp.ModernCancelCamp();
-        }
+            UpdateStatusDetail(play, pollInput);
+        else if (snap.Modal == ActivePlayModal.CampRest)
+            UpdateCampRest(play, pollInput);
+        else if (snap.Modal == ActivePlayModal.CampHoursPrompt)
+            UpdateCampHours(play, pollInput);
     }
 
     /// <summary>Clears cached references on unmount.</summary>
@@ -280,6 +225,67 @@ public class ModernCampStatusView(
             .TextV(label)
             .OnClickF(onClick);
         style.StoneButton(btn, stagger, () => false, isDanger: false);
+    }
+
+    private void UpdateStatusDetail(LevelPlayState play, bool pollInput)
+    {
+        snap.StatusBody = play.RenderHelper.ModalRenderer.StatusRenderer.BuildStatusSummaryText();
+
+        if (pollInput && (modernControls.MenuConfirm.WasPressed || modernControls.MenuCancel.WasPressed))
+            DismissStatus();
+    }
+
+    private void UpdateCampRest(LevelPlayState play, bool pollInput)
+    {
+        var roomHrs = play.Runtime.Core.Selection.ActiveCampRoomHours;
+        snap.CampSubtitle = roomHrs > 0 ? $"Rented room ({roomHrs} hrs remaining)" : string.Empty;
+
+        if (!pollInput)
+            return;
+
+        if (modernControls.MenuCancel.WasPressed)
+        {
+            play.ModalDispatcher.Camp.ModernCancelCamp();
+            return;
+        }
+
+        var navY = modernControls.MenuNavigate.DigitalStep.Y;
+
+        if (navY != 0)
+            snap.SelectedCampRow = menuFocus.StepWrapping(snap.SelectedCampRow, navY, 3);
+
+        if (modernControls.MenuConfirm.WasPressed && menuFocus.ShowFocusHighlight)
+            ActivateCampChoice(snap.SelectedCampRow);
+    }
+
+    private void UpdateCampHours(LevelPlayState play, bool pollInput)
+    {
+        var raw = play.Runtime.ModalBuffers.CampHoursEdit.Text;
+
+        if (int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) && parsed > 0)
+            snap.HoursValue = Math.Clamp(parsed, 1, 999);
+
+        snap.HoursDisplay = $"{snap.HoursValue} {(snap.HoursValue == 1 ? "HOUR" : "HOURS")}";
+
+        if (!pollInput)
+            return;
+
+        var adj = modernControls.MenuAdjust.DigitalStep;
+        var navX = modernControls.MenuNavigate.DigitalStep.X;
+
+        if (adj != 0)
+            StepHours(adj);
+        else if (navX != 0)
+            StepHours(navX);
+        else if (modernControls.MenuTabPrev.WasPressed)
+            StepHours(-5);
+        else if (modernControls.MenuTabNext.WasPressed)
+            StepHours(5);
+
+        if (modernControls.MenuConfirm.WasPressed)
+            CommitRestHours();
+        else if (modernControls.MenuCancel.WasPressed)
+            play.ModalDispatcher.Camp.ModernCancelCamp();
     }
 
     private void ActivateCampChoice(int idx)

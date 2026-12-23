@@ -1,7 +1,7 @@
 namespace ArenaRE;
 
 /// <summary>Instant Modern UI travel-map state transitions with all classic palette fades, holds, and dissolves removed.</summary>
-internal static class WorldTravelMapModernTransitions
+public static class WorldTravelMapModernTransitions
 {
     /// <summary>Clears any opening black-VRAM hold or fade for Modern UI.</summary>
     public static void ResetOpening(WorldTravelMapRuntime runtime)

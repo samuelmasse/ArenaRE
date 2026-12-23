@@ -28,4 +28,34 @@ public class NpcTalkSpecificList
         order.Clear();
         title = string.Empty;
     }
+
+    /// <summary>Populates and alphabetically sorts <paramref name="matches"/> under <paramref name="heading"/>.</summary>
+    public void Populate(IReadOnlyList<CityBuildingInfo> matches, string heading)
+    {
+        Clear();
+        var rawNames = new string[matches.Count];
+
+        for (var i = 0; i < matches.Count; i++)
+        {
+            choices.Add(matches[i]);
+            rawNames[i] = matches[i].GeneratedName;
+        }
+
+        var (sortedNames, perm) = LevelNpcTalkRules.SortPackedNames(rawNames, true);
+
+        for (var i = 0; i < sortedNames.Length; i++)
+        {
+            labels.Add(sortedNames[i]);
+            order.Add(perm[i]);
+        }
+
+        title = heading;
+    }
+
+    /// <summary>Resolves sorted row index <paramref name="picked"/> back to its <see cref="CityBuildingInfo"/>.</summary>
+    public CityBuildingInfo ResolveChoice(int picked)
+    {
+        var origIdx = picked < order.Count && (uint)order[picked] < (uint)choices.Count ? order[picked] : picked;
+        return choices[origIdx];
+    }
 }

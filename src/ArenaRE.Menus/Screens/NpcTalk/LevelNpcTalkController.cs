@@ -214,10 +214,7 @@ public class LevelNpcTalkController(
         if (picked < 0)
             return;
 
-        var origIdx = picked < list.Order.Count && (uint)list.Order[picked] < (uint)list.Choices.Count
-            ? list.Order[picked]
-            : picked;
-        var chosen = list.Choices[origIdx];
+        var chosen = list.ResolveChoice(picked);
         var res = directions.TellWayToSquare(in runtime.Identity, chosen.Tile.X, chosen.Tile.Y, chosen.GeneratedName);
         renderer.ShowTextReply(res.ResponseText, false, true);
     }
@@ -316,23 +313,7 @@ public class LevelNpcTalkController(
         if (matches.Count == 0)
             return false;
 
-        var rawNames = new string[matches.Count];
-
-        for (var i = 0; i < matches.Count; i++)
-        {
-            list.Choices.Add(matches[i]);
-            rawNames[i] = matches[i].GeneratedName;
-        }
-
-        var (sortedNames, perm) = LevelNpcTalkRules.SortPackedNames(rawNames, true);
-
-        for (var i = 0; i < sortedNames.Length; i++)
-        {
-            list.Labels.Add(sortedNames[i]);
-            list.Order.Add(perm[i]);
-        }
-
-        runtime.SpecificList.Title = title;
+        list.Populate(matches, title);
         runtime.Menu.Mode = NpcTalkMenuMode.WhereIsSpecific;
         runtime.Menu.ListScroll = 0;
         runtime.Menu.ListSelected = 0;

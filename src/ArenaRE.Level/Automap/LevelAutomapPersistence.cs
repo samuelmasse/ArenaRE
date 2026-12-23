@@ -125,7 +125,9 @@ public class LevelAutomapPersistence(
         AutomapRules.ClampAutomapCenter(grid.Meta.MapSize.X, grid.Meta.MapSize.Y, ref centerX, ref centerY);
     }
 
-    /// <summary>Flushes the active level's automap seen grid and notes into <see cref="WorldSessionState"/> before leaving or saving.</summary>
+    /// <summary>
+    /// Flushes the active level's automap seen grid and notes into <see cref="WorldSessionState"/> before leaving or saving.
+    /// </summary>
     public void PersistCurrentLevel()
     {
         var storageKind = loadedStorageKind;

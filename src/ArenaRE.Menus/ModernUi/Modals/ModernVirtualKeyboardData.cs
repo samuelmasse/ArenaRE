@@ -1,16 +1,5 @@
 namespace ArenaRE;
 
-/// <summary>Describes an active text-entry prompt bound to the shared retro on-screen virtual keyboard.</summary>
-public readonly record struct ModernTextInputTarget(
-    string Title,
-    Func<string> GetText,
-    Action<char> AppendChar,
-    Action Backspace,
-    Action Clear,
-    Action Confirm,
-    Action Cancel,
-    Action? Randomize);
-
 /// <summary>
 /// Data model and gamepad/mouse controller for the shared retro on-screen virtual keyboard
 /// mounted automatically over active text-entry screens when a controller is in use.

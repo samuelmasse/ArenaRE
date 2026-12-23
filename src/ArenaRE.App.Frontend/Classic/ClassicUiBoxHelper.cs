@@ -118,24 +118,11 @@ public static class ClassicUiBoxHelper
             return itemRects;
 
         var titleLines = ClassicUiTextFormatter.SplitLines(title);
-        var maxContentW = ClassicUiTextFormatter.MeasureMaxWidthIgnoringColorCodes(font, titleLines);
-        var itemLines = new List<string>[items.Count];
-
-        for (var i = 0; i < items.Count; i++)
-        {
-            itemLines[i] = ClassicUiTextFormatter.SplitLines(items[i]);
-            maxContentW = Math.Max(maxContentW, ClassicUiTextFormatter.MeasureMaxWidthIgnoringColorCodes(font, itemLines[i]));
-        }
-
+        var (itemLines, maxContentW, itemsUnsnappedH) = MeasureStackedItems(font, titleLines, items, margin);
         var (titleW, titleH, titleRawW, titleRawH) =
             ClassicUiTextFormatter.MeasureBoxIgnoringColorCodes(tiles, font, titleLines, margin, maxContentW + margin * 2);
-        var totalUnsnappedH = titleRawH;
-
-        for (var i = 0; i < items.Count; i++)
-            totalUnsnappedH += Math.Max(1, itemLines[i].Count) * (font.Height + 1) + margin * 2;
-
         var startX = 159 - (titleW >> 1);
-        var y = (clipHeight >> 1) - (totalUnsnappedH >> 1);
+        var y = (clipHeight >> 1) - ((titleRawH + itemsUnsnappedH) >> 1);
         var tRect = DrawNineSliceBox(fb, tiles, startX, y, titleW, titleH);
 
         if (leftAlignTitle)
@@ -146,8 +133,40 @@ public static class ClassicUiBoxHelper
         else ClassicUiTextFormatter.DrawCenteredLines(fb, font, titleLines, tRect, margin, titleH, titleRawH, textColor);
 
         y += titleH;
+        DrawStackedItemBoxes(fb, tiles, font, itemLines, itemRects, startX, y, maxContentW, margin, textColor);
+        return itemRects;
+    }
+
+    private static (List<string>[] ItemLines, int MaxContentW, int ItemsUnsnappedH) MeasureStackedItems(
+        ArenaFont font, List<string> titleLines, IReadOnlyList<string> items, int margin)
+    {
+        var maxContentW = ClassicUiTextFormatter.MeasureMaxWidthIgnoringColorCodes(font, titleLines);
+        var itemLines = new List<string>[items.Count];
+        var itemsUnsnappedH = 0;
 
         for (var i = 0; i < items.Count; i++)
+        {
+            itemLines[i] = ClassicUiTextFormatter.SplitLines(items[i]);
+            maxContentW = Math.Max(maxContentW, ClassicUiTextFormatter.MeasureMaxWidthIgnoringColorCodes(font, itemLines[i]));
+            itemsUnsnappedH += Math.Max(1, itemLines[i].Count) * (font.Height + 1) + margin * 2;
+        }
+
+        return (itemLines, maxContentW, itemsUnsnappedH);
+    }
+
+    private static void DrawStackedItemBoxes(
+        ClassicFramebuffer fb,
+        CifGraphic? tiles,
+        ArenaFont font,
+        List<string>[] itemLines,
+        Box2i[] itemRects,
+        int startX,
+        int y,
+        int maxContentW,
+        int margin,
+        byte textColor)
+    {
+        for (var i = 0; i < itemLines.Length; i++)
         {
             var (itemW, itemH, _, itemRawH) =
                 ClassicUiTextFormatter.MeasureBoxIgnoringColorCodes(tiles, font, itemLines[i], margin, maxContentW + margin * 2);
@@ -156,8 +175,6 @@ public static class ClassicUiBoxHelper
             ClassicUiTextFormatter.DrawCenteredLines(fb, font, itemLines[i], iRect, margin, itemH, itemRawH, textColor);
             y += itemH;
         }
-
-        return itemRects;
     }
 
     /// <summary>
@@ -214,6 +231,11 @@ public static class ClassicUiBoxHelper
             return;
         }
 
+        XorCaretRect(fb, new(new(x0, y0), new(x1, y1)), textColor, bgColor);
+    }
+
+    private static void XorCaretRect(ClassicFramebuffer fb, Box2i rect, byte textColor, byte bgColor)
+    {
         var xorMask = (byte)(textColor ^ bgColor);
 
         if (xorMask == 0)
@@ -221,11 +243,11 @@ public static class ClassicUiBoxHelper
 
         var pixels = fb.Pixels;
 
-        for (var py = y0; py < y1; py++)
+        for (var py = rect.Min.Y; py < rect.Max.Y; py++)
         {
             var rowOff = py * ClassicFramebuffer.Width;
 
-            for (var px = x0; px < x1; px++)
+            for (var px = rect.Min.X; px < rect.Max.X; px++)
                 pixels[rowOff + px] ^= xorMask;
         }
     }

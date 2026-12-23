@@ -92,28 +92,13 @@ public class LevelAutomapRenderer(
         var passCount = vp.IsWilderness ? 1 : 2;
 
         for (var pass = 0; pass < passCount; pass++)
-        {
             DrawSinglePass(pixels, in vp, pass, arrowDir, levelDownTex, levelUpTex, menuTex, wildWaterFlat);
-        }
     }
 
     private void DrawSinglePass(
-        Span<byte> pixels,
-        in AutomapViewportState vp,
-        int pass,
-        int arrowDir,
-        byte levelDownTex,
-        byte levelUpTex,
-        ReadOnlySpan<int> menuTex,
-        int wildWaterFlat)
+        Span<byte> pixels, in AutomapViewportState vp, int pass, int arrowDir,
+        byte levelDownTex, byte levelUpTex, ReadOnlySpan<int> menuTex, int wildWaterFlat)
     {
-        var mapW = grid.Meta.MapSize.X;
-        var mapH = grid.Meta.MapSize.Y;
-        var playerCol = motor.TileX;
-        var playerRow = motor.TileY;
-        var seen = grid.AutomapSeen;
-        var walls = grid.WallPlane;
-        var floors = grid.FloorPlane;
         var rowStartOff = AutomapRules.ViewportOriginY * ClassicFramebuffer.Width + AutomapRules.ViewportOriginX;
 
         for (var r = 0; r < AutomapRules.ViewRows; r++)
@@ -124,21 +109,7 @@ public class LevelAutomapRenderer(
             for (var c = 0; c < AutomapRules.ViewCols; c++)
             {
                 var tileCol = vp.MapLeft + (AutomapRules.ViewCols - 1) - c;
-                byte? color = null;
-
-                if (tileCol >= 0 && tileRow >= 0 && tileCol < mapW && tileRow < mapH)
-                {
-                    var gridIdx = (tileRow << 7) | tileCol;
-                    color = vp.IsWilderness
-                        ? AutomapColorClassifier.ClassifyWildernessAutomapPixel(
-                            tileCol, tileRow, mapW, mapH, playerCol, playerRow,
-                            walls[gridIdx], floors[gridIdx], AutomapRules.WildRoadFloorWord,
-                            LevelVoxelGrid.ChasmFloorThreshold, menuTex, wildWaterFlat)
-                        : AutomapColorClassifier.ClassifyAutomapPixel(
-                            tileCol, tileRow, mapW, mapH, playerCol, playerRow,
-                            seen[gridIdx], walls[gridIdx], floors[gridIdx],
-                            LevelVoxelGrid.ChasmFloorThreshold, levelDownTex, levelUpTex, menuTex);
-                }
+                var color = ClassifyTile(tileCol, tileRow, vp.IsWilderness, levelDownTex, levelUpTex, menuTex, wildWaterFlat);
 
                 if (color.HasValue)
                     StampAutomapCell(pixels, cellOff, color.Value, pass, vp.IsWilderness, arrowDir);
@@ -148,6 +119,28 @@ public class LevelAutomapRenderer(
 
             rowStartOff += AutomapRules.CellPixels * ClassicFramebuffer.Width;
         }
+    }
+
+    private byte? ClassifyTile(
+        int tileCol, int tileRow, bool isWilderness, byte levelDownTex, byte levelUpTex,
+        ReadOnlySpan<int> menuTex, int wildWaterFlat)
+    {
+        var mapW = grid.Meta.MapSize.X;
+        var mapH = grid.Meta.MapSize.Y;
+
+        if (tileCol < 0 || tileRow < 0 || tileCol >= mapW || tileRow >= mapH)
+            return null;
+
+        var gridIdx = (tileRow << 7) | tileCol;
+        return isWilderness
+            ? AutomapColorClassifier.ClassifyWildernessAutomapPixel(
+                tileCol, tileRow, mapW, mapH, motor.TileX, motor.TileY,
+                grid.WallPlane[gridIdx], grid.FloorPlane[gridIdx], AutomapRules.WildRoadFloorWord,
+                LevelVoxelGrid.ChasmFloorThreshold, menuTex, wildWaterFlat)
+            : AutomapColorClassifier.ClassifyAutomapPixel(
+                tileCol, tileRow, mapW, mapH, motor.TileX, motor.TileY,
+                grid.AutomapSeen[gridIdx], grid.WallPlane[gridIdx], grid.FloorPlane[gridIdx],
+                LevelVoxelGrid.ChasmFloorThreshold, levelDownTex, levelUpTex, menuTex);
     }
 
     private static void StampAutomapCell(Span<byte> pixels, int cellOff, byte colVal, int pass, bool isWilderness, int arrowDir)

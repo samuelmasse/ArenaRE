@@ -20,22 +20,23 @@ public class ArenaRetroDynamicSprites(
     private readonly ClassicFramebuffer scratchFb = new();
     private readonly Vec4u8[] compassRgba = new Vec4u8[CompassWidth * CompassHeight];
     private readonly Vec4u8[] portraitRgba = new Vec4u8[PortraitWidth * PortraitHeight];
-    private DynamicState state = new() { LastHeading = -1, LastPortraitKey = -1 };
+    private HudSpriteState hud = new() { LastHeading = -1, LastPortraitKey = -1 };
+    private ViewTexState views;
 
     /// <summary>Updates and returns the crisp scrolling skull compass texture for <paramref name="headingSteps"/>.</summary>
     public Texture2D? UpdateCompass(int headingSteps)
     {
         var heading = headingSteps & 0x1FF;
 
-        if (state.CompassTex != null && state.LastHeading == heading)
-            return state.CompassTex;
+        if (hud.CompassTex != null && hud.LastHeading == heading)
+            return hud.CompassTex;
 
         var slider = assets.TryGetImage("SLIDER.IMG");
         var frame = assets.TryGetImage("COMPASS.IMG");
         var worldPal = assets.WorldPalette;
 
         if (slider == null || frame == null || worldPal == null)
-            return state.CompassTex;
+            return hud.CompassTex;
 
         Span<Vec4u8> pal = stackalloc Vec4u8[ArenaPalette.ColorCount];
         ArenaRetroSprites.UnpackPalette(worldPal, pal);
@@ -44,10 +45,10 @@ public class ArenaRetroDynamicSprites(
         BlitCompassSlider(slider, pal, heading);
         BlitCompassBezel(frame, pal);
 
-        state.CompassTex ??= CreateDynamicTexture(CompassWidth, CompassHeight);
-        state.CompassTex.Pixels = compassRgba;
-        state.LastHeading = heading;
-        return state.CompassTex;
+        hud.CompassTex ??= CreateDynamicTexture(CompassWidth, CompassHeight);
+        hud.CompassTex.Pixels = compassRgba;
+        hud.LastHeading = heading;
+        return hud.CompassTex;
     }
 
     /// <summary>Updates and returns the live 40x30 player portrait texture with its active status condition backdrop.</summary>
@@ -59,13 +60,13 @@ public class ArenaRetroDynamicSprites(
             | (player.Identity.IsFemale ? 0x80 : 0)
             | (int)status;
 
-        if (state.PortraitTex != null && state.LastPortraitKey == key)
-            return state.PortraitTex;
+        if (hud.PortraitTex != null && hud.LastPortraitKey == key)
+            return hud.PortraitTex;
 
         var worldPal = assets.WorldPalette;
 
         if (worldPal == null)
-            return state.PortraitTex;
+            return hud.PortraitTex;
 
         Span<Vec4u8> pal = stackalloc Vec4u8[ArenaPalette.ColorCount];
         ArenaRetroSprites.UnpackPalette(worldPal, pal);
@@ -85,20 +86,20 @@ public class ArenaRetroDynamicSprites(
                 portraitRgba[dstOff + x] = pal[fbPixels[srcOff + x]];
         }
 
-        state.PortraitTex ??= CreateDynamicTexture(PortraitWidth, PortraitHeight);
-        state.PortraitTex.Pixels = portraitRgba;
-        state.LastPortraitKey = key;
-        return state.PortraitTex;
+        hud.PortraitTex ??= CreateDynamicTexture(PortraitWidth, PortraitHeight);
+        hud.PortraitTex.Pixels = portraitRgba;
+        hud.LastPortraitKey = key;
+        return hud.PortraitTex;
     }
 
     /// <summary>Updates and returns a 320x200 texture from a live <see cref="ClassicFramebuffer"/>.</summary>
     public Texture2D UpdateClassicViewTexture(ClassicFramebuffer screen)
     {
-        state.ClassicViewBuf ??= new Vec4u8[ClassicFramebuffer.PixelCount];
-        state.ClassicViewTex ??= CreateDynamicTexture(ClassicFramebuffer.Width, ClassicFramebuffer.Height);
+        views.ClassicViewBuf ??= new Vec4u8[ClassicFramebuffer.PixelCount];
+        views.ClassicViewTex ??= CreateDynamicTexture(ClassicFramebuffer.Width, ClassicFramebuffer.Height);
         var pal = screen.PaletteRgb6;
         var src = screen.Pixels;
-        var dst = state.ClassicViewBuf;
+        var dst = views.ClassicViewBuf;
 
         for (var i = 0; i < ClassicFramebuffer.PixelCount; i++)
         {
@@ -106,24 +107,24 @@ public class ArenaRetroDynamicSprites(
             dst[i] = new(Expand6To8(pal[off]), Expand6To8(pal[off + 1]), Expand6To8(pal[off + 2]), 255);
         }
 
-        state.ClassicViewTex.Pixels = dst;
-        return state.ClassicViewTex;
+        views.ClassicViewTex.Pixels = dst;
+        return views.ClassicViewTex;
     }
 
     /// <summary>Updates and returns a cropped dynamic texture extracted from <paramref name="screen"/>.</summary>
     public Texture2D UpdateCroppedClassicView(ClassicFramebuffer screen, int srcX, int srcY, int width, int height)
     {
-        if (state.CropTex == null || state.CropSize.X != width || state.CropSize.Y != height)
+        if (views.CropTex == null || views.CropSize.X != width || views.CropSize.Y != height)
         {
-            state.CropTex?.Dispose();
-            state.CropTex = CreateDynamicTexture(width, height);
-            state.CropBuf = new Vec4u8[width * height];
-            state.CropSize = new(width, height);
+            views.CropTex?.Dispose();
+            views.CropTex = CreateDynamicTexture(width, height);
+            views.CropBuf = new Vec4u8[width * height];
+            views.CropSize = new(width, height);
         }
 
         var pal = screen.PaletteRgb6;
         var src = screen.Pixels;
-        var dst = state.CropBuf!;
+        var dst = views.CropBuf!;
 
         for (var y = 0; y < height; y++)
         {
@@ -137,16 +138,16 @@ public class ArenaRetroDynamicSprites(
             }
         }
 
-        state.CropTex.Pixels = dst;
-        return state.CropTex;
+        views.CropTex.Pixels = dst;
+        return views.CropTex;
     }
 
     /// <summary>Updates and returns a 320x200 texture from an indexed classic framebuffer (used for paperdoll/maps/previews).</summary>
     public Texture2D UpdateClassicViewTexture(ReadOnlySpan<byte> indexedPixels, ReadOnlySpan<byte> paletteRgba8)
     {
-        state.ClassicViewBuf ??= new Vec4u8[ClassicFramebuffer.PixelCount];
-        state.ClassicViewTex ??= CreateDynamicTexture(ClassicFramebuffer.Width, ClassicFramebuffer.Height);
-        var dst = state.ClassicViewBuf;
+        views.ClassicViewBuf ??= new Vec4u8[ClassicFramebuffer.PixelCount];
+        views.ClassicViewTex ??= CreateDynamicTexture(ClassicFramebuffer.Width, ClassicFramebuffer.Height);
+        var dst = views.ClassicViewBuf;
 
         for (var i = 0; i < ClassicFramebuffer.PixelCount; i++)
         {
@@ -154,18 +155,19 @@ public class ArenaRetroDynamicSprites(
             dst[i] = new(paletteRgba8[off], paletteRgba8[off + 1], paletteRgba8[off + 2], 255);
         }
 
-        state.ClassicViewTex.Pixels = dst;
-        return state.ClassicViewTex;
+        views.ClassicViewTex.Pixels = dst;
+        return views.ClassicViewTex;
     }
 
     /// <summary>Releases all dynamic GPU textures cleanly.</summary>
     public void Dispose()
     {
-        state.CompassTex?.Dispose();
-        state.PortraitTex?.Dispose();
-        state.ClassicViewTex?.Dispose();
-        state.CropTex?.Dispose();
-        state = new() { LastHeading = -1, LastPortraitKey = -1 };
+        hud.CompassTex?.Dispose();
+        hud.PortraitTex?.Dispose();
+        views.ClassicViewTex?.Dispose();
+        views.CropTex?.Dispose();
+        hud = new() { LastHeading = -1, LastPortraitKey = -1 };
+        views = default;
     }
 
     private static byte Expand6To8(byte v6) => (byte)((v6 << 2) | (v6 >> 4));
@@ -230,16 +232,20 @@ public class ArenaRetroDynamicSprites(
         WrapT = TextureWrap.ClampToEdge,
     };
 
-    private struct DynamicState
+    private struct HudSpriteState
     {
         public Texture2D? CompassTex;
         public Texture2D? PortraitTex;
+        public int LastHeading;
+        public int LastPortraitKey;
+    }
+
+    private struct ViewTexState
+    {
         public Texture2D? ClassicViewTex;
         public Vec4u8[]? ClassicViewBuf;
         public Texture2D? CropTex;
         public Vec4u8[]? CropBuf;
         public Vec2i CropSize;
-        public int LastHeading;
-        public int LastPortraitKey;
     }
 }

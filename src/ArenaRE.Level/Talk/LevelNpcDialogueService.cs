@@ -17,8 +17,6 @@ public class LevelNpcDialogueService(
     private const int TextStealEmpty = 0x0568;
     private const int GeneralRumorMaxChance = 20;
     private const ushort StealMaxGoldThreshold = 0x4E20;
-    private const ushort GameFlagTalkDisabled = 0x4000;
-    private const ushort MapFlagCityStreets = 0x0004;
     private const ushort LevelFlagWilderness = 0x0200;
     private const ushort WallCellGreetedBit = 0x0100;
 
@@ -61,55 +59,25 @@ public class LevelNpcDialogueService(
         && session.Quests.GetNextMainQuestStage() < WorldQuests.TotalStaffPieces;
 
     /// <summary>Returns the unpacked 9- or 10-entry <c>Where is...</c> category labels for the current area.</summary>
-    public string[] GetWhereIsCategoryLabels(in NpcTalkFlags flags)
-    {
-        var isWild = IsInWilderness();
-        var includeMainQuest = IsMainQuestPlaceListed(in flags);
-        var count = includeMainQuest ? LevelNpcTalkRules.WhereIsBaseItemCount + 1 : LevelNpcTalkRules.WhereIsBaseItemCount;
-        var labels = new string[count];
-        var menus = TalkCat.Menus;
-        var source = isWild ? menus.WhereIsWildLabels : menus.WhereIsCityLabels;
-
-        for (var i = 0; i < LevelNpcTalkRules.WhereIsBaseItemCount; i++)
-            labels[i] = LevelNpcTalkRules.GetStringAt(source, i);
-
-        if (includeMainQuest)
-        {
-            var stage = Math.Clamp(session.Quests.GetNextMainQuestStage(), 0, WorldQuests.TotalStaffPieces - 1);
-            var mqEntry = LevelNpcTalkRules.GetStringAt(menus.MainQuestPlaceNames, stage);
-            labels[LevelNpcTalkRules.WhereIsBaseItemCount] = mqEntry.Length > 0
-                ? mqEntry
-                : MainQuestCatalog.StaffStages[stage].StaffDungeonName;
-        }
-
-        return labels;
-    }
+    public string[] GetWhereIsCategoryLabels(in NpcTalkFlags flags) =>
+        LevelNpcContextBuilder.BuildWhereIsCategoryLabels(
+            TalkCat.Menus,
+            IsInWilderness(),
+            IsMainQuestPlaceListed(in flags),
+            session.Quests.GetNextMainQuestStage());
 
     /// <summary>Populates a <see cref="TextExpansionContext"/> for the addressed NPC and current world state.</summary>
-    public TextExpansionContext BuildTextContext(in NpcTalkIdentity identity)
-    {
-        var stage = Math.Clamp(session.Quests.GetNextMainQuestStage(), 0, WorldQuests.TotalStaffPieces - 1);
-        var staffStage = stage < MainQuestCatalog.StaffStages.Count ? MainQuestCatalog.StaffStages[stage] : default;
-        var ctx = new TextExpansionContext();
-        ctx.Npc.NpcSeed = identity.NpcSeed;
-        ctx.Npc.ClickedActorSlotOffset = identity.ClickedActorSlotOffset;
-        ctx.Npc.NpcIsFemale = identity.NpcIsFemale;
-        ctx.Npc.NpcRaceIndex = identity.NpcRaceIndex;
-        ctx.Npc.NpcClassIndex = identity.NpcClassIndex;
-        ctx.Npc.NpcOccupationRollSeed = (ushort)(session.Clock.PitTicks & 0xFFFFu);
-        ctx.Npc.SubjectGender = identity.NpcIsFemale ? SubjectGender.Female : SubjectGender.Male;
-        ctx.Place.PlayerTile = new(motor.TileX, motor.TileY);
-        ctx.World.WildPos = new((ushort)motor.Position.X, (ushort)motor.Position.Y);
-        ctx.World.DungeonPos = new((ushort)session.Geography.Outdoor.Position.X, (ushort)session.Geography.Outdoor.Position.Y);
-        ctx.World.UseDungeonWildSeed = (session.State.Flags.GameFlags & GameFlagTalkDisabled) != 0;
-        ctx.World.ClockTotalMinutes = session.Clock.TotalMinutes;
-        ctx.World.CityRulerSeed = session.Geography.Location.LocationSeed;
-        ctx.Quest.Extra.MainQuestTown = staffStage.TownName;
-        ctx.Quest.Extra.MainQuestContact = staffStage.ContactBuilding;
-        ctx.Quest.Text.QuestDungeonName = staffStage.StaffDungeonName;
-        ctx.Quest.Extra.ClueName = staffStage.ClueItemName;
-        return ctx;
-    }
+    public TextExpansionContext BuildTextContext(in NpcTalkIdentity identity) =>
+        LevelNpcContextBuilder.BuildTextContext(
+            in identity,
+            session.Quests.GetNextMainQuestStage(),
+            new(motor.TileX, motor.TileY),
+            motor.Position,
+            session.Geography.Outdoor.Position,
+            session.Clock.PitTicks,
+            session.Clock.TotalMinutes,
+            session.Geography.Location.LocationSeed,
+            session.State.Flags.GameFlags);
 
     /// <summary>Resolves the addressed NPC's display name via <c>%n</c> macro expansion.</summary>
     public string ResolveNpcDisplayName(in NpcTalkIdentity identity)
@@ -239,18 +207,8 @@ public class LevelNpcDialogueService(
 
         ref readonly var art = ref session.Quests.ArtifactQuest;
         var offerTextId = TextQuestOfferBase + art.Step;
-        var targetTile = new Vec2i((int)(art.TavernSeed & 0xFFu), (int)((art.TavernSeed >> 8) & 0xFFu));
         var ctx = BuildTextContext(in identity);
-        ctx.Place.TargetPlace = targetTile;
-        ctx.Place.PlaceSourceMode = 0;
-        ctx.World.DefaultPlaceWords = art.TavernWords;
-        ctx.Artifact.QuestArtifactIndex = art.Step;
-        ctx.Artifact.Informant.Seed = art.TavernSeed != 0u ? art.TavernSeed : 1u;
-        ctx.Artifact.Informant.Price = art.TargetOrPrice;
-        ctx.Artifact.Informant.StartMinutes = art.Timing.StartTime;
-        ctx.Artifact.Informant.WaitDays = art.Timing.WaitDays;
-        ctx.Artifact.MapDungeonProvinceIndex = art.Primary.Province;
-        ctx.Artifact.ArtifactProvinceIndex = art.Second.Province;
+        var targetTile = LevelNpcContextBuilder.PopulateArtifactOfferContext(ctx, in art);
         var offerText = ExpandTalkTemplate(offerTextId, ctx);
         ctx.Place.PlaceSourceMode = 0xFF;
 
@@ -343,17 +301,10 @@ public class LevelNpcDialogueService(
         if (ai.HasHostileEnemiesNearby())
             return false;
 
-        var inCityStreets = grid.Meta.AreaKind == ArenaAreaKind.City
-            || (session.State.Save.Meta.SavedMapFlags & MapFlagCityStreets) != 0;
-
-        if (!inCityStreets)
+        if (!LevelNpcContextBuilder.IsGuardedTownArea(
+            grid.Meta.AreaKind, session.State.Save.Meta.SavedMapFlags, session.Geography.Place.BuildingKind))
         {
-            var bldg = session.Geography.Place.BuildingKind;
-
-            if (grid.Meta.AreaKind != ArenaAreaKind.Interior
-                || bldg == WorldGeography.BuildingKindCrypt
-                || bldg == WorldGeography.BuildingKindTower)
-                return false;
+            return false;
         }
 
         ai.CalmEveryone();

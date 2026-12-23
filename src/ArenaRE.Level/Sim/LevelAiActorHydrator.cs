@@ -76,63 +76,75 @@ public static class LevelAiActorHydrator
         ref int[]? innateSpells)
     {
         if (ArenaCreatureCatalog.IsMonsterCreatureType(ent.CreatureTypeId))
-        {
-            var tables = catalog.Tables;
-            var def = ArenaCreatureCatalog.GetCreatureFromExe(tables, ent.CreatureTypeId);
-            var flyerZ = ArenaCreatureRules.GetCreatureFlyerOffset(tables, ent.CreatureTypeId);
-            attrs.Speed = def.Attrs.Spd;
-            attrs.Strength = def.Attrs.Str;
-            attrs.Agility = def.Attrs.Agi;
-            attrs.SpellFlags = def.Attrs.SpellFlags;
-            innateSpells = def.Traits.SpecialSpells;
-
-            if (flyerZ != 0)
-            {
-                ent.Flags |= LevelEntFlags.Flying;
-
-                if (ent.Position.Z == 0)
-                    ent.Position = new(ent.Position.X, ent.Position.Y, flyerZ);
-            }
-
-            if (def.Traits.SeeInvisible)
-                ent.Flags |= LevelEntFlags.SeeInvisible;
-
-            if (def.Traits.IsUndead)
-                ent.Flags |= LevelEntFlags.Undead;
-
-            if ((ent.Flags & LevelEntFlags.Dead) == 0
-                && ent.MaxHp > 0
-                && ArenaCreatureRules.GetMonsterRegenProfile(ent.CreatureTypeId).ResurrectableOnDeath)
-            {
-                ent.Flags |= LevelEntFlags.Resurrectable;
-            }
-        }
+            HydrateMonsterComponents(ent, catalog, ref attrs, ref innateSpells);
         else if (ArenaCreatureCatalog.IsHumanoidCreatureType(ent.CreatureTypeId))
-        {
-            var classIdx = ent.CreatureTypeId - ArenaCreatureCatalog.FirstHumanoidCreatureType;
-            ent.Flags |= LevelEntFlags.Humanoid;
-
-            if (ent.NpcClassId == 0)
-                ent.NpcClassId = catalog.Characters.Classes[Math.Clamp(classIdx, 0, 17)].ClassId;
-
-            attrs.Speed = 128;
-            attrs.Strength = 128;
-            attrs.Agility = 128;
-            equip.WeaponType = classIdx == LevelAiRules.ArcherClassIndex
-                ? LevelAiRules.ArcherWeaponType
-                : LevelAiRules.GuardWeaponType;
-        }
+            HydrateHumanoidComponents(ent, catalog, ref attrs, ref equip);
         else if (ent.CreatureTypeId == ArenaCreatureCatalog.CityGuardCreatureType)
+            HydrateCityGuardComponents(ent, ref attrs, ref equip);
+    }
+
+    private static void HydrateMonsterComponents(
+        EntMutIdx ent, ExeDataCatalog catalog, ref ActorAttributes attrs, ref int[]? innateSpells)
+    {
+        var tables = catalog.Tables;
+        var def = ArenaCreatureCatalog.GetCreatureFromExe(tables, ent.CreatureTypeId);
+        var flyerZ = ArenaCreatureRules.GetCreatureFlyerOffset(tables, ent.CreatureTypeId);
+        attrs.Speed = def.Attrs.Spd;
+        attrs.Strength = def.Attrs.Str;
+        attrs.Agility = def.Attrs.Agi;
+        attrs.SpellFlags = def.Attrs.SpellFlags;
+        innateSpells = def.Traits.SpecialSpells;
+
+        if (flyerZ != 0)
         {
-            ent.Flags |= LevelEntFlags.Guard | LevelEntFlags.Humanoid;
+            ent.Flags |= LevelEntFlags.Flying;
 
-            if (ent.NpcClassId == 0)
-                ent.NpcClassId = LevelAiRules.GuardClassByte;
-
-            attrs.Speed = 160;
-            attrs.Strength = 176;
-            attrs.Agility = 176;
-            equip.WeaponType = LevelAiRules.GuardWeaponType;
+            if (ent.Position.Z == 0)
+                ent.Position = new(ent.Position.X, ent.Position.Y, flyerZ);
         }
+
+        if (def.Traits.SeeInvisible)
+            ent.Flags |= LevelEntFlags.SeeInvisible;
+
+        if (def.Traits.IsUndead)
+            ent.Flags |= LevelEntFlags.Undead;
+
+        if ((ent.Flags & LevelEntFlags.Dead) == 0
+            && ent.MaxHp > 0
+            && ArenaCreatureRules.GetMonsterRegenProfile(ent.CreatureTypeId).ResurrectableOnDeath)
+        {
+            ent.Flags |= LevelEntFlags.Resurrectable;
+        }
+    }
+
+    private static void HydrateHumanoidComponents(
+        EntMutIdx ent, ExeDataCatalog catalog, ref ActorAttributes attrs, ref ActorEquipment equip)
+    {
+        var classIdx = ent.CreatureTypeId - ArenaCreatureCatalog.FirstHumanoidCreatureType;
+        ent.Flags |= LevelEntFlags.Humanoid;
+
+        if (ent.NpcClassId == 0)
+            ent.NpcClassId = catalog.Characters.Classes[Math.Clamp(classIdx, 0, 17)].ClassId;
+
+        attrs.Speed = 128;
+        attrs.Strength = 128;
+        attrs.Agility = 128;
+        equip.WeaponType = classIdx == LevelAiRules.ArcherClassIndex
+            ? LevelAiRules.ArcherWeaponType
+            : LevelAiRules.GuardWeaponType;
+    }
+
+    private static void HydrateCityGuardComponents(
+        EntMutIdx ent, ref ActorAttributes attrs, ref ActorEquipment equip)
+    {
+        ent.Flags |= LevelEntFlags.Guard | LevelEntFlags.Humanoid;
+
+        if (ent.NpcClassId == 0)
+            ent.NpcClassId = LevelAiRules.GuardClassByte;
+
+        attrs.Speed = 160;
+        attrs.Strength = 176;
+        attrs.Agility = 176;
+        equip.WeaponType = LevelAiRules.GuardWeaponType;
     }
 }

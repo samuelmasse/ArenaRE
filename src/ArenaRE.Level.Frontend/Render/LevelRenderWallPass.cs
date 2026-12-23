@@ -214,7 +214,7 @@ public class LevelRenderWallPass(
         var draw = new WallFaceDrawParams(
             new(col, row, sideTexId, sideDir, sideDir, sideDir, 0),
             new((short)-raisedTop, (short)-raisedBottom, texH, texStartV, 0, true, false),
-            new(false, 0, 0, false, false, -1, null, false, false));
+            new(default, false, false, -1, null, false));
         faceDrawer.DrawStandardWallFace(framebuffer, in draw);
     }
 

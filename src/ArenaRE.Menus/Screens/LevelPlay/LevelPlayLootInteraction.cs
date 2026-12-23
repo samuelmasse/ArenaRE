@@ -13,6 +13,9 @@ public class LevelPlayLootInteraction(
 {
     private const int ObjectClickMaxDist = 0x00E6;
 
+    /// <summary>Gets the active floor or corpse loot pile referenced by the modal selection state.</summary>
+    public LootPileData? TryGetActiveLootPile() => loot.LootRegistry.TryGet(runtime.Core.Selection.ActiveLootIndex);
+
     /// <summary>Interacts with a dead creature corpse entity, auto-awarding gold and opening its loot window if items remain.</summary>
     public bool TryInteractCorpseEnt(EntMutIdx ent)
     {

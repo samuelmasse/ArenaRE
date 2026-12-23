@@ -31,10 +31,10 @@ public class LevelPlayRuntime(
         modal.RestState.ActiveCampLegality = null;
         modal.RestState.ActiveRestBannerText = null;
 
-        ref var story = ref modal.StoryState;
-        story.PendingMainQuestPages = null;
-        story.PendingMainQuestPageIndex = 0;
-        story.ActiveMainQuestPromptText = null;
+        ref var prompt = ref modal.StoryState.MainQuestPrompt;
+        prompt.PendingPages = null;
+        prompt.PendingPageIndex = 0;
+        prompt.ActivePromptText = null;
         modal.PalaceQuestState.Reset();
 
         ref var latched = ref core.LatchedInput;

@@ -15,12 +15,7 @@ public class LevelActiveEffectStepper(
         (motor.IsInWater || motor.IsSwimming) && !motor.IsInBoat && !motor.IsLevitating;
 
     /// <summary>Kills the player and sets the dead status flag.</summary>
-    public void KillPlayer()
-    {
-        var player = session.Player;
-        player.Vitals.Hp = 0;
-        player.Status.StatusFlags |= WorldPlayer.StatusFlagDead;
-    }
+    public void KillPlayer() => LevelPlayerEffectSlotRules.KillPlayer(session.Player.Vitals, session.Player.Status);
 
     /// <summary>Applies nearby creature aura Magic damage within <see cref="LevelClockRules.AuraMaxRange"/>.</summary>
     public void ApplyCreatureAuras()
@@ -131,8 +126,7 @@ public class LevelActiveEffectStepper(
 
             if (slot.Timing.RemainingTicks > 0)
                 StepEffectPhaseA(slot, isPlayerTarget, classDef);
-            else
-                StepEffectPhaseB(slot, isPlayerTarget, classDef);
+            else StepEffectPhaseB(slot, isPlayerTarget, classDef);
         }
     }
 
@@ -188,7 +182,10 @@ public class LevelActiveEffectStepper(
         slot.Timing.RemainingTicks = 0;
 
         if (isPlayerTarget && slot.Timing.PhaseBModeOrLeft == ActiveEffectSlot.PhaseBFreeAtOnce)
-            RefreshPlayerFlagsWithoutClearing(slot);
+        {
+            LevelPlayerEffectSlotRules.RefreshPlayerStatusFlags(
+                session.Player.Attributes, session.Player.Status, slot.Identity.Flags, slot.Identity.DiseaseId >= 0, slot);
+        }
     }
 
     private void StepEffectPhaseB(ActiveEffectSlot slot, bool isPlayerTarget, ClassDef? classDef)
@@ -196,9 +193,12 @@ public class LevelActiveEffectStepper(
         if (slot.Timing.PhaseBModeOrLeft == ActiveEffectSlot.PhaseBHold)
             return;
 
+        var player = session.Player;
+
         if (slot.Timing.PhaseBModeOrLeft == ActiveEffectSlot.PhaseBFreeAtOnce)
         {
-            ClearActiveEffectSlotAndRefreshFlags(slot, isPlayerTarget);
+            LevelPlayerEffectSlotRules.ClearSlotAndRefreshFlags(
+                player.Attributes, player.Status, player.Hud, slot, isPlayerTarget);
             return;
         }
 
@@ -219,7 +219,10 @@ public class LevelActiveEffectStepper(
         var allBounded = !isPlayerTarget || ApplyActiveEffectPhase(slot, true, classDef);
 
         if (allBounded || slot.Timing.PhaseBModeOrLeft == 0)
-            ClearActiveEffectSlotAndRefreshFlags(slot, isPlayerTarget);
+        {
+            LevelPlayerEffectSlotRules.ClearSlotAndRefreshFlags(
+                player.Attributes, player.Status, player.Hud, slot, isPlayerTarget);
+        }
     }
 
     private bool ApplyActiveEffectPhase(ActiveEffectSlot slot, bool restoring, ClassDef? classDef)
@@ -229,160 +232,15 @@ public class LevelActiveEffectStepper(
         var appliedCount = 0;
         var boundedCount = 0;
 
-        ApplyAttributeDeltas(slot, phase.AttrDeltas, restoring, classDef, ref appliedCount, ref boundedCount);
-        ApplyVitalDeltas(phase, ref appliedCount, ref boundedCount);
-
-        return !player.IsDead && appliedCount == boundedCount;
-    }
-
-    private void ApplyAttributeDeltas(
-        ActiveEffectSlot slot, sbyte[] deltas, bool restoring, ClassDef? classDef, ref int appliedCount, ref int boundedCount)
-    {
-        var player = session.Player;
-
-        for (var i = 0; i < WorldPlayer.AttributeCount; i++)
-        {
-            var scaled = ArenaRng.ScalePercentTo256Signed(deltas[i]);
-
-            if (scaled == 0)
-                continue;
-
-            appliedCount++;
-            var bound = restoring ? slot.Snapshot.BaseAttrSnapshots[i] : (scaled > 0 ? 255 : 0);
-            var candidate = player.Attributes.Attrs256[i] + scaled;
-            var hitBound = (scaled > 0 && candidate >= bound) || (scaled < 0 && candidate <= bound);
-            player.Attributes.Attrs256[i] = (byte)Math.Clamp(hitBound ? bound : candidate, 0, 255);
-
-            if (hitBound)
-                boundedCount++;
-        }
+        LevelPlayerEffectSlotRules.ApplyAttributeDeltas(
+            player.Attributes, slot, phase.AttrDeltas, restoring, ref appliedCount, ref boundedCount);
 
         if (appliedCount > 0)
             player.RecomputeDerived(classDef);
-    }
 
-    private void ApplyVitalDeltas(EffectPhaseDeltas phase, ref int appliedCount, ref int boundedCount)
-    {
-        var player = session.Player;
-
-        if (phase.SpDelta != 0)
-        {
-            var spBound = phase.SpDelta < 0 ? 0 : player.Vitals.MaxSp;
-            player.Vitals.Sp = ApplyBoundedDelta(player.Vitals.Sp, phase.SpDelta, spBound, ref appliedCount, ref boundedCount);
-        }
-
-        var fatDelta = phase.FatigueDelta << 6;
-
-        if (fatDelta != 0)
-        {
-            var bound = fatDelta > 0 ? player.Attributes.ComputeRestFatigueLimit() : 0;
-            player.Vitals.Fatigue = ApplyBoundedDelta(player.Vitals.Fatigue, fatDelta, bound, ref appliedCount, ref boundedCount);
-        }
-
-        if (phase.HpDelta == 0)
-            return;
-
-        var effectiveDelta = (int)phase.HpDelta;
-
-        if (effectiveDelta < 0 && player.Vitals.MagicShield > 0)
-        {
-            var absorbed = Math.Min(player.Vitals.MagicShield, -effectiveDelta);
-            player.Vitals.MagicShield -= absorbed;
-            effectiveDelta += absorbed;
-        }
-
-        if (effectiveDelta == 0)
-            return;
-
-        var hpBound = effectiveDelta < 0 ? 0 : player.Vitals.MaxHp;
-        player.Vitals.Hp = ApplyBoundedDelta(player.Vitals.Hp, effectiveDelta, hpBound, ref appliedCount, ref boundedCount);
-
-        if (player.Vitals.Hp <= 0)
-            KillPlayer();
-    }
-
-    private static int ApplyBoundedDelta(int value, int delta, int bound, ref int appliedCount, ref int boundedCount)
-    {
-        appliedCount++;
-        var next = value + delta;
-        var hitBound = (delta > 0 && next >= bound) || (delta < 0 && next <= bound);
-
-        if (hitBound)
-            boundedCount++;
-
-        return hitBound ? bound : next;
-    }
-
-    private void RefreshPlayerFlagsWithoutClearing(ActiveEffectSlot endingSlot)
-    {
-        var clearedFlags = endingSlot.Identity.Flags;
-        var wasDisease = endingSlot.Identity.DiseaseId >= 0;
-        var player = session.Player;
-        var slots = player.Attributes.ActiveEffects;
-        ushort remainingFlags = 0;
-        var activeDisease = -1;
-
-        for (var i = 0; i < slots.Length; i++)
-        {
-            if (!slots[i].Identity.IsActive || ReferenceEquals(slots[i], endingSlot))
-                continue;
-
-            if (slots[i].Target.Offset != ActiveEffectSlot.PlayerTargetOffset
-                || slots[i].Target.Segment != ActiveEffectSlot.PlayerTargetSegment)
-            {
-                continue;
-            }
-
-            remainingFlags |= slots[i].Identity.Flags;
-
-            if (activeDisease < 0 && slots[i].Identity.DiseaseId >= 0)
-                activeDisease = slots[i].Identity.DiseaseId;
-        }
-
-        var toClear = (ushort)(clearedFlags & ~remainingFlags);
-        player.Status.StatusFlags = (ushort)(player.Status.StatusFlags & ~toClear);
-
-        if (wasDisease)
-            player.Status.ActiveDiseaseId = activeDisease;
-    }
-
-    private void ClearActiveEffectSlotAndRefreshFlags(ActiveEffectSlot slot, bool isPlayerTarget)
-    {
-        var clearedFlags = slot.Identity.Flags;
-        var wasDisease = slot.Identity.DiseaseId >= 0;
-        slot.Clear();
-        session.Player.Hud.HudPortraitDirty = true;
-
-        if (!isPlayerTarget)
-            return;
-
-        var player = session.Player;
-        var slots = player.Attributes.ActiveEffects;
-        ushort remainingFlags = 0;
-        var activeDisease = -1;
-
-        for (var i = 0; i < slots.Length; i++)
-        {
-            if (!slots[i].Identity.IsActive)
-                continue;
-
-            if (slots[i].Target.Offset != ActiveEffectSlot.PlayerTargetOffset
-                || slots[i].Target.Segment != ActiveEffectSlot.PlayerTargetSegment)
-            {
-                continue;
-            }
-
-            remainingFlags |= slots[i].Identity.Flags;
-
-            if (activeDisease < 0 && slots[i].Identity.DiseaseId >= 0)
-                activeDisease = slots[i].Identity.DiseaseId;
-        }
-
-        var toClear = (ushort)(clearedFlags & ~remainingFlags);
-        player.Status.StatusFlags = (ushort)(player.Status.StatusFlags & ~toClear);
-
-        if (wasDisease)
-            player.Status.ActiveDiseaseId = activeDisease;
+        LevelPlayerEffectSlotRules.ApplyVitalDeltas(
+            player.Attributes, player.Vitals, player.Status, phase, ref appliedCount, ref boundedCount);
+        return !player.IsDead && appliedCount == boundedCount;
     }
 
     private ClassDef? GetPlayerClassDef()

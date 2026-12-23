@@ -39,35 +39,15 @@ public static class ItemFactory
         var maxCond = ItemPricingRules.ComputeInitialCondition(weight88, hasMaterial, templatePrice);
         var flags = BuildFlags(InventoryItem.DosCategoryWeapon, 0, hasMaterial, false, equipped);
 
-        return new()
-        {
-            RawType = (byte)(def.Id & 0x7F),
-            DosFlags = flags,
-            Value = finalPrice,
-            Metrics = new()
-            {
-                WeightOrStack = weight88,
-                HandsOrCharges = (byte)def.Hands,
-                RatingOrMinDmg = minDmg,
-                MaxDmgOrSeedHi = maxDmg,
-            },
-            Durability = new() { Condition = maxCond, MaxCondition = maxCond },
-            Enchant = new()
-            {
-                Suffix = InventoryItem.EnchantNone,
-                Material = hasMaterial ? material : InventoryItem.EnchantNone,
-                Payload = 0,
-                TargetAttr = InventoryItem.EnchantAttrNone,
-            },
-        };
+        return BuildWeaponItem(
+            (byte)(def.Id & 0x7F), flags, finalPrice, weight88, (byte)def.Hands, minDmg, maxDmg, maxCond,
+            InventoryItem.EnchantNone, hasMaterial ? material : InventoryItem.EnchantNone,
+            0, InventoryItem.EnchantAttrNone);
     }
 
     /// <summary>Creates an enchanted weapon populated from unpacked <paramref name="tables"/>.</summary>
     public static InventoryItem CreateEnchantedWeapon(
-        byte weaponType,
-        byte material,
-        byte enchantSuffix,
-        ExeGameTables tables)
+        byte weaponType, byte material, byte enchantSuffix, ExeGameTables tables)
     {
         var items = tables.Items;
         var idx = Math.Clamp((int)weaponType, 0, 17);
@@ -93,28 +73,11 @@ public static class ItemFactory
         var finalPrice = Math.Max(1u, (tmplPrice * 3u) >> 2);
         var maxCond = ItemPricingRules.ComputeInitialCondition(weight88, isMagic, tmplPrice);
         var flags = BuildFlags(InventoryItem.DosCategoryWeapon, 0, isMagic, false, false);
-
-        return new()
-        {
-            RawType = (byte)idx,
-            DosFlags = flags,
-            Value = finalPrice,
-            Metrics = new()
-            {
-                WeightOrStack = weight88,
-                HandsOrCharges = hands,
-                RatingOrMinDmg = minDmg,
-                MaxDmgOrSeedHi = maxDmg,
-            },
-            Durability = new() { Condition = maxCond, MaxCondition = maxCond },
-            Enchant = new()
-            {
-                Suffix = hasEnch ? enchantSuffix : InventoryItem.EnchantNone,
-                Material = hasMat ? material : InventoryItem.EnchantNone,
-                Payload = enchVal,
-                TargetAttr = enchAttr,
-            },
-        };
+        return BuildWeaponItem(
+            (byte)idx, flags, finalPrice, weight88, hands, minDmg, maxDmg, maxCond,
+            hasEnch ? enchantSuffix : InventoryItem.EnchantNone,
+            hasMat ? material : InventoryItem.EnchantNone,
+            enchVal, enchAttr);
     }
 
     /// <summary>Creates a plain (non-magical) armor piece of the specified kind (Plate/Chain/Leather).</summary>
@@ -256,7 +219,8 @@ public static class ItemFactory
         };
     }
 
-    internal static byte BuildFlags(byte dosCategory, byte kind, bool isMagic, bool unidentified, bool equipped)
+    /// <summary>Builds packed DOS item flags from category, kind, enchantment, identification, and equip bits.</summary>
+    public static byte BuildFlags(byte dosCategory, byte kind, bool isMagic, bool unidentified, bool equipped)
     {
         var flags = (byte)(InventoryItem.FlagOccupied
             | ((dosCategory & 0x03) << InventoryItem.FlagCategoryShift)
@@ -340,4 +304,22 @@ public static class ItemFactory
             ? (byte)(45 + (byte)ItemPricingRules.GetMaterialBonus(material, items))
             : (byte)45;
     }
+
+    private static InventoryItem BuildWeaponItem(
+        byte rawType, byte flags, uint finalPrice, ushort weight88, byte hands, byte minDmg, byte maxDmg,
+        ushort maxCond, byte suffix, byte material, byte payload, byte targetAttr) => new()
+    {
+        RawType = rawType,
+        DosFlags = flags,
+        Value = finalPrice,
+        Metrics = new()
+        {
+            WeightOrStack = weight88,
+            HandsOrCharges = hands,
+            RatingOrMinDmg = minDmg,
+            MaxDmgOrSeedHi = maxDmg,
+        },
+        Durability = new() { Condition = maxCond, MaxCondition = maxCond },
+        Enchant = new() { Suffix = suffix, Material = material, Payload = payload, TargetAttr = targetAttr },
+    };
 }

@@ -105,26 +105,38 @@ public class AppCutsceneMediaPlayer(AppAudio audio, AppMenuHost host)
         if (flic.FrameTimer > step * 4.0)
             flic.FrameTimer = 0.0;
 
-        var includeRing = flic.LoopPass > 0 && flic.Movie.Frames.Count > flic.Movie.FrameCount;
-        var lastPlayable = includeRing
-            ? flic.Movie.Frames.Count - 1
-            : Math.Min(flic.Movie.FrameCount, flic.Movie.Frames.Count) - 1;
-
-        if (flic.Decoder.CurrentFrame < lastPlayable && flic.Decoder.DecodeNextFrame(includeRing))
-        {
-            BlitCurrentFrame(in flic, vramPixels, clipBottom, transparentZero);
-
-            if (flic.Decoder.PaletteDirty)
-                host.Screen.SetPaletteRgb6(flic.Decoder.PaletteRgb6);
-
+        if (TryDecodeNextPlayableFrame(ref flic, vramPixels, clipBottom, transparentZero))
             return false;
-        }
 
         if (loopMovie)
         {
             RestartLoopPass(ref flic, vramPixels, clipBottom, transparentZero);
             return false;
         }
+
+        return true;
+    }
+
+    private bool TryDecodeNextPlayableFrame(
+        ref CutsceneFlicState flic,
+        byte[] vramPixels,
+        int clipBottom,
+        bool transparentZero)
+    {
+        var movie = flic.Movie!;
+        var decoder = flic.Decoder!;
+        var includeRing = flic.LoopPass > 0 && movie.Frames.Count > movie.FrameCount;
+        var lastPlayable = includeRing
+            ? movie.Frames.Count - 1
+            : Math.Min(movie.FrameCount, movie.Frames.Count) - 1;
+
+        if (decoder.CurrentFrame >= lastPlayable || !decoder.DecodeNextFrame(includeRing))
+            return false;
+
+        BlitCurrentFrame(in flic, vramPixels, clipBottom, transparentZero);
+
+        if (decoder.PaletteDirty)
+            host.Screen.SetPaletteRgb6(decoder.PaletteRgb6);
 
         return true;
     }

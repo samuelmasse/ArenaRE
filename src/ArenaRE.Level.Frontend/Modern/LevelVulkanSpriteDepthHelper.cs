@@ -5,12 +5,8 @@ public static class LevelVulkanSpriteDepthHelper
 {
     /// <summary>Pulls a projectile or impact sprite inside an occluding wall voxel forward to the hit wall face.</summary>
     public static float ComputeWallImpactDepthPull(
-        LevelVoxelGrid grid,
-        ReadOnlySpan<ushort> wallPlane,
-        in SpriteBuildContext ctx,
-        float wx,
-        float wz,
-        out float rayScale)
+        LevelVoxelGrid grid, ReadOnlySpan<ushort> wallPlane, in SpriteBuildContext ctx,
+        float wx, float wz, out float rayScale)
     {
         rayScale = 1f;
         var col = (int)MathF.Floor(wx / LevelVoxelGrid.TileUnits);
@@ -32,17 +28,23 @@ public static class LevelVulkanSpriteDepthHelper
             ? MathF.Min((minZ - ctx.CamXZ.Y) / dz, (maxZ - ctx.CamXZ.Y) / dz)
             : float.NegativeInfinity;
         var tEnter = MathF.Max(0f, MathF.Max(tEnterX, tEnterZ));
-
-        if (tEnter <= 0.02f || tEnter >= 1f)
-            return 0f;
-
         var fwdDepth = dx * ctx.CamFwdXZ.X + dz * ctx.CamFwdXZ.Y;
 
-        if (fwdDepth <= 4f)
+        if (tEnter <= 0.02f || tEnter >= 1f || fwdDepth <= 4f)
             return 0f;
 
-        var hitFwd = tEnter * fwdDepth;
-        var enterXFace = tEnterX >= tEnterZ;
+        var targetFwd = ComputeWallImpactTargetFwd(
+            grid, wallPlane, in ctx, col, row, dx, dz, minX, maxX, minZ, maxZ, tEnterX >= tEnterZ, tEnter * fwdDepth);
+        var pull = MathF.Max(0f, fwdDepth - targetFwd);
+        rayScale = Math.Clamp(targetFwd / fwdDepth, 0.1f, 1f);
+        return pull;
+    }
+
+    private static float ComputeWallImpactTargetFwd(
+        LevelVoxelGrid grid, ReadOnlySpan<ushort> wallPlane, in SpriteBuildContext ctx,
+        int col, int row, float dx, float dz, float minX, float maxX, float minZ, float maxZ,
+        bool enterXFace, float hitFwd)
+    {
         var faceX = dx > 0f ? minX : maxX;
         var faceZ = dz > 0f ? minZ : maxZ;
         var corner0Fwd = enterXFace
@@ -62,25 +64,16 @@ public static class LevelVulkanSpriteDepthHelper
         {
             var faceCos = MathF.Max(0.25f, MathF.Abs(enterXFace ? ctx.CamFwdXZ.X : ctx.CamFwdXZ.Y));
             var faceSin = MathF.Abs(enterXFace ? ctx.CamFwdXZ.Y : ctx.CamFwdXZ.X);
-            var slopePull = MathF.Min(64f, (52f * faceSin) / faceCos);
-            targetFwd = MathF.Min(targetFwd, hitFwd - 0.5f - slopePull);
+            targetFwd = MathF.Min(targetFwd, hitFwd - 0.5f - MathF.Min(64f, (52f * faceSin) / faceCos));
         }
 
-        targetFwd = MathF.Max(20f, targetFwd);
-        var pull = MathF.Max(0f, fwdDepth - targetFwd);
-        rayScale = Math.Clamp(targetFwd / fwdDepth, 0.1f, 1f);
-        return pull;
+        return MathF.Max(20f, targetFwd);
     }
 
     /// <summary>Pulls a cardinal Ring 1 or Ring 2 large flat forward past same-ring diagonal walls drawn earlier in Classic.</summary>
     public static float ComputeCardinalFlatCornerPull(
-        LevelVoxelGrid grid,
-        ReadOnlySpan<ushort> wallPlane,
-        in SpriteBuildContext ctx,
-        int col,
-        int row,
-        int wx,
-        int wz)
+        LevelVoxelGrid grid, ReadOnlySpan<ushort> wallPlane, in SpriteBuildContext ctx,
+        int col, int row, int wx, int wz)
     {
         var relCol = col - ctx.PlayerTile.X;
         var relRow = row - ctx.PlayerTile.Y;
@@ -114,60 +107,62 @@ public static class LevelVulkanSpriteDepthHelper
 
         for (var side = -1; side <= 1; side += 2)
         {
-            var nbCol = relCol == 0 ? col + side : col;
-            var nbRow = relRow == 0 ? row + side : row;
-
-            if (!grid.InBounds(nbCol, nbRow) || !LevelRenderMath.IsNeighborOccluding(wallPlane[(nbRow << 7) | nbCol]))
-                continue;
-
-            if (ring == 2)
-            {
-                var closerNbCol = nbCol - stepCol;
-                var closerNbRow = nbRow - stepRow;
-
-                if (grid.InBounds(closerNbCol, closerNbRow)
-                    && LevelRenderMath.IsNeighborOccluding(wallPlane[(closerNbRow << 7) | closerNbCol]))
-                {
-                    continue;
-                }
-            }
-
-            found = true;
-            var x0 = nbCol * (float)LevelVoxelGrid.TileUnits;
-            var x1 = x0 + LevelVoxelGrid.TileUnits;
-            var z0 = nbRow * (float)LevelVoxelGrid.TileUnits;
-            var z1 = z0 + LevelVoxelGrid.TileUnits;
-            var faceZ = relRow > 0 ? z0 : z1;
-            var faceX = relCol > 0 ? x0 : x1;
-            var c0Z = relCol == 0
-                ? (x0 - ctx.CamXZ.X) * ctx.CamFwdXZ.X + (faceZ - ctx.CamXZ.Y) * ctx.CamFwdXZ.Y
-                : (faceX - ctx.CamXZ.X) * ctx.CamFwdXZ.X + (z0 - ctx.CamXZ.Y) * ctx.CamFwdXZ.Y;
-            var c1Z = relCol == 0
-                ? (x1 - ctx.CamXZ.X) * ctx.CamFwdXZ.X + (faceZ - ctx.CamXZ.Y) * ctx.CamFwdXZ.Y
-                : (faceX - ctx.CamXZ.X) * ctx.CamFwdXZ.X + (z1 - ctx.CamXZ.Y) * ctx.CamFwdXZ.Y;
-
-            if (c0Z > 24f && c0Z < minWallZ)
-                minWallZ = c0Z;
-
-            if (c1Z > 24f && c1Z < minWallZ)
-                minWallZ = c1Z;
+            found |= TryUpdateCardinalNeighborWallDepth(
+                grid, wallPlane, in ctx, col, row, relCol, relRow, ring, stepCol, stepRow, side, ref minWallZ);
         }
 
         if (!found || minWallZ >= flatFwd)
             return 0f;
 
-        var targetZ = MathF.Max(28f, minWallZ - 2f);
-        return MathF.Max(0f, flatFwd - targetZ);
+        return MathF.Max(0f, flatFwd - MathF.Max(28f, minWallZ - 2f));
+    }
+
+    private static bool TryUpdateCardinalNeighborWallDepth(
+        LevelVoxelGrid grid, ReadOnlySpan<ushort> wallPlane, in SpriteBuildContext ctx,
+        int col, int row, int relCol, int relRow, int ring, int stepCol, int stepRow, int side, ref float minWallZ)
+    {
+        var nbCol = relCol == 0 ? col + side : col;
+        var nbRow = relRow == 0 ? row + side : row;
+
+        if (!grid.InBounds(nbCol, nbRow) || !LevelRenderMath.IsNeighborOccluding(wallPlane[(nbRow << 7) | nbCol]))
+            return false;
+
+        if (ring == 2)
+        {
+            var closerNbCol = nbCol - stepCol;
+            var closerNbRow = nbRow - stepRow;
+
+            if (grid.InBounds(closerNbCol, closerNbRow)
+                && LevelRenderMath.IsNeighborOccluding(wallPlane[(closerNbRow << 7) | closerNbCol]))
+                return false;
+        }
+
+        var x0 = nbCol * (float)LevelVoxelGrid.TileUnits;
+        var x1 = x0 + LevelVoxelGrid.TileUnits;
+        var z0 = nbRow * (float)LevelVoxelGrid.TileUnits;
+        var z1 = z0 + LevelVoxelGrid.TileUnits;
+        var faceZ = relRow > 0 ? z0 : z1;
+        var faceX = relCol > 0 ? x0 : x1;
+        var c0Z = relCol == 0
+            ? (x0 - ctx.CamXZ.X) * ctx.CamFwdXZ.X + (faceZ - ctx.CamXZ.Y) * ctx.CamFwdXZ.Y
+            : (faceX - ctx.CamXZ.X) * ctx.CamFwdXZ.X + (z0 - ctx.CamXZ.Y) * ctx.CamFwdXZ.Y;
+        var c1Z = relCol == 0
+            ? (x1 - ctx.CamXZ.X) * ctx.CamFwdXZ.X + (faceZ - ctx.CamXZ.Y) * ctx.CamFwdXZ.Y
+            : (faceX - ctx.CamXZ.X) * ctx.CamFwdXZ.X + (z1 - ctx.CamXZ.Y) * ctx.CamFwdXZ.Y;
+
+        if (c0Z > 24f && c0Z < minWallZ)
+            minWallZ = c0Z;
+
+        if (c1Z > 24f && c1Z < minWallZ)
+            minWallZ = c1Z;
+
+        return true;
     }
 
     /// <summary>Clips a wall-impact sprite inside a corner cell against an adjacent same-ring open cardinal door.</summary>
     public static Vec2i ComputeCornerDoorClipX(
-        LevelVoxelGrid grid,
-        LevelRenderSnapshot snapshot,
-        ReadOnlySpan<ushort> wallPlane,
-        in SpriteBuildContext ctx,
-        float wx,
-        float wz)
+        LevelVoxelGrid grid, LevelRenderSnapshot snapshot, ReadOnlySpan<ushort> wallPlane,
+        in SpriteBuildContext ctx, float wx, float wz)
     {
         var col = (int)MathF.Floor(wx / LevelVoxelGrid.TileUnits);
         var row = (int)MathF.Floor(wz / LevelVoxelGrid.TileUnits);
@@ -197,16 +192,12 @@ public static class LevelVulkanSpriteDepthHelper
             var sharedX = nbCol < col ? col << 7 : nbCol > col ? (col + 1) << 7 : (col < ctx.PlayerTile.X ? (col + 1) << 7 : col << 7);
             var sharedZ = nbRow < row ? row << 7 : nbRow > row ? (row + 1) << 7 : (row < ctx.PlayerTile.Y ? (row + 1) << 7 : row << 7);
             var (sx, sz) = snapshot.RotateXZ(heading, (short)(sharedX - camXi), (short)(sharedZ - camZi));
+            var (dx, dz) = snapshot.RotateXZ(heading, (short)((nbCol << 7) + 64 - camXi), (short)((nbRow << 7) + 64 - camZi));
 
-            if (sz <= LevelRasterConstants.SpriteMinDepth)
+            if (sz <= LevelRasterConstants.SpriteMinDepth || dz <= LevelRasterConstants.SpriteMinDepth)
                 continue;
 
             var splitX = LevelRenderConstants.ViewCenterX + ((sx * LevelRenderConstants.ProjScaleX) / sz);
-            var (dx, dz) = snapshot.RotateXZ(heading, (short)((nbCol << 7) + 64 - camXi), (short)((nbRow << 7) + 64 - camZi));
-
-            if (dz <= LevelRasterConstants.SpriteMinDepth)
-                continue;
-
             var doorCenterX = LevelRenderConstants.ViewCenterX + ((dx * LevelRenderConstants.ProjScaleX) / dz);
 
             if (doorCenterX > splitX)

@@ -22,8 +22,7 @@ public class LevelAiEncounterDirector(
         {
             if (value)
                 session.State.Flags.GameFlags |= FlagMainQuestEncounterPending;
-            else
-                session.State.Flags.GameFlags = (ushort)(session.State.Flags.GameFlags & ~FlagMainQuestEncounterPending);
+            else session.State.Flags.GameFlags = (ushort)(session.State.Flags.GameFlags & ~FlagMainQuestEncounterPending);
         }
     }
 
@@ -38,8 +37,7 @@ public class LevelAiEncounterDirector(
 
         if (ArenaCreatureCatalog.IsHumanoidCreatureType(creatureId))
             humanoidSpawner.SpawnHumanoidEnemy(creatureId, Math.Max(0, session.Player.Identity.Level), count, false, out _);
-        else
-            monsterSpawner.SpawnMonsters(creatureId, count);
+        else monsterSpawner.SpawnMonsters(creatureId, count);
     }
 
     /// <summary>Spawns <paramref name="count"/> humanoid class opponents near the player.</summary>
@@ -53,7 +51,7 @@ public class LevelAiEncounterDirector(
     /// <summary>Activates a marked dungeon creature flat when within active radius of the player.</summary>
     public bool ActivateFlatCreature(int flatWorldX, int flatWorldY, byte flatId, int creatureTypeId)
     {
-        if (state.Counters.DosCreaturesActiveCount == 0
+        if (state.Counters.Slots.DosCreaturesActiveCount == 0
             || (session.State.Flags.GameFlags & LevelClockRules.GameFlagClearOnEncounter) == 0)
         {
             session.State.Carryover.FlatCreatureNumber = flatId;
@@ -80,28 +78,10 @@ public class LevelAiEncounterDirector(
         if (activeType != 0 && activeType != creatureTypeId)
             return false;
 
-        EntMutIdx spawnedEnt;
+        var spawnedEnt = TrySpawnFlatCreature(flatWorldX, flatWorldY, creatureTypeId);
 
-        if (ArenaCreatureCatalog.IsHumanoidCreatureType(creatureTypeId))
-        {
-            var isHandCraftedDungeon = grid.Meta.AreaKind == ArenaAreaKind.StartDungeon
-                || (grid.Meta.AreaKind == ArenaAreaKind.Dungeon
-                    && !DungeonLocationRules.IsProceduralDungeonMarker(session.Geography.Location.ActiveMifName)
-                    && content.Archive.Contains(session.Geography.Location.ActiveMifName));
-            var forceMale = !isHandCraftedDungeon && grid.Meta.AreaKind != ArenaAreaKind.Interior;
-            var spawned = humanoidSpawner.SpawnHumanoidEnemy(
-                creatureTypeId, session.Player.Identity.Level, 1, forceMale, out spawnedEnt);
-
-            if (spawned <= 0 || spawnedEnt == default)
-                return false;
-        }
-        else
-        {
-            spawnedEnt = monsterSpawner.SpawnSingleMonster(creatureTypeId, flatWorldX, flatWorldY, true);
-
-            if (spawnedEnt == default)
-                return false;
-        }
+        if (spawnedEnt == default)
+            return false;
 
         monsterSpawner.FinalizeFlatCreatureActivation(spawnedEnt, flatWorldX, flatWorldY, flatId);
         return true;
@@ -168,37 +148,28 @@ public class LevelAiEncounterDirector(
     }
 
     /// <summary>Picks a 3-byte encounter group descriptor from the 14x85 encounter matrix.</summary>
-    public EncounterEntry PickEncounterEntry(int level, int tableRow, bool isMainQuestBoost)
+    public EncounterEntry PickEncounterEntry(int level, int tableRow, bool isMainQuestBoost) =>
+        LevelEncounterRules.PickDirectorEncounterEntry(
+            session.Rng,
+            content.Catalog.Tables.Encounters,
+            level,
+            tableRow,
+            (byte)Math.Clamp(session.Player.Identity.Level, 0, 255),
+            isMainQuestBoost);
+
+    private EntMutIdx TrySpawnFlatCreature(int flatWorldX, int flatWorldY, int creatureTypeId)
     {
-        var rng = session.Rng;
-        var enc = content.Catalog.Tables.Encounters;
-        var clampedRow = Math.Clamp(tableRow, 0, EncounterTables.MatrixRows - 1);
-        var cappedLevel = Math.Min(Math.Max(0, level) + 1, LevelAiRules.EncounterMaxCappedLevel);
-        var chosen = RollEncounterTargetLevel(rng, cappedLevel, isMainQuestBoost);
-        var targetLevel = (byte)(chosen & 0xFF);
-        var rowBase = clampedRow * EncounterTables.MatrixCols;
-        var slot0 = 0;
-        var slot1 = 0;
-        var matched = 0;
+        if (!ArenaCreatureCatalog.IsHumanoidCreatureType(creatureTypeId))
+            return monsterSpawner.SpawnSingleMonster(creatureTypeId, flatWorldX, flatWorldY, true);
 
-        for (var col = 0; col < EncounterTables.MatrixCols; col++)
-        {
-            if (enc.EncounterLevelMatrix[rowBase + col] != targetLevel)
-                continue;
-
-            if (matched == 0)
-                slot0 = col;
-            else slot1 = col;
-
-            if (++matched == 2)
-                break;
-        }
-
-        if (matched == 1)
-            slot1 = slot0;
-
-        var pickedIdx = (rng.Next() & 1) != 0 ? slot1 : slot0;
-        return enc.EncounterEntries[Math.Clamp(pickedIdx, 0, enc.EncounterEntries.Length - 1)];
+        var isHandCraftedDungeon = grid.Meta.AreaKind == ArenaAreaKind.StartDungeon
+            || (grid.Meta.AreaKind == ArenaAreaKind.Dungeon
+                && !DungeonLocationRules.IsProceduralDungeonMarker(session.Geography.Location.ActiveMifName)
+                && content.Archive.Contains(session.Geography.Location.ActiveMifName));
+        var forceMale = !isHandCraftedDungeon && grid.Meta.AreaKind != ArenaAreaKind.Interior;
+        var spawned = humanoidSpawner.SpawnHumanoidEnemy(
+            creatureTypeId, session.Player.Identity.Level, 1, forceMale, out var spawnedEnt);
+        return spawned > 0 ? spawnedEnt : default;
     }
 
     private bool TryTriggerRandomEncounter(bool isResting)
@@ -293,43 +264,6 @@ public class LevelAiEncounterDirector(
         return null;
     }
 
-    private int RollEncounterTargetLevel(ArenaRng rng, int cappedLevel, bool isMainQuestBoost)
-    {
-        var bound = rng.RollExclusive(4) + cappedLevel;
-        var chosen = Math.Max(1, cappedLevel);
-
-        for (var guard = 0; guard < 1024; guard++)
-        {
-            var rolled = LevelAiRules.RollFoldedDice(rng, bound, bound);
-            var half = bound >> 1;
-
-            if (rolled >= half)
-            {
-                chosen = rolled;
-                break;
-            }
-
-            bound = half + half;
-        }
-
-        if (chosen == 0)
-            chosen = 1;
-
-        var playerLevel = (byte)Math.Clamp(session.Player.Identity.Level, 0, 255);
-
-        if (playerLevel == 0 && chosen >= 2)
-            chosen = rng.RollExclusive(3);
-
-        if (isMainQuestBoost && (byte)(chosen & 0xFF) < playerLevel)
-        {
-            var negDelta = (ushort)(0 - rng.RollExclusive(3));
-            var lowByte = (byte)((negDelta & 0xFF) + playerLevel);
-            chosen = (negDelta & 0xFF00) | lowByte;
-        }
-
-        return chosen;
-    }
-
     private EncounterOddsInfo MakeOdds(int slotIdx, bool storedNight, int row)
     {
         var table = content.Catalog.Tables.Encounters.EncounterChances;
@@ -338,9 +272,6 @@ public class LevelAiEncounterDirector(
         return new(chance, row, storedNight);
     }
 
-    private bool IsPlayerInBuildingSquare()
-    {
-        var wall = grid.GetWall(motor.TileX, motor.TileY);
-        return (short)wall > 0 && (wall >> 8) != (wall & 0xFF);
-    }
+    private bool IsPlayerInBuildingSquare() =>
+        LevelEncounterRules.IsBuildingWallSquare(grid.GetWall(motor.TileX, motor.TileY));
 }

@@ -89,7 +89,9 @@ public class LevelShopRuntime(LevelShopSessionData data, LevelShopSubmodalData s
     /// <summary>Clears any pending stacked-menu exit cursor handoff.</summary>
     public void ClearMenuExitCursor() => pendingMenuExitCursor = null;
 
-    /// <summary>Resolves the effective classic cursor position, keeping a clamped stacked-menu exit position until the pointer moves.</summary>
+    /// <summary>
+    /// Resolves the effective classic cursor position, keeping a clamped stacked-menu exit position until the pointer moves.
+    /// </summary>
     public Vec2i ResolveCursorPosition(Vec2i rawPos, bool isModernUiActive)
     {
         if (isModernUiActive || pendingMenuExitCursor is not { } captured)

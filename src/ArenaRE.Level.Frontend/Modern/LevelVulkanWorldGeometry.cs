@@ -65,16 +65,8 @@ public static class LevelVulkanWorldGeometry
 
     /// <summary>Emits one animated Arena door (swinging, sliding, raising, or center-splitting) into <paramref name="dst"/>.</summary>
     public static void EmitAnimatedDoor(
-        GpuWorldVertexBuffer dst,
-        float x0,
-        float z0,
-        float x1,
-        float z1,
-        float ceilH,
-        int doorStyle,
-        float progress,
-        Vec2 normalXZ,
-        uint texId)
+        GpuWorldVertexBuffer dst, float x0, float z0, float x1, float z1,
+        float ceilH, int doorStyle, float progress, Vec2 normalXZ, uint texId)
     {
         var p = Math.Clamp(progress, 0f, 8f);
 
@@ -94,28 +86,25 @@ public static class LevelVulkanWorldGeometry
         if (doorStyle == LevelRasterConstants.DoorStyleSliding)
         {
             var keep = 1f - frac;
-            var sx1 = x0 + (x1 - x0) * keep;
-            var sz1 = z0 + (z1 - z0) * keep;
-            dst.AddVerticalQuad(x0, z0, sx1, sz1, 0f, ceilH, frac * 64f, 64f, 0f, 64f, normalXZ, texId, flags);
+            dst.AddVerticalQuad(
+                x0, z0, x0 + (x1 - x0) * keep, z0 + (z1 - z0) * keep, 0f, ceilH, frac * 64f, 64f, 0f, 64f, normalXZ, texId, flags);
             return;
         }
 
         if (doorStyle == LevelRasterConstants.DoorStyleRaising)
         {
-            var botUp = ceilH * frac;
-            dst.AddVerticalQuad(x0, z0, x1, z1, botUp, ceilH, 0f, 64f, frac * 64f, 64f, normalXZ, texId, flags);
+            dst.AddVerticalQuad(x0, z0, x1, z1, ceilH * frac, ceilH, 0f, 64f, frac * 64f, 64f, normalXZ, texId, flags);
             return;
         }
 
         var halfShift = frac * 0.5f;
         var leftEnd = 0.5f - halfShift;
         var rightStart = 0.5f + halfShift;
-        var lx1 = x0 + (x1 - x0) * leftEnd;
-        var lz1 = z0 + (z1 - z0) * leftEnd;
-        var rx0 = x0 + (x1 - x0) * rightStart;
-        var rz0 = z0 + (z1 - z0) * rightStart;
-        dst.AddVerticalQuad(x0, z0, lx1, lz1, 0f, ceilH, frac * 32f, 32f, 0f, 64f, normalXZ, texId, flags);
-        dst.AddVerticalQuad(rx0, rz0, x1, z1, 0f, ceilH, 32f, 64f - frac * 32f, 0f, 64f, normalXZ, texId, flags);
+        dst.AddVerticalQuad(
+            x0, z0, x0 + (x1 - x0) * leftEnd, z0 + (z1 - z0) * leftEnd, 0f, ceilH, frac * 32f, 32f, 0f, 64f, normalXZ, texId, flags);
+        dst.AddVerticalQuad(
+            x0 + (x1 - x0) * rightStart, z0 + (z1 - z0) * rightStart, x1, z1, 0f, ceilH, 32f, 64f - frac * 32f, 0f, 64f,
+            normalXZ, texId, flags);
     }
 
     private static void EmitSwingingDoor(

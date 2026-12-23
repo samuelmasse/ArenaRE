@@ -26,61 +26,61 @@ public class ModernCharSheetData(
     private ModernCharSheetSnap snap = ModernCharSheetSnap.CreateEmpty();
 
     /// <summary>Gets the active right-panel tab.</summary>
-    public ModernCharSheetTab ActiveTab => snap.ActiveTab;
+    public ModernCharSheetTab ActiveTab => snap.Bind.ActiveTab;
     /// <summary>Gets whether a gamepad is currently active.</summary>
-    public bool IsGamepadActive => snap.IsGamepadActive;
+    public bool IsGamepadActive => snap.Bind.IsGamepadActive;
     /// <summary>Gets the player's character name (or inline rename draft with caret).</summary>
-    public string Name => snap.Name;
+    public string Name => snap.Stats.Name;
     /// <summary>Gets the formatted race and class subtitle.</summary>
-    public string RaceClass => snap.RaceClass;
+    public string RaceClass => snap.Stats.RaceClass;
     /// <summary>Gets the formatted level and bonus-points badge text.</summary>
-    public string LevelLine => snap.LevelLine;
+    public string LevelLine => snap.Stats.LevelLine;
     /// <summary>Gets the formatted Health readout.</summary>
-    public string HpText => snap.HpText;
+    public string HpText => snap.Stats.HpText;
     /// <summary>Gets the formatted Fatigue readout.</summary>
-    public string FatigueText => snap.FatigueText;
+    public string FatigueText => snap.Stats.FatigueText;
     /// <summary>Gets the formatted Spell Points readout.</summary>
-    public string SpText => snap.SpText;
+    public string SpText => snap.Stats.SpText;
     /// <summary>Gets the formatted Gold readout.</summary>
-    public string GoldText => snap.GoldText;
+    public string GoldText => snap.Stats.GoldText;
     /// <summary>Gets the formatted Experience Points readout.</summary>
-    public string XpText => snap.XpText;
+    public string XpText => snap.Stats.XpText;
     /// <summary>Gets the formatted Weight / Max Weight readout.</summary>
-    public string WeightText => snap.WeightText;
+    public string WeightText => snap.Info.WeightText;
     /// <summary>Gets the first derived combat modifier summary line.</summary>
-    public string ModLine1 => snap.ModLine1;
+    public string ModLine1 => snap.Info.ModLine1;
     /// <summary>Gets the second derived combat modifier summary line.</summary>
-    public string ModLine2 => snap.ModLine2;
+    public string ModLine2 => snap.Info.ModLine2;
     /// <summary>Gets the live cropped 160x200 paperdoll texture with +AC numbers.</summary>
-    public Texture2D? PaperdollTex => snap.PaperdollTex;
+    public Texture2D? PaperdollTex => snap.Bind.PaperdollTex;
     /// <summary>Gets whether level-up bonus point allocation is currently active.</summary>
-    public bool InLevelUpMode => snap.InLevelUpMode;
+    public bool InLevelUpMode => snap.Mode.InLevelUpMode;
     /// <summary>Gets the selected attribute index (0..7) during level-up allocation.</summary>
-    public int SelectedAttr => snap.SelectedAttr;
+    public int SelectedAttr => snap.Bind.SelectedAttr;
     /// <summary>Gets the count of visible list rows on the current right-hand tab.</summary>
-    public int VisibleRowCount => snap.ListScroll.VisibleCount;
+    public int VisibleRowCount => snap.Bind.ListScroll.VisibleCount;
     /// <summary>Gets the highlighted visible row slot (0..MaxVisibleRows-1).</summary>
-    public int SelectedSlot => snap.ListScroll.SelectedSlot;
+    public int SelectedSlot => snap.Bind.ListScroll.SelectedSlot;
     /// <summary>Gets the live scroll state for the right-hand list.</summary>
-    public ModernListScroll ListScroll => snap.ListScroll;
+    public ModernListScroll ListScroll => snap.Bind.ListScroll;
     /// <summary>Gets whether the current right-hand list requires scrolling.</summary>
-    public bool CanScroll => snap.ListScroll.CanScroll;
+    public bool CanScroll => snap.Bind.ListScroll.CanScroll;
     /// <summary>Gets the formatted visible range badge (e.g. <c>1-10 / 24</c>).</summary>
-    public string RangeLabel => snap.ListScroll.FormatRange();
+    public string RangeLabel => snap.Bind.ListScroll.FormatRange();
     /// <summary>Gets whether the currently selected Equipment row is already equipped.</summary>
     public bool IsSelectedEquipped => VisibleRowCount > 0 && IsRowEquipped(SelectedSlot);
     /// <summary>Gets whether the player's class can cast spells.</summary>
-    public bool CanCastSpells => snap.CanCastSpells;
+    public bool CanCastSpells => snap.Mode.CanCastSpells;
     /// <summary>Gets the bottom panel feedback or item summary text.</summary>
-    public string FeedbackText => snap.FeedbackText;
+    public string FeedbackText => snap.Info.FeedbackText;
     /// <summary>Gets the formatted Quest &amp; Staff of Chaos summary shown on the Quests tab.</summary>
-    public string QuestSummary => snap.QuestSummary;
+    public string QuestSummary => snap.Info.QuestSummary;
     /// <summary>Gets whether an inspection notice or drop confirmation modal is visible.</summary>
-    public bool HasModal => snap.HasModal;
+    public bool HasModal => snap.Mode.HasModal;
     /// <summary>Gets whether the active modal is a Yes/No drop confirmation dialog.</summary>
-    public bool IsConfirmModal => snap.IsConfirmModal;
+    public bool IsConfirmModal => snap.Mode.IsConfirmModal;
     /// <summary>Gets the text displayed in the active modal dialog.</summary>
-    public string ModalText => snap.ModalText;
+    public string ModalText => snap.Info.ModalText;
 
     /// <summary>Gets the 3-letter abbreviation for attribute <paramref name="index"/>.</summary>
     public static string GetAttrName(int index) => (uint)index < (uint)AttrNames.Length ? AttrNames[index] : string.Empty;
@@ -95,19 +95,22 @@ public class ModernCharSheetData(
     /// <summary>Gets whether visible slot <paramref name="slot"/> is an enchanted/magic item.</summary>
     public bool IsRowMagic(int slot) => (uint)slot < (uint)rowMagic.Length && rowMagic[slot];
 
+    /// <summary>Refreshes character stats, paperdoll texture, list rows, and polls Modern controls.</summary>
+    public void Update(CharSheetState sheet) => Update(sheet, true);
+
     /// <summary>Refreshes character stats, paperdoll texture, list rows, and optionally polls Modern controls.</summary>
-    public void Update(CharSheetState sheet, bool pollInput = true)
+    public void Update(CharSheetState sheet, bool pollInput)
     {
-        snap.Sheet = sheet;
-        snap.IsGamepadActive = menuFocus.IsGamepadActive;
+        snap.Bind.Sheet = sheet;
+        snap.Bind.IsGamepadActive = menuFocus.IsGamepadActive;
         RefreshPlayerStats(sheet);
-        snap.FeedbackText = sheet.Runtime.PanelLines.Count > 0 ? string.Join("  ", sheet.Runtime.PanelLines) : string.Empty;
-        snap.QuestSummary = sheet.BuildQuestProgressText();
+        snap.Info.FeedbackText = sheet.Runtime.PanelLines.Count > 0 ? string.Join("  ", sheet.Runtime.PanelLines) : string.Empty;
+        snap.Info.QuestSummary = sheet.BuildQuestProgressText();
         listBuilder.PopulateRows(
-            sheet, snap.ActiveTab, ref snap.ListScroll, rowLabels, rowEquipped, rowMagic, rowRawIndices);
+            sheet, snap.Bind.ActiveTab, ref snap.Bind.ListScroll, rowLabels, rowEquipped, rowMagic, rowRawIndices);
         RefreshModals(sheet);
         sheet.ModernDrawPixels();
-        snap.PaperdollTex = dynamicSprites.UpdateCroppedClassicView(appFramebuffer.Screen, 172, 0, 148, 200);
+        snap.Bind.PaperdollTex = dynamicSprites.UpdateCroppedClassicView(appFramebuffer.Screen, 172, 0, 148, 200);
 
         if (!pollInput || sheet.IsTextEntryActive)
             return;
@@ -118,112 +121,109 @@ public class ModernCharSheetData(
     /// <summary>Switches the active right-hand panel tab.</summary>
     public void SetTab(ModernCharSheetTab tab)
     {
-        if (tab == ModernCharSheetTab.Spells && !snap.CanCastSpells)
+        if (tab == ModernCharSheetTab.Spells && !snap.Mode.CanCastSpells)
             return;
 
-        snap.ActiveTab = tab;
-        snap.ListScroll.Reset(MaxVisibleRows);
+        snap.Bind.ActiveTab = tab;
+        snap.Bind.ListScroll.Reset(MaxVisibleRows);
     }
 
     /// <summary>Selects and activates (equip/unequip or select spell) visible slot <paramref name="slot"/>.</summary>
     public void ActivateSlot(int slot)
     {
-        if (snap.Sheet == null || (uint)slot >= (uint)snap.ListScroll.VisibleCount || snap.ActiveTab == ModernCharSheetTab.Quests)
+        var invalidSlot = (uint)slot >= (uint)snap.Bind.ListScroll.VisibleCount;
+
+        if (snap.Bind.Sheet == null || invalidSlot || snap.Bind.ActiveTab == ModernCharSheetTab.Quests)
             return;
 
-        snap.ListScroll.SelectedSlot = slot;
-        snap.Sheet.ModernActivateRow(snap.ActiveTab == ModernCharSheetTab.Spells, rowRawIndices[slot]);
+        snap.Bind.ListScroll.SelectedSlot = slot;
+        snap.Bind.Sheet.ModernActivateRow(snap.Bind.ActiveTab == ModernCharSheetTab.Spells, rowRawIndices[slot]);
     }
 
     /// <summary>Scrolls the active right-hand list by <paramref name="delta"/> rows.</summary>
-    public void ScrollBy(int delta)
-    {
-        if (snap.ListScroll.ScrollBy(delta) && snap.Sheet != null)
-            listBuilder.PopulateRows(snap.Sheet, snap.ActiveTab, ref snap.ListScroll, rowLabels, rowEquipped, rowMagic, rowRawIndices);
-    }
+    public void ScrollBy(int delta) => RefreshListIfMoved(snap.Bind.ListScroll.ScrollBy(delta));
 
     /// <summary>Applies mouse wheel scrolling to the active right-hand list.</summary>
-    public void ScrollByWheel(float wheelY)
-    {
-        if (snap.ListScroll.ScrollByWheel(wheelY) && snap.Sheet != null)
-            listBuilder.PopulateRows(snap.Sheet, snap.ActiveTab, ref snap.ListScroll, rowLabels, rowEquipped, rowMagic, rowRawIndices);
-    }
+    public void ScrollByWheel(float wheelY) => RefreshListIfMoved(snap.Bind.ListScroll.ScrollByWheel(wheelY));
 
     /// <summary>Sets right-hand list scroll offset from a normalized scrollbar track fraction.</summary>
-    public void SetScrollFraction(float fraction)
-    {
-        if (snap.ListScroll.SetFraction(fraction) && snap.Sheet != null)
-            listBuilder.PopulateRows(snap.Sheet, snap.ActiveTab, ref snap.ListScroll, rowLabels, rowEquipped, rowMagic, rowRawIndices);
-    }
+    public void SetScrollFraction(float fraction) => RefreshListIfMoved(snap.Bind.ListScroll.SetFraction(fraction));
 
     /// <summary>Uses the currently selected inventory item (potion/scroll/magic item).</summary>
     public void UseSelected()
     {
-        if (snap.Sheet != null && snap.ActiveTab == ModernCharSheetTab.Equipment && (uint)SelectedSlot < (uint)VisibleRowCount)
-            snap.Sheet.ModernUseRow(rowRawIndices[SelectedSlot]);
+        if (snap.Bind.Sheet != null && snap.Bind.ActiveTab == ModernCharSheetTab.Equipment && (uint)SelectedSlot < (uint)VisibleRowCount)
+            snap.Bind.Sheet.ModernUseRow(rowRawIndices[SelectedSlot]);
     }
 
     /// <summary>Requests dropping the currently selected inventory item.</summary>
     public void DropSelected()
     {
-        if (snap.Sheet != null && snap.ActiveTab == ModernCharSheetTab.Equipment && (uint)SelectedSlot < (uint)VisibleRowCount)
-            snap.Sheet.ModernRequestDropRow(rowRawIndices[SelectedSlot]);
+        if (snap.Bind.Sheet != null && snap.Bind.ActiveTab == ModernCharSheetTab.Equipment && (uint)SelectedSlot < (uint)VisibleRowCount)
+            snap.Bind.Sheet.ModernRequestDropRow(rowRawIndices[SelectedSlot]);
     }
 
     /// <summary>Opens the classic detailed inspection description for the currently selected item or spell.</summary>
     public void InspectSelected()
     {
-        if (snap.Sheet != null && snap.ActiveTab != ModernCharSheetTab.Quests && (uint)SelectedSlot < (uint)VisibleRowCount)
-            snap.Sheet.ModernInspectRow(snap.ActiveTab == ModernCharSheetTab.Spells, rowRawIndices[SelectedSlot]);
+        if (snap.Bind.Sheet != null && snap.Bind.ActiveTab != ModernCharSheetTab.Quests && (uint)SelectedSlot < (uint)VisibleRowCount)
+            snap.Bind.Sheet.ModernInspectRow(snap.Bind.ActiveTab == ModernCharSheetTab.Spells, rowRawIndices[SelectedSlot]);
     }
 
     /// <summary>Spends or refunds one level-up bonus point on attribute <paramref name="attrIndex"/>.</summary>
     public void AdjustBonusAttr(int attrIndex, int delta)
     {
-        if (snap.Sheet == null || !snap.InLevelUpMode)
+        if (snap.Bind.Sheet == null || !snap.Mode.InLevelUpMode)
             return;
 
-        snap.SelectedAttr = Math.Clamp(attrIndex, 0, WorldPlayer.AttributeCount - 1);
+        snap.Bind.SelectedAttr = Math.Clamp(attrIndex, 0, WorldPlayer.AttributeCount - 1);
 
         if (delta > 0)
-            snap.Sheet.LevelUp.TrySpendPoint(snap.SelectedAttr);
+            snap.Bind.Sheet.LevelUp.TrySpendPoint(snap.Bind.SelectedAttr);
         else if (delta < 0)
-            snap.Sheet.LevelUp.TryUndoPoint(snap.SelectedAttr);
+            snap.Bind.Sheet.LevelUp.TryUndoPoint(snap.Bind.SelectedAttr);
     }
 
     /// <summary>Begins inline renaming of the character.</summary>
-    public void BeginRename() => snap.Sheet?.ModernBeginRename();
+    public void BeginRename() => snap.Bind.Sheet?.ModernBeginRename();
 
     /// <summary>Resolves the active modal (confirm/cancel drop or dismiss info box).</summary>
     public void ResolveModal(bool confirm)
     {
-        if (snap.Sheet == null)
+        if (snap.Bind.Sheet == null)
             return;
 
-        if (snap.IsConfirmModal)
-            snap.Sheet.ModernConfirmDrop(confirm);
-        else snap.Sheet.ModernDismissModal();
+        if (snap.Mode.IsConfirmModal)
+            snap.Bind.Sheet.ModernConfirmDrop(confirm);
+        else snap.Bind.Sheet.ModernDismissModal();
     }
 
     /// <summary>Closes the Character Sheet and resumes gameplay.</summary>
-    public void Close() => snap.Sheet?.ModernClose();
+    public void Close() => snap.Bind.Sheet?.ModernClose();
 
     /// <summary>Clears cached sheet references on unmount.</summary>
     public void Reset()
     {
-        snap.Sheet = null;
-        snap.ListScroll.Reset(MaxVisibleRows);
-        snap.ActiveTab = ModernCharSheetTab.Equipment;
+        snap.Bind.Sheet = null;
+        snap.Bind.ListScroll.Reset(MaxVisibleRows);
+        snap.Bind.ActiveTab = ModernCharSheetTab.Equipment;
+    }
+
+    private void RefreshListIfMoved(bool moved)
+    {
+        if (moved && snap.Bind.Sheet != null)
+            listBuilder.PopulateRows(
+                snap.Bind.Sheet, snap.Bind.ActiveTab, ref snap.Bind.ListScroll, rowLabels, rowEquipped, rowMagic, rowRawIndices);
     }
 
     private void RefreshPlayerStats(CharSheetState sheet)
     {
         var p = sheet.Session.Player;
-        snap.CanCastSpells = p.Identity.CanCastSpells;
-        snap.InLevelUpMode = sheet.LevelUp.InLevelUpMode || sheet.LevelUp.BonusPoints > 0;
-        snap.Name = sheet.Runtime.NameEdit.IsEditing ? $"{sheet.Runtime.NameEdit.DraftName}_" : p.Identity.Name;
-        snap.RaceClass = listBuilder.ResolveRaceClass(p);
-        snap.LevelLine = snap.InLevelUpMode
+        snap.Mode.CanCastSpells = p.Identity.CanCastSpells;
+        snap.Mode.InLevelUpMode = sheet.LevelUp.InLevelUpMode || sheet.LevelUp.BonusPoints > 0;
+        snap.Stats.Name = sheet.Runtime.NameEdit.IsEditing ? $"{sheet.Runtime.NameEdit.DraftName}_" : p.Identity.Name;
+        snap.Stats.RaceClass = listBuilder.ResolveRaceClass(p);
+        snap.Stats.LevelLine = snap.Mode.InLevelUpMode
             ? $"LEVEL {p.Identity.Level + 1} - {sheet.LevelUp.BonusPoints} BONUS PTS"
             : $"LEVEL {p.Identity.Level + 1}";
 
@@ -232,7 +232,7 @@ public class ModernCharSheetData(
             var cur = p.Attributes.Attrs256[i];
             var bas = p.Attributes.BaseAttrs256[i];
             attrValues[i] = ArenaRng.Attr256ToPercent(cur).ToString(CultureInfo.InvariantCulture);
-            attrTones[i] = snap.InLevelUpMode ? 0 : (cur > bas ? 1 : (cur < bas ? -1 : 0));
+            attrTones[i] = snap.Mode.InLevelUpMode ? 0 : (cur > bas ? 1 : (cur < bas ? -1 : 0));
         }
 
         var d = p.Vitals.Derived;
@@ -240,46 +240,33 @@ public class ModernCharSheetData(
         var def = ArenaRng.Scale256ToPercentSigned(d.Combat.DefenceMod) / 5;
         var mdef = -(ArenaRng.Scale256ToPercentSigned(d.Vitals.MagicDef) / 5);
         var pers = ArenaRng.Scale256ToPercentSigned(d.Vitals.PersonalityMod) / 5;
-        snap.ModLine1 = $"DMG {FmtSign(d.Combat.DamageMod)}  |  ATK {FmtSign(atk)}  |  DEF {FmtSign(def)}";
-        snap.ModLine2 = $"M.DEF {FmtSign(mdef)}  |  HEAL {FmtSign(d.Vitals.HealMod)}  |  PERS {FmtSign(pers)}";
+        snap.Info.ModLine1 = $"DMG {FmtSign(d.Combat.DamageMod)}  |  ATK {FmtSign(atk)}  |  DEF {FmtSign(def)}";
+        snap.Info.ModLine2 = $"M.DEF {FmtSign(mdef)}  |  HEAL {FmtSign(d.Vitals.HealMod)}  |  PERS {FmtSign(pers)}";
 
         var curFat = ArenaRng.Scale256ToPercentUnsigned(p.Vitals.Fatigue >> 6);
         var maxFat = ArenaRng.Scale256ToPercentUnsigned(p.Attributes.Attrs256[0] + p.Attributes.Attrs256[5]);
         var maxW = ArenaRng.Scale256ToPercentUnsigned(d.Vitals.MaxWeight);
         var curW = ModernCharSheetListBuilder.ComputeCarriedWeightKg(p.Pack.Inventory);
-        snap.HpText = $"{p.Vitals.Hp} / {p.Vitals.MaxHp}";
-        snap.FatigueText = $"{curFat} / {maxFat}";
-        snap.SpText = $"{p.Vitals.Sp} / {p.Vitals.MaxSp}";
-        snap.GoldText = $"{p.Status.Gold} gp";
-        snap.XpText = $"{p.Status.Xp} XP";
-        snap.WeightText = $"{curW:F1} / {maxW} kg";
+        snap.Stats.HpText = $"{p.Vitals.Hp} / {p.Vitals.MaxHp}";
+        snap.Stats.FatigueText = $"{curFat} / {maxFat}";
+        snap.Stats.SpText = $"{p.Vitals.Sp} / {p.Vitals.MaxSp}";
+        snap.Stats.GoldText = $"{p.Status.Gold} gp";
+        snap.Stats.XpText = $"{p.Status.Xp} XP";
+        snap.Info.WeightText = $"{curW:F1} / {maxW} kg";
     }
 
     private void RefreshModals(CharSheetState sheet)
     {
-        if (!string.IsNullOrEmpty(sheet.Runtime.Modal.ConfirmPrompt))
-        {
-            snap.HasModal = true;
-            snap.IsConfirmModal = true;
-            snap.ModalText = sheet.Runtime.Modal.ConfirmPrompt;
-        }
-        else if (!string.IsNullOrEmpty(sheet.Runtime.Modal.ModalMessage))
-        {
-            snap.HasModal = true;
-            snap.IsConfirmModal = false;
-            snap.ModalText = sheet.Runtime.Modal.ModalMessage;
-        }
-        else
-        {
-            snap.HasModal = false;
-            snap.IsConfirmModal = false;
-            snap.ModalText = string.Empty;
-        }
+        var confirm = sheet.Runtime.Modal.ConfirmPrompt;
+        var message = sheet.Runtime.Modal.ModalMessage;
+        snap.Mode.IsConfirmModal = !string.IsNullOrEmpty(confirm);
+        snap.Mode.HasModal = snap.Mode.IsConfirmModal || !string.IsNullOrEmpty(message);
+        snap.Info.ModalText = snap.Mode.IsConfirmModal ? confirm! : (message ?? string.Empty);
     }
 
     private void PollControls(CharSheetState sheet)
     {
-        if (snap.HasModal)
+        if (snap.Mode.HasModal)
         {
             if (modernControls.MenuConfirm.WasPressed)
                 ResolveModal(true);
@@ -295,21 +282,9 @@ public class ModernCharSheetData(
             return;
         }
 
-        if (snap.InLevelUpMode)
+        if (snap.Mode.InLevelUpMode)
         {
-            var navLvl = modernControls.MenuNavigate.DigitalStep;
-            var adj = modernControls.MenuAdjust.DigitalStep;
-
-            if (navLvl.Y != 0)
-                snap.SelectedAttr = menuFocus.StepClamped(snap.SelectedAttr, navLvl.Y, WorldPlayer.AttributeCount);
-
-            if (navLvl.X > 0 || adj > 0)
-                AdjustBonusAttr(snap.SelectedAttr, 1);
-            else if (navLvl.X < 0 || adj < 0)
-                AdjustBonusAttr(snap.SelectedAttr, -1);
-            else if (modernControls.MenuConfirm.WasPressed)
-                Close();
-
+            PollLevelUpControls();
             return;
         }
 
@@ -319,11 +294,12 @@ public class ModernCharSheetData(
             CycleTab(-1);
 
         var nav = modernControls.MenuNavigate.DigitalStep;
-        var moved = (nav.Y != 0 && menuFocus.StepList(ref snap.ListScroll, nav.Y))
-            | snap.ListScroll.ScrollByStick(modernControls.MenuScroll.Value.Y, 1f / 60f);
+        var moved = (nav.Y != 0 && menuFocus.StepList(ref snap.Bind.ListScroll, nav.Y))
+            | snap.Bind.ListScroll.ScrollByStick(modernControls.MenuScroll.Value.Y, 1f / 60f);
 
         if (moved)
-            listBuilder.PopulateRows(sheet, snap.ActiveTab, ref snap.ListScroll, rowLabels, rowEquipped, rowMagic, rowRawIndices);
+            listBuilder.PopulateRows(
+                sheet, snap.Bind.ActiveTab, ref snap.Bind.ListScroll, rowLabels, rowEquipped, rowMagic, rowRawIndices);
 
         if (modernControls.MenuConfirm.WasPressed && menuFocus.ShowFocusHighlight)
             ActivateSlot(SelectedSlot);
@@ -335,11 +311,27 @@ public class ModernCharSheetData(
             InspectSelected();
     }
 
+    private void PollLevelUpControls()
+    {
+        var navLvl = modernControls.MenuNavigate.DigitalStep;
+        var adj = modernControls.MenuAdjust.DigitalStep;
+
+        if (navLvl.Y != 0)
+            snap.Bind.SelectedAttr = menuFocus.StepClamped(snap.Bind.SelectedAttr, navLvl.Y, WorldPlayer.AttributeCount);
+
+        if (navLvl.X > 0 || adj > 0)
+            AdjustBonusAttr(snap.Bind.SelectedAttr, 1);
+        else if (navLvl.X < 0 || adj < 0)
+            AdjustBonusAttr(snap.Bind.SelectedAttr, -1);
+        else if (modernControls.MenuConfirm.WasPressed)
+            Close();
+    }
+
     private void CycleTab(int dir)
     {
-        var next = ((int)snap.ActiveTab + dir + 3) % 3;
+        var next = ((int)snap.Bind.ActiveTab + dir + 3) % 3;
 
-        if ((ModernCharSheetTab)next == ModernCharSheetTab.Spells && !snap.CanCastSpells)
+        if ((ModernCharSheetTab)next == ModernCharSheetTab.Spells && !snap.Mode.CanCastSpells)
             next = (next + dir + 3) % 3;
 
         SetTab((ModernCharSheetTab)next);

@@ -24,7 +24,7 @@ public class WorldWeatherState
     public ref byte ActiveWeatherCode => ref activeWeatherCode;
     /// <summary>Gets a reference to whether outdoor fog is active.</summary>
     public ref bool IsOutdoorFog => ref isOutdoorFog;
-    /// <summary>Gets a reference to the persisted outdoor fog flags (present and overlay bits) carried into indoor fog transitions.</summary>
+    /// <summary>Gets a reference to the persisted outdoor fog flags carried into indoor fog transitions.</summary>
     public ref byte OutdoorFogWantedFlags => ref outdoorFogWantedFlags;
     /// <summary>Gets a reference to whether thunder and lightning are active during outdoor rain.</summary>
     public ref bool HasThunder => ref hasThunder;

@@ -129,27 +129,7 @@ public class LevelAutomapNoteController(
     {
         ref var edit = ref runtime.NoteEdit;
         var kb = host.Keyboard;
-
-        if (kb.IsKeyPressedRepeated(Keys.Left) && edit.EditCaret > 0)
-        {
-            edit.EditCaret--;
-            runtime.Cursor.CaretTimer = 0.0;
-        }
-        else if (kb.IsKeyPressedRepeated(Keys.Right) && edit.EditCaret < edit.DraftNote.Length)
-        {
-            edit.EditCaret++;
-            runtime.Cursor.CaretTimer = 0.0;
-        }
-        else if (kb.IsKeyPressed(Keys.Home))
-        {
-            edit.EditCaret = 0;
-            runtime.Cursor.CaretTimer = 0.0;
-        }
-        else if (kb.IsKeyPressed(Keys.End))
-        {
-            edit.EditCaret = edit.DraftNote.Length;
-            runtime.Cursor.CaretTimer = 0.0;
-        }
+        ApplyCaretNavigation(ref edit, ref runtime.Cursor.CaretTimer);
 
         if (kb.IsKeyPressedRepeated(Keys.Backspace) && edit.EditCaret > 0)
         {
@@ -174,6 +154,32 @@ public class LevelAutomapNoteController(
                 edit.EditCaret++;
                 runtime.Cursor.CaretTimer = 0.0;
             }
+        }
+    }
+
+    private void ApplyCaretNavigation(ref AutomapNoteEditState edit, ref double caretTimer)
+    {
+        var kb = host.Keyboard;
+
+        if (kb.IsKeyPressedRepeated(Keys.Left) && edit.EditCaret > 0)
+        {
+            edit.EditCaret--;
+            caretTimer = 0.0;
+        }
+        else if (kb.IsKeyPressedRepeated(Keys.Right) && edit.EditCaret < edit.DraftNote.Length)
+        {
+            edit.EditCaret++;
+            caretTimer = 0.0;
+        }
+        else if (kb.IsKeyPressed(Keys.Home))
+        {
+            edit.EditCaret = 0;
+            caretTimer = 0.0;
+        }
+        else if (kb.IsKeyPressed(Keys.End))
+        {
+            edit.EditCaret = edit.DraftNote.Length;
+            caretTimer = 0.0;
         }
     }
 

@@ -10,8 +10,6 @@ public class LevelDoorAnimator(
     LevelDoorState doorState,
     LevelLockService locks)
 {
-    private const int DoorNearRadius = 2;
-
     private readonly List<Vec2i> drainedCreatureDoors = [];
 
     /// <summary>Interacts with a voxel door, unlocking if locked or opening directly if unlocked.</summary>
@@ -119,6 +117,30 @@ public class LevelDoorAnimator(
     private void OpenDoor(int tx, int ty, ushort wall, int dosSoundTileOverride)
     {
         var doorPos = LevelDoorRules.TileCenter(tx, ty);
+
+        if (TryResumeExistingDoor(tx, ty, wall, doorPos, dosSoundTileOverride))
+            return;
+
+        var progress = (wall >> 9) & 0x07;
+
+        if (progress == 0)
+            progress = 1;
+
+        var (openSfx, openSoundId) = LevelDoorRules.GetDoorInitialOpenSound(wall);
+
+        if (openSfx != null)
+        {
+            if (dosSoundTileOverride >= 0)
+                sounds.EnqueueSpatial(openSfx, doorPos, 0.90f, LevelSoundQueue.AutoPriority, openSoundId, dosSoundTileOverride);
+            else sounds.EnqueueAtPlayer(openSfx, doorPos, 0.90f, LevelSoundQueue.AutoPriority, openSoundId);
+        }
+
+        grid.SetWall(tx, ty, LevelDoorStepRules.PackDoorWallWord(wall, progress, false));
+        doorState.ActiveDoors.Add(new(new(tx, ty), 0, false));
+    }
+
+    private bool TryResumeExistingDoor(int tx, int ty, ushort wall, Vec3i doorPos, int dosSoundTileOverride)
+    {
         var activeDoors = doorState.ActiveDoors;
 
         for (var i = 0; i < activeDoors.Count; i++)
@@ -148,31 +170,15 @@ public class LevelDoorAnimator(
             existing.Closing = false;
             existing.HoldTicks = LevelDoorRules.AutoCloseDelayTicks;
             activeDoors[i] = existing;
-            return;
+            return true;
         }
 
-        var progress = (wall >> 9) & 0x07;
-
-        if (progress == 0)
-            progress = 1;
-
-        var (openSfx, openSoundId) = LevelDoorRules.GetDoorInitialOpenSound(wall);
-
-        if (openSfx != null)
-        {
-            if (dosSoundTileOverride >= 0)
-                sounds.EnqueueSpatial(openSfx, doorPos, 0.90f, LevelSoundQueue.AutoPriority, openSoundId, dosSoundTileOverride);
-            else sounds.EnqueueAtPlayer(openSfx, doorPos, 0.90f, LevelSoundQueue.AutoPriority, openSoundId);
-        }
-
-        WriteDoorProgress(tx, ty, wall, progress, false);
-        activeDoors.Add(new(new(tx, ty), 0, false));
+        return false;
     }
 
     private bool TryUnlockDoor(Vec2i coord, int lockLevel, ushort wall)
     {
         var player = session.Player;
-        var doorPos = LevelDoorRules.TileCenter(coord.X, coord.Y);
 
         if (lockLevel is >= 1 and <= 255 && player.Pack.TryConsumeKey((byte)lockLevel))
         {
@@ -183,7 +189,7 @@ public class LevelDoorAnimator(
         }
 
         if (doorState.OpenSpellPower > 0)
-            return TryUnlockDoorWithSpell(coord, lockLevel, wall, doorPos);
+            return UnlockDoorIfAllowed(coord, wall, locks.TryOpenSpell(lockLevel), false);
 
         if (!locks.IsPilferingArmed)
         {
@@ -205,12 +211,12 @@ public class LevelDoorAnimator(
             return true;
         }
 
-        return TryUnlockDoorWithLockpick(coord, lockLevel, wall, doorPos);
+        return UnlockDoorIfAllowed(coord, wall, locks.RollLockpick(lockLevel).Succeeded, true);
     }
 
-    private bool TryUnlockDoorWithSpell(Vec2i coord, int lockLevel, ushort wall, Vec3i doorPos)
+    private bool UnlockDoorIfAllowed(Vec2i coord, ushort wall, bool succeeded, bool recordFailedPick)
     {
-        if (locks.TryOpenSpell(lockLevel))
+        if (succeeded)
         {
             grid.Annotations.Locks.Remove(coord);
             locks.ShowActionSuccessMessage(15);
@@ -218,23 +224,9 @@ public class LevelDoorAnimator(
             return true;
         }
 
-        locks.ShowActionFailMessage(15);
-        return true;
-    }
+        if (recordFailedPick)
+            session.Player.Pack.RecordPickFailedSquare(coord);
 
-    private bool TryUnlockDoorWithLockpick(Vec2i coord, int lockLevel, ushort wall, Vec3i doorPos)
-    {
-        var roll = locks.RollLockpick(lockLevel);
-
-        if (roll.Succeeded)
-        {
-            grid.Annotations.Locks.Remove(coord);
-            locks.ShowActionSuccessMessage(15);
-            OpenDoor(coord.X, coord.Y, wall);
-            return true;
-        }
-
-        session.Player.Pack.RecordPickFailedSquare(coord);
         locks.ShowActionFailMessage(15);
         return true;
     }
@@ -288,17 +280,14 @@ public class LevelDoorAnimator(
         var ewCol = col >= playerCol ? col - 1 : col + 1;
         var count = 0;
 
-        if (grid.InBounds(col, nsRow) && !IsNeighborOccluding(grid.GetWall(col, nsRow)))
+        if (grid.InBounds(col, nsRow) && !LevelDoorStepRules.IsNeighborOccluding(grid.GetWall(col, nsRow)))
             count++;
 
-        if (grid.InBounds(ewCol, row) && !IsNeighborOccluding(grid.GetWall(ewCol, row)))
+        if (grid.InBounds(ewCol, row) && !LevelDoorStepRules.IsNeighborOccluding(grid.GetWall(ewCol, row)))
             count++;
 
         return Math.Max(1, count);
     }
-
-    private static bool IsNeighborOccluding(ushort nbWord) =>
-        (nbWord & 0xFF) == (nbWord >> 8) && ((short)nbWord > 0 || (nbWord >> 12) == 0xD);
 
     private bool StepSingleDoorOnce(List<ActiveDoorEntry> activeDoors, int index, int playerCol, int playerRow)
     {
@@ -311,67 +300,38 @@ public class LevelDoorAnimator(
             return false;
         }
 
-        var progress = (wall >> 9) & 0x07;
-        var isClosing = (wall & 0x0100) != 0;
-        var playerNear = Math.Abs(playerCol - door.Tile.X) <= DoorNearRadius
-            && Math.Abs(playerRow - door.Tile.Y) <= DoorNearRadius;
+        var (nextProgress, nextClosing, playStepSound, justClosed) =
+            LevelDoorStepRules.AdvanceDoorStep(wall, door.Tile, playerCol, playerRow);
 
-        var stepDelta = playerNear || !isClosing ? 1 : -1;
-        var nextClosing = !playerNear && isClosing;
+        if (playStepSound)
+            EnqueueDoorSound(door.Tile, LevelDoorRules.GetDoorStepOpenSound(wall));
 
-        if (!playerNear && !isClosing)
-            EnqueueDoorStepSound(door.Tile, wall);
-
-        var nextProgress = progress + stepDelta;
-
-        if (nextProgress >= 7)
-        {
-            nextProgress = 7;
-
-            if (!playerNear)
-                nextClosing = true;
-        }
-
-        if (nextProgress <= 0)
+        if (justClosed)
         {
             grid.Annotations.AddJustClosedDoor(door.Tile);
-            EnqueueDoorCloseSound(door.Tile, wall);
-            WriteDoorProgress(door.Tile.X, door.Tile.Y, wall, 0, false);
+            EnqueueDoorSound(door.Tile, LevelDoorRules.GetDoorCloseSoundEntry(wall));
+            grid.SetWall(door.Tile.X, door.Tile.Y, LevelDoorStepRules.PackDoorWallWord(wall, 0, false));
             activeDoors.RemoveAt(index);
             return false;
         }
 
-        WriteDoorProgress(door.Tile.X, door.Tile.Y, wall, nextProgress, nextClosing);
+        grid.SetWall(door.Tile.X, door.Tile.Y, LevelDoorStepRules.PackDoorWallWord(wall, nextProgress, nextClosing));
         door.Closing = nextClosing;
         activeDoors[index] = door;
         return true;
     }
 
-    private void EnqueueDoorStepSound(Vec2i tile, ushort wall)
+    private void EnqueueDoorSound(Vec2i tile, (string? Sfx, int SoundId) entry)
     {
-        var (sfx, soundId) = LevelDoorRules.GetDoorStepOpenSound(wall);
-
-        if (sfx == null)
+        if (entry.Sfx == null)
             return;
 
-        var tileWord = ((tile.Y & 0xFF) << 8) | ((tile.X & 0x7F) << 1);
-        sounds.EnqueueSpatial(sfx, LevelDoorRules.TileCenter(tile.X, tile.Y), 0.85f, LevelSoundQueue.AutoPriority, soundId, tileWord);
-    }
-
-    private void EnqueueDoorCloseSound(Vec2i tile, ushort wall)
-    {
-        var (sfx, soundId) = LevelDoorRules.GetDoorCloseSoundEntry(wall);
-
-        if (sfx == null)
-            return;
-
-        var tileWord = ((tile.Y & 0xFF) << 8) | ((tile.X & 0x7F) << 1);
-        sounds.EnqueueSpatial(sfx, LevelDoorRules.TileCenter(tile.X, tile.Y), 0.85f, LevelSoundQueue.AutoPriority, soundId, tileWord);
-    }
-
-    private void WriteDoorProgress(int tx, int ty, ushort wall, int progress, bool closing)
-    {
-        var next = (ushort)((wall & 0xF0FF) | ((progress & 0x07) << 9) | (closing ? 0x0100 : 0));
-        grid.SetWall(tx, ty, next);
+        sounds.EnqueueSpatial(
+            entry.Sfx,
+            LevelDoorRules.TileCenter(tile.X, tile.Y),
+            0.85f,
+            LevelSoundQueue.AutoPriority,
+            entry.SoundId,
+            LevelDoorStepRules.PackDoorSoundTileWord(tile));
     }
 }

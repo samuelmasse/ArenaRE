@@ -71,8 +71,7 @@ public class WorldNameGenerator(AppArenaContent content)
             AppendBeastOrDungeonName(sb, rng);
         else if (kind <= 0x15)
             AppendDemonOrSerpentName(sb, rng, kind);
-        else
-            AppendUndeadLordName(sb, rng, kind);
+        else AppendUndeadLordName(sb, rng, kind);
 
         return sb.ToString();
     }
@@ -249,8 +248,7 @@ public class WorldNameGenerator(AppArenaContent content)
 
         if ((short)rng.Range(0, 100) <= 75)
             extra++;
-        else
-            cursor++;
+        else cursor++;
 
         if (isFemale)
             extra++;
@@ -267,8 +265,7 @@ public class WorldNameGenerator(AppArenaContent content)
 
         if ((short)rng.Range(0, 100) <= 75)
             extra = 2;
-        else
-            cursor++;
+        else cursor++;
 
         for (var i = 0; i < extra; i++)
             nameChunks.AppendChunk(sb, rng, ref cursor);
@@ -291,8 +288,7 @@ public class WorldNameGenerator(AppArenaContent content)
 
         if ((short)rng.Range(0, 100) <= 75)
             extra = 2;
-        else
-            cursor++;
+        else cursor++;
 
         for (var i = 0; i < extra; i++)
             nameChunks.AppendChunk(sb, rng, ref cursor);
@@ -307,8 +303,7 @@ public class WorldNameGenerator(AppArenaContent content)
             nameChunks!.AppendChunk(sb, rng, ref cursor);
             sb.Append(' ');
         }
-        else
-            cursor++;
+        else cursor++;
 
         nameChunks!.AppendChunk(sb, rng, ref cursor);
         nameChunks.AppendChunk(sb, rng, ref cursor);

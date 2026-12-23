@@ -83,44 +83,7 @@ public class WorldCharCreationFramePresenter(
     /// <summary>Renders the active stage directly into the classic framebuffer with explicit cursor and backdrop flags.</summary>
     public void RenderCurrentStage(bool drawCursor, bool backdropOnly, bool? caretVisibleOverride)
     {
-        var frame = new CharCreationRenderFrame
-        {
-            Stage = runtime.Flow.Stage,
-            Overlay = runtime.Flow.Overlay,
-            Draft = runtime.Draft,
-            TextEngine = session.TextEngine,
-            Quiz = new()
-            {
-                Questions = quizSession.ActiveQuestions,
-                QuestionIndex = runtime.Quiz.QuestionIndex,
-                ScrollLines = quizSession.GetScrollLines(runtime.Quiz.QuestionIndex),
-                ScrollPixelY = runtime.Quiz.ScrollPixelY,
-                RollerFrame = runtime.Quiz.RollerFrame,
-                ArchetypeCounts = runtime.Quiz.ArchetypeCounts,
-                ActiveMovie = runtime.Quiz.Movie.ActiveMovie,
-                ActiveMovieDecoder = runtime.Quiz.Movie.ActiveDecoder,
-            },
-            Ui = new()
-            {
-                ClassScroll = runtime.Flow.ClassScroll,
-                SelectedClassRow = runtime.Flow.SelectedClassRow,
-                SelectedAttr = runtime.Sheet.SelectedAttr,
-                BioStep = runtime.Sheet.BioStep,
-                ProvinceFactText = runtime.Sheet.ProvinceFactText,
-                UnrollStep = runtime.ScrollAnim.UnrollStep,
-                GenericScrollFrame = runtime.ScrollAnim.GenericScrollFrame,
-                IsPlayingGenericScroll = runtime.ScrollAnim.IsPlayingGenericScroll,
-            },
-            Edit = new()
-            {
-                NameCaretIndex = runtime.Edit.NameCaret,
-                CaretVisible = caretVisibleOverride ?? runtime.Edit.CaretVisible,
-                EditingSheetName = runtime.Edit.EditingSheetName,
-                CursorPos = runtime.Flow.CursorPos,
-                DrawCursor = drawCursor,
-                BackdropOnly = backdropOnly,
-            },
-        };
+        var frame = BuildRenderFrame(drawCursor, backdropOnly, caretVisibleOverride);
 
         if (!renderer.RenderStage(in frame))
             return;
@@ -135,6 +98,45 @@ public class WorldCharCreationFramePresenter(
 
         renderer.DrawStageCursor(in frame, drawCursorPos);
     }
+
+    private CharCreationRenderFrame BuildRenderFrame(bool drawCursor, bool backdropOnly, bool? caretVisibleOverride) => new()
+    {
+        Stage = runtime.Flow.Stage,
+        Overlay = runtime.Flow.Overlay,
+        Draft = runtime.Draft,
+        TextEngine = session.TextEngine,
+        Quiz = new()
+        {
+            Questions = quizSession.ActiveQuestions,
+            QuestionIndex = runtime.Quiz.QuestionIndex,
+            ScrollLines = quizSession.GetScrollLines(runtime.Quiz.QuestionIndex),
+            ScrollPixelY = runtime.Quiz.ScrollPixelY,
+            RollerFrame = runtime.Quiz.RollerFrame,
+            ArchetypeCounts = runtime.Quiz.ArchetypeCounts,
+            ActiveMovie = runtime.Quiz.Movie.ActiveMovie,
+            ActiveMovieDecoder = runtime.Quiz.Movie.ActiveDecoder,
+        },
+        Ui = new()
+        {
+            ClassScroll = runtime.Flow.ClassScroll,
+            SelectedClassRow = runtime.Flow.SelectedClassRow,
+            SelectedAttr = runtime.Sheet.SelectedAttr,
+            BioStep = runtime.Sheet.BioStep,
+            ProvinceFactText = runtime.Sheet.ProvinceFactText,
+            UnrollStep = runtime.ScrollAnim.UnrollStep,
+            GenericScrollFrame = runtime.ScrollAnim.GenericScrollFrame,
+            IsPlayingGenericScroll = runtime.ScrollAnim.IsPlayingGenericScroll,
+        },
+        Edit = new()
+        {
+            NameCaretIndex = runtime.Edit.NameCaret,
+            CaretVisible = caretVisibleOverride ?? runtime.Edit.CaretVisible,
+            EditingSheetName = runtime.Edit.EditingSheetName,
+            CursorPos = runtime.Flow.CursorPos,
+            DrawCursor = drawCursor,
+            BackdropOnly = backdropOnly,
+        },
+    };
 
     private Vec2i ApplyStackedMenuCursorBounds()
     {

@@ -25,7 +25,7 @@ public class LevelAiHumanoidSpawner(
         if (freeSlots <= 0)
             return 0;
 
-        var wasEmptyBeforeSpawn = state.Counters.DosCreaturesActiveCount == 0;
+        var wasEmptyBeforeSpawn = state.Counters.Slots.DosCreaturesActiveCount == 0;
         var spawnCount = Math.Min(count, freeSlots);
         var rng = session.Rng;
         var classIdx = creatureTypeId < 0
@@ -43,32 +43,13 @@ public class LevelAiHumanoidSpawner(
         for (var c = 1; c < spawnCount; c++)
             goldPerActor[c] = builder.RollCreatureGold(template.Stats.ClassByte, rng);
 
-        var spawned = 0;
-
-        for (var i = 0; i < spawnCount; i++)
-        {
-            if (!placement.TryFindFreeSquareNearPlayer(LevelAiRules.PlacementDefaultSpread, out var placeX, out var placeY))
-                break;
-
-            lastSpawned = AllocateHumanoidEnt(
-                template, equipRoll, effectiveSex, goldPerActor[i], placeX, placeY, wasEmptyBeforeSpawn);
-            pool.RegisterSpawnedCreature(lastSpawned, LevelAiRules.PackTileSquare(placeX, placeY), false);
-            placement.InitializeSpawnedCreatureMagic(lastSpawned);
-            spawned++;
-        }
+        var spawned = PlaceHumanoidGroup(
+            in template, in equipRoll, effectiveSex, goldPerActor, wasEmptyBeforeSpawn, out lastSpawned);
 
         if (spawned > 0)
         {
             if (wasEmptyBeforeSpawn)
-            {
-                state.ActiveFightHumanoidOutfit = new(
-                    true,
-                    template.Stats.ClassByte & 0x1F,
-                    equipRoll.Equipment.WeaponType,
-                    equipRoll.Equipment.ArmorQuality,
-                    equipRoll.Equipment.ShieldType,
-                    effectiveSex != 0);
-            }
+                LatchActiveFightOutfit(template.Stats.ClassByte & 0x1F, equipRoll.Equipment, effectiveSex != 0);
 
             placement.ClearDungeonFlats();
         }
@@ -103,7 +84,7 @@ public class LevelAiHumanoidSpawner(
     {
         session.State.Flags.GameFlags = (ushort)(session.State.Flags.GameFlags & ~LevelClockRules.GameFlagClearOnEncounter);
         pool.CalmPeople();
-        var wasEmptyBeforeSpawn = state.Counters.DosCreaturesActiveCount == 0;
+        var wasEmptyBeforeSpawn = state.Counters.Slots.DosCreaturesActiveCount == 0;
         var settlementSize = Math.Clamp(session.Geography.Location.LocationKind, 0, 2);
         var rng = session.Rng;
         var rank = builder.RollGuardRank(rng);
@@ -121,15 +102,7 @@ public class LevelAiHumanoidSpawner(
         }
 
         if (wasEmptyBeforeSpawn && guardCount > 0)
-        {
-            state.ActiveFightHumanoidOutfit = new(
-                true,
-                LevelAiRules.GuardClassByte & 0x1F,
-                equips[0].Equipment.WeaponType,
-                equips[0].Equipment.ArmorQuality,
-                equips[0].Equipment.ShieldType,
-                templates[0].Stats.Sex != 0);
-        }
+            LatchActiveFightOutfit(LevelAiRules.GuardClassByte & 0x1F, equips[0].Equipment, templates[0].Stats.Sex != 0);
 
         var guardAttrs = builder.ReadGuardAttributes(settlementSize, rank);
         var spawned = 0;
@@ -148,6 +121,36 @@ public class LevelAiHumanoidSpawner(
 
         return spawned;
     }
+
+    private int PlaceHumanoidGroup(
+        in HumanoidTemplate template,
+        in HumanoidEquipRoll equipRoll,
+        byte effectiveSex,
+        int[] goldPerActor,
+        bool wasEmptyBeforeSpawn,
+        out EntMutIdx lastSpawned)
+    {
+        lastSpawned = default;
+        var spawned = 0;
+
+        for (var i = 0; i < goldPerActor.Length; i++)
+        {
+            if (!placement.TryFindFreeSquareNearPlayer(LevelAiRules.PlacementDefaultSpread, out var placeX, out var placeY))
+                break;
+
+            lastSpawned = AllocateHumanoidEnt(
+                template, equipRoll, effectiveSex, goldPerActor[i], placeX, placeY, wasEmptyBeforeSpawn);
+            pool.RegisterSpawnedCreature(lastSpawned, LevelAiRules.PackTileSquare(placeX, placeY), false);
+            placement.InitializeSpawnedCreatureMagic(lastSpawned);
+            spawned++;
+        }
+
+        return spawned;
+    }
+
+    private void LatchActiveFightOutfit(int classIdx, in ActorEquipment equip, bool isFemale) =>
+        state.ActiveFightHumanoidOutfit = new(
+            true, classIdx, equip.WeaponType, equip.ArmorQuality, equip.ShieldType, isFemale);
 
     private EntMutIdx AllocateGuardEnt(
         in HumanoidTemplate template,

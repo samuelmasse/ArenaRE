@@ -166,7 +166,7 @@ public class LevelAiTownsfolkStepper(
     /// <summary>Spawns daytime street townsfolk when outdoor slots are inactive and no encounter or rest is active.</summary>
     public void TickTownsfolkReturn(bool isResting)
     {
-        if (state.Counters.DosPeopleActiveCount != 0 || state.Counters.DosCreaturesActiveCount != 0 || isResting)
+        if (state.Counters.Slots.DosPeopleActiveCount != 0 || state.Counters.Slots.DosCreaturesActiveCount != 0 || isResting)
             return;
 
         if (grid.Meta.AreaKind is not (ArenaAreaKind.City or ArenaAreaKind.Wilderness))

@@ -1,7 +1,7 @@
 namespace ArenaRE;
 
 /// <summary>Handles Modern keyboard and controller input routing for <see cref="ModernShopData"/>.</summary>
-internal static class ModernShopInputHelper
+public static class ModernShopInputHelper
 {
     public static uint ComputeMaxNumericValue(int maxDigits)
     {
@@ -22,7 +22,7 @@ internal static class ModernShopInputHelper
         in ShopRenderModel model,
         ref ModernShopSnap snap)
     {
-        if (snap.HasModal)
+        if (snap.Modal.HasModal)
             return PollModalControls(data, modernControls, keyboard, in model, ref snap);
 
         if (model.Overlay == ShopOverlayKind.Haggle)
@@ -45,11 +45,11 @@ internal static class ModernShopInputHelper
         }
 
         var navY = modernControls.MenuNavigate.DigitalStep.Y;
-        var moved = (navY != 0 && menuFocus.StepList(ref snap.ListScroll, navY))
-            | snap.ListScroll.ScrollByStick(modernControls.MenuScroll.Value.Y, 1f / 60f);
+        var moved = (navY != 0 && menuFocus.StepList(ref snap.Bind.ListScroll, navY))
+            | snap.Bind.ListScroll.ScrollByStick(modernControls.MenuScroll.Value.Y, 1f / 60f);
 
-        if (modernControls.MenuConfirm.WasPressed && menuFocus.ShowFocusHighlight && snap.ListScroll.VisibleCount > 0)
-            data.ActivateRow(snap.ListScroll.SelectedSlot);
+        if (modernControls.MenuConfirm.WasPressed && menuFocus.ShowFocusHighlight && snap.Bind.ListScroll.VisibleCount > 0)
+            data.ActivateRow(snap.Bind.ListScroll.SelectedSlot);
 
         return moved;
     }
@@ -65,11 +65,11 @@ internal static class ModernShopInputHelper
 
         if (model.Overlay == ShopOverlayKind.NumericInput)
         {
-            if (snap.Shop != null)
+            if (snap.Bind.Shop != null)
             {
-                var buf = snap.Shop.Runtime.Data.InputBuffer;
+                var buf = snap.Bind.Shop.Runtime.Data.InputBuffer;
                 var beforeLen = buf.Length;
-                ShopInputHelper.PollNumericDigits(keyboard, buf, snap.Shop.Runtime.Submodals.Numeric.MaxDigits);
+                ShopInputHelper.PollNumericDigits(keyboard, buf, snap.Bind.Shop.Runtime.Submodals.Numeric.MaxDigits);
                 changed = buf.Length != beforeLen || keyboard.Text.Count > 0;
             }
 
@@ -81,13 +81,13 @@ internal static class ModernShopInputHelper
                 data.StepOffer(10);
         }
 
-        var btnCount = 1 + (snap.ModalSecondaryLabel.Length > 0 ? 1 : 0) + (snap.ModalThirdLabel.Length > 0 ? 1 : 0);
+        var btnCount = 1 + (snap.Modal.ModalSecondaryLabel.Length > 0 ? 1 : 0) + (snap.Modal.ModalThirdLabel.Length > 0 ? 1 : 0);
 
         if (btnCount > 1 && modernControls.MenuNavigate.DigitalStep.X is var navX and not 0)
-            snap.SelectedModalButton = (snap.SelectedModalButton + navX + btnCount) % btnCount;
+            snap.Modal.SelectedModalButton = (snap.Modal.SelectedModalButton + navX + btnCount) % btnCount;
 
         if (modernControls.MenuConfirm.WasPressed)
-            data.ResolveModal(snap.SelectedModalButton);
+            data.ResolveModal(snap.Modal.SelectedModalButton);
         else if (modernControls.MenuCancel.WasPressed)
             data.ResolveModal(1);
 
@@ -100,7 +100,7 @@ internal static class ModernShopInputHelper
         RootKeyboard keyboard,
         ref ModernShopSnap snap)
     {
-        if (snap.HaggleCanCounter)
+        if (snap.Haggle.HaggleCanCounter)
             PollHaggleDigitTyping(keyboard, ref snap);
 
         var step = modernControls.MenuAdjust.DigitalStep != 0
@@ -109,7 +109,7 @@ internal static class ModernShopInputHelper
 
         if (step != 0) data.StepOffer(step);
         if (modernControls.MenuConfirm.WasPressed) data.AcceptHagglePrice();
-        else if (snap.HaggleCanCounter && modernControls.MenuSecondary.WasPressed) data.SubmitHaggleOffer();
+        else if (snap.Haggle.HaggleCanCounter && modernControls.MenuSecondary.WasPressed) data.SubmitHaggleOffer();
         else if (modernControls.MenuCancel.WasPressed) data.RefuseHaggle();
     }
 
@@ -117,9 +117,9 @@ internal static class ModernShopInputHelper
     {
         if (keyboard.IsKeyPressedRepeated(Keys.Backspace))
         {
-            snap.HaggleOffer = snap.HaggleTypedActive ? snap.HaggleOffer / 10u : 0u;
-            snap.HaggleTypedActive = true;
-            snap.HaggleOfferText = $"{Math.Max(1u, snap.HaggleOffer):N0} GP";
+            snap.Haggle.HaggleOffer = snap.Haggle.HaggleTypedActive ? snap.Haggle.HaggleOffer / 10u : 0u;
+            snap.Haggle.HaggleTypedActive = true;
+            snap.Haggle.HaggleOfferText = $"{Math.Max(1u, snap.Haggle.HaggleOffer):N0} GP";
             return;
         }
 
@@ -131,10 +131,10 @@ internal static class ModernShopInputHelper
                 continue;
 
             var digit = (uint)(v - '0');
-            var cur = snap.HaggleTypedActive ? snap.HaggleOffer : 0u;
-            snap.HaggleOffer = Math.Clamp(cur * 10u + digit, 0u, 999999u);
-            snap.HaggleTypedActive = true;
-            snap.HaggleOfferText = $"{Math.Max(1u, snap.HaggleOffer):N0} GP";
+            var cur = snap.Haggle.HaggleTypedActive ? snap.Haggle.HaggleOffer : 0u;
+            snap.Haggle.HaggleOffer = Math.Clamp(cur * 10u + digit, 0u, 999999u);
+            snap.Haggle.HaggleTypedActive = true;
+            snap.Haggle.HaggleOfferText = $"{Math.Max(1u, snap.Haggle.HaggleOffer):N0} GP";
         }
     }
 }

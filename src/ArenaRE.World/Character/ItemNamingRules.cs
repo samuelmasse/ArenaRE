@@ -69,9 +69,11 @@ public static class ItemNamingRules
         else if (items.PotionNames != null && item.SubType < items.PotionNames.Length)
             baseName = items.PotionNames[item.SubType];
         else
+        {
             baseName = (uint)item.SubType < (uint)ArenaCatalogs.Potions.Count
                 ? ArenaCatalogs.Potions[item.SubType].Name
                 : $"Potion #{item.SubType}";
+        }
 
         return baseName;
     }
@@ -114,8 +116,7 @@ public static class ItemNamingRules
             baseName = items.RingAccessoryNames[typeIdx];
         else if (items.AccessoryNames != null && typeIdx < items.AccessoryNames.Length)
             baseName = items.AccessoryNames[typeIdx];
-        else
-            baseName = $"Accessory #{typeIdx}";
+        else baseName = $"Accessory #{typeIdx}";
 
         if (item.IsUnidentified || item.Enchant.Suffix == InventoryItem.EnchantNone)
             return baseName;

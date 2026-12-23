@@ -12,26 +12,6 @@ public class LevelSaveActorRestorer(
     LevelMagicTimedFlags magicTimedFlags,
     LevelMagicTargetAccess magicTargets)
 {
-    private const int RecRaceOrType = 0x0004;
-    private const int RecClass = 0x0005;
-    private const int RecLevel = 0x0006;
-    private const int RecSex = 0x0007;
-    private const int RecPortrait = 0x0008;
-    private const int RecName = 0x0009;
-    private const int RecAttrs = 0x0029;
-    private const int RecHp = 0x0059;
-    private const int RecMaxHp = 0x005B;
-    private const int RecTierA1 = 0x0060;
-    private const int RecTierB = 0x0062;
-    private const int RecTierC = 0x0064;
-    private const int RecSp = 0x0066;
-    private const int RecFace = 0x006B;
-    private const int RecGold = 0x0407;
-    private const int RecXp = 0x0409;
-    private const int RecFlags = 0x040D;
-    private const int RecTimedFlags = 0x041A;
-    private const int RecMagicShield = 0x041C;
-
     /// <summary>Restores all active actor slots from SAVEENGN and active spell timers from the 288-byte timer block.</summary>
     public void RestoreActorsAndTimers(DosSaveSnapshot snap)
     {
@@ -51,7 +31,7 @@ public class LevelSaveActorRestorer(
                 }
             }
 
-            aiState.Counters.DosPeopleActiveCount = peopleCount;
+            aiState.Counters.Slots.DosPeopleActiveCount = peopleCount;
 
             var creatureCount = 0;
 
@@ -66,8 +46,8 @@ public class LevelSaveActorRestorer(
                     creatureCount++;
             }
 
-            aiState.Counters.DosCreaturesActiveCount = creatureCount;
-            aiState.Counters.LatchedNearCreatureCount = creatureCount;
+            aiState.Counters.Slots.DosCreaturesActiveCount = creatureCount;
+            aiState.Counters.Slots.LatchedNearCreatureCount = creatureCount;
         }
 
         LevelSaveSpellTimerCodec.ReadSpellTimers(snap.Blocks.SpellTimers, magicTimedFlags, magicTargets, actorSlots);
@@ -109,14 +89,15 @@ public class LevelSaveActorRestorer(
             return false;
 
         var rec = creatureBlock.AsSpan(recOff, LevelSaveCreatureCodec.CreatureRecordBytes);
-        var recFlags = BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(RecFlags, 2));
+        var recFlags = BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(LevelSaveActorRecordDecoder.RecFlags, 2));
         var isMonster = (recFlags & LevelSaveCreatureCodec.RecordFlagMonster) != 0;
-        var rawHp = BinaryPrimitives.ReadInt16LittleEndian(rec.Slice(RecHp, 2));
-        var maxHp = Math.Max(1, (int)BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(RecMaxHp, 2)));
+        var rawHp = BinaryPrimitives.ReadInt16LittleEndian(rec.Slice(LevelSaveActorRecordDecoder.RecHp, 2));
+        var maxHp = Math.Max(1, (int)BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(LevelSaveActorRecordDecoder.RecMaxHp, 2)));
         var isDead = (recFlags & LevelSaveCreatureCodec.RecordFlagDead) != 0
             || rawHp <= 0
             || slot.Visual.Sprite == DosActorSlotRecord.SpriteDying;
-        var creatureTypeId = ResolveCreatureTypeId(rec, isMonster);
+        var creatureTypeId = LevelSaveActorRecordDecoder.ResolveCreatureTypeId(
+            rec, isMonster, session.Geography.Location.AreaKind);
 
         if (creatureTypeId <= 0)
             return false;
@@ -139,19 +120,19 @@ public class LevelSaveActorRestorer(
         int maxHp)
     {
         var isGuard = creatureTypeId == ArenaCreatureCatalog.CityGuardCreatureType;
-        var isFemale = !isMonster && rec[RecSex] != 0;
-        var flags = BuildRestoredEntFlags(slot, recFlags, isMonster, isGuard, isFemale, isDead);
+        var isFemale = !isMonster && rec[LevelSaveActorRecordDecoder.RecSex] != 0;
+        var flags = LevelSaveActorRecordDecoder.BuildRestoredEntFlags(slot, recFlags, isMonster, isGuard, isFemale, isDead);
         var ent = arena.Alloc();
         ent.Kind = LevelEntKind.Creature;
         ent.Position = new(slot.Pose.X, slot.Pose.Y, (short)slot.Pose.Z);
         ent.Heading = slot.Pose.Heading & 0x01FF;
         ent.CreatureTypeId = creatureTypeId;
-        ent.ActorLevel = rec[RecLevel];
-        ent.NpcClassId = isMonster ? 0 : rec[RecClass];
+        ent.ActorLevel = rec[LevelSaveActorRecordDecoder.RecLevel];
+        ent.NpcClassId = isMonster ? 0 : rec[LevelSaveActorRecordDecoder.RecClass];
         ent.Hp = rawHp;
         ent.MaxHp = maxHp;
-        ent.SpellPoints = BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(RecSp, 2));
-        ent.GoldAmount = BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(RecGold, 2));
+        ent.SpellPoints = BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(LevelSaveActorRecordDecoder.RecSp, 2));
+        ent.GoldAmount = BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(LevelSaveActorRecordDecoder.RecGold, 2));
         ent.AnimFrame = slot.Visual.Frame;
         ent.LootBagIndex = -1;
         ent.ActorSlot = slotIdx;
@@ -171,44 +152,9 @@ public class LevelSaveActorRestorer(
         bool isDead)
     {
         LevelAiActorHydrator.EnsureActorComponents(ent, content.Catalog);
-        var attrs = ent.ActorAttributes;
-        attrs.Strength = rec[RecAttrs];
-        attrs.Intel = rec[RecAttrs + 1];
-        attrs.Willpower = rec[RecAttrs + 2];
-        attrs.Agility = rec[RecAttrs + 3];
-        attrs.Speed = rec[RecAttrs + 4];
-        ent.ActorAttributes = attrs;
-
-        ent.ActorIdentity = new()
-        {
-            RaceIndex = isMonster ? (byte)0 : rec[RecRaceOrType],
-            Sex = isMonster ? (byte)0 : rec[RecSex],
-            PortraitId = rec[RecPortrait],
-            FaceIndex = rec[RecFace],
-            XpValue = BinaryPrimitives.ReadUInt32LittleEndian(rec.Slice(RecXp, 4)),
-        };
-
-        var bhFlags = isDead ? ActorBehaviorFlags.None : ActorBehaviorFlags.IsActiveSlot;
-
-        if (!isMonster && (recFlags & LevelSaveCreatureCodec.RecordFlagWeaponDrawn) != 0)
-            bhFlags |= ActorBehaviorFlags.HasDrawnWeaponLayer;
-
-        if ((slot.Visual.Flags & DosActorSlotRecord.FlagBusy) != 0)
-            bhFlags |= ActorBehaviorFlags.IsBusy;
-
-        if ((slot.Visual.Flags & DosActorSlotRecord.FlagMirror) != 0)
-            bhFlags |= ActorBehaviorFlags.IsMirror;
-
-        if ((slot.Visual.Flags & DosActorSlotRecord.FlagAttacking) != 0)
-            bhFlags |= ActorBehaviorFlags.IsAttacking;
-
-        if ((slot.Visual.Flags & DosActorSlotRecord.FlagSeesPlayer) != 0)
-            bhFlags |= ActorBehaviorFlags.SeesPlayer;
-
-        if (slot.Sounded != 0)
-            bhFlags |= ActorBehaviorFlags.DeathSoundPlayed;
-
-        ent.ActorFlags = bhFlags;
+        ent.ActorAttributes = LevelSaveActorRecordDecoder.ReadAttributes(ent.ActorAttributes, rec);
+        ent.ActorIdentity = LevelSaveActorRecordDecoder.ReadIdentity(rec, isMonster);
+        ent.ActorFlags = LevelSaveActorRecordDecoder.BuildRestoredBehaviorFlags(slot, recFlags, isMonster, isDead);
     }
 
     private void AttachLootAndMagic(EntMutIdx ent, ReadOnlySpan<byte> rec, bool isMonster, bool isDead)
@@ -223,33 +169,8 @@ public class LevelSaveActorRestorer(
             ent.DamageBonus = damageBonus;
         }
 
-        var gold = BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(RecGold, 2));
-
-        if (gold > 0 || items.Count > 0)
-        {
-            var title = ResolveCorpseTitle(ent, rec, isMonster);
-            var pile = new LootPileData($"{title} Corpse", gold, 0, items)
-            {
-                Tile = new(ent.Position.X >> 7, ent.Position.Y >> 7),
-                FloorLevel = (byte)session.Geography.Place.CurrentFloorLevel,
-                PlaceKind = ResolvePilePlaceKind(),
-                IsCorpse = true,
-                CorpseName = title,
-            };
-            ent.LootBagIndex = lootStore.AddPile(pile);
-        }
-
-        var timedFlags = BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(RecTimedFlags, 2));
-        var shield = BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(RecMagicShield, 2));
-        var magicRec = magicTargets.GetOrCreateCreatureRecord(ent);
-        magicRec.Derived = magicRec.Derived.WithTiers(rec[RecTierA1], rec[RecTierB], rec[RecTierC]);
-
-        if (timedFlags != 0 || shield != 0)
-        {
-            magicRec.TimedSpellFlags = timedFlags;
-            magicRec.MagicShield = shield;
-            LevelMagicCreatureRecords.SyncCreatureTimedEntFlags(ent, timedFlags);
-        }
+        AttachCorpseLootPile(ent, rec, isMonster, items);
+        RestoreCreatureMagicRecord(ent, rec);
 
         if (!isDead && !isMonster && !aiState.ActiveFightHumanoidOutfit.Valid)
         {
@@ -263,89 +184,53 @@ public class LevelSaveActorRestorer(
         }
     }
 
-    private void RegisterRestoredCreatureCounters(int slotIdx, EntMutIdx ent, bool isDead)
+    private void AttachCorpseLootPile(EntMutIdx ent, ReadOnlySpan<byte> rec, bool isMonster, List<InventoryItem> items)
     {
-        if (slotIdx == DosActorSlotRecord.TownsfolkSlotCount)
-            aiState.Counters.DosSlot0CreatureType = LevelAiRules.GetEncounterCreatureType(ent);
+        var gold = BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(LevelSaveActorRecordDecoder.RecGold, 2));
 
-        if (!isDead)
+        if (gold <= 0 && items.Count == 0)
+            return;
+
+        var title = LevelSaveActorRecordDecoder.ResolveCorpseTitle(content.Catalog, ent.CreatureTypeId, rec, isMonster);
+        var pile = new LootPileData($"{title} Corpse", gold, 0, items)
         {
-            aiState.Counters.ActiveCreatureCount++;
-            aiState.OccupiedSquares.Add(LevelAiRules.PackTileSquare(ent.Position.X, ent.Position.Y));
+            Tile = new(ent.Position.X >> 7, ent.Position.Y >> 7),
+            FloorLevel = (byte)session.Geography.Place.CurrentFloorLevel,
+            PlaceKind = LevelSaveActorRecordDecoder.ResolvePilePlaceKind(
+                session.Geography.Location.AreaKind, session.Geography.Place.BuildingKind),
+            IsCorpse = true,
+            CorpseName = title,
+        };
+        ent.LootBagIndex = lootStore.AddPile(pile);
+    }
+
+    private void RestoreCreatureMagicRecord(EntMutIdx ent, ReadOnlySpan<byte> rec)
+    {
+        var timedFlags = BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(LevelSaveActorRecordDecoder.RecTimedFlags, 2));
+        var shield = BinaryPrimitives.ReadUInt16LittleEndian(rec.Slice(LevelSaveActorRecordDecoder.RecMagicShield, 2));
+        var magicRec = magicTargets.GetOrCreateCreatureRecord(ent);
+        magicRec.Derived = magicRec.Derived.WithTiers(
+            rec[LevelSaveActorRecordDecoder.RecTierA1],
+            rec[LevelSaveActorRecordDecoder.RecTierB],
+            rec[LevelSaveActorRecordDecoder.RecTierC]);
+
+        if (timedFlags != 0 || shield != 0)
+        {
+            magicRec.TimedSpellFlags = timedFlags;
+            magicRec.MagicShield = shield;
+            LevelMagicCreatureRecords.SyncCreatureTimedEntFlags(ent, timedFlags);
         }
     }
 
-    private int ResolveCreatureTypeId(ReadOnlySpan<byte> rec, bool isMonster)
+    private void RegisterRestoredCreatureCounters(int slotIdx, EntMutIdx ent, bool isDead)
     {
-        if (isMonster)
-            return rec[RecRaceOrType];
+        if (slotIdx == DosActorSlotRecord.TownsfolkSlotCount)
+            aiState.Counters.Slots.DosSlot0CreatureType = LevelAiRules.GetEncounterCreatureType(ent);
 
-        var cls = rec[RecClass];
-
-        if (cls == LevelAiRules.GuardClassByte && session.Geography.Location.AreaKind is ArenaAreaKind.City or ArenaAreaKind.Interior)
-            return ArenaCreatureCatalog.CityGuardCreatureType;
-
-        return ArenaCreatureCatalog.FirstHumanoidCreatureType + (cls & 0x1F);
+        if (!isDead)
+        {
+            aiState.Counters.Slots.ActiveCreatureCount++;
+            aiState.OccupiedSquares.Add(LevelAiRules.PackTileSquare(ent.Position.X, ent.Position.Y));
+        }
     }
-
-    private static LevelEntFlags BuildRestoredEntFlags(
-        DosActorSlotRecord slot,
-        ushort recFlags,
-        bool isMonster,
-        bool isGuard,
-        bool isFemale,
-        bool isDead)
-    {
-        var flags = LevelEntFlags.Animated;
-
-        if (isDead)
-            flags |= LevelEntFlags.Dead;
-        else flags |= LevelEntFlags.Solid | LevelEntFlags.Alerted;
-
-        if ((slot.Visual.Flags & DosActorSlotRecord.FlagHostile) != 0 || !isDead)
-            flags |= LevelEntFlags.Hostile;
-
-        if (!isMonster)
-            flags |= LevelEntFlags.Humanoid;
-
-        if (isGuard)
-            flags |= LevelEntFlags.Guard;
-
-        if (isFemale)
-            flags |= LevelEntFlags.Female;
-
-        if ((recFlags & LevelSaveCreatureCodec.RecordFlagParalyzed) != 0)
-            flags |= LevelEntFlags.Paralyzed;
-
-        if ((slot.Visual.Flags & DosActorSlotRecord.FlagBusy) != 0)
-            flags |= LevelEntFlags.Busy;
-
-        if ((slot.Visual.Flags & DosActorSlotRecord.FlagMirror) != 0)
-            flags |= LevelEntFlags.Mirror;
-
-        return flags;
-    }
-
-    private string ResolveCorpseTitle(EntMutIdx ent, ReadOnlySpan<byte> rec, bool isMonster)
-    {
-        if (isMonster)
-            return ArenaCreatureCatalog.GetCreatureFromExe(content.Catalog.Tables, ent.CreatureTypeId).Name;
-
-        var name = Encoding.ASCII.GetString(rec.Slice(RecName, 31));
-        var nul = name.IndexOf('\0');
-
-        if (nul >= 0)
-            name = name[..nul];
-
-        return string.IsNullOrWhiteSpace(name) ? "Enemy" : name.Trim();
-    }
-
-    private PilePlaceKind ResolvePilePlaceKind() => session.Geography.Location.AreaKind switch
-    {
-        ArenaAreaKind.Wilderness => PilePlaceKind.Wilderness,
-        ArenaAreaKind.Interior => session.Geography.Place.BuildingKind == WorldGeography.BuildingKindPalace
-            ? PilePlaceKind.BuildingKind1
-            : PilePlaceKind.BuildingOther,
-        _ => PilePlaceKind.Outdoors,
-    };
 }

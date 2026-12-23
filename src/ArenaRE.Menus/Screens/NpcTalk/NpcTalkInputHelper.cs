@@ -1,7 +1,7 @@
 namespace ArenaRE;
 
 /// <summary>Shared stacked-menu and scrollable-list keyboard/mouse input readers for NPC dialogue screens.</summary>
-internal static class NpcTalkInputHelper
+public static class NpcTalkInputHelper
 {
     /// <summary>Reads keyboard navigation, hotkeys, digits, or clicks for a stacked NPC dialogue menu.</summary>
     public static int ReadStackedMenuSelection(
@@ -14,27 +14,7 @@ internal static class NpcTalkInputHelper
         if (optionCount <= 0)
             return -1;
 
-        var chosen = -1;
-        var controls = host.Controls;
-        var stepY = controls.MenuNavigate.DigitalStep.Y;
-
-        if (stepY < 0)
-            menu.SelectedMenuIndex = (menu.SelectedMenuIndex + optionCount - 1) % optionCount;
-        else if (stepY > 0)
-            menu.SelectedMenuIndex = (menu.SelectedMenuIndex + 1) % optionCount;
-        else if (controls.MenuConfirm.WasPressed || controls.MenuAdvance.WasPressed)
-            chosen = menu.SelectedMenuIndex;
-        else
-        {
-            for (var i = 0; i < hotkeys.Length && i < optionCount; i++)
-            {
-                if (host.Keyboard.IsKeyPressed(hotkeys[i]))
-                {
-                    chosen = i;
-                    break;
-                }
-            }
-        }
+        var chosen = ReadStackedMenuKeys(host, ref menu, optionCount, hotkeys);
 
         for (var i = 0; i < optionCount && chosen < 0; i++)
         {
@@ -43,29 +23,64 @@ internal static class NpcTalkInputHelper
         }
 
         if (chosen < 0 && host.Mouse.IsMainPressed())
-        {
-            if (!host.IsModernUiActive && menuRects.Length > 0)
-            {
-                var bounded = ClassicUiBoxHelper.ClampOrWarpMenuCursor(
-                    menu.CursorPos,
-                    menu.OpenedCursorPos,
-                    menuRects[0],
-                    menuRects[^1]);
+            chosen = HitTestStackedMenuClick(host.IsModernUiActive, menu.CursorPos, menu.OpenedCursorPos, menuRects);
 
-                for (var i = 0; i < menuRects.Length; i++)
-                {
-                    if (bounded.Y >= menuRects[i].Min.Y)
-                        chosen = i;
-                }
-            }
-            else
+        return chosen;
+    }
+
+    private static int ReadStackedMenuKeys(
+        AppMenuHost host,
+        ref NpcTalkMenuState menu,
+        int optionCount,
+        ReadOnlySpan<Keys> hotkeys)
+    {
+        var controls = host.Controls;
+        var stepY = controls.MenuNavigate.DigitalStep.Y;
+
+        if (stepY < 0)
+            menu.SelectedMenuIndex = (menu.SelectedMenuIndex + optionCount - 1) % optionCount;
+        else if (stepY > 0)
+            menu.SelectedMenuIndex = (menu.SelectedMenuIndex + 1) % optionCount;
+        else if (controls.MenuConfirm.WasPressed || controls.MenuAdvance.WasPressed)
+            return menu.SelectedMenuIndex;
+        else
+        {
+            for (var i = 0; i < hotkeys.Length && i < optionCount; i++)
             {
-                for (var i = 0; i < menuRects.Length; i++)
-                {
-                    if (AppMenuHost.ContainsInclusive(menuRects[i], menu.CursorPos))
-                        chosen = i;
-                }
+                if (host.Keyboard.IsKeyPressed(hotkeys[i]))
+                    return i;
             }
+        }
+
+        return -1;
+    }
+
+    private static int HitTestStackedMenuClick(
+        bool isModernUiActive,
+        Vec2i cursorPos,
+        Vec2i openedCursorPos,
+        Box2i[] menuRects)
+    {
+        var chosen = -1;
+
+        if (!isModernUiActive && menuRects.Length > 0)
+        {
+            var bounded = ClassicUiBoxHelper.ClampOrWarpMenuCursor(
+                cursorPos, openedCursorPos, menuRects[0], menuRects[^1]);
+
+            for (var i = 0; i < menuRects.Length; i++)
+            {
+                if (bounded.Y >= menuRects[i].Min.Y)
+                    chosen = i;
+            }
+
+            return chosen;
+        }
+
+        for (var i = 0; i < menuRects.Length; i++)
+        {
+            if (AppMenuHost.ContainsInclusive(menuRects[i], cursorPos))
+                chosen = i;
         }
 
         return chosen;

@@ -55,8 +55,7 @@ public class WorldStoreStock(
         {
             if (rng.Range(0, 2) != 0)
                 TryRollShopMagicWeapon(weapons, shopLevel, usedKeys, classDef, fixKnightShield);
-            else
-                TryRollShopMagicArmor(armor, shopLevel, usedKeys, classDef, fixKnightShield);
+            else TryRollShopMagicArmor(armor, shopLevel, usedKeys, classDef, fixKnightShield);
         }
     }
 

@@ -11,8 +11,11 @@ public class ModernControlsView(
     ModernControlsData data,
     ModernControlsModalsView modals)
 {
+    /// <summary>Refreshes bindings, advances press-to-bind capture, and polls navigation.</summary>
+    public void Update() => data.Update(true);
+
     /// <summary>Refreshes bindings, advances press-to-bind capture, and optionally polls navigation.</summary>
-    public void Update(bool pollInput = true) => data.Update(pollInput);
+    public void Update(bool pollInput) => data.Update(pollInput);
 
     /// <summary>Cancels any active capture and clears transient view state.</summary>
     public void Reset() => data.Reset();

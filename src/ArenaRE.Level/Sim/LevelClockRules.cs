@@ -81,23 +81,10 @@ public static class LevelClockRules
         byte timedResistFlags,
         byte[] elementFlagMasks)
     {
-        var willReduction = (ushort)(willpower / WillpowerDivisor);
-        var value = amount;
+        var value = ReduceByWillpower(amount, willpower);
 
-        if (value >= 0)
-        {
-            value = (short)((ushort)value - willReduction);
-
-            if (value <= 0)
-                return 0;
-        }
-        else
-        {
-            value = (short)((ushort)value + willReduction);
-
-            if (value >= 0)
-                return 0;
-        }
+        if (value == 0)
+            return 0;
 
         var elemIdx = (ushort)element;
 
@@ -140,19 +127,10 @@ public static class LevelClockRules
 
         if (areaKind == ArenaAreaKind.Interior)
         {
-            if (buildingKind < WorldGeography.BuildingKindCrypt)
-            {
-                if (!isBrokenIn)
-                    return (0, tableRow, nightOut);
+            var interior = ComputeInteriorEncounterOdds(buildingKind, isBrokenIn, isResting, tableRow, nightOut, chances);
 
-                if (buildingKind != WorldGeography.BuildingKindMagesGuild)
-                    tableRow = 6;
-
-                return (0x14, tableRow, false);
-            }
-
-            if (buildingKind == WorldGeography.BuildingKindCrypt)
-                return isResting ? (LookupChance(chances, 7), tableRow, false) : (0, tableRow, true);
+            if (interior.HasValue)
+                return interior.Value;
 
             tableIndex = 3;
         }
@@ -202,6 +180,78 @@ public static class LevelClockRules
             : (count == 1 ? banners.HourPassed : banners.HoursPassed);
         var num = count.ToString(CultureInfo.InvariantCulture);
         return fmt.Replace("%u", num, StringComparison.Ordinal).Replace("%d", num, StringComparison.Ordinal);
+    }
+
+    /// <summary>Removes incomplete sidequests with zero remaining hours on daily rollover.</summary>
+    public static void PruneExpiredDailyQuests(List<SideQuestEntry> quests)
+    {
+        for (var i = quests.Count - 1; i >= 0; i--)
+        {
+            if (!quests[i].IsCompleted && quests[i].RemainingHours <= 0)
+                quests.RemoveAt(i);
+        }
+    }
+
+    /// <summary>Decrements remaining hours on active sidequests and removes any that expire.</summary>
+    public static void StepHourlyQuests(List<SideQuestEntry> quests)
+    {
+        for (var i = quests.Count - 1; i >= 0; i--)
+        {
+            var q = quests[i];
+
+            if (q.IsCompleted)
+                continue;
+
+            var remaining = q.RemainingHours - 1;
+
+            if (remaining <= 0)
+                quests.RemoveAt(i);
+            else quests[i] = q with { RemainingHours = remaining };
+        }
+    }
+
+    /// <summary>Removes tavern room rentals whose expiration minute has passed.</summary>
+    public static void PruneExpiredRentedRooms(List<RentedRoomRecord> rooms, uint nowMinutes)
+    {
+        for (var i = rooms.Count - 1; i >= 0; i--)
+        {
+            if ((int)(rooms[i].ExpiresAtMinute - nowMinutes) <= 0)
+                rooms.RemoveAt(i);
+        }
+    }
+
+    private static short ReduceByWillpower(short amount, byte willpower)
+    {
+        var willReduction = (ushort)(willpower / WillpowerDivisor);
+
+        if (amount >= 0)
+        {
+            var reduced = (short)((ushort)amount - willReduction);
+            return reduced <= 0 ? (short)0 : reduced;
+        }
+
+        var raised = (short)((ushort)amount + willReduction);
+        return raised >= 0 ? (short)0 : raised;
+    }
+
+    private static (int Chance, int TableRow, bool EffectiveNight)? ComputeInteriorEncounterOdds(
+        int buildingKind, bool isBrokenIn, bool isResting, int tableRow, bool nightOut, byte[] chances)
+    {
+        if (buildingKind < WorldGeography.BuildingKindCrypt)
+        {
+            if (!isBrokenIn)
+                return (0, tableRow, nightOut);
+
+            if (buildingKind != WorldGeography.BuildingKindMagesGuild)
+                tableRow = 6;
+
+            return (0x14, tableRow, false);
+        }
+
+        if (buildingKind == WorldGeography.BuildingKindCrypt)
+            return isResting ? (LookupChance(chances, 7), tableRow, false) : (0, tableRow, true);
+
+        return null;
     }
 
     private static int LookupChance(byte[] chances, int idx) => (uint)idx < (uint)chances.Length ? chances[idx] : 0;

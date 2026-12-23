@@ -23,6 +23,8 @@ public class ArenaRetroSprites(AppAssetCache assets, IGraphics2DBackend graphics
     ];
 
     private SpriteBank bank;
+    private ScrollRollerBank rollers;
+    private ArenaRetroOrnamentBank ornaments;
 
     /// <summary>Gets the classic carved stone ARENA logo unpacked from <c>OP.IMG</c>.</summary>
     public Texture2D? ArenaLogo => EnsureLoaded().ArenaLogo;
@@ -34,30 +36,52 @@ public class ArenaRetroSprites(AppAssetCache assets, IGraphics2DBackend graphics
     public Texture2D? GoldTriangleDown => EnsureLoaded().GoldTriDown;
 
     /// <summary>Gets the top wooden scroll roller unpacked from <c>AUTOMAP.IMG</c>.</summary>
-    public Texture2D? ScrollRollerTop => EnsureLoaded().ScrollTop;
+    public Texture2D? ScrollRollerTop
+    {
+        get { EnsureLoaded(); return rollers.ScrollTop; }
+    }
 
     /// <summary>Gets the bottom wooden scroll roller unpacked from <c>AUTOMAP.IMG</c>.</summary>
-    public Texture2D? ScrollRollerBottom => EnsureLoaded().ScrollBottom;
+    public Texture2D? ScrollRollerBottom
+    {
+        get { EnsureLoaded(); return rollers.ScrollBottom; }
+    }
 
     /// <summary>Gets the inked N/W/E/S compass rose unpacked from <c>AUTOMAP.IMG</c>.</summary>
-    public Texture2D? AutomapCompass => EnsureLoaded().Ornaments.AutomapCompass;
+    public Texture2D? AutomapCompass
+    {
+        get { EnsureLoaded(); return ornaments.AutomapCompass; }
+    }
 
     /// <summary>Gets the repeating horizontal gold Celtic filigree strip unpacked from <c>POPUP3.IMG</c>.</summary>
-    public Texture2D? GoldFiligreeH => EnsureLoaded().Ornaments.GoldFiligreeH;
+    public Texture2D? GoldFiligreeH
+    {
+        get { EnsureLoaded(); return ornaments.GoldFiligreeH; }
+    }
 
     /// <summary>Gets the repeating vertical gold Celtic filigree strip rotated from <c>POPUP3.IMG</c>.</summary>
-    public Texture2D? GoldFiligreeV => EnsureLoaded().Ornaments.GoldFiligreeV;
+    public Texture2D? GoldFiligreeV
+    {
+        get { EnsureLoaded(); return ornaments.GoldFiligreeV; }
+    }
 
     /// <summary>Gets the seamless text-free <c>MENU.IMG</c> parchment scroll with intact baroque ruby-and-vine frame.</summary>
-    public Texture2D? MenuBlankScroll => EnsureLoaded().Ornaments.MenuBlankScroll;
+    public Texture2D? MenuBlankScroll
+    {
+        get { EnsureLoaded(); return ornaments.MenuBlankScroll; }
+    }
 
     /// <summary>Gets the pixel-clean soft-alpha calligraphic flourish unpacked from <c>MENU.IMG</c>.</summary>
-    public Texture2D? ScrollFlourish => EnsureLoaded().Ornaments.ScrollFlourish;
+    public Texture2D? ScrollFlourish
+    {
+        get { EnsureLoaded(); return ornaments.ScrollFlourish; }
+    }
 
     /// <summary>Gets one of the 4 beveled gold corner gem triangles (0=TL, 1=TR, 2=BL, 3=BR).</summary>
     public Texture2D? GetGoldCorner(int cornerIndex)
     {
-        var corners = EnsureLoaded().Ornaments.GoldCorners;
+        EnsureLoaded();
+        var corners = ornaments.GoldCorners;
         return corners != null && (uint)cornerIndex < (uint)corners.Length ? corners[cornerIndex] : null;
     }
 
@@ -106,10 +130,11 @@ public class ArenaRetroSprites(AppAssetCache assets, IGraphics2DBackend graphics
         bank.ArenaLogo?.Dispose();
         bank.GoldTriUp?.Dispose();
         bank.GoldTriDown?.Dispose();
-        bank.ScrollTop?.Dispose();
-        bank.ScrollBottom?.Dispose();
-        ArenaRetroOrnamentLoader.DisposeAll(ref bank.Ornaments);
+        rollers.ScrollTop?.Dispose();
+        rollers.ScrollBottom?.Dispose();
+        ArenaRetroOrnamentLoader.DisposeAll(ref ornaments);
         bank = default;
+        rollers = default;
     }
 
     private ref SpriteBank EnsureLoaded()
@@ -128,7 +153,7 @@ public class ArenaRetroSprites(AppAssetCache assets, IGraphics2DBackend graphics
         UnpackHudButtons(worldRgba);
         UnpackOptionsSprites(worldRgba);
         UnpackScrollRollers(worldRgba);
-        ArenaRetroOrnamentLoader.UnpackAll(assets, graphics, worldRgba, ref bank.Ornaments);
+        ArenaRetroOrnamentLoader.UnpackAll(assets, graphics, worldRgba, ref ornaments);
         bank.Initialized = true;
         return ref bank;
     }
@@ -189,8 +214,8 @@ public class ArenaRetroSprites(AppAssetCache assets, IGraphics2DBackend graphics
             UnpackPalette(auto.Palette, pal);
         else worldRgba.CopyTo(pal);
 
-        bank.ScrollTop = CropImage(auto, pal, new(new(0, 0), new(319, 13)), false, false);
-        bank.ScrollBottom = CropImage(auto, pal, new(new(0, 186), new(319, 199)), false, false);
+        rollers.ScrollTop = CropImage(auto, pal, new(new(0, 0), new(319, 13)), false, false);
+        rollers.ScrollBottom = CropImage(auto, pal, new(new(0, 186), new(319, 199)), false, false);
     }
 
     private Texture2D? CropImage(
@@ -261,9 +286,12 @@ public class ArenaRetroSprites(AppAssetCache assets, IGraphics2DBackend graphics
         public Texture2D? ArenaLogo;
         public Texture2D? GoldTriUp;
         public Texture2D? GoldTriDown;
+        public bool Initialized;
+    }
+
+    private struct ScrollRollerBank
+    {
         public Texture2D? ScrollTop;
         public Texture2D? ScrollBottom;
-        public ArenaRetroOrnamentLoader.OrnamentBank Ornaments;
-        public bool Initialized;
     }
 }

@@ -1,15 +1,5 @@
 namespace ArenaRE;
 
-/// <summary>Callbacks and fractions binding a retro vertical scrollbar to a list or text viewport.</summary>
-public readonly record struct ArenaRetroScrollBindings(
-    Func<bool> CanScroll,
-    Func<bool> CanScrollUp,
-    Func<bool> CanScrollDown,
-    Func<float> ThumbSizeFrac,
-    Func<float> ThumbOffsetFrac,
-    Action<int> OnStep,
-    Action<float> OnScrub);
-
 /// <summary>
 /// Builds crisp 1994 retro vertical scrollbars (gold up/down triangle steppers, recessed track,
 /// click-to-jump and drag scrubbing, and proportional hammered-gold thumb) in Marble or Parchment style.

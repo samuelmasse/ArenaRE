@@ -14,8 +14,12 @@ public class ModernShopView(
     ModernShopModalOverlayView modalOverlay)
 {
     private readonly ModernTextScroll quoteScroll = new();
+
+    /// <summary>Refreshes shop state and processes Modern KBM/Controller controls.</summary>
+    public void Update(ShopServiceState shop) => data.Update(shop, true);
+
     /// <summary>Refreshes shop state and optionally processes Modern KBM/Controller controls.</summary>
-    public void Update(ShopServiceState shop, bool pollInput = true) => data.Update(shop, pollInput);
+    public void Update(ShopServiceState shop, bool pollInput) => data.Update(shop, pollInput);
 
     /// <summary>Clears cached shop references on exit.</summary>
     public void Reset() => data.Reset();
@@ -308,10 +312,13 @@ public class ModernShopView(
         btn.Mutate().FontSizeV(15);
     }
 
-    private void AddColHeader(EntMut parent, string label, float width, Alignment align, bool weight = false) =>
+    private void AddColHeader(EntMut parent, string label, float width, Alignment align, bool weight) =>
         AddColHeader(parent, () => label, width, align, weight);
 
-    private void AddColHeader(EntMut parent, Func<string> label, float width, Alignment align, bool weight = false)
+    private void AddColHeader(EntMut parent, Func<string> label, float width, Alignment align) =>
+        AddColHeader(parent, label, width, align, false);
+
+    private void AddColHeader(EntMut parent, Func<string> label, float width, Alignment align, bool weight)
     {
         var n = Node(parent)
             .FontV(style.Fonts.Heading)

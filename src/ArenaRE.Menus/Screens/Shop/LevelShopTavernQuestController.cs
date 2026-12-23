@@ -5,6 +5,7 @@ namespace ArenaRE;
 public class LevelShopTavernQuestController(
     AppArenaContent content,
     WorldSession session,
+    WorldCityQuestDirectory cityQuestDirectory,
     WorldShopQuestBundle quests,
     WorldShopTextContexts textContexts,
     LevelShopRuntime runtime,
@@ -39,7 +40,7 @@ public class LevelShopTavernQuestController(
         }
 
         var geo = session.Geography;
-        var dir = WorldCityQuestGenerator.ResolveCityBuildingDirectory(geo);
+        var dir = cityQuestDirectory.ResolveCityBuildingDirectory();
 
         if (!quests.SideQuests.Errands.TryGenerateTavernErrand(
             (byte)geo.Location.LocationId,
@@ -157,53 +158,58 @@ public class LevelShopTavernQuestController(
     /// <summary>Commits acceptance or refusal of a proposed tavern errand.</summary>
     public void CommitAcceptErrand(int slotIdx, int choice)
     {
+        if (choice == 0)
+            AcceptErrandOffer(slotIdx);
+        else DeclineErrandOffer(slotIdx);
+    }
+
+    private void AcceptErrandOffer(int slotIdx)
+    {
         ref readonly var id = ref runtime.Data.BuildingIdentity;
         ref readonly var profile = ref runtime.Data.BuildingProfile;
+        var outcome = quests.SideQuests.Errands.AcceptTavernErrand(
+            slotIdx,
+            session.Geography.Location.ProvinceIndex,
+            session.Clock.TotalMinutes,
+            session.ActiveCityData,
+            out var acceptTextId,
+            out var logTextId);
 
-        if (choice == 0)
+        if (outcome != QuestOfferOutcome.Accepted)
         {
-            var outcome = quests.SideQuests.Errands.AcceptTavernErrand(
-                slotIdx,
-                session.Geography.Location.ProvinceIndex,
-                session.Clock.TotalMinutes,
-                session.ActiveCityData,
-                out var acceptTextId,
-                out var logTextId);
-
-            if (outcome == QuestOfferOutcome.Accepted)
-            {
-                ref readonly var errand = ref session.Quests.Slots.TavernErrands[slotIdx];
-
-                if (errand.Header.Stage == QuestStage.Escort)
-                {
-                    session.Player.Hud.HudPortraitDirty = true;
-                    runtime.Flags.HudDirtyOnExit = true;
-                }
-
-                var ctx = textContexts.BuildErrandContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName, in errand);
-                var acceptBody = textContexts.ExpandWrappedTemplateOrFallback(
-                    acceptTextId,
-                    ctx,
-                    "Errand accepted! Details recorded in your logbook.");
-                contextLoader.Transitions.DissolveMessageBoxIn(
-                    acceptBody,
-                    QuestRules.DefaultQuestTextColor,
-                    false,
-                    () =>
-                    {
-                        if (logTextId != 0)
-                            textContexts.AppendExpandedLogbookEntry(logTextId, ctx);
-
-                        contextLoader.ContinueEntryQuestTalkOrFinishProfileRoll();
-                    });
-                return;
-            }
-
             contextLoader.ContinueEntryQuestTalkOrFinishProfileRoll();
             runtime.Data.Nav.StatusMessage = "Could not accept errand.";
             return;
         }
 
+        ref readonly var errand = ref session.Quests.Slots.TavernErrands[slotIdx];
+
+        if (errand.Header.Stage == QuestStage.Escort)
+        {
+            session.Player.Hud.HudPortraitDirty = true;
+            runtime.Flags.HudDirtyOnExit = true;
+        }
+
+        var ctx = textContexts.BuildErrandContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName, in errand);
+        var acceptBody = textContexts.ExpandWrappedTemplateOrFallback(
+            acceptTextId, ctx, "Errand accepted! Details recorded in your logbook.");
+        contextLoader.Transitions.DissolveMessageBoxIn(
+            acceptBody,
+            QuestRules.DefaultQuestTextColor,
+            false,
+            () =>
+            {
+                if (logTextId != 0)
+                    textContexts.AppendExpandedLogbookEntry(logTextId, ctx);
+
+                contextLoader.ContinueEntryQuestTalkOrFinishProfileRoll();
+            });
+    }
+
+    private void DeclineErrandOffer(int slotIdx)
+    {
+        ref readonly var id = ref runtime.Data.BuildingIdentity;
+        ref readonly var profile = ref runtime.Data.BuildingProfile;
         var refusalCtx = (uint)slotIdx < QuestRules.QuestSlotCount
             ? textContexts.BuildErrandContext(
                 id.ShopKind, profile.BuildingTitle, profile.MerchantName, in session.Quests.Slots.TavernErrands[slotIdx])

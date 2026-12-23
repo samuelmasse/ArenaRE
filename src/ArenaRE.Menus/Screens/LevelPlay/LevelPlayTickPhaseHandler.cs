@@ -9,8 +9,12 @@ public class LevelPlayTickPhaseHandler(
     LevelPlayRenderHelper renderHelper,
     LevelPlayMessageBoxController messageBox,
     LevelPlayTickActionCoordinator tickActions,
-    LevelPlayFramePresenter presenter)
+    LevelPlayFramePresenter presenter,
+    LevelPlayUiActionSnapshotter snapshotter)
 {
+    /// <summary>Gets whether a building interior entry box is queued for frame 0.</summary>
+    public bool HasPendingEntryBox => session.State.Flags.PendingEntryBoxTextId >= 0;
+
     /// <summary>Displays a queued building interior entry box on frame 0 if present.</summary>
     public bool TryHandlePendingEntryBox()
     {
@@ -40,17 +44,9 @@ public class LevelPlayTickPhaseHandler(
         if (!string.IsNullOrEmpty(wrapped))
         {
             df.ModalDrawHudOnDismiss = true;
+            Action onDismiss = () => session.Clock.AdvancePitTicks(LevelSimulation.PitTicksPerGameFrame);
             messageBox.OpenMessageBox(
-                wrapped,
-                new(
-                    0x60,
-                    LevelClassicHudRenderer.HudTopY,
-                    5,
-                    () => session.Clock.AdvancePitTicks(LevelSimulation.PitTicksPerGameFrame),
-                    true,
-                    PlayMessageFont.Arena,
-                    null,
-                    false));
+                wrapped, new(0x60, LevelClassicHudRenderer.HudTopY, 5, onDismiss, true, PlayMessageFont.Arena, null, false));
             presenter.FinishTickTail(advancePit: false, updateMusic: true, checkPostTick: false);
             return true;
         }
@@ -94,25 +90,7 @@ public class LevelPlayTickPhaseHandler(
 
         df.ModalHasPreSavedVram = false;
         df.ModalDrawHudOnDismiss = false;
-
-        if (sim.Doors.HasPendingTransition)
-        {
-            bufs.ModalDissolveFromPixels.AsSpan().CopyTo(framebuffer.Pixels);
-            var clickTransition = tickActions.ConsumePendingTransition();
-
-            if (clickTransition.HasValue)
-            {
-                var renderCarry = session.State.Carryover.Render;
-                renderCarry.HurtTableKind = preRenderHurt.TableKind;
-                renderCarry.HurtFlashStep = preRenderHurt.FlashStep;
-                renderCarry.HurtViewBobOffset = preRenderHurt.ViewBob;
-                presenter.FinishTickTail(advancePit: false, updateMusic: true, checkPostTick: false);
-                tickActions.HandleLevelTransition(clickTransition.Value);
-                return true;
-            }
-        }
-
-        return false;
+        return TryDispatchClickTransition(framebuffer, bufs, preRenderHurt);
     }
 
     /// <summary>Handles weapon toggling or snapshots VRAM and dispatches a latched <see cref="LevelUiAction"/>.</summary>
@@ -150,8 +128,50 @@ public class LevelPlayTickPhaseHandler(
         var travelGuard = uiAction == LevelUiAction.WorldMap
             ? LevelPlayWorldLookup.EvaluateActiveTravelGuard(session, sim)
             : TravelGuardFailure.None;
-        drewPreMenuOverlays = PrepareUiActionSnapshot(uiAction, uiActionFromHudBar, travelGuard, stepWeaponAnimation);
+        drewPreMenuOverlays = snapshotter.PrepareUiActionSnapshot(
+            uiAction, uiActionFromHudBar, travelGuard, stepWeaponAnimation);
+        DispatchUiActionOrTravelGuard(uiAction, uiActionFromHudBar, travelGuard);
+        return FinalizeUiActionPhase(uiActionFromHudBar, deferClockForPicker);
+    }
 
+    /// <summary>Applies post-trigger townsfolk slot resets and daytime street return spawning.</summary>
+    public void TickTownsfolkReturnPhase()
+    {
+        if (sim.Doors.ConsumeWallTriggerDispatched())
+            sim.Ai.ClearActivePeopleCount();
+
+        if (!sim.Doors.HasPendingTransition)
+            sim.Ai.TickTownsfolkReturn(sim.ClockAndRest.IsResting);
+    }
+
+    private bool TryDispatchClickTransition(
+        ClassicFramebuffer framebuffer,
+        LevelPlayBuffers bufs,
+        (byte TableKind, int FlashStep, short ViewBob) preRenderHurt)
+    {
+        if (!sim.Doors.HasPendingTransition)
+            return false;
+
+        bufs.ModalDissolveFromPixels.AsSpan().CopyTo(framebuffer.Pixels);
+        var clickTransition = tickActions.ConsumePendingTransition();
+
+        if (!clickTransition.HasValue)
+            return false;
+
+        var renderCarry = session.State.Carryover.Render;
+        renderCarry.HurtTableKind = preRenderHurt.TableKind;
+        renderCarry.HurtFlashStep = preRenderHurt.FlashStep;
+        renderCarry.HurtViewBobOffset = preRenderHurt.ViewBob;
+        presenter.FinishTickTail(advancePit: false, updateMusic: true, checkPostTick: false);
+        tickActions.HandleLevelTransition(clickTransition.Value);
+        return true;
+    }
+
+    private void DispatchUiActionOrTravelGuard(
+        LevelUiAction uiAction,
+        bool uiActionFromHudBar,
+        TravelGuardFailure travelGuard)
+    {
         if (uiAction == LevelUiAction.WorldMap && travelGuard != TravelGuardFailure.None)
         {
             var notice = LevelPlayWorldLookup.ResolveTravelGuardMessage(renderHelper.Content, travelGuard);
@@ -160,37 +180,43 @@ public class LevelPlayTickPhaseHandler(
         else tickActions.HandleUiAction(uiAction, uiActionFromHudBar);
 
         if (uiAction == LevelUiAction.RecastLastSpell)
-        {
-            var castError = sim.Magic.ConsumePendingCastErrorMessage();
-
-            if (!string.IsNullOrEmpty(castError))
-            {
-                var framebuffer = renderHelper.MenuHost.Screen;
-                var bufs = runtime.Buffers;
-                ref var df = ref runtime.Modal.DissolveFlags;
-
-                if (runtime.Core.CursorFrame.HasRenderedWorldFrame)
-                {
-                    runtime.ModalBuffers.PreTickVramPixels.AsSpan().CopyTo(bufs.ModalDissolveFromPixels);
-                    df.ModalHasPreSavedVram = true;
-                }
-                else df.ModalHasPreSavedVram = false;
-
-                renderHelper.RenderHub.HudRenderer.DrawPreMenuOverlays(bufs.DrawPage, !uiActionFromHudBar, true);
-                LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, renderHelper.ResolvePresentViewShake());
-                renderHelper.RenderHub.ModernRenderer?.CommitPresentedSnapshot();
-                renderHelper.RenderHub.HudRenderer.DrawHudPanelAndBars(framebuffer);
-                framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
-                runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
-                df.ModalDrawHudOnDismiss = true;
-                df.ModalSuppressCursorOnDismiss = true;
-                messageBox.OpenMessageBox(castError, PlayMessageBoxOptions.CastError(null));
-            }
-        }
+            TryOpenRecastCastErrorBox(uiActionFromHudBar);
 
         if (uiActionFromHudBar && uiAction == LevelUiAction.RecastLastSpell)
             sim.Motor.SetLevitateActive(sim.Motor.IsLevitating);
+    }
 
+    private void TryOpenRecastCastErrorBox(bool uiActionFromHudBar)
+    {
+        var castError = sim.Magic.ConsumePendingCastErrorMessage();
+
+        if (string.IsNullOrEmpty(castError))
+            return;
+
+        var framebuffer = renderHelper.MenuHost.Screen;
+        var bufs = runtime.Buffers;
+        ref var df = ref runtime.Modal.DissolveFlags;
+
+        if (runtime.Core.CursorFrame.HasRenderedWorldFrame)
+        {
+            runtime.ModalBuffers.PreTickVramPixels.AsSpan().CopyTo(bufs.ModalDissolveFromPixels);
+            df.ModalHasPreSavedVram = true;
+        }
+        else df.ModalHasPreSavedVram = false;
+
+        renderHelper.RenderHub.HudRenderer.DrawPreMenuOverlays(bufs.DrawPage, !uiActionFromHudBar, true);
+        LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, renderHelper.ResolvePresentViewShake());
+        renderHelper.RenderHub.ModernRenderer?.CommitPresentedSnapshot();
+        renderHelper.RenderHub.HudRenderer.DrawHudPanelAndBars(framebuffer);
+        framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
+        runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
+        df.ModalDrawHudOnDismiss = true;
+        df.ModalSuppressCursorOnDismiss = true;
+        messageBox.OpenMessageBox(castError, PlayMessageBoxOptions.CastError(null));
+    }
+
+    private bool FinalizeUiActionPhase(bool uiActionFromHudBar, bool deferClockForPicker)
+    {
         if (runtime.Core.Selection.Modal is ActivePlayModal.SpellPicker or ActivePlayModal.UseItemPicker)
             runtime.Core.Selection.PendingPickerFromHudBar = uiActionFromHudBar;
 
@@ -238,100 +264,5 @@ public class LevelPlayTickPhaseHandler(
 
         presenter.FinishTickTail(advancePit: false, updateMusic: false, checkPostTick: false);
         return true;
-    }
-
-    /// <summary>Applies post-trigger townsfolk slot resets and daytime street return spawning.</summary>
-    public void TickTownsfolkReturnPhase()
-    {
-        if (sim.Doors.ConsumeWallTriggerDispatched())
-            sim.Ai.ClearActivePeopleCount();
-
-        if (!sim.Doors.HasPendingTransition)
-            sim.Ai.TickTownsfolkReturn(sim.ClockAndRest.IsResting);
-    }
-
-    private bool PrepareUiActionSnapshot(
-        LevelUiAction uiAction,
-        bool uiActionFromHudBar,
-        TravelGuardFailure travelGuard,
-        Action stepWeaponAnimation)
-    {
-        var framebuffer = renderHelper.MenuHost.Screen;
-        var bufs = runtime.Buffers;
-        var isFullScreenSubscreen = (uiAction == LevelUiAction.CharacterSheet && !sim.Magic.HasPendingCast)
-            || uiAction is LevelUiAction.Automap or LevelUiAction.Logbook
-            || (uiAction == LevelUiAction.WorldMap && travelGuard == TravelGuardFailure.None);
-
-        if (isFullScreenSubscreen)
-        {
-            bufs.WorldHudNoCursorPixels.AsSpan().CopyTo(bufs.SavedSubscreenRestorePixels);
-            var viewBytes = LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width;
-            bufs.DrawPage.Pixels[..viewBytes].CopyTo(bufs.SavedSubscreenRestorePixels);
-            runtime.Core.CursorSave.HasSavedSubscreenRestore = true;
-
-            if (!renderHelper.MenuHost.IsModernUiActive && runtime.Core.CursorFrame.HasRenderedWorldFrame)
-                framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
-
-            return false;
-        }
-
-        var opensInlineModal = uiAction is LevelUiAction.OptionsMenu
-            or LevelUiAction.StatusBox
-            or LevelUiAction.CampRest
-            || (uiAction == LevelUiAction.CastSpell && session.Player.Identity.CanCastSpells)
-            || (uiAction == LevelUiAction.UseItem && HasAnyUsableInventoryItem())
-            || (uiAction == LevelUiAction.WorldMap && travelGuard != TravelGuardFailure.None);
-
-        if (!opensInlineModal)
-            return false;
-
-        var render = renderHelper.RenderHub;
-
-        if (render.Renderer3D.DeferFogOverlayToPostPhysics && render.LightEngine.IsFogOverlayActive)
-            render.LightEngine.ApplyFogOverlay(bufs.DrawPage, LevelClassic3DRenderer.ViewportHeight - 1);
-
-        var deferWeaponForHudBarPicker = uiActionFromHudBar
-            && uiAction is LevelUiAction.UseItem or LevelUiAction.CastSpell;
-
-        if (!deferWeaponForHudBarPicker)
-            stepWeaponAnimation();
-
-        render.HudRenderer.DrawPreMenuOverlays(bufs.DrawPage, !uiActionFromHudBar, !deferWeaponForHudBarPicker);
-
-        ref var df = ref runtime.Modal.DissolveFlags;
-
-        if (runtime.Core.CursorFrame.HasRenderedWorldFrame)
-        {
-            runtime.ModalBuffers.PreTickVramPixels.AsSpan().CopyTo(bufs.ModalDissolveFromPixels);
-            df.ModalHasPreSavedVram = true;
-        }
-
-        df.ModalDrawHudOnDismiss = true;
-        df.ModalSuppressCursorOnDismiss = true;
-
-        if (uiAction is not (LevelUiAction.CastSpell or LevelUiAction.UseItem or LevelUiAction.CampRest or LevelUiAction.StatusBox))
-            LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
-
-        var shake = uiAction is LevelUiAction.CastSpell or LevelUiAction.UseItem or LevelUiAction.CampRest or LevelUiAction.StatusBox
-            ? 0
-            : renderHelper.ResolvePresentViewShake();
-        LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, shake);
-        render.ModernRenderer?.CommitPresentedSnapshot();
-        framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
-        runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
-        return true;
-    }
-
-    private bool HasAnyUsableInventoryItem()
-    {
-        var inv = session.Player.Pack.Inventory;
-
-        for (var i = 0; i < inv.Length; i++)
-        {
-            if (sim.Magic.ItemHasEffect(i))
-                return true;
-        }
-
-        return false;
     }
 }

@@ -87,8 +87,7 @@ public static class ClassicPaletteFadeMath
         {
             if (isFadeOut)
                 BuildFadeOutRgba8(sourceRgb6, clampedSteps, clampedSteps, destinationRgba8);
-            else
-                BuildQuantizedFadedRgba8(sourceRgb6, clampedSteps, clampedSteps, destinationRgba8);
+            else BuildQuantizedFadedRgba8(sourceRgb6, clampedSteps, clampedSteps, destinationRgba8);
 
             return;
         }

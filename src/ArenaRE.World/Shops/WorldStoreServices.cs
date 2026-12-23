@@ -274,8 +274,7 @@ public class WorldStoreServices(
         if (repaired.DosCategory == InventoryItem.DosCategoryAccessory
             && repaired.AccessoryKind == InventoryItem.AccessoryKindSpell)
             repaired.Metrics.HandsOrCharges = (byte)repaired.Durability.Condition;
-        else
-            repaired.Durability.Condition = repaired.Durability.MaxCondition;
+        else repaired.Durability.Condition = repaired.Durability.MaxCondition;
 
         player.Pack.Inventory[freeSlot] = repaired;
         player.Status.EncumbranceByte = newEncumbrance;

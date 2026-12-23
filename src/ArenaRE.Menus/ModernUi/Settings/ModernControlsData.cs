@@ -23,7 +23,8 @@ public class ModernControlsData(
     private readonly string[] rowNames = new string[PageSize];
     private readonly string[] rowBindings = new string[PageSize];
     private readonly bool[] rowRebindable = new bool[PageSize];
-    private ControlsSnap snap = new()
+    private ControlsNavState nav;
+    private ControlsViewState view = new()
     {
         PageLabel = "Page 1 / 1",
         CaptureTitle = string.Empty,
@@ -32,31 +33,31 @@ public class ModernControlsData(
     };
 
     /// <summary>Gets whether a gamepad is currently active.</summary>
-    public bool IsGamepadActive => snap.IsGamepadActive;
+    public bool IsGamepadActive => view.IsGamepadActive;
     /// <summary>Gets whether the Modern Controls profile tab is selected (vs Classic Controls).</summary>
-    public bool IsModernScheme => snap.IsModernScheme;
+    public bool IsModernScheme => view.IsModernScheme;
     /// <summary>Gets whether the Controller device sub-tab is selected (vs Keyboard &amp; Mouse).</summary>
-    public bool IsControllerDevice => snap.IsControllerDevice;
+    public bool IsControllerDevice => view.IsControllerDevice;
     /// <summary>Gets the count of visible action rows on the current page.</summary>
-    public int VisibleCount => snap.VisibleCount;
+    public int VisibleCount => nav.VisibleCount;
     /// <summary>Gets the highlighted row slot on the current page (0..PageSize-1).</summary>
-    public int SelectedSlot => snap.SelectedSlot;
+    public int SelectedSlot => nav.SelectedSlot;
     /// <summary>Gets the formatted page indicator string.</summary>
-    public string PageLabel => snap.PageLabel;
+    public string PageLabel => view.PageLabel;
     /// <summary>Gets whether interactive press-to-bind capture is currently active.</summary>
     public bool IsCapturing => controlsMenu.IsCapturing;
     /// <summary>Gets whether a binding conflict prompt awaits resolution.</summary>
     public bool HasConflict => controlsMenu.HasPendingConflict;
     /// <summary>Gets the press-to-bind capture modal title.</summary>
-    public string CaptureTitle => snap.CaptureTitle;
+    public string CaptureTitle => view.CaptureTitle;
     /// <summary>Gets the press-to-bind live preview prompt text.</summary>
-    public string CapturePrompt => snap.CapturePrompt;
+    public string CapturePrompt => view.CapturePrompt;
     /// <summary>Gets the conflict description shown in the conflict resolution modal.</summary>
-    public string ConflictBody => snap.ConflictBody;
+    public string ConflictBody => view.ConflictBody;
     /// <summary>Gets the highlighted button index (0..3) in the conflict modal.</summary>
-    public int ConflictOption => snap.ConflictOption;
+    public int ConflictOption => nav.ConflictOption;
     /// <summary>Gets whether the Reset Defaults confirmation dialog is open.</summary>
-    public bool ConfirmResetOpen => snap.ConfirmReset;
+    public bool ConfirmResetOpen => nav.ConfirmReset;
 
     /// <summary>Gets the display name for visible slot <paramref name="slot"/>.</summary>
     public string GetRowName(int slot) => (uint)slot < (uint)rowNames.Length ? rowNames[slot] ?? string.Empty : string.Empty;
@@ -72,17 +73,20 @@ public class ModernControlsData(
     }
 
     /// <summary>Initializes active device sub-tab on first open and updates capture/list/controls each frame.</summary>
-    public void Update(bool pollInput = true)
-    {
-        snap.IsGamepadActive = menuFocus.IsGamepadActive;
+    public void Update() => Update(true);
 
-        if (!snap.Initialized)
+    /// <summary>Initializes active device sub-tab on first open and optionally polls controls each frame.</summary>
+    public void Update(bool pollInput)
+    {
+        view.IsGamepadActive = menuFocus.IsGamepadActive;
+
+        if (!nav.Initialized)
         {
-            snap.Initialized = true;
-            snap.IsModernScheme = true;
-            snap.IsControllerDevice = snap.IsGamepadActive;
-            snap.PageIndex = 0;
-            snap.SelectedSlot = 0;
+            nav.Initialized = true;
+            view.IsModernScheme = true;
+            view.IsControllerDevice = view.IsGamepadActive;
+            nav.PageIndex = 0;
+            nav.SelectedSlot = 0;
         }
 
         controlsMenu.Update();
@@ -98,48 +102,48 @@ public class ModernControlsData(
     /// <summary>Switches between Modern Controls and Classic Controls tabs.</summary>
     public void SetScheme(bool modern)
     {
-        if (snap.IsModernScheme == modern) return;
-        snap.IsModernScheme = modern; snap.PageIndex = 0; snap.SelectedSlot = 0;
+        if (view.IsModernScheme == modern) return;
+        view.IsModernScheme = modern; nav.PageIndex = 0; nav.SelectedSlot = 0;
     }
 
     /// <summary>Switches between Keyboard &amp; Mouse and Controller binding views.</summary>
     public void SetDevice(bool controller)
     {
-        if (snap.IsControllerDevice == controller) return;
-        snap.IsControllerDevice = controller; snap.PageIndex = 0; snap.SelectedSlot = 0;
+        if (view.IsControllerDevice == controller) return;
+        view.IsControllerDevice = controller; nav.PageIndex = 0; nav.SelectedSlot = 0;
     }
 
     /// <summary>Steps the binding page forward or backward by <paramref name="delta"/>.</summary>
     public void StepPage(int delta)
     {
         var pages = Math.Max(1, (filtered.Count + PageSize - 1) / PageSize);
-        snap.PageIndex = (snap.PageIndex + delta + pages) % pages;
-        snap.SelectedSlot = 0;
+        nav.PageIndex = (nav.PageIndex + delta + pages) % pages;
+        nav.SelectedSlot = 0;
     }
 
     /// <summary>Turns binding pages via mouse wheel delta (<paramref name="wheelY"/> &gt; 0 previous page).</summary>
     public void ScrollPageWheel(float wheelY)
     {
-        if (MathF.Abs(wheelY) < 0.001f || snap.ConfirmReset || controlsMenu.IsCapturing || controlsMenu.HasPendingConflict)
+        if (MathF.Abs(wheelY) < 0.001f || nav.ConfirmReset || controlsMenu.IsCapturing || controlsMenu.HasPendingConflict)
             return;
 
-        snap.WheelRemainder -= wheelY;
-        var steps = (int)MathF.Truncate(snap.WheelRemainder);
+        nav.WheelRemainder -= wheelY;
+        var steps = (int)MathF.Truncate(nav.WheelRemainder);
 
         if (steps == 0)
             return;
 
-        snap.WheelRemainder -= steps;
+        nav.WheelRemainder -= steps;
         StepPage(steps);
     }
 
     /// <summary>Opens the Reset Defaults confirmation prompt.</summary>
-    public void RequestResetDefaults() => snap.ConfirmReset = true;
+    public void RequestResetDefaults() => nav.ConfirmReset = true;
 
     /// <summary>Confirms or cancels resetting the active scheme to factory defaults.</summary>
     public void ConfirmResetDefaults(bool confirm)
     {
-        snap.ConfirmReset = false;
+        nav.ConfirmReset = false;
 
         if (confirm)
             ResetActiveSchemeDefaults();
@@ -148,20 +152,20 @@ public class ModernControlsData(
     /// <summary>Starts press-to-bind capture for visible binding slot <paramref name="slot"/>.</summary>
     public void BeginRebindSlot(int slot)
     {
-        var abs = snap.PageIndex * PageSize + slot;
+        var abs = nav.PageIndex * PageSize + slot;
 
         if ((uint)abs >= (uint)filtered.Count)
             return;
 
-        snap.SelectedSlot = slot;
+        nav.SelectedSlot = slot;
         var def = filtered[abs];
 
         if (def.Kind != InputActionKind.Digital)
             return;
 
-        var targetSlot = FindMatchingDeviceSlot(def, snap.IsControllerDevice);
-        var filter = snap.IsControllerDevice ? InputCaptureFilter.Gamepad : InputCaptureFilter.KeyboardMouse;
-        snap.CaptureTitle = $"REBIND: {def.DisplayName.ToUpperInvariant()}";
+        var targetSlot = FindMatchingDeviceSlot(def, view.IsControllerDevice);
+        var filter = view.IsControllerDevice ? InputCaptureFilter.Gamepad : InputCaptureFilter.KeyboardMouse;
+        view.CaptureTitle = $"REBIND: {def.DisplayName.ToUpperInvariant()}";
         controlsMenu.BeginRebind(def.Id, targetSlot, filter);
     }
 
@@ -183,7 +187,7 @@ public class ModernControlsData(
     /// <summary>Resets ONLY the currently selected scheme (Modern OR Classic) to factory defaults.</summary>
     public void ResetActiveSchemeDefaults()
     {
-        var cats = snap.IsModernScheme ? ModernCategories : ClassicCategories;
+        var cats = view.IsModernScheme ? ModernCategories : ClassicCategories;
 
         for (var i = 0; i < cats.Length; i++)
             controlsMenu.ResetCategory(cats[i]);
@@ -200,12 +204,7 @@ public class ModernControlsData(
     public void Reset()
     {
         controlsMenu.CancelRebind();
-        snap.Initialized = false;
-        snap.ConfirmReset = false;
-        snap.ConflictOption = 0;
-        snap.WheelRemainder = 0f;
-        snap.PageIndex = 0;
-        snap.SelectedSlot = 0;
+        nav = default;
     }
 
     private void RebuildFilteredList()
@@ -218,17 +217,17 @@ public class ModernControlsData(
             var def = defs[i];
             var isModernCtx = def.Id.Context.StartsWith("Modern", StringComparison.Ordinal);
 
-            if (snap.IsModernScheme ? !isModernCtx : (isModernCtx || def.Id.Context is "Engine" or "Ui" or "OverlayModal"))
+            if (view.IsModernScheme ? !isModernCtx : (isModernCtx || def.Id.Context is "Engine" or "Ui" or "OverlayModal"))
                 continue;
 
             filtered.Add(def);
         }
 
         var pages = Math.Max(1, (filtered.Count + PageSize - 1) / PageSize);
-        snap.PageIndex = Math.Clamp(snap.PageIndex, 0, pages - 1);
-        snap.PageLabel = $"Page {snap.PageIndex + 1} / {pages}";
+        nav.PageIndex = Math.Clamp(nav.PageIndex, 0, pages - 1);
+        view.PageLabel = $"Page {nav.PageIndex + 1} / {pages}";
 
-        var start = snap.PageIndex * PageSize;
+        var start = nav.PageIndex * PageSize;
         var vis = Math.Min(PageSize, Math.Max(0, filtered.Count - start));
 
         for (var i = 0; i < vis; i++)
@@ -236,12 +235,12 @@ public class ModernControlsData(
             var def = filtered[start + i];
             rowNames[i] = def.DisplayName;
             rowRebindable[i] = def.Kind == InputActionKind.Digital;
-            var binding = FormatDeviceBinding(def, snap.IsControllerDevice);
+            var binding = FormatDeviceBinding(def, view.IsControllerDevice);
             rowBindings[i] = rowRebindable[i] ? binding : $"{binding} (Fixed)";
         }
 
-        snap.VisibleCount = vis;
-        snap.SelectedSlot = Math.Clamp(snap.SelectedSlot, 0, Math.Max(0, vis - 1));
+        nav.VisibleCount = vis;
+        nav.SelectedSlot = Math.Clamp(nav.SelectedSlot, 0, Math.Max(0, vis - 1));
     }
 
     private string FormatDeviceBinding(InputActionDefinition def, bool wantGamepad)
@@ -264,24 +263,23 @@ public class ModernControlsData(
         if (controlsMenu.IsCapturing)
         {
             var live = controlsMenu.LiveCaptureLabel;
-            snap.CapturePrompt = live.Length > 0
-                ? live
-                : (snap.IsControllerDevice
-                    ? "Press any gamepad button or trigger..."
-                    : "Press any key or mouse button... (Esc to cancel)");
+            var idlePrompt = view.IsControllerDevice
+                ? "Press any gamepad button or trigger..."
+                : "Press any key or mouse button... (Esc to cancel)";
+            view.CapturePrompt = live.Length > 0 ? live : idlePrompt;
         }
 
         if (controlsMenu.HasPendingConflict)
         {
             var c = controlsMenu.PendingConflicts[0];
-            snap.ConflictBody = $"Input is already bound to '{c.DisplayName}' in {c.ActionId.Context}."
+            view.ConflictBody = $"Input is already bound to '{c.DisplayName}' in {c.ActionId.Context}."
                 + "\nChoose how to resolve this conflict:";
         }
     }
 
     private void PollNavigation()
     {
-        if (snap.ConfirmReset)
+        if (nav.ConfirmReset)
         {
             if (modernControls.MenuConfirm.WasPressed) ConfirmResetDefaults(true);
             else if (modernControls.MenuCancel.WasPressed) ConfirmResetDefaults(false);
@@ -292,50 +290,54 @@ public class ModernControlsData(
         {
             var cx = modernControls.MenuNavigate.DigitalStep.X;
 
-            if (cx != 0) snap.ConflictOption = (snap.ConflictOption + cx + 4) % 4;
-            if (modernControls.MenuConfirm.WasPressed) ResolveConflict(snap.ConflictOption);
+            if (cx != 0) nav.ConflictOption = (nav.ConflictOption + cx + 4) % 4;
+            if (modernControls.MenuConfirm.WasPressed) ResolveConflict(nav.ConflictOption);
             else if (modernControls.MenuCancel.WasPressed) ResolveConflict(3);
             return;
         }
 
         if (modernControls.MenuCancel.WasPressed) { Close(); return; }
-        if (modernControls.MenuTabPrev.WasPressed || modernControls.MenuTabNext.WasPressed) SetScheme(!snap.IsModernScheme);
-        if (modernControls.MenuSubTabPrev.WasPressed || modernControls.MenuSubTabNext.WasPressed) SetDevice(!snap.IsControllerDevice);
+        if (modernControls.MenuTabPrev.WasPressed || modernControls.MenuTabNext.WasPressed) SetScheme(!view.IsModernScheme);
+        if (modernControls.MenuSubTabPrev.WasPressed || modernControls.MenuSubTabNext.WasPressed) SetDevice(!view.IsControllerDevice);
 
-        var nav = modernControls.MenuNavigate.DigitalStep;
+        var step = modernControls.MenuNavigate.DigitalStep;
 
-        if (nav.Y != 0 && snap.VisibleCount > 0) snap.SelectedSlot = menuFocus.StepWrapping(snap.SelectedSlot, nav.Y, snap.VisibleCount);
-        else if (nav.X != 0 && snap.VisibleCount > RowsPerColumn) StepColumn(nav.X);
+        if (step.Y != 0 && nav.VisibleCount > 0) nav.SelectedSlot = menuFocus.StepWrapping(nav.SelectedSlot, step.Y, nav.VisibleCount);
+        else if (step.X != 0 && nav.VisibleCount > RowsPerColumn) StepColumn(step.X);
 
         if (modernControls.MenuAdjust.DigitalStep is var pageAdj and not 0) StepPage(pageAdj);
-        else if (modernControls.MenuConfirm.WasPressed && menuFocus.ShowFocusHighlight && snap.VisibleCount > 0)
-            BeginRebindSlot(snap.SelectedSlot);
+        else if (modernControls.MenuConfirm.WasPressed && menuFocus.ShowFocusHighlight && nav.VisibleCount > 0)
+            BeginRebindSlot(nav.SelectedSlot);
         else if (modernControls.MenuSecondary.WasPressed) StepPage(1);
         else if (modernControls.MenuTertiary.WasPressed) RequestResetDefaults();
     }
 
     private void StepColumn(int dirX)
     {
-        if (snap.SelectedSlot < RowsPerColumn)
-            snap.SelectedSlot = Math.Min(snap.VisibleCount - 1, snap.SelectedSlot + RowsPerColumn);
-        else snap.SelectedSlot -= RowsPerColumn;
+        if (nav.SelectedSlot < RowsPerColumn)
+            nav.SelectedSlot = Math.Min(nav.VisibleCount - 1, nav.SelectedSlot + RowsPerColumn);
+        else nav.SelectedSlot -= RowsPerColumn;
     }
 
-    private struct ControlsSnap
+    private struct ControlsNavState
     {
-        public string PageLabel;
-        public string CaptureTitle;
-        public string CapturePrompt;
-        public string ConflictBody;
         public int PageIndex;
         public int VisibleCount;
         public int SelectedSlot;
         public int ConflictOption;
         public float WheelRemainder;
         public bool Initialized;
+        public bool ConfirmReset;
+    }
+
+    private struct ControlsViewState
+    {
+        public string PageLabel;
+        public string CaptureTitle;
+        public string CapturePrompt;
+        public string ConflictBody;
         public bool IsGamepadActive;
         public bool IsModernScheme;
         public bool IsControllerDevice;
-        public bool ConfirmReset;
     }
 }

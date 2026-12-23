@@ -35,34 +35,20 @@ public class ModernGameplayInputDriver(
     /// <summary>Updates Modern 3D gameplay input and writes the per-frame override onto <paramref name="play"/>.</summary>
     public void Update(LevelPlayState play, double delta)
     {
-        if (!ReferenceEquals(state.ActiveGrid, play.Sim.Grid))
-        {
-            state.ActiveGrid = play.Sim.Grid;
-            state.PendingYawUnits = 0f;
-            state.PitchRad = 0f;
-            state.Swing.Reset();
-        }
-
+        SyncActiveGrid(play);
         state.ActivePlay = play;
         var dt = (float)Math.Clamp(delta, 0.0, 0.1);
-        var isResting = play.IsFieldResting;
-        var canControl = !isResting && !overlayInput.IsCapturingInput && !play.IsFading && !play.IsFadingOut;
+        var canControl = !play.IsFieldResting && !overlayInput.IsCapturingInput && !play.IsFading && !play.IsFadingOut;
         var isGamepad = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
 
         SyncCursorCapture(canControl && !isGamepad);
-
-        var currentMousePos = rootMouse.Position;
-        var mousePosDelta = state.HasLastMousePos ? currentMousePos - state.LastMousePos : Vec2.Zero;
-        state.LastMousePos = currentMousePos;
-        state.HasLastMousePos = true;
-
+        var mousePosDelta = SamplePointerDelta();
         var isCaptured = state.CursorCaptured && rootMouse.IsCursorCaptured;
         var mouseDelta = isCaptured ? modernControls.MouseLook.Value : Vec2.Zero;
         var quickMouseDelta = isCaptured ? modernControls.MouseLook.Value : mousePosDelta;
         var moveVec = modernControls.Move.Value;
         var stickLook = modernControls.LookStick.Value;
-        var quickLeftStick = isGamepad ? moveVec : Vec2.Zero;
-        var quickAction = quickMenuView.Update(canControl, quickMouseDelta, quickLeftStick, stickLook);
+        var quickAction = quickMenuView.Update(canControl, quickMouseDelta, isGamepad ? moveVec : Vec2.Zero, stickLook);
 
         ref var modern = ref play.Runtime.Core.ModernInput;
         modern.HasOverride = true;
@@ -85,23 +71,16 @@ public class ModernGameplayInputDriver(
         var forward = Math.Clamp(-moveVec.Y, -1f, 1f);
         var strafe = Math.Clamp(moveVec.X, -1f, 1f);
         var jumpHeld = modernControls.Jump.IsDown;
-        var runningJump = jumpHeld && forward > 0.2f;
-        var interactPressed = modernControls.Interact.WasPressed;
-        modern.Movement = new(new(forward, strafe, 0f, -1, false, false, jumpHeld, runningJump), interactPressed);
+        modern.Movement = new(
+            new(forward, strafe, 0f, -1, false, false, jumpHeld, jumpHeld && forward > 0.2f),
+            modernControls.Interact.WasPressed);
         modern.Action = PollModernActions(play, forward, strafe, mouseDelta, stickLook, allowCombat, dt, ref modern);
     }
 
     /// <summary>Primes Modern gameplay override and camera pose on a same-frame transition back to 3D without polling actions.</summary>
     public void PrimeWithoutInput(LevelPlayState play)
     {
-        if (!ReferenceEquals(state.ActiveGrid, play.Sim.Grid))
-        {
-            state.ActiveGrid = play.Sim.Grid;
-            state.PendingYawUnits = 0f;
-            state.PitchRad = 0f;
-            state.Swing.Reset();
-        }
-
+        SyncActiveGrid(play);
         state.ActivePlay = play;
         state.LastMousePos = rootMouse.Position;
         state.HasLastMousePos = true;
@@ -113,7 +92,10 @@ public class ModernGameplayInputDriver(
     }
 
     /// <summary>Releases pointer capture, closes the Quick Menu, and preserves look pose across in-level subscreens.</summary>
-    public void Release(LevelPlayState? play, bool resetPitch = false)
+    public void Release(LevelPlayState? play) => Release(play, false);
+
+    /// <summary>Releases pointer capture, closes the Quick Menu, and optionally resets look pose.</summary>
+    public void Release(LevelPlayState? play, bool resetPitch)
     {
         quickMenuView.Reset();
         state.Swing.Reset();
@@ -134,6 +116,26 @@ public class ModernGameplayInputDriver(
             SyncFrozenLook(target);
             target.Runtime.Core.ModernInput = default;
         }
+    }
+
+    private void SyncActiveGrid(LevelPlayState play)
+    {
+        if (ReferenceEquals(state.ActiveGrid, play.Sim.Grid))
+            return;
+
+        state.ActiveGrid = play.Sim.Grid;
+        state.PendingYawUnits = 0f;
+        state.PitchRad = 0f;
+        state.Swing.Reset();
+    }
+
+    private Vec2 SamplePointerDelta()
+    {
+        var current = rootMouse.Position;
+        var delta = state.HasLastMousePos ? current - state.LastMousePos : Vec2.Zero;
+        state.LastMousePos = current;
+        state.HasLastMousePos = true;
+        return delta;
     }
 
     private void SyncFrozenLook(LevelPlayState play)
@@ -213,6 +215,23 @@ public class ModernGameplayInputDriver(
         float dt,
         ref PlayModernInputState modern)
     {
+        var shortcut = PollShortcutAction(play);
+
+        if (shortcut != LevelUiAction.None)
+            return shortcut;
+
+        if (allowCombat && modernControls.CastSpell.WasPressed)
+            return ResolveQuickCastAction(play);
+
+        if (allowCombat)
+            return PollAttackAction(play, forward, strafe, mouseDelta, stickLook, dt, ref modern);
+
+        state.Swing.Flush(play, dt, ref modern);
+        return LevelUiAction.None;
+    }
+
+    private LevelUiAction PollShortcutAction(LevelPlayState play)
+    {
         if (modernControls.Pause.WasPressed)
             return LevelUiAction.OptionsMenu;
 
@@ -249,17 +268,7 @@ public class ModernGameplayInputDriver(
         if (modernControls.ToggleCompass.WasPressed)
             return LevelUiAction.ToggleCompass;
 
-        if (modernControls.Inspect.WasPressed)
-            return LevelUiAction.ModernInspect;
-
-        if (allowCombat && modernControls.CastSpell.WasPressed)
-            return ResolveQuickCastAction(play);
-
-        if (allowCombat)
-            return PollAttackAction(play, forward, strafe, mouseDelta, stickLook, dt, ref modern);
-
-        state.Swing.Flush(play, dt, ref modern);
-        return LevelUiAction.None;
+        return modernControls.Inspect.WasPressed ? LevelUiAction.ModernInspect : LevelUiAction.None;
     }
 
     private static LevelUiAction ResolveModernUiAction(LevelPlayState play, LevelUiAction action)

@@ -1,7 +1,7 @@
 namespace ArenaRE;
 
 /// <summary>Binary codec for the 288-byte (0x0120) DOS SAVEENGN active spell duration and strength timer block.</summary>
-internal static class LevelSaveSpellTimerCodec
+public static class LevelSaveSpellTimerCodec
 {
     private const int TimerBlockStride = 0x40;
 

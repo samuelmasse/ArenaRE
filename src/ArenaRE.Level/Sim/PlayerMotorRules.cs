@@ -228,6 +228,57 @@ public static class PlayerMotorRules
     public static bool ShouldDecayWalkAccel(bool isLeftMouseDown, ushort uiFlags, int jumpCounter) =>
         !isLeftMouseDown && (uiFlags & UiFlagArrowKeyActive) == 0 && jumpCounter == 0;
 
+    /// <summary>Evaluates grounded movement flags from <paramref name="input"/> for a ground control tick.</summary>
+    public static (bool IsMouseFraction, bool HasForward, bool HasStrafe, bool HasTurn, bool MouseTurnFirst, bool MoveHeld)
+        DecodeGroundControlFlags(PlayerMotorInput input)
+    {
+        var isMouseFraction = input.IsLeftMouseDown || input.IsCoasting;
+        var hasForward = MathF.Abs(input.Forward) > 0.001f || (isMouseFraction && input.ViewportCursorRegion is 0 or 1 or 2 or 7);
+        var hasStrafe = MathF.Abs(input.Strafe) > 0.001f || (isMouseFraction && input.ViewportCursorRegion is 6 or 8);
+        var hasTurn = MathF.Abs(input.Turn) > 0.001f;
+        var mouseTurnFirst = input.IsLeftMouseDown && input.ViewportCursorRegion is 0 or 2;
+        return (isMouseFraction, hasForward, hasStrafe, hasTurn, mouseTurnFirst, !input.IsCoasting);
+    }
+
+    /// <summary>Arms a grounded standing or running jump on <paramref name="physics"/> when standing on solid ground.</summary>
+    public static void ArmGroundedJump(PlayerMotorPhysics physics, int currentZ, ushort wallWord, ushort floorWord, bool isRunning)
+    {
+        if (currentZ < StandingEyeHeight)
+            return;
+
+        if (wallWord == 0 && floorWord >= LevelVoxelGrid.ChasmFloorThreshold)
+            return;
+
+        physics.JumpCounter = InitialJumpCounter;
+
+        if (!isRunning || physics.WalkSpeed >= RunningJumpMinSpeed)
+            return;
+
+        physics.WalkSpeed = RunningJumpMinSpeed;
+        physics.WalkAccel = RunningJumpAccel;
+    }
+
+    /// <summary>Applies one jump-arc vertical step and returns the horizontal speed and whether the jump counter decrements.</summary>
+    public static (int HorizontalSpeed, bool DecrementCounter) AdvanceJumpStep(
+        PlayerMotorPhysics physics,
+        PlayerMotorPose pose,
+        int ceilingHeight,
+        byte strength,
+        ushort pendingFlags,
+        byte classByte)
+    {
+        physics.SetFlag(PlayerPhysicsFlags.NoFall, true);
+        var nextZ = Math.Min(ceilingHeight, pose.Position.Z + JumpStepsTable[physics.JumpCounter - 1]);
+        pose.Position = new(pose.Position.X, pose.Position.Y, nextZ);
+
+        if (nextZ > 0)
+            physics.RowTableEyeHeight = nextZ;
+
+        var horizSpeed = ((physics.WalkSpeed & 0xFF) * strength) >> 7;
+        var hasSlowJump = (pendingFlags & PendingFlagSlowJump) != 0 || classByte == ClassByteAcrobat;
+        return (horizSpeed, !(hasSlowJump && (pose.FrameParity & 1) != 0));
+    }
+
     /// <summary>Computes the next levitation Z elevation after stepping the 8-step bob table.</summary>
     public static int ComputeNextLevitationZ(int currentZ, int levBobStep)
     {

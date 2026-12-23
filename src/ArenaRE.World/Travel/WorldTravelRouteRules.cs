@@ -159,21 +159,10 @@ public static class WorldTravelRouteRules
 
     /// <summary>Computes exact overland travel days, distance, heading, minutes, and destination climate.</summary>
     public static TravelRouteResult ComputeExactTravelDays(
-        CityDataTable? cityData,
-        ReadOnlySpan<byte> terrainImgRaw,
-        ReadOnlySpan<byte> weatherByRegion,
-        uint totalMinutes,
-        int fromProvince,
-        int fromLocalX,
-        int fromLocalY,
-        int toProvince,
-        int toLocalX,
-        int toLocalY,
-        byte playerClassByte,
-        byte playerLevel,
-        ExeGameTables tables,
-        bool fixTravelHeader,
-        bool applyClassAdjustment)
+        CityDataTable? cityData, ReadOnlySpan<byte> terrainImgRaw, ReadOnlySpan<byte> weatherByRegion,
+        uint totalMinutes, int fromProvince, int fromLocalX, int fromLocalY, int toProvince,
+        int toLocalX, int toLocalY, byte playerClassByte, byte playerLevel,
+        ExeGameTables tables, bool fixTravelHeader, bool applyClassAdjustment)
     {
         var worldRects = tables.Domains.UiScreens.TravelMap.Icons.WorldWindowRects.AsSpan();
         var fromBounds = WorldTravelLocationRules.GetProvinceBounds(cityData, fromProvince, worldRects);
@@ -183,23 +172,16 @@ public static class WorldTravelRouteRules
         var heading = ComputeTravelHeading(hereWorld.X, hereWorld.Y, destWorld.X, destWorld.Y);
         var distanceKm = ComputeTravelDistanceKm(hereWorld.X, hereWorld.Y, destWorld.X, destWorld.Y);
         var palette = tables.World.TerrainPaletteBytes.AsSpan();
-        var speedBlock = tables.Domains.UiScreens.TravelMap.Icons.TerrainSpeedBlock.AsSpan();
         var destClimate = WorldTravelTerrainSampler.ResolveClimateAtWorldPoint(terrainImgRaw, palette, destWorld.X, destWorld.Y);
 
         if (terrainImgRaw.IsEmpty)
-        {
-            var approxDays = ClampTravelDays(Math.Max(1, distanceKm / 42));
-
-            if (applyClassAdjustment)
-                approxDays = AdjustClassTravelDays(approxDays, approxDays, playerClassByte, playerLevel);
-
-            return new(approxDays, distanceKm, heading, (uint)approxDays * WorldClock.MinutesPerDay, 0, destClimate);
-        }
+            return ComputeApproxRouteResult(distanceKm, heading, destClimate, playerClassByte, playerLevel, applyClassAdjustment);
 
         Span<byte> lineClasses = stackalloc byte[500];
         Span<byte> lineZones = stackalloc byte[500];
         var sampleCount = WorldTravelTerrainSampler.TraceRoutePixels(
             hereWorld, destWorld, fromProvince, terrainImgRaw, palette, cityData, worldRects, fixTravelHeader, lineClasses, lineZones);
+        var speedBlock = tables.Domains.UiScreens.TravelMap.Icons.TerrainSpeedBlock.AsSpan();
         var totalHundredths = SumRouteHundredths(
             lineClasses[..sampleCount], lineZones[..sampleCount], weatherByRegion, speedBlock, totalMinutes);
         var rawDays = totalHundredths / 100u;
@@ -208,6 +190,18 @@ public static class WorldTravelRouteRules
             ? AdjustClassTravelDays(clampedDays, clampedDays, playerClassByte, playerLevel)
             : clampedDays;
         return new(finalDays, distanceKm, heading, rawDays * WorldClock.MinutesPerDay, sampleCount, destClimate);
+    }
+
+    private static TravelRouteResult ComputeApproxRouteResult(
+        ushort distanceKm, ushort heading, byte destClimate,
+        byte playerClassByte, byte playerLevel, bool applyClassAdjustment)
+    {
+        var approxDays = ClampTravelDays(Math.Max(1, distanceKm / 42));
+
+        if (applyClassAdjustment)
+            approxDays = AdjustClassTravelDays(approxDays, approxDays, playerClassByte, playerLevel);
+
+        return new(approxDays, distanceKm, heading, (uint)approxDays * WorldClock.MinutesPerDay, 0, destClimate);
     }
 
     private static uint SumRouteHundredths(

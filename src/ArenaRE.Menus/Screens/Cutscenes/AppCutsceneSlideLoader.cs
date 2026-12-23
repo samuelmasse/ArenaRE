@@ -32,11 +32,7 @@ public class AppCutsceneSlideLoader(Log log, AppMenuHost host, AppCutsceneMediaP
 
     /// <summary>Initializes movie decoding, subtitle text, palette, logbook, and speech for a vision segment.</summary>
     public void InitializeVisionSegment(
-        WorldSession session,
-        VisionRuntime runtime,
-        VisionSegment segment,
-        FlcMovie? movie,
-        bool deferSpeechStart)
+        WorldSession session, VisionRuntime runtime, VisionSegment segment, FlcMovie? movie, bool deferSpeechStart)
     {
         var decoder = movie != null ? new FlcDecoder(movie) : null;
         runtime.Lines.Clear();
@@ -58,16 +54,7 @@ public class AppCutsceneSlideLoader(Log log, AppMenuHost host, AppCutsceneMediaP
         runtime.Flags.LoopMovie = segment.LoopMovie;
         runtime.Flags.HasSubtitles = runtime.Lines.Count > 0;
         runtime.Buffers.VramPixels.AsSpan().Clear();
-
-        if (decoder != null && decoder.DecodeNextFrame())
-        {
-            var clipBottom = segment.TextId == 0 ? LevelClassicHudRenderer.HudTopY : VisionCatalog.MovieClipBottom + 1;
-            AppCutsceneMediaPlayer.BlitCurrentFrame(in runtime.Flic, runtime.Buffers.VramPixels, clipBottom, true);
-            host.Screen.SetPaletteRgb6(decoder.PaletteRgb6);
-            runtime.Flic.HasNativePalette = true;
-        }
-        else if (host.Assets.WorldPalette != null)
-            host.Screen.SetPalette(host.Assets.WorldPalette);
+        DecodeInitialVisionFrame(runtime, segment, decoder);
 
         if (host.IsModernUiActive
             && segment.RecordLogbookEntry
@@ -82,6 +69,19 @@ public class AppCutsceneSlideLoader(Log log, AppMenuHost host, AppCutsceneMediaP
         var pageCount = (runtime.Lines.Count + VisionCatalog.LinesPerPage - 1) / VisionCatalog.LinesPerPage;
         var speechMode = runtime.Subtitles.HasSpeech ? "CD-ROM VOC" : "text-only";
         log.Info($"Started vision segment #{segment.TextId} [{segment.MovieName}] ({pageCount} pages, speech={speechMode}).");
+    }
+
+    private void DecodeInitialVisionFrame(VisionRuntime runtime, VisionSegment segment, FlcDecoder? decoder)
+    {
+        if (decoder != null && decoder.DecodeNextFrame())
+        {
+            var clipBottom = segment.TextId == 0 ? LevelClassicHudRenderer.HudTopY : VisionCatalog.MovieClipBottom + 1;
+            AppCutsceneMediaPlayer.BlitCurrentFrame(in runtime.Flic, runtime.Buffers.VramPixels, clipBottom, true);
+            host.Screen.SetPaletteRgb6(decoder.PaletteRgb6);
+            runtime.Flic.HasNativePalette = true;
+        }
+        else if (host.Assets.WorldPalette != null)
+            host.Screen.SetPalette(host.Assets.WorldPalette);
     }
 
     /// <summary>Renders and presents the active vision frame and subtitle overlay.</summary>

@@ -80,15 +80,9 @@ public class LevelAiCrimeService(
     public bool TryPickpocketTownsfolk(EntMutIdx npc)
     {
         var savedSeed = session.Rng.Seed;
-
-        try
-        {
-            return TryPickpocketNpc(npc, out _, out _, out _);
-        }
-        finally
-        {
-            session.Rng.Seed = savedSeed;
-        }
+        var result = TryPickpocketNpc(npc, out _, out _, out _);
+        session.Rng.Seed = savedSeed;
+        return result;
     }
 
     /// <summary>Resolves a pickpocket attempt against <paramref name="npc"/>, alerting guards on witnessed failure.</summary>

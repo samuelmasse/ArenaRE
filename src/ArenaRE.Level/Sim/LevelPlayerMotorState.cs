@@ -54,4 +54,36 @@ public class LevelPlayerMotorState
         physics.Flags = flags;
         bob.ResetForPlacement(lastStepX, lastStepY);
     }
+
+    /// <summary>Teleports world X/Y for a rest dream spawn and resets camera offset without resetting bobbing.</summary>
+    public void TeleportDreamSpawn(int worldX, int worldY)
+    {
+        pose.Position = new(worldX, worldY, pose.Position.Z);
+        physics.SetFlag(PlayerPhysicsFlags.HasSteppedPhysics, false);
+    }
+
+    /// <summary>Applies heading flip, walk-acceleration reset, and floor-text clear during in-place floor changes.</summary>
+    public void ApplyInPlaceFloorChange(int newHeading)
+    {
+        pose.Heading = newHeading;
+        physics.WalkAccel = 0;
+        messages.ClearLevelText();
+    }
+
+    /// <summary>Consumes and clears any pending walk-in stair direction (-1 = up, +1 = down, 0 = none).</summary>
+    public int ConsumePendingStairDirection()
+    {
+        var dir = pose.PendingStairDirection;
+        pose.PendingStairDirection = 0;
+        return dir;
+    }
+
+    /// <summary>Resolves the active eye height for 3D floor and ceiling row table construction.</summary>
+    public int ResolveRowTableEyeHeight(int currentEyeHeight)
+    {
+        if (physics.RowTableEyeHeight <= 0 && currentEyeHeight > 0)
+            physics.RowTableEyeHeight = currentEyeHeight;
+
+        return physics.RowTableEyeHeight > 0 ? physics.RowTableEyeHeight : currentEyeHeight;
+    }
 }

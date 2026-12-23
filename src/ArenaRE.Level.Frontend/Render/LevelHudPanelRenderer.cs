@@ -65,7 +65,9 @@ public class LevelHudPanelRenderer(
         LevelHudPortraitRules.DrawVerticalBar(framebuffer, 77, p.Vitals.Sp, p.Vitals.MaxSp, 0x3E);
     }
 
-    /// <summary>Copies the three vertical HUD status bar columns from <paramref name="sourcePixels"/> onto <paramref name="framebuffer"/>.</summary>
+    /// <summary>
+    /// Copies the three vertical HUD status bar columns from <paramref name="sourcePixels"/> onto <paramref name="framebuffer"/>.
+    /// </summary>
     public void CopyStatusBarsFrom(ClassicFramebuffer framebuffer, ReadOnlySpan<byte> sourcePixels)
     {
         if (sourcePixels.Length < ClassicFramebuffer.PixelCount)

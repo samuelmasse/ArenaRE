@@ -155,32 +155,27 @@ public static class LevelSkyMath
         if (width <= 0 || height <= 0 || src.Length < width * height)
             return false;
 
-        if (!TryClipBlitBounds(
-                dstX,
-                dstY,
-                width,
-                height,
-                clipLeft,
-                clipTop,
-                clipRight,
-                clipBottom,
-                out var curX,
-                out var curY,
-                out var curWidth,
-                out var curHeight,
-                out var srcOff,
-                out var rowSkip))
-            return curWidth == 0 || curHeight == 0;
+        var clipped = ComputeClippedBlitRect(dstX, dstY, width, height, clipLeft, clipTop, clipRight, clipBottom);
 
-        var fbPixels = fb.Pixels;
-        var dstRowOff = curY * LevelSkyConstants.ScreenWidth + curX;
+        if (clipped.Width <= 0 || clipped.Height <= 0)
+            return clipped.Width == 0 || clipped.Height == 0;
+
+        BlitClippedRows(fb.Pixels, src, clipped, lightTable, shadeRow);
+        return true;
+    }
+
+    private static void BlitClippedRows(
+        Span<byte> fbPixels, ReadOnlySpan<byte> src, ClippedBlitRect r, LightTable? lightTable, int shadeRow)
+    {
+        var dstRowOff = r.Y * LevelSkyConstants.ScreenWidth + r.X;
+        var srcOff = r.SrcOffset;
         var useLight = lightTable != null && shadeRow >= 0 && shadeRow < lightTable.RowCount;
 
-        for (var row = 0; row < curHeight; row++)
+        for (var row = 0; row < r.Height; row++)
         {
             var dstColOff = dstRowOff;
 
-            for (var col = 0; col < curWidth; col++)
+            for (var col = 0; col < r.Width; col++)
             {
                 var px = src[srcOff++];
 
@@ -193,39 +188,24 @@ public static class LevelSkyMath
                 dstColOff++;
             }
 
-            srcOff += rowSkip;
+            srcOff += r.RowSkip;
             dstRowOff += LevelSkyConstants.ScreenWidth;
         }
-
-        return true;
     }
 
-    private static bool TryClipBlitBounds(
-        int dstX,
-        int dstY,
-        int width,
-        int height,
-        int clipLeft,
-        int clipTop,
-        int clipRight,
-        int clipBottom,
-        out int curX,
-        out int curY,
-        out int curWidth,
-        out int curHeight,
-        out int srcOff,
-        out int rowSkip)
+    private static ClippedBlitRect ComputeClippedBlitRect(
+        int dstX, int dstY, int width, int height, int clipLeft, int clipTop, int clipRight, int clipBottom)
     {
         var cLeft = Math.Clamp(clipLeft, 0, LevelSkyConstants.DefaultClipRight);
         var cTop = Math.Clamp(clipTop, 0, ClassicFramebuffer.Height - 1);
         var cRight = Math.Clamp(clipRight, 0, LevelSkyConstants.DefaultClipRight);
         var cBottom = Math.Clamp(clipBottom, 0, ClassicFramebuffer.Height - 1);
-        curX = dstX;
-        curY = dstY;
-        curWidth = width;
-        curHeight = height;
-        srcOff = 0;
-        rowSkip = 0;
+        var curX = dstX;
+        var curY = dstY;
+        var curWidth = width;
+        var curHeight = height;
+        var srcOff = 0;
+        var rowSkip = 0;
 
         if (curY < cTop)
         {
@@ -254,6 +234,8 @@ public static class LevelSkyMath
             rowSkip = rowSkip + rightTrim - 1;
         }
 
-        return curWidth > 0 && curHeight > 0;
+        return new(curX, curY, curWidth, curHeight, srcOff, rowSkip);
     }
+
+    private readonly record struct ClippedBlitRect(int X, int Y, int Width, int Height, int SrcOffset, int RowSkip);
 }

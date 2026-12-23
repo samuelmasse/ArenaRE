@@ -44,7 +44,7 @@ public unsafe class LevelVulkanSceneTarget(VulkanFrameContext frameContext, Leve
         if (scaled)
         {
             Prepare(cmd, targetExtent);
-            return (state.ColorView, state.DepthView);
+            return (state.Color.View, state.Depth.View);
         }
 
         frameContext.EnsureColorAttachmentLayout();
@@ -57,7 +57,7 @@ public unsafe class LevelVulkanSceneTarget(VulkanFrameContext frameContext, Leve
     {
         frameContext.EnsureColorAttachmentLayout();
         var api = vk.Vk;
-        var src = state.ColorImage.Image;
+        var src = state.Color.Image.Image;
         var dst = frameContext.ColorImage;
 
         TransitionColor(api, cmd, src, VkImageLayout.ColorAttachmentOptimal, VkImageLayout.TransferSrcOptimal);
@@ -78,7 +78,7 @@ public unsafe class LevelVulkanSceneTarget(VulkanFrameContext frameContext, Leve
 
         TransitionColor(api, cmd, dst, VkImageLayout.TransferDstOptimal, VkImageLayout.ColorAttachmentOptimal);
         TransitionColor(api, cmd, src, VkImageLayout.TransferSrcOptimal, VkImageLayout.ColorAttachmentOptimal);
-        state.ColorLayout = VkImageLayout.ColorAttachmentOptimal;
+        state.Color.Layout = VkImageLayout.ColorAttachmentOptimal;
         frameContext.MarkRendered();
     }
 
@@ -87,16 +87,16 @@ public unsafe class LevelVulkanSceneTarget(VulkanFrameContext frameContext, Leve
         EnsureAllocated(extent);
         var api = vk.Vk;
 
-        if (state.ColorLayout != VkImageLayout.ColorAttachmentOptimal)
+        if (state.Color.Layout != VkImageLayout.ColorAttachmentOptimal)
         {
-            TransitionColor(api, cmd, state.ColorImage.Image, state.ColorLayout, VkImageLayout.ColorAttachmentOptimal);
-            state.ColorLayout = VkImageLayout.ColorAttachmentOptimal;
+            TransitionColor(api, cmd, state.Color.Image.Image, state.Color.Layout, VkImageLayout.ColorAttachmentOptimal);
+            state.Color.Layout = VkImageLayout.ColorAttachmentOptimal;
         }
 
-        if (state.DepthLayout != VkImageLayout.DepthAttachmentOptimal)
+        if (state.Depth.Layout != VkImageLayout.DepthAttachmentOptimal)
         {
-            TransitionDepth(api, cmd, state.DepthImage.Image, state.DepthLayout, VkImageLayout.DepthAttachmentOptimal);
-            state.DepthLayout = VkImageLayout.DepthAttachmentOptimal;
+            TransitionDepth(api, cmd, state.Depth.Image.Image, state.Depth.Layout, VkImageLayout.DepthAttachmentOptimal);
+            state.Depth.Layout = VkImageLayout.DepthAttachmentOptimal;
         }
     }
 
@@ -105,75 +105,70 @@ public unsafe class LevelVulkanSceneTarget(VulkanFrameContext frameContext, Leve
         var target = new Vec2u(Math.Max(1u, extent.Width), Math.Max(1u, extent.Height));
 
         if (state.Size == target
-            && state.ColorFormat == frameContext.ColorFormat
-            && state.DepthFormat == frameContext.DepthFormat
-            && !state.ColorImage.Image.IsNull)
+            && state.Color.Format == frameContext.ColorFormat
+            && state.Depth.Format == frameContext.DepthFormat
+            && !state.Color.Image.Image.IsNull)
             return;
 
         RetireCurrent();
-        state.ColorFormat = frameContext.ColorFormat;
-        state.DepthFormat = frameContext.DepthFormat;
         state.Size = target;
+        state.Color = CreateAttachment(
+            target, frameContext.ColorFormat,
+            VkImageUsageFlags.ColorAttachment | VkImageUsageFlags.TransferSrc | VkImageUsageFlags.TransferDst,
+            VkImageAspectFlags.Color);
+        state.Depth = CreateAttachment(
+            target, frameContext.DepthFormat, VkImageUsageFlags.DepthStencilAttachment, VkImageAspectFlags.Depth);
+    }
 
-        var colorInfo = new VkImageCreateInfo
+    private AttachmentSlot CreateAttachment(
+        Vec2u size, VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect)
+    {
+        var imageInfo = new VkImageCreateInfo
         {
             ImageType = VkImageType.Vk2d,
-            Format = state.ColorFormat,
-            Extent = new() { Width = target.X, Height = target.Y, Depth = 1 },
+            Format = format,
+            Extent = new() { Width = size.X, Height = size.Y, Depth = 1 },
             MipLevels = 1,
             ArrayLayers = 1,
             Samples = VkSampleCountFlags.Vk1,
             Tiling = VkImageTiling.Optimal,
-            Usage = VkImageUsageFlags.ColorAttachment | VkImageUsageFlags.TransferSrc | VkImageUsageFlags.TransferDst,
+            Usage = usage,
             SharingMode = VkSharingMode.Exclusive,
             InitialLayout = VkImageLayout.Undefined,
         };
-        state.ColorImage = vk.CreateImage(in colorInfo, VulkanMemoryUsage.GpuOnly);
-        var colorViewInfo = new VkImageViewCreateInfo
+        var image = vk.CreateImage(in imageInfo, VulkanMemoryUsage.GpuOnly);
+        var viewInfo = new VkImageViewCreateInfo
         {
-            Image = state.ColorImage.Image,
+            Image = image.Image,
             ViewType = VkImageViewType.Vk2d,
-            Format = state.ColorFormat,
-            SubresourceRange = new() { AspectMask = VkImageAspectFlags.Color, LevelCount = 1, LayerCount = 1 },
+            Format = format,
+            SubresourceRange = new() { AspectMask = aspect, LevelCount = 1, LayerCount = 1 },
         };
-        state.ColorView = vk.CreateImageView(in colorViewInfo);
-
-        var depthInfo = new VkImageCreateInfo
+        return new()
         {
-            ImageType = VkImageType.Vk2d,
-            Format = state.DepthFormat,
-            Extent = new() { Width = target.X, Height = target.Y, Depth = 1 },
-            MipLevels = 1,
-            ArrayLayers = 1,
-            Samples = VkSampleCountFlags.Vk1,
-            Tiling = VkImageTiling.Optimal,
-            Usage = VkImageUsageFlags.DepthStencilAttachment,
-            SharingMode = VkSharingMode.Exclusive,
-            InitialLayout = VkImageLayout.Undefined,
+            Image = image,
+            View = vk.CreateImageView(in viewInfo),
+            Layout = VkImageLayout.Undefined,
+            Format = format,
         };
-        state.DepthImage = vk.CreateImage(in depthInfo, VulkanMemoryUsage.GpuOnly);
-        var depthViewInfo = new VkImageViewCreateInfo
-        {
-            Image = state.DepthImage.Image,
-            ViewType = VkImageViewType.Vk2d,
-            Format = state.DepthFormat,
-            SubresourceRange = new() { AspectMask = VkImageAspectFlags.Depth, LevelCount = 1, LayerCount = 1 },
-        };
-        state.DepthView = vk.CreateImageView(in depthViewInfo);
-        state.ColorLayout = VkImageLayout.Undefined;
-        state.DepthLayout = VkImageLayout.Undefined;
     }
 
     private void RetireCurrent()
     {
-        if (!state.ColorView.IsNull) vk.Retire(state.ColorView);
-        if (!state.ColorImage.Image.IsNull) vk.Retire(state.ColorImage);
-        if (!state.DepthView.IsNull) vk.Retire(state.DepthView);
-        if (!state.DepthImage.Image.IsNull) vk.Retire(state.DepthImage);
-        state.ColorView = default;
-        state.ColorImage = default;
-        state.DepthView = default;
-        state.DepthImage = default;
+        if (!state.Color.View.IsNull)
+            vk.Retire(state.Color.View);
+
+        if (!state.Color.Image.Image.IsNull)
+            vk.Retire(state.Color.Image);
+
+        if (!state.Depth.View.IsNull)
+            vk.Retire(state.Depth.View);
+
+        if (!state.Depth.Image.Image.IsNull)
+            vk.Retire(state.Depth.Image);
+
+        state.Color = default;
+        state.Depth = default;
     }
 
     private static void TransitionColor(Vk api, VkCommandBuffer cmd, VkImage image, VkImageLayout oldLayout, VkImageLayout newLayout)
@@ -207,7 +202,7 @@ public unsafe class LevelVulkanSceneTarget(VulkanFrameContext frameContext, Leve
 
     private void TransitionDepth(Vk api, VkCommandBuffer cmd, VkImage image, VkImageLayout oldLayout, VkImageLayout newLayout)
     {
-        var aspect = state.DepthFormat == VkFormat.D24UnormS8Uint
+        var aspect = state.Depth.Format == VkFormat.D24UnormS8Uint
             ? VkImageAspectFlags.Depth | VkImageAspectFlags.Stencil
             : VkImageAspectFlags.Depth;
         var barrier = new VkImageMemoryBarrier
@@ -229,16 +224,18 @@ public unsafe class LevelVulkanSceneTarget(VulkanFrameContext frameContext, Leve
             0, null, 0, null, 1, &barrier);
     }
 
+    private struct AttachmentSlot
+    {
+        public VulkanImage Image;
+        public VkImageView View;
+        public VkImageLayout Layout;
+        public VkFormat Format;
+    }
+
     private struct TargetState
     {
-        public VulkanImage ColorImage;
-        public VkImageView ColorView;
-        public VkImageLayout ColorLayout;
-        public VulkanImage DepthImage;
-        public VkImageView DepthView;
-        public VkImageLayout DepthLayout;
-        public VkFormat ColorFormat;
-        public VkFormat DepthFormat;
+        public AttachmentSlot Color;
+        public AttachmentSlot Depth;
         public Vec2u Size;
     }
 }

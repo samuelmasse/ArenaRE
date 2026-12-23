@@ -47,8 +47,7 @@ public class LevelClockTicker(
                 if (!tick.TriggeredEncounter.Value.IsQuestAmbush)
                     onEncounterTriggered(tick.TriggeredEncounter.Value);
             }
-            else
-                break;
+            else break;
         }
 
         return new(triggeredEnc, statusMsg);
@@ -165,7 +164,7 @@ public class LevelClockTicker(
     {
         for (var d = 0; d < daySteps; d++)
         {
-            CheckDailyQuests();
+            LevelClockRules.PruneExpiredDailyQuests(session.Quests.Slots.SideQuests);
             session.State.Flags.UiFlags = (ushort)(session.State.Flags.UiFlags & ~LevelClockRules.UiFlagHolidayShown);
             session.Geography.RollDailyWeather(session.Rng, session.Clock.Month);
             rest.RepairEquippedEquipmentForKnight();
@@ -176,8 +175,8 @@ public class LevelClockTicker(
     {
         for (var h = 0; h < hoursElapsed; h++)
         {
-            CheckHourlyQuests();
-            PruneExpiredRentedRooms();
+            LevelClockRules.StepHourlyQuests(session.Quests.Slots.SideQuests);
+            LevelClockRules.PruneExpiredRentedRooms(session.Player.Pack.RentedRooms, session.Clock.TotalMinutes);
 
             if (!suppressEncounters
                 && (session.State.Flags.GameFlags & LevelClockRules.GameFlagPauseClockEvents) == 0
@@ -207,52 +206,65 @@ public class LevelClockTicker(
             if (session.Player.IsDead)
                 break;
 
-            effects.ApplyCreatureAuras();
-
-            if (tickTimedSpellFlags)
-            {
-                effects.TickTimedSpellFlags();
-                effects.StepActiveEffectSlots();
-            }
-
-            effects.CheckAttributeDrainDeath();
-            rest.StepDrunkenness(1);
-
-            if (RunLevelUpCheck(out var gained, out _, out var bonus, deferLevelUpBonusRoll))
-            {
-                leveledUp = true;
-
-                if (deferLevelUpBonusRoll)
-                    state.PendingDeferredLevelUpCount += gained;
-                else
-                    state.PendingLevelUpBonusPoints += bonus;
-            }
-
-            if ((session.State.Flags.GameFlags & LevelClockRules.GameFlagPauseClockEvents) != 0)
-                continue;
-
-            if (leveledUp && deferLevelUpBonusRoll)
-            {
-                pendingPostLevelUpFatigueMinutes++;
-            }
-            else
-            {
-                var outcome = StepMinuteFatigue();
-
-                if (outcome != ExhaustionOutcome.None)
-                    statusMsg = HandleExhaustionOutcome(outcome, exhaustionDepth);
-            }
-
-            effects.StepUnderwaterBreath();
-
-            if (!suppressEncounters && !session.Player.IsDead && !triggeredEnc.HasValue)
-            {
-                if (encounters.CheckQuestAmbush(onAmbushTriggered, out var ambushEnc))
-                    triggeredEnc = ambushEnc;
-                else if (encounters.IsPerMinuteEncounterAllowed() && encounters.CheckRandomEncounter(out var minEnc))
-                    triggeredEnc = minEnc;
-            }
+            StepSingleMinute(
+                exhaustionDepth,
+                suppressEncounters,
+                deferLevelUpBonusRoll,
+                tickTimedSpellFlags,
+                onAmbushTriggered,
+                ref leveledUp,
+                ref triggeredEnc,
+                ref statusMsg);
         }
+    }
+
+    private void StepSingleMinute(
+        int exhaustionDepth,
+        bool suppressEncounters,
+        bool deferLevelUpBonusRoll,
+        bool tickTimedSpellFlags,
+        Action<RolledEncounterInfo>? onAmbushTriggered,
+        ref bool leveledUp,
+        ref RolledEncounterInfo? triggeredEnc,
+        ref string? statusMsg)
+    {
+        effects.ApplyCreatureAuras();
+
+        if (tickTimedSpellFlags)
+        {
+            effects.TickTimedSpellFlags();
+            effects.StepActiveEffectSlots();
+        }
+
+        effects.CheckAttributeDrainDeath();
+        rest.StepDrunkenness(1);
+
+        if (RunLevelUpCheck(out var gained, out _, out var bonus, deferLevelUpBonusRoll))
+        {
+            leveledUp = true;
+
+            if (deferLevelUpBonusRoll)
+                state.PendingDeferredLevelUpCount += gained;
+            else state.PendingLevelUpBonusPoints += bonus;
+        }
+
+        if ((session.State.Flags.GameFlags & LevelClockRules.GameFlagPauseClockEvents) != 0)
+            return;
+
+        if (leveledUp && deferLevelUpBonusRoll)
+            pendingPostLevelUpFatigueMinutes++;
+        else if (StepMinuteFatigue() is var outcome && outcome != ExhaustionOutcome.None)
+            statusMsg = HandleExhaustionOutcome(outcome, exhaustionDepth);
+
+        effects.StepUnderwaterBreath();
+
+        if (suppressEncounters || session.Player.IsDead || triggeredEnc.HasValue)
+            return;
+
+        if (encounters.CheckQuestAmbush(onAmbushTriggered, out var ambushEnc))
+            triggeredEnc = ambushEnc;
+        else if (encounters.IsPerMinuteEncounterAllowed() && encounters.CheckRandomEncounter(out var minEnc))
+            triggeredEnc = minEnc;
     }
 
     private ExhaustionOutcome StepMinuteFatigue()
@@ -291,49 +303,6 @@ public class LevelClockTicker(
         rest.ApplyRestHeal(1, 1, classDef);
         AdvanceMinutes(WorldClock.MinutesPerHour, exhaustionDepth + 1, null);
         return exhaustMsgs.Collapse;
-    }
-
-    private void CheckDailyQuests()
-    {
-        var quests = session.Quests.Slots.SideQuests;
-
-        for (var i = quests.Count - 1; i >= 0; i--)
-        {
-            if (!quests[i].IsCompleted && quests[i].RemainingHours <= 0)
-                quests.RemoveAt(i);
-        }
-    }
-
-    private void CheckHourlyQuests()
-    {
-        var quests = session.Quests.Slots.SideQuests;
-
-        for (var i = quests.Count - 1; i >= 0; i--)
-        {
-            var q = quests[i];
-
-            if (q.IsCompleted)
-                continue;
-
-            var remaining = q.RemainingHours - 1;
-
-            if (remaining <= 0)
-                quests.RemoveAt(i);
-            else
-                quests[i] = q with { RemainingHours = remaining };
-        }
-    }
-
-    private void PruneExpiredRentedRooms()
-    {
-        var rooms = session.Player.Pack.RentedRooms;
-        var now = session.Clock.TotalMinutes;
-
-        for (var i = rooms.Count - 1; i >= 0; i--)
-        {
-            if ((int)(rooms[i].ExpiresAtMinute - now) <= 0)
-                rooms.RemoveAt(i);
-        }
     }
 
     private ClassDef GetPlayerClassDef()

@@ -165,6 +165,12 @@ public class ShopServiceState(
             return;
         }
 
+        UpdateActiveOverlay();
+        runtime.SyncStackedMenuOpenCursor(IsTransitioning);
+    }
+
+    private void UpdateActiveOverlay()
+    {
         switch (runtime.Data.Nav.ActiveOverlay)
         {
             case ShopOverlayKind.Spellmaker:
@@ -203,8 +209,6 @@ public class ShopServiceState(
                 modals.UpdateMenuOverlay();
                 break;
         }
-
-        runtime.SyncStackedMenuOpenCursor(IsTransitioning);
     }
 
     /// <inheritdoc />

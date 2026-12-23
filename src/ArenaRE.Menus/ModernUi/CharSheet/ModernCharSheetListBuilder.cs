@@ -14,47 +14,54 @@ public class ModernCharSheetListBuilder(AppArenaContent content)
         bool[] magic,
         int[] rawIndices)
     {
-        var maxRows = labels.Length;
-        var p = sheet.Session.Player;
-
         if (tab == ModernCharSheetTab.Quests)
+            PopulateQuests(sheet, ref scroll, labels, equipped, magic, rawIndices);
+        else if (tab == ModernCharSheetTab.Spells)
+            PopulateSpells(sheet, ref scroll, labels, equipped, magic, rawIndices);
+        else PopulateEquipment(sheet, ref scroll, labels, equipped, magic, rawIndices);
+    }
+
+    private static void PopulateQuests(
+        CharSheetState sheet, ref ModernListScroll scroll, string[] labels, bool[] equipped, bool[] magic, int[] rawIndices)
+    {
+        var lines = sheet.Runtime.QuestLines;
+        scroll.SyncTotal(lines.Count, labels.Length);
+
+        for (var i = 0; i < scroll.VisibleCount; i++)
         {
-            var lines = sheet.Runtime.QuestLines;
-            scroll.SyncTotal(lines.Count, maxRows);
-
-            for (var i = 0; i < scroll.VisibleCount; i++)
-            {
-                var idx = scroll.ScrollOffset + i;
-                rawIndices[i] = idx;
-                labels[i] = lines[idx].Label;
-                equipped[i] = false;
-                magic[i] = true;
-            }
-
-            return;
+            var idx = scroll.ScrollOffset + i;
+            rawIndices[i] = idx;
+            labels[i] = lines[idx].Label;
+            equipped[i] = false;
+            magic[i] = true;
         }
+    }
 
-        if (tab == ModernCharSheetTab.Spells)
+    private static void PopulateSpells(
+        CharSheetState sheet, ref ModernListScroll scroll, string[] labels, bool[] equipped, bool[] magic, int[] rawIndices)
+    {
+        var p = sheet.Session.Player;
+        var spells = p.Pack.KnownSpellIds;
+        scroll.SyncTotal(spells.Count, labels.Length);
+
+        for (var i = 0; i < scroll.VisibleCount; i++)
         {
-            var spells = p.Pack.KnownSpellIds;
-            scroll.SyncTotal(spells.Count, maxRows);
-
-            for (var i = 0; i < scroll.VisibleCount; i++)
-            {
-                var idx = scroll.ScrollOffset + i;
-                var sp = sheet.Session.State.Archive.TryGetSpell(spells[idx]);
-                rawIndices[i] = idx;
-                labels[i] = sp != null ? sp.Value.Name : $"Spell #{spells[idx]}";
-                equipped[i] = idx == p.Hud.LastCastSpellSlot;
-                magic[i] = true;
-            }
-
-            return;
+            var idx = scroll.ScrollOffset + i;
+            var sp = sheet.Session.State.Archive.TryGetSpell(spells[idx]);
+            rawIndices[i] = idx;
+            labels[i] = sp != null ? sp.Value.Name : $"Spell #{spells[idx]}";
+            equipped[i] = idx == p.Hud.LastCastSpellSlot;
+            magic[i] = true;
         }
+    }
 
-        var inv = p.Pack.Inventory;
+    private void PopulateEquipment(
+        CharSheetState sheet, ref ModernListScroll scroll, string[] labels, bool[] equipped, bool[] magic, int[] rawIndices)
+    {
+        var inv = sheet.Session.Player.Pack.Inventory;
         var occ = ItemQueryRules.CountOccupiedSlots(inv);
-        scroll.SyncTotal(occ, maxRows);
+        scroll.SyncTotal(occ, labels.Length);
+        var tables = content.IsLoaded ? content.Catalog.Tables : default;
 
         for (var i = 0; i < scroll.VisibleCount; i++)
         {
@@ -65,7 +72,6 @@ public class ModernCharSheetListBuilder(AppArenaContent content)
             if (slotIdx >= 0)
             {
                 var item = inv[slotIdx];
-                var tables = content.IsLoaded ? content.Catalog.Tables : default;
                 var name = ItemNamingRules.GetDisplayName(item, tables);
                 var stack = item.DosCategory == InventoryItem.DosCategoryStack && !item.IsUnidentified
                     ? $" ({item.StackCount})"

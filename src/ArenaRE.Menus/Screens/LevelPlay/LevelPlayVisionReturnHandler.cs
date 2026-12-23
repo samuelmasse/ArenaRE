@@ -103,49 +103,10 @@ public class LevelPlayVisionReturnHandler(
     {
         var framebuffer = renderHelper.MenuHost.Screen;
         var bufs = runtime.Buffers;
-        var render = renderHelper.RenderHub;
-        bufs.SavedSubscreenRestorePixels.AsSpan().CopyTo(framebuffer.Pixels);
-        framebuffer.SetPaletteRgb6(bufs.DrawPage.PaletteRgb6);
+        CaptureJagarDissolveSource(framebuffer, bufs);
+        var suppressCursorOnDismiss = RenderJagarCleanWorldFrame(framebuffer, bufs);
 
-        if (runtime.Core.CursorSave.SavedFadeCursorRegion >= 0)
-            render.Input.RestoreCursorRegion(runtime.Core.CursorSave.SavedFadeCursorRegion);
-
-        var camTile = new Vec2i(sim.Motor.CameraPosition.X >> 7, sim.Motor.CameraPosition.Y >> 7);
-        render.HudRenderer.DrawHudMessage(framebuffer);
-        sim.Motor.Messages.StepHudMessageTimer();
-        render.HudRenderer.DrawEffectMessage(framebuffer, camTile);
-        sim.Motor.Messages.StepEffectMessageTimer();
-        render.HudRenderer.DrawCursorOverlay(framebuffer, render.Input.CursorPosition, render.Input.ActiveCursorRegion);
-        LevelPlayWorldLookup.ClearRow146(framebuffer);
-        render.HudRenderer.DrawStatusBars(framebuffer);
-        framebuffer.Pixels.CopyTo(bufs.ModalDissolveFromPixels);
         ref var df = ref runtime.Modal.DissolveFlags;
-        df.ModalHasPreSavedVram = true;
-
-        bufs.SavedJagarCleanBackdropPixels.AsSpan().CopyTo(framebuffer.Pixels);
-        render.HudRenderer.DrawStatusBars(framebuffer);
-        var r3d = render.Renderer3D;
-        bufs.DrawPage.SetPaletteRgb6(framebuffer.PaletteRgb6);
-        r3d.DosFrameCounter = Math.Max(0, sim.Ai.FrameCounter - 1);
-        r3d.SuppressLiveCreatures = true;
-        render.ModernRenderer?.CapturePreDrawEntitySnapshots();
-        r3d.RenderWorld(bufs.DrawPage);
-        r3d.SuppressLiveCreatures = false;
-        render.ModernRenderer?.CapturePreTickSnapshot();
-        var suppressCursorOnDismiss = sim.Motor.IsFalling || sim.Motor.IsJumping;
-        sim.Motor.UpdateVerticalPhysics();
-
-        if (r3d.DeferFogOverlayToPostPhysics && render.LightEngine.IsFogOverlayActive)
-            render.LightEngine.ApplyFogOverlay(bufs.DrawPage, LevelClassic3DRenderer.ViewportHeight - 1);
-
-        LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, renderHelper.ResolvePresentViewShake());
-        render.ModernRenderer?.CommitPresentedSnapshot();
-        runtime.Core.ModernHold.HoldOpaqueVramUntilNextTick = false;
-        render.LightEngine.UpdatePlayerLightRadius();
-        framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
-        runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
-        runtime.Core.ModernHold.HoldOpaqueVramUntilNextTick = false;
-        bufs.Fade.Reset();
         df.ModalDrawHudOnDismiss = true;
         df.ModalSuppressCursorOnDismiss = suppressCursorOnDismiss;
         messageBox.OpenMessageBox(
@@ -163,6 +124,56 @@ public class LevelPlayVisionReturnHandler(
                     sim.Motor.Messages.StepEffectMessageTimer();
                     session.Clock.AdvancePitTicks(LevelSimulation.PitTicksPerGameFrame);
                 }));
+    }
+
+    private void CaptureJagarDissolveSource(ClassicFramebuffer framebuffer, LevelPlayBuffers bufs)
+    {
+        var render = renderHelper.RenderHub;
+        bufs.SavedSubscreenRestorePixels.AsSpan().CopyTo(framebuffer.Pixels);
+        framebuffer.SetPaletteRgb6(bufs.DrawPage.PaletteRgb6);
+
+        if (runtime.Core.CursorSave.SavedFadeCursorRegion >= 0)
+            render.Input.RestoreCursorRegion(runtime.Core.CursorSave.SavedFadeCursorRegion);
+
+        var camTile = new Vec2i(sim.Motor.CameraPosition.X >> 7, sim.Motor.CameraPosition.Y >> 7);
+        render.HudRenderer.DrawHudMessage(framebuffer);
+        sim.Motor.Messages.StepHudMessageTimer();
+        render.HudRenderer.DrawEffectMessage(framebuffer, camTile);
+        sim.Motor.Messages.StepEffectMessageTimer();
+        render.HudRenderer.DrawCursorOverlay(framebuffer, render.Input.CursorPosition, render.Input.ActiveCursorRegion);
+        LevelPlayWorldLookup.ClearRow146(framebuffer);
+        render.HudRenderer.DrawStatusBars(framebuffer);
+        framebuffer.Pixels.CopyTo(bufs.ModalDissolveFromPixels);
+        runtime.Modal.DissolveFlags.ModalHasPreSavedVram = true;
+    }
+
+    private bool RenderJagarCleanWorldFrame(ClassicFramebuffer framebuffer, LevelPlayBuffers bufs)
+    {
+        var render = renderHelper.RenderHub;
+        bufs.SavedJagarCleanBackdropPixels.AsSpan().CopyTo(framebuffer.Pixels);
+        render.HudRenderer.DrawStatusBars(framebuffer);
+        var r3d = render.Renderer3D;
+        bufs.DrawPage.SetPaletteRgb6(framebuffer.PaletteRgb6);
+        r3d.DosFrameCounter = Math.Max(0, sim.Ai.FrameCounter - 1);
+        r3d.SuppressLiveCreatures = true;
+        render.ModernRenderer?.CapturePreDrawEntSnapshots();
+        r3d.RenderWorld(bufs.DrawPage);
+        r3d.SuppressLiveCreatures = false;
+        render.ModernRenderer?.CapturePreTickSnapshot();
+        var suppressCursorOnDismiss = sim.Motor.IsFalling || sim.Motor.IsJumping;
+        sim.Motor.UpdateVerticalPhysics();
+
+        if (r3d.DeferFogOverlayToPostPhysics && render.LightEngine.IsFogOverlayActive)
+            render.LightEngine.ApplyFogOverlay(bufs.DrawPage, LevelClassic3DRenderer.ViewportHeight - 1);
+
+        LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, renderHelper.ResolvePresentViewShake());
+        render.ModernRenderer?.CommitPresentedSnapshot();
+        runtime.Core.ModernHold.HoldOpaqueVramUntilNextTick = false;
+        render.LightEngine.UpdatePlayerLightRadius();
+        framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
+        runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
+        bufs.Fade.Reset();
+        return suppressCursorOnDismiss;
     }
 
     private void BeginTavernDreamReturn()
@@ -305,7 +316,6 @@ public class LevelPlayVisionReturnHandler(
 
         if (hasSavedRestore)
             session.Clock.AdvanceBiosTicks(LevelSimulation.PitTicksPerGameFrame);
-        else
-            session.Clock.AdvancePitTicks(LevelSimulation.PitTicksPerGameFrame);
+        else session.Clock.AdvancePitTicks(LevelSimulation.PitTicksPerGameFrame);
     }
 }

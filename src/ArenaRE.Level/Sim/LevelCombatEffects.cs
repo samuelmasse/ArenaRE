@@ -34,7 +34,9 @@ public class LevelCombatEffects(
     public void SpawnBloodEffect(Vec3i position, int bloodFlat, int ownerActorSlot) =>
         SpawnBloodEffect(position, bloodFlat, ownerActorSlot, false);
 
-    /// <summary>Spawns a blood splatter effect flat at <paramref name="position"/>, optionally deferring display by one render tick.</summary>
+    /// <summary>
+    /// Spawns a blood splatter effect flat at <paramref name="position"/>, optionally deferring display by one render tick.
+    /// </summary>
     public void SpawnBloodEffect(Vec3i position, int bloodFlat, int ownerActorSlot, bool deferOneRenderTick)
     {
         if (ownerActorSlot >= 0)

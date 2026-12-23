@@ -9,8 +9,11 @@ namespace ArenaRE;
 [App]
 public class ModernEscapeView(ArenaRetroStyle style, ModernEscapeData data)
 {
+    /// <summary>Refreshes audio/detail settings and polls Modern controls.</summary>
+    public void Update(LevelPlayState play) => data.Update(play, true);
+
     /// <summary>Refreshes audio/detail settings and optionally polls Modern controls.</summary>
-    public void Update(LevelPlayState play, bool pollInput = true) => data.Update(play, pollInput);
+    public void Update(LevelPlayState play, bool pollInput) => data.Update(play, pollInput);
 
     /// <summary>Clears cached Escape Menu state on unmount.</summary>
     public void Reset() => data.Reset();

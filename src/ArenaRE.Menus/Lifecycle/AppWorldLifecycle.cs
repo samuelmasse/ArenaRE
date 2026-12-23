@@ -100,14 +100,7 @@ public class AppWorldLifecycle(
     /// <summary>Creates a default Hero immediately and enters the Imperial Dungeon for fast testing.</summary>
     public void QuickStartImperialDungeon()
     {
-        var world = mount.CreateWorld("ArenaRE quick-start world");
-        var session = world.Get<WorldSession>();
-        var generator = world.Get<WorldCharacterGenerator>();
-        var draft = CharacterCreationDraft.Create("Talos Stormcrown", 16, 2, false, 0);
-        generator.RollStats(draft);
-        generator.FinalizeCharacter(draft, session.Player);
-        session.Quests.Slots.SetPlayerFace(session.Player.Identity);
-        session.Geography.EnterStartDungeon();
+        var session = mount.CreateQuickStartWorld();
         var identity = session.Player.Identity;
         log.Info($"Quick-started '{identity.Name}' (Lv.{identity.Level + 1}) in {session.Geography.Location.ActiveMifName}.");
         EnterActiveLevel();
@@ -117,51 +110,14 @@ public class AppWorldLifecycle(
     public void EnterIntroVision() => mount.OpenWorldState<VisionState>(null);
 
     /// <summary>Loads the <see cref="LevelScope"/> described by <see cref="WorldGeography"/> and enters 3D gameplay.</summary>
-    public virtual void EnterActiveLevel()
-    {
-        if (mount.ActiveWorld == null)
-            return;
-
-        var session = mount.ActiveWorld.Get<WorldSession>();
-        var geo = session.Geography;
-        var prevHeading = mount.ActiveLevel != null
-            ? mount.ActiveLevel.Get<LevelPlayerMotor>().Heading
-            : geo.Outdoor.Heading;
-
-        if (mount.ActiveLevel != null)
-            session.State.Carryover.PreviousAreaCeilingHeight = mount.ActiveLevel.Get<LevelVoxelGrid>().Meta.CeilingHeight;
-
-        if (mount.ActiveLevel != null && mount.CurrentState is TravelMapState or VisionState)
-            session.State.Carryover.Render.SubscreenRelocatedPlanes = true;
-
-        if (geo.Location.AreaKind != ArenaAreaKind.Interior)
-            mount.SetInteriorMusicTrack(string.Empty);
-
-        var preserveHeading = prevHeading >= 0
-            && (geo.Location.AreaKind == ArenaAreaKind.City || geo.Location.AreaKind == ArenaAreaKind.Dungeon)
-            && geo.Outdoor.Position.X == 0;
-        mount.MountLevel(
-            AppScopeMount.BuildDescriptor(geo),
-            preserveHeading ? level => level.Get<LevelPlayerMotor>().Heading = prevHeading : null);
-    }
+    public virtual void EnterActiveLevel() => mount.EnterActiveLevel();
 
     /// <summary>Loads a specific <see cref="LevelDescriptor"/> inside the active <see cref="WorldScope"/>.</summary>
     public void LoadLevel(LevelDescriptor descriptor) => mount.MountLevel(descriptor, null);
 
     /// <summary>Transitions between multi-level dungeon floors and flips arrival heading 180 degrees.</summary>
-    public virtual void EnterFloorTransition(int targetFloor, int previousHeading)
-    {
-        if (mount.ActiveWorld == null)
-            return;
-
-        mount.ActiveLevel?.Get<LevelFloorReload>().SaveCurrentLevelStates();
-        var session = mount.ActiveWorld.Get<WorldSession>();
-        session.Geography.Place.CurrentFloorLevel = Math.Max(0, targetFloor);
-        var arrivalHeading = (previousHeading + 256) & 0x1FF;
-        mount.MountLevel(
-            AppScopeMount.BuildDescriptor(session.Geography),
-            level => level.Get<LevelPlayerMotor>().Heading = arrivalHeading);
-    }
+    public virtual void EnterFloorTransition(int targetFloor, int previousHeading) =>
+        mount.EnterFloorTransition(targetFloor, previousHeading);
 
     /// <summary>Escapes the starting dungeon into the player's Tamriel home settlement.</summary>
     public virtual void ExitStartDungeonToHomeCity(int exitHeading, bool weaponDrawn)
@@ -226,16 +182,8 @@ public class AppWorldLifecycle(
     }
 
     /// <summary>Leaves a city through a city gate into the surrounding wilderness.</summary>
-    public virtual void EnterWildernessFromCity(Vec3i cityPos, int heading, Vec2i gateTile)
-    {
-        if (mount.ActiveWorld == null)
-            return;
-
-        var session = mount.ActiveWorld.Get<WorldSession>();
-        mount.ActiveWorld.Get<WorldAreaTransitions>().PrepareWildernessFromCity(cityPos, heading, gateTile);
-        mount.SetInteriorMusicTrack(string.Empty);
-        mount.MountLevel(AppScopeMount.BuildDescriptor(session.Geography), null);
-    }
+    public virtual void EnterWildernessFromCity(Vec3i cityPos, int heading, Vec2i gateTile) =>
+        mount.EnterWildernessFromCity(cityPos, heading, gateTile);
 
     /// <summary>Re-enters the active city from the surrounding wilderness through the city gate.</summary>
     public virtual void EnterCityFromWilderness()
@@ -260,39 +208,7 @@ public class AppWorldLifecycle(
     }
 
     /// <summary>Resumes the currently loaded <see cref="LevelScope"/> without reloading geometry.</summary>
-    public virtual void ResumeCurrentLevel()
-    {
-        if (mount.ActiveLevel == null)
-        {
-            EnterActiveLevel();
-            return;
-        }
-
-        var prev = mount.CurrentState;
-
-        if (mount.ActiveWorld != null
-            && (prev is CharSheetState or LogbookState or TravelMapState
-                || (prev is ShopServiceState shop && shop.Runtime.Flags.VisitedSpellmaker)))
-        {
-            var grid = mount.ActiveLevel.Get<LevelVoxelGrid>();
-            var clearDungeonFloorRow = prev is CharSheetState sheet && sheet.VisitedEquipmentPage;
-            mount.ActiveWorld.Get<WorldSession>().State.Carryover.Render.MarkSubscreenRelocatedPlanes(
-                grid.Meta.AreaKind,
-                grid.WallPlane,
-                grid.Meta.MapSize,
-                clearDungeonFloorRow);
-        }
-
-        mount.OpenLevelState<LevelPlayState>(play =>
-        {
-            play.SkipAreaArrivalMusicOnNextLoad = true;
-
-            if (prev is NpcTalkState or ShopServiceState or LoadSaveState)
-                play.SkipFadeInOnNextLoad = true;
-            else if (prev is AutomapState or CharSheetState or LogbookState or TravelMapState)
-                play.UseSlowFadeInOnNextLoad = true;
-        });
-    }
+    public virtual void ResumeCurrentLevel() => mount.ResumeCurrentLevel();
 
     /// <summary>Opens the 2-page Character Sheet (optionally with <paramref name="levelUpBonusPoints"/> to allocate).</summary>
     public virtual void OpenCharSheet(int levelUpBonusPoints) =>
@@ -349,28 +265,8 @@ public class AppWorldLifecycle(
         if (!saveCatalog.TryReadSlot(summary, out var snapshot))
             return false;
 
-        uint? preservedRng = mount.ActiveWorld?.Get<WorldSession>().Rng.Seed;
-        int? previousCeilingHeight = mount.ActiveLevel?.Get<LevelVoxelGrid>().Meta.CeilingHeight;
-        var world = mount.CreateWorld($"ArenaRE loaded slot {summary.SlotIndex:D2}");
-        var session = world.Get<WorldSession>();
-
-        if (previousCeilingHeight.HasValue)
-            session.State.Carryover.PreviousAreaCeilingHeight = previousCeilingHeight.Value;
-
-        if (preservedRng.HasValue)
-            session.Rng.Seed = preservedRng.Value;
-
-        if (ConsumeTitleLoadGameSetup())
-        {
-            session.Geography.RollDailyWeather(session.Rng, 0);
-            preservedRng = session.Rng.Seed;
-        }
-
-        world.Get<WorldSaveReader>().ApplySave(snapshot.Value);
-
-        if (preservedRng.HasValue)
-            session.Rng.Seed = preservedRng.Value;
-
+        var savedSnapshot = snapshot.Value;
+        var session = mount.CreateWorldFromSave(summary.SlotIndex, in savedSnapshot, ConsumeTitleLoadGameSetup());
         var name = session.Player.Identity.Name;
         var mif = session.Geography.Location.ActiveMifName;
         log.Info($"Loaded save slot {summary.SlotIndex:D2} ('{summary.Label}'): {name} in {mif}.");

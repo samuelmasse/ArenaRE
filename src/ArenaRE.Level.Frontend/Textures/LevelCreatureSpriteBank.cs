@@ -148,7 +148,9 @@ public class LevelCreatureSpriteBank(
         creatureViews.Clear();
     }
 
-    /// <summary>Returns whether a loaded monster directional sprite overflowed into the stale townsfolk slot for <paramref name="viewIdx"/>.</summary>
+    /// <summary>
+    /// Returns whether a loaded monster directional sprite overflowed into the stale townsfolk slot for <paramref name="viewIdx"/>.
+    /// </summary>
     public bool IsStaleTownsfolkSlotClobberedByCreature(bool isFemale, int viewIdx)
     {
         var monsterType = session.State.Carryover.Render.LastLoadedMonsterSpriteTypeId;
@@ -195,18 +197,7 @@ public class LevelCreatureSpriteBank(
         var views = GetOrLoadCreatureViews(creatureTypeId);
 
         if (isDead)
-        {
-            var deathView = views[5];
-
-            if (deathView != null && deathView.Frames.Count > 0)
-            {
-                LevelActorViewMath.ComputeActorViewOctant(relativeOctant, out flipX);
-                frame = deathView.Frames[Math.Clamp(animFrame, 0, deathView.Frames.Count - 1)];
-                return true;
-            }
-
-            return TryResolveCorpseFrame(out frame, out flipX);
-        }
+            return ResolveMonsterDeathFrame(views[5], relativeOctant, animFrame, out frame, out flipX);
 
         if (isAttacking)
             return ResolveMonsterAttackFrame(views[0], animFrame, out frame);
@@ -231,6 +222,19 @@ public class LevelCreatureSpriteBank(
         var walkCount = Math.Min(6, asset.Frames.Count);
         frame = asset.Frames[((animFrame % walkCount) + walkCount) % walkCount];
         return true;
+    }
+
+    private bool ResolveMonsterDeathFrame(
+        LevelSpriteAsset? deathView, int relativeOctant, int animFrame, out LevelSpriteFrame frame, out bool flipX)
+    {
+        if (deathView != null && deathView.Frames.Count > 0)
+        {
+            LevelActorViewMath.ComputeActorViewOctant(relativeOctant, out flipX);
+            frame = deathView.Frames[Math.Clamp(animFrame, 0, deathView.Frames.Count - 1)];
+            return true;
+        }
+
+        return TryResolveCorpseFrame(out frame, out flipX);
     }
 
     private static bool ResolveMonsterAttackFrame(LevelSpriteAsset? front, int animFrame, out LevelSpriteFrame frame)

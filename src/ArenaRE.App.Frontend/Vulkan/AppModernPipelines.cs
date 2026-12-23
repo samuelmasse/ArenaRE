@@ -26,6 +26,18 @@ public unsafe class AppModernPipelines(VulkanFrameContext frameContext, AppVk vk
 
         var colorFmt = frameContext.ColorFormat;
         var depthFmt = frameContext.DepthFormat;
+        var (sceneSetLayout, overlaySetLayout, sceneLayout, skyLayout, overlayLayout) = CreateLayouts();
+        handles = CreatePipelines(sceneSetLayout, overlaySetLayout, sceneLayout, skyLayout, overlayLayout, colorFmt, depthFmt);
+        loaded = true;
+    }
+
+    private (
+        VkDescriptorSetLayout SceneSetLayout,
+        VkDescriptorSetLayout OverlaySetLayout,
+        VkPipelineLayout SceneLayout,
+        VkPipelineLayout SkyLayout,
+        VkPipelineLayout OverlayLayout) CreateLayouts()
+    {
         var sceneSetLayout = CreateSceneSetLayout();
         var overlaySetLayout = CreateOverlaySetLayout();
         var sceneLayout = CreatePipelineLayout(
@@ -36,7 +48,18 @@ public unsafe class AppModernPipelines(VulkanFrameContext frameContext, AppVk vk
             sceneSetLayout, (uint)sizeof(ArenaSkyPushConstants), VkShaderStageFlags.Fragment);
         var overlayLayout = CreatePipelineLayout(
             overlaySetLayout, (uint)sizeof(ArenaOverlayPushConstants), VkShaderStageFlags.Fragment);
+        return (sceneSetLayout, overlaySetLayout, sceneLayout, skyLayout, overlayLayout);
+    }
 
+    private AppModernPipelineHandles CreatePipelines(
+        VkDescriptorSetLayout sceneSetLayout,
+        VkDescriptorSetLayout overlaySetLayout,
+        VkPipelineLayout sceneLayout,
+        VkPipelineLayout skyLayout,
+        VkPipelineLayout overlayLayout,
+        VkFormat colorFmt,
+        VkFormat depthFmt)
+    {
         var skyMod = vk.CreateShaderModule(LoadSpirV(SkyShaderResource));
         var worldMod = vk.CreateShaderModule(LoadSpirV(WorldShaderResource));
         var spriteMod = vk.CreateShaderModule(LoadSpirV(SpriteShaderResource));
@@ -58,20 +81,10 @@ public unsafe class AppModernPipelines(VulkanFrameContext frameContext, AppVk vk
         vk.Retire(spriteMod);
         vk.Retire(overlayMod);
 
-        handles = new(
-            sceneSetLayout,
-            sceneLayout,
-            skyLayout,
-            skyPipe,
-            worldOpaque,
-            worldMasked,
-            spriteOpaque,
-            spriteTrans,
-            spriteSky,
-            overlaySetLayout,
-            overlayLayout,
-            overlayPipe);
-        loaded = true;
+        var scene = new AppModernSceneHandles(sceneSetLayout, sceneLayout, skyLayout, skyPipe, worldOpaque, worldMasked);
+        var sprite = new AppModernSpriteHandles(spriteOpaque, spriteTrans, spriteSky);
+        var overlay = new AppModernOverlayHandles(overlaySetLayout, overlayLayout, overlayPipe);
+        return new(scene, sprite, overlay);
     }
 
     private VkDescriptorSetLayout CreateSceneSetLayout()
@@ -131,29 +144,9 @@ public unsafe class AppModernPipelines(VulkanFrameContext frameContext, AppVk vk
         return CreatePipelineCore(module, layout, in vertexInput, colorFmt, depthFmt, depthTest: false, depthWrite: false, alphaBlend);
     }
 
-    private VkPipeline BuildWorldPipeline(VkShaderModule module, VkPipelineLayout layout, VkFormat colorFmt, VkFormat depthFmt)
-    {
-        var binding = new VkVertexInputBindingDescription
-        {
-            Binding = 0,
-            Stride = (uint)sizeof(GpuWorldVertex),
-            InputRate = VkVertexInputRate.Vertex,
-        };
-        var attrs = stackalloc VkVertexInputAttributeDescription[5];
-        attrs[0] = new() { Location = 0, Binding = 0, Format = VkFormat.R32g32b32Sfloat, Offset = 0 };
-        attrs[1] = new() { Location = 1, Binding = 0, Format = VkFormat.R32g32Sfloat, Offset = 12 };
-        attrs[2] = new() { Location = 2, Binding = 0, Format = VkFormat.R32g32Sfloat, Offset = 20 };
-        attrs[3] = new() { Location = 3, Binding = 0, Format = VkFormat.R32Uint, Offset = 28 };
-        attrs[4] = new() { Location = 4, Binding = 0, Format = VkFormat.R32Uint, Offset = 32 };
-        var vertexInput = new VkPipelineVertexInputStateCreateInfo
-        {
-            VertexBindingDescriptionCount = 1,
-            PVertexBindingDescriptions = &binding,
-            VertexAttributeDescriptionCount = 5,
-            PVertexAttributeDescriptions = attrs,
-        };
-        return CreatePipelineCore(module, layout, in vertexInput, colorFmt, depthFmt, depthTest: true, depthWrite: true, alphaBlend: false);
-    }
+    private VkPipeline BuildWorldPipeline(VkShaderModule module, VkPipelineLayout layout, VkFormat colorFmt, VkFormat depthFmt) =>
+        BuildAttributedPipeline(
+            module, layout, (uint)sizeof(GpuWorldVertex), colorFmt, depthFmt, depthTest: true, depthWrite: true, alphaBlend: false);
 
     private VkPipeline BuildSpritePipeline(
         VkShaderModule module,
@@ -162,14 +155,20 @@ public unsafe class AppModernPipelines(VulkanFrameContext frameContext, AppVk vk
         VkFormat depthFmt,
         bool depthTest,
         bool depthWrite,
+        bool alphaBlend) =>
+        BuildAttributedPipeline(module, layout, (uint)sizeof(GpuSpriteVertex), colorFmt, depthFmt, depthTest, depthWrite, alphaBlend);
+
+    private VkPipeline BuildAttributedPipeline(
+        VkShaderModule module,
+        VkPipelineLayout layout,
+        uint stride,
+        VkFormat colorFmt,
+        VkFormat depthFmt,
+        bool depthTest,
+        bool depthWrite,
         bool alphaBlend)
     {
-        var binding = new VkVertexInputBindingDescription
-        {
-            Binding = 0,
-            Stride = (uint)sizeof(GpuSpriteVertex),
-            InputRate = VkVertexInputRate.Vertex,
-        };
+        var binding = new VkVertexInputBindingDescription { Binding = 0, Stride = stride, InputRate = VkVertexInputRate.Vertex };
         var attrs = stackalloc VkVertexInputAttributeDescription[5];
         attrs[0] = new() { Location = 0, Binding = 0, Format = VkFormat.R32g32b32Sfloat, Offset = 0 };
         attrs[1] = new() { Location = 1, Binding = 0, Format = VkFormat.R32g32Sfloat, Offset = 12 };
@@ -208,31 +207,10 @@ public unsafe class AppModernPipelines(VulkanFrameContext frameContext, AppVk vk
             stages[1] = new() { Stage = VkShaderStageFlags.Fragment, Module = module, PName = pF };
             var assembly = new VkPipelineInputAssemblyStateCreateInfo { Topology = VkPrimitiveTopology.TriangleList };
             var viewport = new VkPipelineViewportStateCreateInfo { ViewportCount = 1, ScissorCount = 1 };
-            var raster = new VkPipelineRasterizationStateCreateInfo
-            {
-                PolygonMode = VkPolygonMode.Fill,
-                CullMode = VkCullModeFlags.None,
-                LineWidth = 1f,
-            };
+            var raster = BuildRasterizationState();
             var ms = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = VkSampleCountFlags.Vk1 };
-            var depth = new VkPipelineDepthStencilStateCreateInfo
-            {
-                DepthTestEnable = depthTest,
-                DepthWriteEnable = depthWrite,
-                DepthCompareOp = VkCompareOp.LessOrEqual,
-            };
-            var mask = VkColorComponentFlags.R | VkColorComponentFlags.G | VkColorComponentFlags.B | VkColorComponentFlags.A;
-            var blendAttach = new VkPipelineColorBlendAttachmentState
-            {
-                BlendEnable = alphaBlend,
-                SrcColorBlendFactor = VkBlendFactor.SrcAlpha,
-                DstColorBlendFactor = VkBlendFactor.OneMinusSrcAlpha,
-                ColorBlendOp = VkBlendOp.Add,
-                SrcAlphaBlendFactor = VkBlendFactor.One,
-                DstAlphaBlendFactor = VkBlendFactor.OneMinusSrcAlpha,
-                AlphaBlendOp = VkBlendOp.Add,
-                ColorWriteMask = mask,
-            };
+            var depth = BuildDepthState(depthTest, depthWrite);
+            var blendAttach = BuildColorBlendAttachment(alphaBlend);
             var blend = new VkPipelineColorBlendStateCreateInfo { AttachmentCount = 1, PAttachments = &blendAttach };
             var dyn = stackalloc VkDynamicState[2];
             dyn[0] = VkDynamicState.Viewport;
@@ -240,28 +218,44 @@ public unsafe class AppModernPipelines(VulkanFrameContext frameContext, AppVk vk
             var dynState = new VkPipelineDynamicStateCreateInfo { DynamicStateCount = 2, PDynamicStates = dyn };
             var rendering = new VkPipelineRenderingCreateInfo
             {
-                ColorAttachmentCount = 1,
-                PColorAttachmentFormats = &colorFmt,
-                DepthAttachmentFormat = depthFmt,
+                ColorAttachmentCount = 1, PColorAttachmentFormats = &colorFmt, DepthAttachmentFormat = depthFmt,
             };
             var info = new VkGraphicsPipelineCreateInfo
             {
-                PNext = &rendering,
-                StageCount = 2,
-                PStages = stages,
-                PVertexInputState = pVin,
-                PInputAssemblyState = &assembly,
-                PViewportState = &viewport,
-                PRasterizationState = &raster,
-                PMultisampleState = &ms,
-                PDepthStencilState = &depth,
-                PColorBlendState = &blend,
-                PDynamicState = &dynState,
-                Layout = layout,
+                PNext = &rendering, StageCount = 2, PStages = stages, PVertexInputState = pVin,
+                PInputAssemblyState = &assembly, PViewportState = &viewport, PRasterizationState = &raster,
+                PMultisampleState = &ms, PDepthStencilState = &depth, PColorBlendState = &blend,
+                PDynamicState = &dynState, Layout = layout,
             };
             return vk.CreateGraphicsPipeline(in info);
         }
     }
+
+    private static VkPipelineRasterizationStateCreateInfo BuildRasterizationState() => new()
+    {
+        PolygonMode = VkPolygonMode.Fill,
+        CullMode = VkCullModeFlags.None,
+        LineWidth = 1f,
+    };
+
+    private static VkPipelineDepthStencilStateCreateInfo BuildDepthState(bool depthTest, bool depthWrite) => new()
+    {
+        DepthTestEnable = depthTest,
+        DepthWriteEnable = depthWrite,
+        DepthCompareOp = VkCompareOp.LessOrEqual,
+    };
+
+    private static VkPipelineColorBlendAttachmentState BuildColorBlendAttachment(bool alphaBlend) => new()
+    {
+        BlendEnable = alphaBlend,
+        SrcColorBlendFactor = VkBlendFactor.SrcAlpha,
+        DstColorBlendFactor = VkBlendFactor.OneMinusSrcAlpha,
+        ColorBlendOp = VkBlendOp.Add,
+        SrcAlphaBlendFactor = VkBlendFactor.One,
+        DstAlphaBlendFactor = VkBlendFactor.OneMinusSrcAlpha,
+        AlphaBlendOp = VkBlendOp.Add,
+        ColorWriteMask = VkColorComponentFlags.R | VkColorComponentFlags.G | VkColorComponentFlags.B | VkColorComponentFlags.A,
+    };
 
     private static byte[] LoadSpirV(string resourceName)
     {

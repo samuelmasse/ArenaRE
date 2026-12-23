@@ -42,16 +42,9 @@ public class LevelVulkanWorldBuilder(
 
     /// <summary>Rebuilds all visible voxel geometry around <paramref name="camera"/> into reusable host vertex buffers.</summary>
     public void Build(
-        in InterpolatedCameraPose camera,
-        int detailRings,
-        float interpAlpha,
-        in ModernLightSnapshot light,
-        in ModernVoxelPlanes planes,
-        LevelRenderSnapshot snapshot,
-        ReadOnlySpan<GpuPointLight> pointLights,
-        bool isModernUiActive,
-        bool allowClassicWallClip,
-        out float maxDrawDist)
+        in InterpolatedCameraPose camera, int detailRings, float interpAlpha, in ModernLightSnapshot light,
+        in ModernVoxelPlanes planes, LevelRenderSnapshot snapshot, ReadOnlySpan<GpuPointLight> pointLights,
+        bool isModernUiActive, bool allowClassicWallClip, out float maxDrawDist)
     {
         opaqueVerts.Clear();
         maskedVerts.Clear();
@@ -69,16 +62,27 @@ public class LevelVulkanWorldBuilder(
                 ? light.SkyWater.CeilingPlaneHeight
                 : ctx.Area.CeilH;
         maxDrawDist = ctx.Area.DrawRings * (float)LevelVoxelGrid.TileUnits;
+        var wallRings = !isModernUiActive && ctx.Camera.EyeUp < 0f
+            ? Math.Max(1, ctx.Area.DrawRings >> 1)
+            : ctx.Area.DrawRings;
+        EmitVisibleCellGrid(in ctx, in planes, allowSubmergedCeiling, wallRings, ceilPlaneH, out var sawWater, out var sawLava);
+        LevelVulkanChasmEmitter.ResolveActiveBackdrop(
+            assets, in ctx, in light, sawWater, sawLava, out activeChasmTexId, out activeChasmShadeRow);
 
+        if (ctx.Area.IsOutdoor && ctx.Camera.EyeUp > 0f)
+            LevelVulkanHorizonGroundEmitter.EmitOutdoorHorizonGround(opaqueVerts, assets, snapshot, in ctx, activeChasmTexId != 0u);
+    }
+
+    private void EmitVisibleCellGrid(
+        in WorldBuildContext ctx, in ModernVoxelPlanes planes, bool allowSubmergedCeiling,
+        int wallRings, int ceilPlaneH, out bool sawWater, out bool sawLava)
+    {
+        sawWater = false;
+        sawLava = false;
         var minCol = Math.Max(0, ctx.Camera.PlayerCol - ctx.Area.DrawRings);
         var maxCol = Math.Min(ctx.Area.MapW - 1, ctx.Camera.PlayerCol + ctx.Area.DrawRings);
         var minRow = Math.Max(0, ctx.Camera.PlayerRow - ctx.Area.DrawRings);
         var maxRow = Math.Min(ctx.Area.MapD - 1, ctx.Camera.PlayerRow + ctx.Area.DrawRings);
-        var wallRings = !isModernUiActive && ctx.Camera.EyeUp < 0f
-            ? Math.Max(1, ctx.Area.DrawRings >> 1)
-            : ctx.Area.DrawRings;
-        var sawWater = false;
-        var sawLava = false;
 
         for (var row = minRow; row <= maxRow; row++)
         {
@@ -91,12 +95,6 @@ public class LevelVulkanWorldBuilder(
                     in ctx, in planes, allowSubmergedCeiling, emitWalls, ceilPlaneH, col, row, rowBase | col, ref sawWater, ref sawLava);
             }
         }
-
-        LevelVulkanChasmEmitter.ResolveActiveBackdrop(
-            assets, in ctx, in light, sawWater, sawLava, out activeChasmTexId, out activeChasmShadeRow);
-
-        if (ctx.Area.IsOutdoor && ctx.Camera.EyeUp > 0f)
-            LevelVulkanHorizonGroundEmitter.EmitOutdoorHorizonGround(opaqueVerts, assets, snapshot, in ctx, activeChasmTexId != 0u);
     }
 
     /// <summary>Captures chasm animation frame, water shade row, backdrop chasm kind, ceiling height, and temp walls.</summary>
@@ -155,16 +153,8 @@ public class LevelVulkanWorldBuilder(
     }
 
     private void EmitCell(
-        in WorldBuildContext ctx,
-        in ModernVoxelPlanes planes,
-        bool allowSubmergedCeiling,
-        bool emitWalls,
-        int ceilPlaneH,
-        int col,
-        int row,
-        int cellIdx,
-        ref bool sawWater,
-        ref bool sawLava)
+        in WorldBuildContext ctx, in ModernVoxelPlanes planes, bool allowSubmergedCeiling,
+        bool emitWalls, int ceilPlaneH, int col, int row, int cellIdx, ref bool sawWater, ref bool sawLava)
     {
         var floorWord = planes.FloorPlane[cellIdx];
         var wallWord = planes.WallPlane[cellIdx];
@@ -192,15 +182,8 @@ public class LevelVulkanWorldBuilder(
     }
 
     private void EmitFloorAndCeiling(
-        in WorldBuildContext ctx,
-        bool allowSubmergedCeiling,
-        int ceilPlaneH,
-        int col,
-        int row,
-        ushort floorWord,
-        ushort wallWord,
-        ref bool sawWater,
-        ref bool sawLava)
+        in WorldBuildContext ctx, bool allowSubmergedCeiling, int ceilPlaneH,
+        int col, int row, ushort floorWord, ushort wallWord, ref bool sawWater, ref bool sawLava)
     {
         var x0 = col * (float)LevelVoxelGrid.TileUnits;
         var x1 = x0 + LevelVoxelGrid.TileUnits;

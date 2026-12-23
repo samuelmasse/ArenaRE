@@ -117,17 +117,8 @@ public class LevelVulkanActorSpriteEmitter(
     }
 
     private void EmitStandardCreature(
-        GpuSpriteVertexBuffer dst,
-        in SpriteBuildContext ctx,
-        Vec3 pos,
-        int creatureId,
-        int animFrame,
-        int relativeOctant,
-        bool isAttacking,
-        bool isDead,
-        bool isStaticCorpse,
-        bool isTranslucent,
-        float sameCellPull)
+        GpuSpriteVertexBuffer dst, in SpriteBuildContext ctx, Vec3 pos, int creatureId, int animFrame,
+        int relativeOctant, bool isAttacking, bool isDead, bool isStaticCorpse, bool isTranslucent, float sameCellPull)
     {
         if (!textures.ResolveCreatureSprite(creatureId, relativeOctant, isAttacking, isDead, animFrame, out var frame, out var flipX))
             return;

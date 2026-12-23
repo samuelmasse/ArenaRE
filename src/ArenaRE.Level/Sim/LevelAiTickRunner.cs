@@ -20,10 +20,10 @@ public class LevelAiTickRunner(
             state.Counters.CalmTimerTicks--;
 
         state.IsHostileClose = false;
-        state.Counters.ActiveCreatureCount = 0;
-        state.Counters.DosPeopleActiveCount = 0;
-        state.Counters.DosCreaturesActiveCount = 0;
-        state.Counters.LatchedNearCreatureCount = 0;
+        state.Counters.Slots.ActiveCreatureCount = 0;
+        state.Counters.Slots.DosPeopleActiveCount = 0;
+        state.Counters.Slots.DosCreaturesActiveCount = 0;
+        state.Counters.Slots.LatchedNearCreatureCount = 0;
 
         var (nearCreatures, nearPos, nearSound) = slotLoop.StepAllSlots(elapsedMinutes, townsfolk.StepTownsfolk);
 

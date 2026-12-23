@@ -5,19 +5,9 @@ public static class ClassicWallProjectionHelper
 {
     /// <summary>Clips and aligns a vertical wall quad using Classic integer rotation and near-plane rules.</summary>
     public static bool TryClipVerticalQuad(
-        LevelRenderSnapshot snapshot,
-        Vec2 camXZ,
-        Vec2 sinCos,
-        int headingSteps,
-        bool isFullDaylight,
-        ref float x0,
-        ref float z0,
-        ref float x1,
-        ref float z1,
-        ref float u0,
-        ref float u1,
-        out bool isNearSpan,
-        out bool flipU)
+        LevelRenderSnapshot snapshot, Vec2 camXZ, Vec2 sinCos, int headingSteps, bool isFullDaylight,
+        ref float x0, ref float z0, ref float x1, ref float z1, ref float u0, ref float u1,
+        out bool isNearSpan, out bool flipU)
     {
         isNearSpan = false;
         flipU = false;
@@ -25,124 +15,29 @@ public static class ClassicWallProjectionHelper
         var camZi = (int)camXZ.Y;
         var (rotX0, rotZ0) = snapshot.RotateXZ(headingSteps, (short)((int)x0 - camXi), (short)((int)z0 - camZi));
         var (rotX1, rotZ1) = snapshot.RotateXZ(headingSteps, (short)((int)x1 - camXi), (short)((int)z1 - camZi));
-        var camX0 = rotX0;
         var camZ0 = (short)(rotZ0 - LevelRenderConstants.NearPlaneBiasZ);
-        var camX1 = rotX1;
         var camZ1 = (short)(rotZ1 - LevelRenderConstants.NearPlaneBiasZ);
-        var s = sinCos.X;
-        var c = sinCos.Y;
 
         if (camZ0 >= LevelRenderConstants.NearPlaneClipZ && camZ1 >= LevelRenderConstants.NearPlaneClipZ)
         {
-            flipU = (long)camX0 * rotZ1 > (long)camX1 * rotZ0;
-            var nearStartZ = flipU ? camZ1 : camZ0;
-            isNearSpan = (ushort)nearStartZ <= LevelRenderConstants.NearSpanDepthThreshold;
-
-            if (isNearSpan && !flipU && MathF.Abs(u0) < 0.01f && MathF.Abs(u1 - 64f) < 0.01f)
-            {
-                u0 = 0.75f;
-                u1 = 63.99f;
-            }
-
-            float ex0 = rotX0;
-            float ez0 = rotZ0;
-            float ex1 = rotX1;
-            float ez1 = rotZ1;
-
-            if (isNearSpan && !isFullDaylight)
-                ClipLeftOffscreenNearWall(ref ex0, ref ez0, ref ex1, ref ez1, ref u0, ref u1, flipU);
-
-            x0 = camXZ.X + ex0 * c + ez0 * s;
-            z0 = camXZ.Y - ex0 * s + ez0 * c;
-            x1 = camXZ.X + ex1 * c + ez1 * s;
-            z1 = camXZ.Y - ex1 * s + ez1 * c;
+            AlignUnclippedQuad(
+                camXZ, sinCos, isFullDaylight, rotX0, rotZ0, camZ0, rotX1, rotZ1, camZ1,
+                ref x0, ref z0, ref x1, ref z1, ref u0, ref u1, out isNearSpan, out flipU);
             return true;
         }
 
         if (camZ0 <= LevelRenderConstants.NearPlaneClipZ && camZ1 <= LevelRenderConstants.NearPlaneClipZ)
             return false;
 
-        var clipFirst = camZ0 <= LevelRenderConstants.NearPlaneClipZ;
-
-        if (!LevelRenderMath.ClipWallEdgeToNearPlane(ref camX0, ref camZ0, ref camX1, ref camZ1, out var texUStart, out var texUSpan))
-            return false;
-
-        var rawZ0 = (short)(camZ0 + LevelRenderConstants.NearPlaneBiasZ);
-        var rawZ1 = (short)(camZ1 + LevelRenderConstants.NearPlaneBiasZ);
-
-        if (rawZ0 <= 0
-            || rawZ1 <= 0
-            || camX0 >= LevelRenderConstants.VertexMaxPosX
-            || camX0 < LevelRenderConstants.VertexMinNegX
-            || camX1 >= LevelRenderConstants.VertexMaxPosX
-            || camX1 < LevelRenderConstants.VertexMinNegX)
-        {
-            return false;
-        }
-
-        var sx0 = (camX0 * LevelRenderConstants.ProjScaleX) / rawZ0;
-        var sx1 = (camX1 * LevelRenderConstants.ProjScaleX) / rawZ1;
-
-        if (sx0 == sx1)
-            return false;
-
-        flipU = sx0 > sx1;
-        var clippedStartZ = flipU ? camZ1 : camZ0;
-        isNearSpan = (ushort)clippedStartZ <= LevelRenderConstants.NearSpanDepthThreshold;
-
-        if (MathF.Abs(u0) < 0.01f && MathF.Abs(u1 - 64f) < 0.01f)
-        {
-            var uStart = texUStart / 64f;
-            var uSpan = texUSpan / 64f;
-
-            if (flipU)
-            {
-                u1 = 63.25f;
-                u0 = MathF.Max(0f, 63.25f - uSpan);
-            }
-            else
-            {
-                u0 = uStart + 0.75f;
-                u1 = MathF.Min(63.99f, uStart + uSpan + 0.25f);
-            }
-        }
-        else
-        {
-            const float clipRotZ = LevelRenderConstants.NearPlaneBiasZ + LevelRenderConstants.NearPlaneClipZ;
-            var denom = (float)(rotZ1 - rotZ0);
-            var t = MathF.Abs(denom) > 0.001f ? Math.Clamp((clipRotZ - rotZ0) / denom, 0f, 1f) : 0f;
-
-            if (clipFirst)
-                u0 += (u1 - u0) * t;
-            else u1 = u0 + (u1 - u0) * t;
-        }
-
-        float cx0 = camX0;
-        float cz0 = rawZ0;
-        float cx1 = camX1;
-        float cz1 = rawZ1;
-
-        if (isNearSpan && !isFullDaylight)
-            ClipLeftOffscreenNearWall(ref cx0, ref cz0, ref cx1, ref cz1, ref u0, ref u1, flipU);
-
-        x0 = camXZ.X + cx0 * c + cz0 * s;
-        z0 = camXZ.Y - cx0 * s + cz0 * c;
-        x1 = camXZ.X + cx1 * c + cz1 * s;
-        z1 = camXZ.Y - cx1 * s + cz1 * c;
-        return true;
+        return TryClipNearPlaneQuad(
+            camXZ, sinCos, isFullDaylight, rotX0, rotZ0, camZ0, rotX1, rotZ1, camZ1,
+            ref x0, ref z0, ref x1, ref z1, ref u0, ref u1, out isNearSpan, out flipU);
     }
 
     /// <summary>Computes pure Classic per-endpoint wall shade rows over <paramref name="pointLights"/>.</summary>
     public static void ComputeWallEndpointShade(
-        ReadOnlySpan<GpuPointLight> pointLights,
-        Vec3i lightRange,
-        int wx0,
-        int wz0,
-        int wx1,
-        int wz1,
-        Vec2 normalXZ,
-        out int startRow,
-        out int endRow)
+        ReadOnlySpan<GpuPointLight> pointLights, Vec3i lightRange, int wx0, int wz0, int wx1, int wz1,
+        Vec2 normalXZ, out int startRow, out int endRow)
     {
         var faceSide = normalXZ.Y < -0.5f ? 0 : normalXZ.X > 0.5f ? 1 : normalXZ.Y > 0.5f ? 2 : normalXZ.X < -0.5f ? 3 : -1;
         var isDiagonal = faceSide < 0;
@@ -185,6 +80,121 @@ public static class ClassicWallProjectionHelper
 
         startRow = Math.Clamp(best0 >= rowLimit ? rowDark : best0, 0, LevelLightConstants.MaxShadeRow);
         endRow = Math.Clamp(best1 >= rowLimit ? rowDark : best1, 0, LevelLightConstants.MaxShadeRow);
+    }
+
+    private static void AlignUnclippedQuad(
+        Vec2 camXZ, Vec2 sinCos, bool isFullDaylight, short rotX0, short rotZ0, short camZ0, short rotX1, short rotZ1, short camZ1,
+        ref float x0, ref float z0, ref float x1, ref float z1, ref float u0, ref float u1,
+        out bool isNearSpan, out bool flipU)
+    {
+        flipU = (long)rotX0 * rotZ1 > (long)rotX1 * rotZ0;
+        var nearStartZ = flipU ? camZ1 : camZ0;
+        isNearSpan = (ushort)nearStartZ <= LevelRenderConstants.NearSpanDepthThreshold;
+
+        if (isNearSpan && !flipU && MathF.Abs(u0) < 0.01f && MathF.Abs(u1 - 64f) < 0.01f)
+        {
+            u0 = 0.75f;
+            u1 = 63.99f;
+        }
+
+        float ex0 = rotX0;
+        float ez0 = rotZ0;
+        float ex1 = rotX1;
+        float ez1 = rotZ1;
+
+        if (isNearSpan && !isFullDaylight)
+            ClipLeftOffscreenNearWall(ref ex0, ref ez0, ref ex1, ref ez1, ref u0, ref u1, flipU);
+
+        UnrotateEdgeToWorld(camXZ, sinCos, ex0, ez0, ex1, ez1, out x0, out z0, out x1, out z1);
+    }
+
+    private static bool TryClipNearPlaneQuad(
+        Vec2 camXZ, Vec2 sinCos, bool isFullDaylight, short rotX0, short rotZ0, short camZ0, short rotX1, short rotZ1, short camZ1,
+        ref float x0, ref float z0, ref float x1, ref float z1, ref float u0, ref float u1,
+        out bool isNearSpan, out bool flipU)
+    {
+        isNearSpan = false;
+        flipU = false;
+        var clipFirst = camZ0 <= LevelRenderConstants.NearPlaneClipZ;
+        var camX0 = rotX0;
+        var camX1 = rotX1;
+
+        if (!LevelRenderMath.ClipWallEdgeToNearPlane(ref camX0, ref camZ0, ref camX1, ref camZ1, out var texUStart, out var texUSpan))
+            return false;
+
+        var rawZ0 = (short)(camZ0 + LevelRenderConstants.NearPlaneBiasZ);
+        var rawZ1 = (short)(camZ1 + LevelRenderConstants.NearPlaneBiasZ);
+
+        if (rawZ0 <= 0
+            || rawZ1 <= 0
+            || camX0 >= LevelRenderConstants.VertexMaxPosX
+            || camX0 < LevelRenderConstants.VertexMinNegX
+            || camX1 >= LevelRenderConstants.VertexMaxPosX
+            || camX1 < LevelRenderConstants.VertexMinNegX)
+            return false;
+
+        var sx0 = (camX0 * LevelRenderConstants.ProjScaleX) / rawZ0;
+        var sx1 = (camX1 * LevelRenderConstants.ProjScaleX) / rawZ1;
+
+        if (sx0 == sx1)
+            return false;
+
+        flipU = sx0 > sx1;
+        isNearSpan = (ushort)(flipU ? camZ1 : camZ0) <= LevelRenderConstants.NearSpanDepthThreshold;
+        AdjustClippedWallU(rotZ0, rotZ1, texUStart, texUSpan, clipFirst, flipU, ref u0, ref u1);
+        float cx0 = camX0;
+        float cz0 = rawZ0;
+        float cx1 = camX1;
+        float cz1 = rawZ1;
+
+        if (isNearSpan && !isFullDaylight)
+            ClipLeftOffscreenNearWall(ref cx0, ref cz0, ref cx1, ref cz1, ref u0, ref u1, flipU);
+
+        UnrotateEdgeToWorld(camXZ, sinCos, cx0, cz0, cx1, cz1, out x0, out z0, out x1, out z1);
+        return true;
+    }
+
+    private static void AdjustClippedWallU(
+        short rotZ0, short rotZ1, int texUStart, int texUSpan, bool clipFirst, bool flipU, ref float u0, ref float u1)
+    {
+        if (MathF.Abs(u0) < 0.01f && MathF.Abs(u1 - 64f) < 0.01f)
+        {
+            var uStart = texUStart / 64f;
+            var uSpan = texUSpan / 64f;
+
+            if (flipU)
+            {
+                u1 = 63.25f;
+                u0 = MathF.Max(0f, 63.25f - uSpan);
+            }
+            else
+            {
+                u0 = uStart + 0.75f;
+                u1 = MathF.Min(63.99f, uStart + uSpan + 0.25f);
+            }
+
+            return;
+        }
+
+        const float clipRotZ = LevelRenderConstants.NearPlaneBiasZ + LevelRenderConstants.NearPlaneClipZ;
+        var denom = (float)(rotZ1 - rotZ0);
+        var t = MathF.Abs(denom) > 0.001f ? Math.Clamp((clipRotZ - rotZ0) / denom, 0f, 1f) : 0f;
+
+        if (clipFirst)
+            u0 += (u1 - u0) * t;
+        else u1 = u0 + (u1 - u0) * t;
+    }
+
+    private static void UnrotateEdgeToWorld(
+        Vec2 camXZ, Vec2 sinCos, float ex0, float ez0, float ex1, float ez1,
+        out float x0, out float z0, out float x1, out float z1)
+    {
+        var s = sinCos.X;
+        var c = sinCos.Y;
+        x0 = camXZ.X + ex0 * c + ez0 * s;
+        z0 = camXZ.Y - ex0 * s + ez0 * c;
+        x1 = camXZ.X + ex1 * c + ez1 * s;
+        z1 = camXZ.Y - ex1 * s + ez1 * c;
     }
 
     private static void ClipLeftOffscreenNearWall(

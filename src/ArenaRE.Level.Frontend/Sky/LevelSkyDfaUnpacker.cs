@@ -53,17 +53,7 @@ public static class LevelSkyDfaUnpacker
             if ((ctrl & 0x80) == 0)
             {
                 var runLen = ctrl + 1;
-
-                for (var i = 0; i < runLen && srcOff < src.Length; i++)
-                {
-                    var px = src[srcOff++];
-
-                    if (dstOff < dst.Length)
-                        dst[dstOff] = px;
-
-                    dstOff++;
-                }
-
+                CopyLiteralRun(src, dst, runLen, ref srcOff, ref dstOff);
                 remaining = (ushort)(remaining - 1 - runLen);
             }
             else
@@ -71,19 +61,33 @@ public static class LevelSkyDfaUnpacker
                 if (srcOff >= src.Length)
                     break;
 
-                var runLen = (ctrl & 0x7F) + 1;
-                var px = src[srcOff++];
-
-                for (var i = 0; i < runLen; i++)
-                {
-                    if (dstOff < dst.Length)
-                        dst[dstOff] = px;
-
-                    dstOff++;
-                }
-
+                FillRepeatedRun(dst, src[srcOff++], (ctrl & 0x7F) + 1, ref dstOff);
                 remaining = (ushort)(remaining - 2);
             }
+        }
+    }
+
+    private static void CopyLiteralRun(ReadOnlySpan<byte> src, Span<byte> dst, int runLen, ref int srcOff, ref int dstOff)
+    {
+        for (var i = 0; i < runLen && srcOff < src.Length; i++)
+        {
+            var px = src[srcOff++];
+
+            if (dstOff < dst.Length)
+                dst[dstOff] = px;
+
+            dstOff++;
+        }
+    }
+
+    private static void FillRepeatedRun(Span<byte> dst, byte px, int runLen, ref int dstOff)
+    {
+        for (var i = 0; i < runLen; i++)
+        {
+            if (dstOff < dst.Length)
+                dst[dstOff] = px;
+
+            dstOff++;
         }
     }
 

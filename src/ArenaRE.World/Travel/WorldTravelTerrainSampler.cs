@@ -1,79 +1,38 @@
 namespace ArenaRE;
 
 /// <summary>Traces Bresenham overland route lines across <c>TERRAIN.IMG</c> and resolves destination climate classes.</summary>
-internal static class WorldTravelTerrainSampler
+public static class WorldTravelTerrainSampler
 {
     public const int TerrainMapWidth = 320;
     public const int TerrainMapHeight = 200;
 
     /// <summary>Traces pixels between two global map coordinates, recording terrain class and weather zone per pixel.</summary>
     public static int TraceRoutePixels(
-        Vec2i hereWorld,
-        Vec2i destWorld,
-        int fromProvince,
-        ReadOnlySpan<byte> terrainImgRaw,
-        ReadOnlySpan<byte> palette,
-        CityDataTable? cityData,
-        ReadOnlySpan<Box2i> worldRects,
-        bool fixTravelHeader,
-        Span<byte> lineClasses,
-        Span<byte> lineZones)
+        Vec2i hereWorld, Vec2i destWorld, int fromProvince, ReadOnlySpan<byte> terrainImgRaw,
+        ReadOnlySpan<byte> palette, CityDataTable? cityData, ReadOnlySpan<Box2i> worldRects,
+        bool fixTravelHeader, Span<byte> lineClasses, Span<byte> lineZones)
     {
-        var startX = (ushort)hereWorld.X;
-        var startY = (ushort)hereWorld.Y;
-        var endX = (ushort)destWorld.X;
-        var endY = (ushort)destWorld.Y;
-
-        if (startY >= endY)
-        {
-            (startX, endX) = (endX, startX);
-            (startY, endY) = (endY, startY);
-        }
-
-        var deltaY = (ushort)(endY - startY);
-        var rawDeltaX = (ushort)(endX - startX);
-        var absDeltaX = rawDeltaX;
-        var stepX = (ushort)1;
-
-        if ((short)rawDeltaX < 0)
-        {
-            absDeltaX = (ushort)(0u - rawDeltaX);
-            stepX = 0xFFFF;
-        }
-
-        if (absDeltaX == 0 && deltaY == 0)
+        if (!TryBuildRouteLine(hereWorld, destWorld, out var line))
             return 0;
 
         var loadedProv = Math.Clamp(fromProvince, 0, CityDataTable.ProvinceCount - 1);
-        var mapOffset = (ushort)(startY * TerrainMapWidth + startX);
-        var xMajor = absDeltaX >= deltaY;
-        var major = xMajor ? absDeltaX : deltaY;
-        var minor = xMajor ? deltaY : absDeltaX;
-        var majorStep = xMajor ? stepX : (ushort)TerrainMapWidth;
-        var minorStep = xMajor ? (ushort)TerrainMapWidth : stepX;
-        var errorAcc = (ushort)(0u - major);
+        var mapOffset = line.StartOffset;
+        var errorAcc = (ushort)(0u - line.Major);
         var sampleCount = 0;
 
-        for (var step = 0; step < major && sampleCount < lineClasses.Length; step++)
+        for (var step = 0; step < line.Major && sampleCount < lineClasses.Length; step++)
         {
             SampleRoutePixel(
-                mapOffset,
-                terrainImgRaw,
-                palette,
-                cityData,
-                worldRects,
-                ref loadedProv,
-                fixTravelHeader,
-                out lineClasses[sampleCount],
-                out lineZones[sampleCount]);
+                mapOffset, terrainImgRaw, palette, cityData, worldRects, ref loadedProv,
+                fixTravelHeader, out lineClasses[sampleCount], out lineZones[sampleCount]);
             sampleCount++;
-            mapOffset = (ushort)(mapOffset + majorStep);
-            errorAcc = (ushort)(errorAcc + minor);
+            mapOffset = (ushort)(mapOffset + line.MajorStep);
+            errorAcc = (ushort)(errorAcc + line.Minor);
 
             if ((short)errorAcc >= 0)
             {
-                errorAcc = (ushort)(errorAcc - major);
-                mapOffset = (ushort)(mapOffset + minorStep);
+                errorAcc = (ushort)(errorAcc - line.Major);
+                mapOffset = (ushort)(mapOffset + line.MinorStep);
             }
         }
 
@@ -206,4 +165,48 @@ internal static class WorldTravelTerrainSampler
         var off = WorldTravelRouteRules.TerrainImgHeaderBytes + cy * TerrainMapWidth + cx;
         return off < terrainImgRaw.Length ? LookupTerrainClass(terrainImgRaw[off], palette) : (byte)0;
     }
+
+    private static bool TryBuildRouteLine(Vec2i hereWorld, Vec2i destWorld, out RouteLineStep line)
+    {
+        var startX = (ushort)hereWorld.X;
+        var startY = (ushort)hereWorld.Y;
+        var endX = (ushort)destWorld.X;
+        var endY = (ushort)destWorld.Y;
+
+        if (startY >= endY)
+        {
+            (startX, endX) = (endX, startX);
+            (startY, endY) = (endY, startY);
+        }
+
+        var deltaY = (ushort)(endY - startY);
+        var rawDeltaX = (ushort)(endX - startX);
+        var absDeltaX = rawDeltaX;
+        var stepX = (ushort)1;
+
+        if ((short)rawDeltaX < 0)
+        {
+            absDeltaX = (ushort)(0u - rawDeltaX);
+            stepX = 0xFFFF;
+        }
+
+        if (absDeltaX == 0 && deltaY == 0)
+        {
+            line = default;
+            return false;
+        }
+
+        var startOffset = (ushort)(startY * TerrainMapWidth + startX);
+        var xMajor = absDeltaX >= deltaY;
+        line = new(
+            startOffset,
+            xMajor ? absDeltaX : deltaY,
+            xMajor ? deltaY : absDeltaX,
+            xMajor ? stepX : (ushort)TerrainMapWidth,
+            xMajor ? (ushort)TerrainMapWidth : stepX);
+        return true;
+    }
+
+    private readonly record struct RouteLineStep(
+        ushort StartOffset, ushort Major, ushort Minor, ushort MajorStep, ushort MinorStep);
 }

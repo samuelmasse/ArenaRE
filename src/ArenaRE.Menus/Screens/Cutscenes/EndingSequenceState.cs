@@ -6,17 +6,8 @@ public class EndingSequenceState(
     AppAudio audio,
     AppMenuHost host,
     AppCutsceneMediaPlayer media,
-    AppCutsceneSlideLoader slideLoader,
-    AppWorldLifecycle lifecycle,
-    WorldSession session,
-    WorldAreaTransitions transitions) : State
+    WorldEndingPlaybackController playback) : State
 {
-    private const int VictoryEntryBlackHoldRetraces = 4;
-    private const int VictoryPostHouseExitBlackRetraces = 78;
-    private const int DefeatPreMusicBlackHoldRetraces = 3;
-    private const int DefeatFadeToBlackRetraces =
-        ClassicPaletteFade.ReadPaletteLeadRetraces + ClassicPaletteFade.DefaultFadeOutSteps * ClassicPaletteFade.FastFadeRetraces;
-
     private readonly EndingRuntime runtime = new();
 
     /// <summary>Gets whether this sequence is configured for Victory (true) or Defeat (false).</summary>
@@ -74,76 +65,15 @@ public class EndingSequenceState(
             return;
 
         if (runtime.Subtitles.IsFullScreenOverlay)
-            FinishEnding();
-        else AdvanceSlide();
+            playback.FinishEnding(runtime);
+        else playback.AdvanceSlide(runtime);
     }
 
     /// <inheritdoc />
-    public override void Load()
-    {
-        runtime.Lines.Clear();
-        runtime.Buffers.VramPixels.AsSpan().Clear();
-        runtime.Flags = new()
-        {
-            IsVictory = runtime.ConfiguredVictory,
-            SlideIndex = -1,
-        };
-        CutsceneScriptBuilder.BuildEndingSlides(runtime.Flags.IsVictory, session.Quests.StaffPiecesCollected, runtime.Slides);
-
-        if (runtime.Flags.IsVictory)
-        {
-            audio.PlayMusic(VisionCatalog.EmperorAudienceSongName);
-            runtime.Flags.StartedMusic = true;
-
-            if (!host.IsModernUiActive)
-            {
-                runtime.Flags.PrePresentStage = 2;
-                runtime.Buffers.Fade.StartBlackHold(VictoryEntryBlackHoldRetraces, () =>
-                {
-                    runtime.Flags.PrePresentStage = 0;
-                    runtime.Buffers.Fade.Reset();
-                    AdvanceSlideImmediate();
-                });
-            }
-            else AdvanceSlideImmediate();
-        }
-        else if (!host.IsModernUiActive)
-        {
-            audio.StopMusic();
-            runtime.Flags.PrePresentStage = 2;
-            runtime.Buffers.Fade.StartBlackHold(DefeatPreMusicBlackHoldRetraces, () =>
-            {
-                audio.PlayMusic(VisionCatalog.DefaultSongName);
-                runtime.Flags.StartedMusic = true;
-                runtime.Buffers.Fade.StartBlackHold(DefeatFadeToBlackRetraces, () =>
-                {
-                    runtime.Flags.PrePresentStage = 0;
-                    runtime.Buffers.Fade.Reset();
-                    AdvanceSlideImmediate();
-                });
-            });
-        }
-        else
-        {
-            audio.PlayMusic(VisionCatalog.DefaultSongName);
-            runtime.Flags.StartedMusic = true;
-            AdvanceSlideImmediate();
-        }
-
-        slideLoader.LogEndingStarted(runtime.Flags.IsVictory, runtime.Slides.Count);
-    }
+    public override void Load() => playback.Load(runtime);
 
     /// <inheritdoc />
-    public override void Unload()
-    {
-        audio.StopSpeech();
-
-        if (runtime.Flags.StartedMusic)
-        {
-            audio.StopMusic();
-            runtime.Flags.StartedMusic = false;
-        }
-    }
+    public override void Unload() => playback.Unload(runtime);
 
     /// <inheritdoc />
     public override void Update(double delta)
@@ -162,8 +92,8 @@ public class EndingSequenceState(
         if (!host.IsOverlayCapturingInput && host.Controls.MenuCancel.WasPressed)
         {
             if (runtime.Subtitles.IsFullScreenOverlay)
-                FinishEnding();
-            else AdvanceSlide();
+                playback.FinishEnding(runtime);
+            else playback.AdvanceSlide(runtime);
 
             return;
         }
@@ -174,7 +104,7 @@ public class EndingSequenceState(
 
         if (finishedMovie)
         {
-            AdvanceSlide();
+            playback.AdvanceSlide(runtime);
             return;
         }
 
@@ -182,7 +112,7 @@ public class EndingSequenceState(
     }
 
     /// <inheritdoc />
-    public override void Render() => slideLoader.RenderEndingFrame(runtime);
+    public override void Render() => playback.RenderFrame(runtime);
 
     private bool UpdateDeferredExits(double delta)
     {
@@ -193,7 +123,7 @@ public class EndingSequenceState(
             if (runtime.Flic.FrameTimer + 1e-9 >= LevelSimulation.SecondsPerGameFrame)
             {
                 runtime.Flags.WaitingExitPitTick = false;
-                FinishEndingImmediate();
+                playback.FinishEndingImmediate(runtime);
             }
 
             return true;
@@ -204,7 +134,7 @@ public class EndingSequenceState(
             if (!host.Controls.MenuAdvance.IsDown && !host.Controls.MenuConfirm.IsDown)
             {
                 runtime.Flags.WaitingCancelKeyRelease = false;
-                AdvanceSlide();
+                playback.AdvanceSlide(runtime);
             }
 
             return true;
@@ -221,13 +151,13 @@ public class EndingSequenceState(
         {
             if (runtime.Subtitles.IsFullScreenOverlay)
             {
-                FinishEnding();
+                playback.FinishEnding(runtime);
                 return;
             }
 
             if (!host.IsModernUiActive && (controls.MenuAdvance.IsDown || controls.MenuConfirm.IsDown))
                 runtime.Flags.WaitingCancelKeyRelease = true;
-            else AdvanceSlide();
+            else playback.AdvanceSlide(runtime);
 
             return;
         }
@@ -235,9 +165,9 @@ public class EndingSequenceState(
         if (host.CanAcceptRawClick && host.Mouse.IsMainPressed())
         {
             if (runtime.Subtitles.IsFullScreenOverlay)
-                FinishEnding();
+                playback.FinishEnding(runtime);
             else if (!media.TryAdvancePageManually(ref runtime.Subtitles, runtime.Lines.Count))
-                AdvanceSlide();
+                playback.AdvanceSlide(runtime);
 
             return;
         }
@@ -245,148 +175,7 @@ public class EndingSequenceState(
         if (runtime.Subtitles.HasSpeech && !audio.IsSpeechPlaying)
         {
             if (media.AdvanceSpeechHalf(ref runtime.Subtitles, runtime.Lines.Count, runtime.Flags.LoopMovie))
-                AdvanceSlide();
+                playback.AdvanceSlide(runtime);
         }
-    }
-
-    private void AdvanceSlide()
-    {
-        audio.StopSpeech();
-
-        if (runtime.Flags.SlideIndex + 1 >= runtime.Slides.Count)
-        {
-            FinishEnding();
-            return;
-        }
-
-        if (host.IsModernUiActive)
-        {
-            AdvanceSlideImmediate();
-            return;
-        }
-
-        var fadeBetween = (uint)runtime.Flags.SlideIndex < (uint)runtime.Slides.Count
-            && runtime.Slides[runtime.Flags.SlideIndex].FadeOutAfter;
-        var fade = runtime.Buffers.Fade;
-
-        if (fadeBetween)
-        {
-            if (runtime.Slides[runtime.Flags.SlideIndex + 1].IsVision)
-                fade.StartFullHold(ClassicPaletteFade.ReadPaletteLeadRetraces, () => fade.StartFadeOut(AdvanceSlideImmediate));
-            else fade.StartFadeOut(AdvanceSlideImmediate);
-        }
-        else fade.StartFullHold(1, AdvanceSlideImmediate);
-    }
-
-    private void AdvanceSlideImmediate()
-    {
-        audio.StopSpeech();
-
-        while (true)
-        {
-            runtime.Flags.SlideIndex++;
-
-            if (runtime.Flags.SlideIndex >= runtime.Slides.Count)
-            {
-                FinishEndingImmediate();
-                return;
-            }
-
-            var slide = runtime.Slides[runtime.Flags.SlideIndex];
-            ResetSlideRuntime(slide);
-
-            if (slide.TemplateId > 0)
-            {
-                var font = host.Ui.ArenaFont ?? host.Assets.DefaultFont;
-                var expanded = session.TextEngine.GetRandomExpandedText(slide.TemplateId, session.Rng);
-                runtime.Lines.AddRange(VisionCatalog.BuildWrappedLines(font, expanded));
-            }
-
-            if (slide.IsFlc)
-            {
-                if (!slideLoader.TryStartEndingFlcSlide(runtime, slide))
-                    continue;
-
-                return;
-            }
-
-            slideLoader.StartEndingImageSlide(runtime, slide);
-            return;
-        }
-    }
-
-    private void ResetSlideRuntime(EndingSlide slide)
-    {
-        runtime.Flic = default;
-        runtime.Image = null;
-        runtime.Flags.PrePresentStage = 0;
-        runtime.Flags.IsVision = slide.IsVision;
-        runtime.Flags.LoopMovie = slide.LoopMovie;
-        runtime.Subtitles = new()
-        {
-            TemplateId = slide.TemplateId,
-            TextColorIndex = slide.TextColorIndex,
-            IsFullScreenOverlay = slide.IsFullScreenOverlayText,
-        };
-        runtime.Lines.Clear();
-        runtime.Buffers.VramPixels.AsSpan().Clear();
-    }
-
-    private void FinishEnding()
-    {
-        if (host.IsModernUiActive)
-        {
-            FinishEndingImmediate();
-            return;
-        }
-
-        audio.StopSpeech();
-        var fade = runtime.Buffers.Fade;
-
-        if (!runtime.Flags.IsVictory)
-        {
-            FinishEndingImmediate();
-            return;
-        }
-
-        if (runtime.Flags.StartedMusic)
-        {
-            audio.StopMusic();
-            runtime.Flags.StartedMusic = false;
-        }
-
-        Span<byte> blackPal = stackalloc byte[ArenaPalette.RawByteCount];
-        fade.StartDirectUpload(host.Screen.PaletteRgb6, blackPal, () =>
-        {
-            runtime.Flags.PrePresentStage = 2;
-            host.Screen.SetPaletteBlack();
-            fade.StartBlackHold(VictoryPostHouseExitBlackRetraces, () =>
-            {
-                host.Screen.SetPaletteBlack();
-                fade.Reset();
-                runtime.Flags.WaitingExitPitTick = true;
-                runtime.Flic.FrameTimer = 0.0;
-            });
-        });
-    }
-
-    private void FinishEndingImmediate()
-    {
-        audio.StopSpeech();
-
-        if (runtime.Flags.StartedMusic)
-        {
-            audio.StopMusic();
-            runtime.Flags.StartedMusic = false;
-        }
-
-        if (runtime.Flags.IsVictory)
-        {
-            transitions.ApplyVictoryEndingCompletion();
-            lifecycle.EnterActiveLevel();
-        }
-        else if (host.IsModernUiActive)
-            lifecycle.ReturnToTitleMenu();
-        else lifecycle.ReturnToTitleIntro();
     }
 }

@@ -271,66 +271,75 @@ public class WorldCharCreationQuizController(
         var yesClicked = clicked && rects.Length > 0 && AppMenuHost.ContainsInclusive(rects[0], runtime.Flow.CursorPos);
         var noClicked = clicked && rects.Length > 1 && AppMenuHost.ContainsInclusive(rects[1], runtime.Flow.CursorPos);
 
-        if (CharCreationInputHelper.IsCharHotkeyPressed(host.Keyboard, keys[0])
-            || controls.MenuConfirm.WasPressed
-            || yesClicked)
+        if (CharCreationInputHelper.IsCharHotkeyPressed(host.Keyboard, keys[0]) || controls.MenuConfirm.WasPressed || yesClicked)
         {
-            if (clicked)
-                runtime.Flow.AwaitingMouseRelease = true;
-
-            transitions.DissolveOutToBackdrop(() =>
-            {
-                if (host.IsModernUiActive)
-                {
-                    runtime.Quiz.Movie = default;
-                    runtime.Flow.Stage = CharCreationStage.EnterName;
-                    runtime.Flow.Overlay = CharCreationOverlayKind.None;
-                    runtime.Edit.NameCaret = runtime.Draft.Identity.Name.Length;
-                    CharCreationInputHelper.PrepareClassicLineEdit(ref runtime.Edit);
-                    return;
-                }
-
-                Span<byte> fromRgb6 = stackalloc byte[ArenaPalette.RawByteCount];
-                host.Screen.CopyCurrentPaletteRgb6(fromRgb6);
-                Span<byte> toRgb6 = stackalloc byte[ArenaPalette.RawByteCount];
-                var basePal = host.Assets.TryGetImage("STARTGAM.MNU")?.Palette;
-
-                if (basePal != null)
-                    basePal.Rgb6.CopyTo(toRgb6);
-                else fromRgb6.CopyTo(toRgb6);
-
-                runtime.Transitions.FadeBackdropOnly = true;
-                runtime.Fade.StartDirectUpload(fromRgb6, toRgb6, () =>
-                {
-                    runtime.Transitions.FadeBackdropOnly = false;
-                    runtime.Quiz.Movie = default;
-                    transitions.DissolveInFromBackdrop(() =>
-                    {
-                        runtime.Flow.Stage = CharCreationStage.EnterName;
-                        runtime.Flow.Overlay = CharCreationOverlayKind.None;
-                        runtime.Edit.NameCaret = runtime.Draft.Identity.Name.Length;
-                        CharCreationInputHelper.PrepareClassicLineEdit(ref runtime.Edit);
-                    });
-                });
-            }, true);
+            AcceptQuizResolvedClass(clicked);
             return;
         }
 
+        var secondaryClick = host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed();
+
         if (CharCreationInputHelper.IsCharHotkeyPressed(host.Keyboard, keys[1])
             || controls.MenuCancel.WasPressed
-            || (host.CanAcceptRawClick && host.Mouse.IsSecondaryPressed())
+            || secondaryClick
             || noClicked)
         {
-            if (clicked)
-                runtime.Flow.AwaitingMouseRelease = true;
-
-            transitions.DissolveOutToBackdrop(() =>
-            {
-                runtime.Quiz.Movie = default;
-                runtime.Flow.CameFromQuiz = false;
-                runtime.Flow.Stage = CharCreationStage.SelectClass;
-                runtime.Flow.Overlay = CharCreationOverlayKind.None;
-            }, true);
+            RejectQuizResolvedClass(clicked);
         }
+    }
+
+    private void AcceptQuizResolvedClass(bool clicked)
+    {
+        if (clicked)
+            runtime.Flow.AwaitingMouseRelease = true;
+
+        transitions.DissolveOutToBackdrop(() =>
+        {
+            if (host.IsModernUiActive)
+            {
+                EnterNameFromQuiz();
+                return;
+            }
+
+            Span<byte> fromRgb6 = stackalloc byte[ArenaPalette.RawByteCount];
+            host.Screen.CopyCurrentPaletteRgb6(fromRgb6);
+            Span<byte> toRgb6 = stackalloc byte[ArenaPalette.RawByteCount];
+            var basePal = host.Assets.TryGetImage("STARTGAM.MNU")?.Palette;
+
+            if (basePal != null)
+                basePal.Rgb6.CopyTo(toRgb6);
+            else fromRgb6.CopyTo(toRgb6);
+
+            runtime.Transitions.FadeBackdropOnly = true;
+            runtime.Fade.StartDirectUpload(fromRgb6, toRgb6, () =>
+            {
+                runtime.Transitions.FadeBackdropOnly = false;
+                runtime.Quiz.Movie = default;
+                transitions.DissolveInFromBackdrop(EnterNameFromQuiz);
+            });
+        }, true);
+    }
+
+    private void EnterNameFromQuiz()
+    {
+        runtime.Quiz.Movie = default;
+        runtime.Flow.Stage = CharCreationStage.EnterName;
+        runtime.Flow.Overlay = CharCreationOverlayKind.None;
+        runtime.Edit.NameCaret = runtime.Draft.Identity.Name.Length;
+        CharCreationInputHelper.PrepareClassicLineEdit(ref runtime.Edit);
+    }
+
+    private void RejectQuizResolvedClass(bool clicked)
+    {
+        if (clicked)
+            runtime.Flow.AwaitingMouseRelease = true;
+
+        transitions.DissolveOutToBackdrop(() =>
+        {
+            runtime.Quiz.Movie = default;
+            runtime.Flow.CameFromQuiz = false;
+            runtime.Flow.Stage = CharCreationStage.SelectClass;
+            runtime.Flow.Overlay = CharCreationOverlayKind.None;
+        }, true);
     }
 }

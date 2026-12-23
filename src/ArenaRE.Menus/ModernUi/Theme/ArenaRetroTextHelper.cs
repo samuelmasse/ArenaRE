@@ -8,9 +8,15 @@ public static class ArenaRetroTextHelper
 {
     /// <summary>
     /// Strips classic color/page control bytes and reflows single DOS line wraps into smooth prose
+    /// while preserving blank-line paragraph breaks.
+    /// </summary>
+    public static string ReflowDosText(string? raw) => ReflowDosText(raw, false);
+
+    /// <summary>
+    /// Strips classic color/page control bytes and reflows single DOS line wraps into smooth prose
     /// while preserving blank-line paragraph breaks (or all line breaks when <paramref name="preserveLineBreaks"/> is true).
     /// </summary>
-    public static string ReflowDosText(string? raw, bool preserveLineBreaks = false)
+    public static string ReflowDosText(string? raw, bool preserveLineBreaks)
     {
         if (string.IsNullOrEmpty(raw))
             return string.Empty;

@@ -10,15 +10,83 @@ public class LevelPlayerHazards(
     LevelPlayerMotorState state)
 {
     /// <summary>Snapshots the player's camera tile coordinate onto <see cref="LevelSoundQueue"/> for classic attenuation.</summary>
-    public void SyncClassicSoundListener()
+    public void SyncClassicSoundListener() => sounds.SetClassicListenerPosition(ComputeCameraPosition());
+
+    /// <summary>Sets the active levitation bob flag on both local physics state and session carryover.</summary>
+    public void SetLevitateActive(bool active)
     {
-        var trig = content.IsLoaded ? content.Catalog.TrigTables : (ArenaTrigTables?)null;
-        var cam = PlayerMotorRules.ComputeCameraPosition(
-            state.Pose.Position,
-            state.Pose.Heading,
-            state.Physics.HasFlag(PlayerPhysicsFlags.HasSteppedPhysics),
-            trig);
-        sounds.SetClassicListenerPosition(cam);
+        state.Physics.SetFlag(PlayerPhysicsFlags.LevitateActive, active);
+        session.State.Carryover.Motor.LevitateActive = active;
+    }
+
+    /// <summary>Resets player placement, levitation carryover, cached speeds, and classic listener position.</summary>
+    public void PlacePlayer(Vec3i position, int heading)
+    {
+        var inBoat = (session.State.Flags.PendingFlags & PlayerMotorRules.PendingFlagInBoat) != 0;
+        var inWater = position.Z < PlayerMotorRules.StandingEyeHeight && grid.GetChasmKind(position.X >> 7, position.Y >> 7) >= 2;
+        var motorCarry = session.State.Carryover.Motor;
+        state.ResetForPlacement(position, heading, inBoat, inWater, motorCarry.LastStepX, motorCarry.LastStepY);
+
+        var levitateActive = grid.Meta.IsLoadedFromSave
+            ? (session.State.Save.Meta.SavedLevelFlags & 0x0001) != 0
+            : motorCarry.LevitateActive;
+        SetLevitateActive(levitateActive);
+        state.Physics.CachedMovementSpeeds = PlayerMotorRules.ComputeMovementSpeeds(
+            session.Player.Attributes.Attrs256[(int)PlayerAttribute.Speed], session.Player.Status.EncumbranceByte);
+        SyncClassicSoundListener();
+    }
+
+    /// <summary>Runs pre-movement timers, boat carryover, drowning check, climb grace, and levitation bob.</summary>
+    public bool BeginMovementTick(bool isLeftMouseDown, bool stepHudTextTimers)
+    {
+        if (stepHudTextTimers)
+        {
+            var cam = ComputeCameraPosition();
+            state.Messages.StepTimers(new(cam.X >> 7, cam.Y >> 7));
+        }
+
+        state.Feedback.StepHurtFlash();
+        var inBoat = (session.State.Flags.PendingFlags & PlayerMotorRules.PendingFlagInBoat) != 0;
+        state.Physics.SetFlag(PlayerPhysicsFlags.InBoat, inBoat);
+
+        if (inBoat)
+            session.State.Carryover.IsWeaponDrawn = false;
+
+        if (CheckHeldDrowning() || session.Player.IsDead)
+            return false;
+
+        var physics = state.Physics;
+        physics.SetFlag(PlayerPhysicsFlags.LastLeftMouseDown, isLeftMouseDown);
+
+        if (physics.ClimbCounter > 0)
+            physics.ClimbCounter--;
+
+        if (physics.HasFlag(PlayerPhysicsFlags.LevitateActive))
+            ApplyLevitationBob();
+
+        physics.SetFlag(PlayerPhysicsFlags.IsClimbing, false);
+        return true;
+    }
+
+    /// <summary>Runs post-collision accel decay, water/lava hazards, walk bob, parity toggle, and automap reveal.</summary>
+    public void FinishMovementTick(bool isLeftMouseDown, bool stepWalkBob)
+    {
+        var physics = state.Physics;
+
+        if (PlayerMotorRules.ShouldDecayWalkAccel(isLeftMouseDown, session.State.Flags.UiFlags, physics.JumpCounter))
+            physics.WalkAccel = Math.Max(0, physics.WalkAccel - PlayerMotorRules.WalkAccelStepDown);
+
+        UpdateWaterAreaFlats();
+        SetLevitateActive((session.Player.Status.TimedSpellFlags & PlayerMotorRules.TimedSpellFlagLevitate) != 0);
+        TickLavaHazard();
+
+        if (stepWalkBob)
+            UpdateWalkBobAndFootsteps();
+
+        physics.SetFlag(PlayerPhysicsFlags.HasSteppedPhysics, true);
+        state.Pose.FrameParity ^= 1;
+        var cam = ComputeCameraPosition();
+        grid.RevealAutomapAround(cam.X >> 7, cam.Y >> 7, content);
     }
 
     /// <summary>Advances the 8-step vertical levitation bob while Levitation is active.</summary>
@@ -135,15 +203,9 @@ public class LevelPlayerHazards(
     /// <summary>Updates distance-based walk head-bob and emits footstep or swimming SFX.</summary>
     public void UpdateWalkBobAndFootsteps()
     {
-        var pose = state.Pose;
         var physics = state.Physics;
         var bob = state.Bob;
-        var trig = content.IsLoaded ? content.Catalog.TrigTables : (ArenaTrigTables?)null;
-        var cam = PlayerMotorRules.ComputeCameraPosition(
-            pose.Position,
-            pose.Heading,
-            physics.HasFlag(PlayerPhysicsFlags.HasSteppedPhysics),
-            trig);
+        var cam = ComputeCameraPosition();
         var absDx = Math.Abs(bob.LastStepX - cam.X);
         var absDy = Math.Abs(bob.LastStepY - cam.Y);
         var approxDist = (Math.Min(absDx, absDy) >> 2) + Math.Max(absDx, absDy);
@@ -258,5 +320,15 @@ public class LevelPlayerHazards(
 
         baseFlat = -1;
         return false;
+    }
+
+    private Vec3i ComputeCameraPosition()
+    {
+        var trig = content.IsLoaded ? content.Catalog.TrigTables : (ArenaTrigTables?)null;
+        return PlayerMotorRules.ComputeCameraPosition(
+            state.Pose.Position,
+            state.Pose.Heading,
+            state.Physics.HasFlag(PlayerPhysicsFlags.HasSteppedPhysics),
+            trig);
     }
 }

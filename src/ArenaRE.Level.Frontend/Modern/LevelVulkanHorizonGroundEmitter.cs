@@ -5,11 +5,8 @@ public static class LevelVulkanHorizonGroundEmitter
 {
     /// <summary>Emits wrapped outdoor ground tiles and distant ground skirt bands into <paramref name="opaqueVerts"/>.</summary>
     public static void EmitOutdoorHorizonGround(
-        GpuWorldVertexBuffer opaqueVerts,
-        LevelVulkanAssets assets,
-        LevelRenderSnapshot snapshot,
-        in WorldBuildContext ctx,
-        bool hasChasmBackdrop)
+        GpuWorldVertexBuffer opaqueVerts, LevelVulkanAssets assets, LevelRenderSnapshot snapshot,
+        in WorldBuildContext ctx, bool hasChasmBackdrop)
     {
         const int floorRings = 56;
         var cam = ctx.Camera;
@@ -28,37 +25,9 @@ public static class LevelVulkanHorizonGroundEmitter
         for (var row = rowStart; row <= rowEnd; row++)
         {
             var inDrawRow = row >= inMinRow && row <= inMaxRow;
-            var inMapRow = (uint)row < (uint)area.MapD;
-            var wrappedRowBase = (row & 127) << 7;
-            var z0 = row * (float)LevelVoxelGrid.TileUnits;
-            var runSlot = -1;
-            var runStart = colStart;
-
-            for (var col = colStart; col <= colEnd; col++)
-            {
-                var slot = -1;
-
-                if (!inDrawRow || col < inMinCol || col > inMaxCol)
-                {
-                    var floorHi = floorPlane[wrappedRowBase | (col & 127)] >> 8;
-                    slot = floorHi < 0x0C ? floorHi : (!hasChasmBackdrop ? 0 : -1);
-
-                    if (slot >= 0 && inMapRow && (uint)col < (uint)area.MapW)
-                        slotCounts[slot]++;
-                }
-
-                if (slot == runSlot)
-                    continue;
-
-                if (runSlot >= 0)
-                    EmitFloorRun(opaqueVerts, assets, runStart, col, z0, runSlot);
-
-                runSlot = slot;
-                runStart = col;
-            }
-
-            if (runSlot >= 0)
-                EmitFloorRun(opaqueVerts, assets, runStart, colEnd + 1, z0, runSlot);
+            EmitOutdoorFloorRow(
+                opaqueVerts, assets, floorPlane, slotCounts, row, colStart, colEnd,
+                inDrawRow, inMinCol, inMaxCol, area.MapW, (uint)row < (uint)area.MapD, hasChasmBackdrop);
         }
 
         var dominantSlot = 0;
@@ -70,13 +39,43 @@ public static class LevelVulkanHorizonGroundEmitter
         }
 
         EmitGroundSkirtBands(
-            opaqueVerts,
-            assets,
-            colStart * 128f,
-            (colEnd + 1) * 128f,
-            rowStart * 128f,
-            (rowEnd + 1) * 128f,
-            dominantSlot + 1);
+            opaqueVerts, assets, colStart * 128f, (colEnd + 1) * 128f, rowStart * 128f, (rowEnd + 1) * 128f, dominantSlot + 1);
+    }
+
+    private static void EmitOutdoorFloorRow(
+        GpuWorldVertexBuffer opaqueVerts, LevelVulkanAssets assets, ReadOnlySpan<ushort> floorPlane, Span<int> slotCounts,
+        int row, int colStart, int colEnd, bool inDrawRow, int inMinCol, int inMaxCol, int mapW, bool inMapRow, bool hasChasmBackdrop)
+    {
+        var wrappedRowBase = (row & 127) << 7;
+        var z0 = row * (float)LevelVoxelGrid.TileUnits;
+        var runSlot = -1;
+        var runStart = colStart;
+
+        for (var col = colStart; col <= colEnd; col++)
+        {
+            var slot = -1;
+
+            if (!inDrawRow || col < inMinCol || col > inMaxCol)
+            {
+                var floorHi = floorPlane[wrappedRowBase | (col & 127)] >> 8;
+                slot = floorHi < 0x0C ? floorHi : (!hasChasmBackdrop ? 0 : -1);
+
+                if (slot >= 0 && inMapRow && (uint)col < (uint)mapW)
+                    slotCounts[slot]++;
+            }
+
+            if (slot == runSlot)
+                continue;
+
+            if (runSlot >= 0)
+                EmitFloorRun(opaqueVerts, assets, runStart, col, z0, runSlot);
+
+            runSlot = slot;
+            runStart = col;
+        }
+
+        if (runSlot >= 0)
+            EmitFloorRun(opaqueVerts, assets, runStart, colEnd + 1, z0, runSlot);
     }
 
     private static void EmitFloorRun(

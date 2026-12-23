@@ -30,16 +30,9 @@ public class LevelVulkanSkyBuilder(
 
     /// <summary>Builds sky/chasm shader push constants and populates widescreen sky-object and weather vertex buffers.</summary>
     public ArenaSkyPushConstants Build(
-        in InterpolatedCameraPose camera,
-        float focalX,
-        float focalY,
-        Vec4 hurtTint,
-        uint chasmTexId,
-        uint chasmShadeRow,
-        float chasmSurfaceUp,
-        in ModernLightSnapshot light,
-        bool isModernUiActive,
-        bool useClassicFogGrid)
+        in InterpolatedCameraPose camera, float focalX, float focalY, Vec4 hurtTint,
+        uint chasmTexId, uint chasmShadeRow, float chasmSurfaceUp,
+        in ModernLightSnapshot light, bool isModernUiActive, bool useClassicFogGrid)
     {
         skyVerts.Clear();
         weatherVerts.Clear();
@@ -48,11 +41,8 @@ public class LevelVulkanSkyBuilder(
         var isSkyFog = isOutdoor && light.Fog.IsSkyFog;
         var staleFogSky = isOutdoor && !isSkyFog && !isModernUiActive ? light.Fog.StaleFogSkyMode : (byte)0;
         var suppressSkyGrad = staleFogSky != 0;
-        var skipSkyGrad = isSkyFog || suppressSkyGrad || (!isOutdoor && light.Fog.IsFogActive);
         uint lightningFlashColor = 0u;
         var isLightning = isOutdoor && !isSkyFog && weatherBuilder.TryGetLightningFlashColor(out lightningFlashColor);
-        var ditherTexId = ResolveDitherTexId();
-        var reversedGrad = ResolveGradientReversed();
 
         if (isOutdoor && !isSkyFog)
             EmitSkyDomeObjects(in camera, focalX, isLightning, light.SkyWater.ActiveSkyShadeRow, suppressSkyGrad);
@@ -60,7 +50,20 @@ public class LevelVulkanSkyBuilder(
         if (isOutdoor)
             weatherBuilder.EmitPrecipitation(weatherVerts, in camera, focalX, focalY);
 
-        var packedMeta = (reversedGrad ? 1u : 0u)
+        return PackSkyPushConstants(
+            in camera, focalX, focalY, hurtTint, chasmTexId, chasmShadeRow, chasmSurfaceUp,
+            in light, isOutdoor, isSkyFog, staleFogSky, isLightning, lightningFlashColor,
+            isModernUiActive, useClassicFogGrid);
+    }
+
+    private ArenaSkyPushConstants PackSkyPushConstants(
+        in InterpolatedCameraPose camera, float focalX, float focalY, Vec4 hurtTint,
+        uint chasmTexId, uint chasmShadeRow, float chasmSurfaceUp, in ModernLightSnapshot light,
+        bool isOutdoor, bool isSkyFog, byte staleFogSky, bool isLightning, uint lightningFlashColor,
+        bool isModernUiActive, bool useClassicFogGrid)
+    {
+        var skipSkyGrad = isSkyFog || staleFogSky != 0 || (!isOutdoor && light.Fog.IsFogActive);
+        var packedMeta = (ResolveGradientReversed() ? 1u : 0u)
             | (isOutdoor && light.Fog.IsFogOverlayActive ? 2u : 0u)
             | (!isModernUiActive && !isOutdoor && light.Fog.FloorUsedNormalLight ? 4u : 0u)
             | (useClassicFogGrid ? 8u : 0u)
@@ -76,19 +79,14 @@ public class LevelVulkanSkyBuilder(
             2 => (uint)LevelLightConstants.FogFillColorValue,
             _ => (uint)light.Fog.FogFillColor,
         };
-        var sinH = MathF.Sin(camera.HeadingRad);
-        var cosH = MathF.Cos(camera.HeadingRad);
-        var sinPitch = MathF.Sin(camera.PitchRad);
-        var cosPitch = MathF.Cos(camera.PitchRad);
-        var eyeAboveWater = MathF.Max(camera.EyeUp - chasmSurfaceUp, 12f);
         return new()
         {
             SkyParams = (HorizonFrac, isOutdoor ? 1f : 0f, skipSkyGrad ? 1f : 0f, isLightning ? 1f : 0f),
-            PaletteParams = (fogColor, ditherTexId, skyStartAndCount, packedMeta),
+            PaletteParams = (fogColor, ResolveDitherTexId(), skyStartAndCount, packedMeta),
             HurtTint = hurtTint,
-            ChasmViewParams = (focalX, cosH, fadeStart, fadeEnd),
-            PitchParams = (sinPitch, cosPitch, focalY, LevelVulkanSceneMath.BaseFocalY),
-            ChasmPlaneParams = (camera.CamX, camera.CamZ, eyeAboveWater, sinH),
+            ChasmViewParams = (focalX, MathF.Cos(camera.HeadingRad), fadeStart, fadeEnd),
+            PitchParams = (MathF.Sin(camera.PitchRad), MathF.Cos(camera.PitchRad), focalY, LevelVulkanSceneMath.BaseFocalY),
+            ChasmPlaneParams = (camera.CamX, camera.CamZ, MathF.Max(camera.EyeUp - chasmSurfaceUp, 12f), MathF.Sin(camera.HeadingRad)),
         };
     }
 
@@ -133,17 +131,12 @@ public class LevelVulkanSkyBuilder(
         var pitchExpand = 1f / MathF.Max(0.15f, cosP);
         var halfVisPx = (HalfClassicWidth / MathF.Max(0.15f, focalX)) * pitchExpand;
         var ctx = new SkyPlaneContext(
-            camera.CamX,
-            camera.CamZ,
-            camera.EyeUp,
-            sinH,
-            cosH,
+            new(camera.CamX, camera.EyeUp, camera.CamZ),
             new(cosH, -sinH),
             new(sinH, cosH),
             new(-sinP * sinH, cosP, -sinP * cosH),
             new(cosP * sinH, sinP, cosP * cosH),
-            HalfClassicWidth - halfVisPx,
-            HalfClassicWidth + halfVisPx);
+            new(HalfClassicWidth - halfVisPx, HalfClassicWidth + halfVisPx));
 
         if (isLightning)
         {
@@ -229,17 +222,8 @@ public class LevelVulkanSkyBuilder(
 
     /// <summary>Projects a sky-circle horizon object radially onto the sky cylinder without ultrawide edge pop-out.</summary>
     public static void EmitHorizonObject(
-        GpuSpriteVertexBuffer dst,
-        in SkyPlaneContext ctx,
-        float focalX,
-        float posX,
-        float posY,
-        float pyTop,
-        float width,
-        float height,
-        uint texId,
-        uint flags,
-        bool allowUltrawideWiden)
+        GpuSpriteVertexBuffer dst, in SkyPlaneContext ctx, float focalX, float posX, float posY,
+        float pyTop, float width, float height, uint texId, uint flags, bool allowUltrawideWiden)
     {
         var lenSq = posX * posX + posY * posY;
 
@@ -256,19 +240,10 @@ public class LevelVulkanSkyBuilder(
 
         var horizRight = dirX * ctx.CamRight.X + dirZ * ctx.CamRight.Y;
         var projX = (horizRight / horizDepth) * LevelRenderConstants.ProjScaleX + LevelSkyConstants.DefaultViewCenterX;
-        var widen = 1f;
-
-        if (allowUltrawideWiden && focalX < 0.99f)
-        {
-            var wideBlend = Math.Clamp((1f - focalX) * 2.5f, 0f, 1f);
-            var targetWiden = Math.Clamp(1f / MathF.Max(0.45f, horizDepth), 1f, 2.2f);
-            widen = 1f + (targetWiden - 1f) * wideBlend;
-        }
-
-        var effWidth = width * widen;
+        var effWidth = width * ComputeUltrawideWiden(focalX, horizDepth, allowUltrawideWiden);
         var pxLeft = projX - effWidth * 0.5f;
 
-        if (pxLeft + effWidth <= ctx.MinVisPx || pxLeft >= ctx.MaxVisPx)
+        if (pxLeft + effWidth <= ctx.VisPxRange.X || pxLeft >= ctx.VisPxRange.Y)
             return;
 
         var visBot = MathF.Min(pyTop + height, LevelRenderConstants.DefaultHorizonY);
@@ -276,14 +251,23 @@ public class LevelVulkanSkyBuilder(
         if (visBot <= pyTop)
             return;
 
-        var vBot = visBot - pyTop;
         var pxScale = (SkyRadius * horizDepth) / LevelRenderConstants.ProjScaleX;
-        var cx = ctx.CamX + dirX * SkyRadius;
-        var cz = ctx.CamZ + dirZ * SkyRadius;
-        var topUp = ctx.EyeUp + (HorizonCenterY - pyTop) * pxScale;
-        var botUp = ctx.EyeUp + (HorizonCenterY - visBot) * pxScale;
+        var cx = ctx.CamPos.X + dirX * SkyRadius;
+        var cz = ctx.CamPos.Z + dirZ * SkyRadius;
+        var topUp = ctx.CamPos.Y + (HorizonCenterY - pyTop) * pxScale;
+        var botUp = ctx.CamPos.Y + (HorizonCenterY - visBot) * pxScale;
         dst.AddBillboard(
             (cx, cz), botUp, topUp, effWidth * 0.5f * pxScale, 0f, 0f,
-            ctx.CamRight, ctx.CamFwd, width, 0f, vBot, false, texId, flags);
+            ctx.CamRight, ctx.CamFwd, width, 0f, visBot - pyTop, false, texId, flags);
+    }
+
+    private static float ComputeUltrawideWiden(float focalX, float horizDepth, bool allowUltrawideWiden)
+    {
+        if (!allowUltrawideWiden || focalX >= 0.99f)
+            return 1f;
+
+        var wideBlend = Math.Clamp((1f - focalX) * 2.5f, 0f, 1f);
+        var targetWiden = Math.Clamp(1f / MathF.Max(0.45f, horizDepth), 1f, 2.2f);
+        return 1f + (targetWiden - 1f) * wideBlend;
     }
 }

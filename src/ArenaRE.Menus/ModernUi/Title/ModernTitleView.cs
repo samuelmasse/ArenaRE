@@ -20,8 +20,11 @@ public class ModernTitleView(
 
     private TitleSnap snap = new() { LowDiskText = string.Empty };
 
+    /// <summary>Synchronizes title state from <paramref name="title"/> and polls navigation.</summary>
+    public void Update(TitleMenuState title) => Update(title, true);
+
     /// <summary>Synchronizes title state from <paramref name="title"/> and optionally polls navigation.</summary>
-    public void Update(TitleMenuState title, bool pollInput = true)
+    public void Update(TitleMenuState title, bool pollInput)
     {
         snap.State = title;
         snap.IsGamepad = menuFocus.IsGamepadActive;

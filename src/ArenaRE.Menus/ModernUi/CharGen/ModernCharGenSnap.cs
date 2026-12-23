@@ -1,39 +1,75 @@
 namespace ArenaRE;
 
 /// <summary>Cached per-frame display snapshot for <see cref="ModernCharGenData"/>.</summary>
-internal struct ModernCharGenSnap
+public struct ModernCharGenSnap
 {
-    public CharCreationState? State;
-    public CharCreationStage Stage;
-    public CharCreationStage PrevStage;
-    public CharCreationOverlayKind Overlay;
-    public bool IsGamepad;
-    public int StepIndex;
-    public int SelectedIndex;
-    public int SelectedAttr;
-    public ModernListScroll ClassListScroll;
-    public int HoveredMapProvince;
-    public string HeaderTitle;
-    public string BodyText;
-    public string HeroSummary;
-    public string NameInputText;
-    public string BonusPointsText;
-    public string ClassInfoText;
-    public string ProvinceBannerText;
-    public Texture2D? MapTexture;
-    public Texture2D? PaperdollTexture;
+    public FlowState Flow;
+    public NavState Nav;
+    public TextState Text;
+    public MediaState Media;
 
     public static ModernCharGenSnap CreateDefault() => new()
     {
-        HoveredMapProvince = -1,
-        HeaderTitle = string.Empty,
-        BodyText = string.Empty,
-        HeroSummary = string.Empty,
-        NameInputText = "_",
-        BonusPointsText = string.Empty,
-        ClassInfoText = string.Empty,
-        ProvinceBannerText = string.Empty,
+        Nav = new() { HoveredMapProvince = -1 },
+        Text = new()
+        {
+            HeaderTitle = string.Empty,
+            BodyText = string.Empty,
+            HeroSummary = string.Empty,
+            NameInputText = "_",
+            BonusPointsText = string.Empty,
+            ClassInfoText = string.Empty,
+            ProvinceBannerText = string.Empty,
+        },
     };
+
+    public static void PopulateSimpleStage(
+        CharCreationState state, CharCreationCatalog cc, ClassDef cls, RaceDef race,
+        string[] modeChoices, ref ModernCharGenSnap snap)
+    {
+        switch (snap.Flow.Stage)
+        {
+            case CharCreationStage.ChooseMode:
+                snap.Text.HeaderTitle = "Select Class";
+                snap.Text.BodyText = CleanPrompt(cc.Prompts.ClassMethodPrompt);
+
+                if (cc.Menus.QuizMenu.Options.Length > 0)
+                    modeChoices[0] = cc.Menus.QuizMenu.Options[0];
+
+                if (cc.Menus.QuizMenu.Options.Length > 1)
+                    modeChoices[1] = cc.Menus.QuizMenu.Options[1];
+
+                break;
+            case CharCreationStage.EnterName:
+                snap.Text.HeaderTitle = string.Empty;
+                snap.Text.BodyText = CleanPrompt(CharCreationTextRules.FormatPrintf(cc.Prompts.NamePromptFormat, cls.Name));
+                break;
+            case CharCreationStage.SelectGender:
+                snap.Text.HeaderTitle = string.Empty;
+                snap.Text.BodyText = CleanPrompt(cc.Prompts.SexPrompt);
+                break;
+            case CharCreationStage.SelectProvince:
+                snap.Text.HeaderTitle = "Homeland";
+                snap.Text.ProvinceBannerText = snap.Flow.Overlay == CharCreationOverlayKind.ProvinceConfirm
+                    ? CleanPrompt(CharCreationTextRules.FormatPrintf(cc.Prompts.ProvinceConfirmFormat, race.ProvinceName, race.PluralName))
+                    : $"{race.ProvinceName} ({race.PluralName})";
+                break;
+            case CharCreationStage.RaceBio:
+                snap.Text.HeaderTitle = string.Empty;
+                snap.Text.BodyText = CleanPrompt(state.ModernFormatBioText());
+                break;
+            case CharCreationStage.AllocateStats:
+                snap.Text.HeaderTitle = "Attributes";
+                snap.Text.BodyText = snap.Flow.Overlay == CharCreationOverlayKind.StatsSpendPointsNotice
+                    ? CleanPrompt(cc.FlowTexts.SpendPointsNotice)
+                    : string.Empty;
+                break;
+            case CharCreationStage.SelectPortrait:
+                snap.Text.HeaderTitle = "Portrait";
+                snap.Text.BodyText = CleanPrompt(cc.FlowTexts.FaceIntroText);
+                break;
+        }
+    }
 
     public static int ComputeStepIndex(CharCreationStage stage) => stage switch
     {
@@ -121,5 +157,40 @@ internal struct ModernCharGenSnap
         }
 
         return sb.ToString().Trim();
+    }
+
+    public struct FlowState
+    {
+        public CharCreationState? State;
+        public CharCreationStage Stage;
+        public CharCreationStage PrevStage;
+        public CharCreationOverlayKind Overlay;
+        public bool IsGamepad;
+    }
+
+    public struct NavState
+    {
+        public int StepIndex;
+        public int SelectedIndex;
+        public int SelectedAttr;
+        public ModernListScroll ClassListScroll;
+        public int HoveredMapProvince;
+    }
+
+    public struct TextState
+    {
+        public string HeaderTitle;
+        public string BodyText;
+        public string HeroSummary;
+        public string NameInputText;
+        public string BonusPointsText;
+        public string ClassInfoText;
+        public string ProvinceBannerText;
+    }
+
+    public struct MediaState
+    {
+        public Texture2D? MapTexture;
+        public Texture2D? PaperdollTexture;
     }
 }

@@ -17,7 +17,10 @@ public class LevelPlayModalState
     private PlayStoryEventState storyState = new()
     {
         PendingJagarEncounterTableRow = -1,
-        PendingMainQuestCursorRegion = -1,
+        MainQuestPrompt = new()
+        {
+            SavedCursorRegion = -1,
+        },
     };
     private PlayPalaceQuestState palaceQuestState = new()
     {

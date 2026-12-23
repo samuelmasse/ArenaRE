@@ -5,25 +5,14 @@ namespace ArenaRE;
 /// seamless blank <c>MENU.IMG</c> baroque parchment scroll, soft-alpha calligraphic flourish, and inked
 /// <c>AUTOMAP.IMG</c> compass rose).
 /// </summary>
-internal static class ArenaRetroOrnamentLoader
+public static class ArenaRetroOrnamentLoader
 {
-    /// <summary>Container holding unpacked ornamental BSA GPU textures.</summary>
-    internal struct OrnamentBank
-    {
-        public Texture2D? AutomapCompass;
-        public Texture2D? GoldFiligreeH;
-        public Texture2D? GoldFiligreeV;
-        public Texture2D?[]? GoldCorners;
-        public Texture2D? MenuBlankScroll;
-        public Texture2D? ScrollFlourish;
-    }
-
     /// <summary>Unpacks all ornamental textures from <paramref name="assets"/> into <paramref name="bank"/>.</summary>
-    internal static void UnpackAll(
+    public static void UnpackAll(
         AppAssetCache assets,
         IGraphics2DBackend graphics,
         ReadOnlySpan<Vec4u8> worldRgba,
-        ref OrnamentBank bank)
+        ref ArenaRetroOrnamentBank bank)
     {
         UnpackAutomapCompass(assets, graphics, worldRgba, ref bank);
         UnpackPopupFiligree(assets, graphics, worldRgba, ref bank);
@@ -31,7 +20,7 @@ internal static class ArenaRetroOrnamentLoader
     }
 
     /// <summary>Disposes all unpacked ornamental GPU textures cleanly.</summary>
-    internal static void DisposeAll(ref OrnamentBank bank)
+    public static void DisposeAll(ref ArenaRetroOrnamentBank bank)
     {
         bank.AutomapCompass?.Dispose();
         bank.GoldFiligreeH?.Dispose();
@@ -52,7 +41,7 @@ internal static class ArenaRetroOrnamentLoader
         AppAssetCache assets,
         IGraphics2DBackend graphics,
         ReadOnlySpan<Vec4u8> worldRgba,
-        ref OrnamentBank bank)
+        ref ArenaRetroOrnamentBank bank)
     {
         var auto = assets.TryGetImage("AUTOMAP.IMG");
 
@@ -72,7 +61,7 @@ internal static class ArenaRetroOrnamentLoader
         AppAssetCache assets,
         IGraphics2DBackend graphics,
         ReadOnlySpan<Vec4u8> worldRgba,
-        ref OrnamentBank bank)
+        ref ArenaRetroOrnamentBank bank)
     {
         var popup = assets.TryGetImage("POPUP3.IMG") ?? assets.TryGetImage("POPUP.IMG");
 
@@ -116,7 +105,7 @@ internal static class ArenaRetroOrnamentLoader
         AppAssetCache assets,
         IGraphics2DBackend graphics,
         ReadOnlySpan<Vec4u8> worldRgba,
-        ref OrnamentBank bank)
+        ref ArenaRetroOrnamentBank bank)
     {
         var menu = assets.TryGetImage("MENU.IMG") ?? assets.TryGetImage("STARTGAM.MNU");
 

@@ -15,8 +15,7 @@ public class WorldMacroQuestResolvers(AppArenaContent content, WorldTemplateCata
             deadlineMinutes = ctx.Quest.Header.DeadlineMinutes;
         else if (ctx.Quest.Header.DaysLeft.HasValue)
             deadlineMinutes = templates.GetCurrentClockMinutes(ctx) + (uint)Math.Max(0, ctx.Quest.Header.DaysLeft.Value) * MinutesPerDay;
-        else
-            deadlineMinutes = templates.GetCurrentClockMinutes(ctx);
+        else deadlineMinutes = templates.GetCurrentClockMinutes(ctx);
 
         return templates.FormatOrdinalDate(deadlineMinutes, false);
     }

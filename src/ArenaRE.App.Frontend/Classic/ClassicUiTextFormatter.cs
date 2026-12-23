@@ -197,11 +197,7 @@ public static class ClassicUiTextFormatter
     /// <summary>Splits <paramref name="text"/> on line breaks, stripping trailing empty lines.</summary>
     public static List<string> SplitLines(string text)
     {
-        var raw = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
-        var list = new List<string>(raw.Length);
-
-        for (var i = 0; i < raw.Length; i++)
-            list.Add(raw[i]);
+        var list = new List<string>(text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n'));
 
         while (list.Count > 1 && list[^1].Length == 0)
             list.RemoveAt(list.Count - 1);
@@ -258,23 +254,13 @@ public static class ClassicUiTextFormatter
                 continue;
             }
 
-            if (ch == '\r')
+            if (ch is '\r' or '\n')
             {
-                FlushSegment(sb, segments, activeColor);
-                lines.Add(new(segments, true));
-                segments = [];
+                CommitLine(sb, ref segments, lines, activeColor, ch == '\r');
 
-                if (i + 1 < page.Length && page[i + 1] == '\n')
+                if (ch == '\r' && i + 1 < page.Length && page[i + 1] == '\n')
                     i++;
 
-                continue;
-            }
-
-            if (ch == '\n')
-            {
-                FlushSegment(sb, segments, activeColor);
-                lines.Add(new(segments, false));
-                segments = [];
                 continue;
             }
 
@@ -290,6 +276,14 @@ public static class ClassicUiTextFormatter
             lines.Add(new(segments, defaultCenter));
 
         return lines;
+    }
+
+    private static void CommitLine(
+        StringBuilder sb, ref List<ArenaUiFormattedSegment> segments, List<ArenaUiFormattedLine> lines, byte color, bool centered)
+    {
+        FlushSegment(sb, segments, color);
+        lines.Add(new(segments, centered));
+        segments = [];
     }
 
     private static void FlushSegment(StringBuilder sb, List<ArenaUiFormattedSegment> segments, byte color)

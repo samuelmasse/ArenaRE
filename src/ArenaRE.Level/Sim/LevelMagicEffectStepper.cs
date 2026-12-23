@@ -34,8 +34,7 @@ public class LevelMagicEffectStepper(
 
         if (slot.Timing.RemainingTicks != 0)
             TickEffectPhaseA(slotIndex);
-        else
-            TickEffectPhaseB(slotIndex);
+        else TickEffectPhaseB(slotIndex);
     }
 
     private void TickEffectPhaseA(int slotIndex)
@@ -189,13 +188,7 @@ public class LevelMagicEffectStepper(
         if ((flags & LevelMagicConstants.StatusFlagDrainsMax) != 0
             && (flags & LevelMagicConstants.StatusFlagPlayerLike) == 0)
         {
-            if (deltaHp < 0)
-                targets.SetMaxHp(target, (short)(targets.GetMaxHp(target) + deltaHp));
-
-            var nextHp = (short)(targets.GetHp(target) + deltaHp);
-            var maxHp = targets.GetMaxHp(target);
-            targets.SetHp(target, deltaHp >= 0 && nextHp > maxHp ? (short)maxHp : nextHp);
-            return vitals.CheckRecordVitals(target);
+            return ApplyDrainsMaxHpDelta(target, deltaHp);
         }
 
         var bound = deltaHp < 0 ? (ushort)0 : (ushort)targets.GetMaxHp(target);
@@ -217,11 +210,21 @@ public class LevelMagicEffectStepper(
 
         if ((flags & LevelMagicConstants.StatusFlagPlayerLike) == 0)
             vitals.CheckRecordVitals(target);
-        else
-            vitals.HandlePlayerDied();
+        else vitals.HandlePlayerDied();
 
         state.Cast.AppliedFieldCount = boundedCount;
         boundedCount = (ushort)(boundedCount - 1);
         return true;
+    }
+
+    private bool ApplyDrainsMaxHpDelta(MagicSpellTarget target, short deltaHp)
+    {
+        if (deltaHp < 0)
+            targets.SetMaxHp(target, (short)(targets.GetMaxHp(target) + deltaHp));
+
+        var nextHp = (short)(targets.GetHp(target) + deltaHp);
+        var maxHp = targets.GetMaxHp(target);
+        targets.SetHp(target, deltaHp >= 0 && nextHp > maxHp ? (short)maxHp : nextHp);
+        return vitals.CheckRecordVitals(target);
     }
 }

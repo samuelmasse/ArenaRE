@@ -119,7 +119,7 @@ public class WorldCharCreationIdentityController(
         if (ApplyClassListPointer(order, layout, vis, maxScroll, clicked))
             return;
 
-        ClampClassScrollToSelection(vis);
+        CharCreationClassListHelper.ClampScrollToSelection(ref runtime.Flow.ClassScroll, runtime.Flow.SelectedClassRow, vis);
 
         if (host.Controls.MenuConfirm.WasPressed && order.Count > 0)
             ConfirmSelectedClass(order[runtime.Flow.SelectedClassRow]);
@@ -247,21 +247,14 @@ public class WorldCharCreationIdentityController(
     private void ApplyClassListKeyboard(int count, int vis)
     {
         var controls = host.Controls;
-        var navStep = controls.MenuNavigate.DigitalStep.Y;
-        var pageStep = controls.MenuPage.DigitalStep;
-
-        if (navStep < 0 && runtime.Flow.SelectedClassRow > 0)
-            runtime.Flow.SelectedClassRow--;
-        else if (navStep > 0 && runtime.Flow.SelectedClassRow + 1 < count)
-            runtime.Flow.SelectedClassRow++;
-        else if (pageStep < 0)
-            runtime.Flow.SelectedClassRow = Math.Max(0, runtime.Flow.SelectedClassRow - vis);
-        else if (pageStep > 0)
-            runtime.Flow.SelectedClassRow = Math.Min(count - 1, runtime.Flow.SelectedClassRow + vis);
-        else if (controls.MenuHome.WasPressed)
-            runtime.Flow.SelectedClassRow = 0;
-        else if (controls.MenuEnd.WasPressed)
-            runtime.Flow.SelectedClassRow = Math.Max(0, count - 1);
+        CharCreationClassListHelper.ApplyKeyboardStep(
+            controls.MenuNavigate.DigitalStep.Y,
+            controls.MenuPage.DigitalStep,
+            controls.MenuHome.WasPressed,
+            controls.MenuEnd.WasPressed,
+            count,
+            vis,
+            ref runtime.Flow.SelectedClassRow);
     }
 
     private bool ApplyClassListPointer(
@@ -278,11 +271,9 @@ public class WorldCharCreationIdentityController(
 
         if (runtime.Sheet.DraggingClassScrollbar && maxScroll > 0)
         {
-            var trackH = Math.Max(1, layout.ScrollbarRect.Max.Y - layout.ScrollbarRect.Min.Y);
-            var relY = Math.Clamp(runtime.Flow.CursorPos.Y - layout.ScrollbarRect.Min.Y, 0, trackH);
-            runtime.Flow.ClassScroll = Math.Clamp((relY * maxScroll + (trackH >> 1)) / trackH, 0, maxScroll);
-            var maxSel = Math.Min(order.Count - 1, runtime.Flow.ClassScroll + vis - 1);
-            runtime.Flow.SelectedClassRow = Math.Clamp(runtime.Flow.SelectedClassRow, runtime.Flow.ClassScroll, maxSel);
+            CharCreationClassListHelper.ApplyScrollbarDrag(
+                layout.ScrollbarRect, runtime.Flow.CursorPos, order.Count, vis, maxScroll,
+                ref runtime.Flow.ClassScroll, ref runtime.Flow.SelectedClassRow);
             return true;
         }
 
@@ -314,14 +305,6 @@ public class WorldCharCreationIdentityController(
 
         ConfirmSelectedClass(order[nextRow]);
         return true;
-    }
-
-    private void ClampClassScrollToSelection(int vis)
-    {
-        if (runtime.Flow.SelectedClassRow < runtime.Flow.ClassScroll)
-            runtime.Flow.ClassScroll = runtime.Flow.SelectedClassRow;
-        else if (runtime.Flow.SelectedClassRow >= runtime.Flow.ClassScroll + vis)
-            runtime.Flow.ClassScroll = runtime.Flow.SelectedClassRow - vis + 1;
     }
 
     private void ConfirmSelectedClass(int classIndex)

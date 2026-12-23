@@ -131,7 +131,9 @@ public class VoxelGridAnnotations
     public void SetDoorFirstFaceProgress(Vec2i doorTile, int progress) =>
         doorTrackingLists[2].Add(new((doorTile.X & 0xFF) | ((doorTile.Y & 0xFF) << 8), progress));
 
-    /// <summary>Looks up the post-first-step progress recorded for a dual-stepped door at (<paramref name="col"/>, <paramref name="row"/>).</summary>
+    /// <summary>
+    /// Looks up the post-first-step progress recorded for a dual-stepped door at (<paramref name="col"/>, <paramref name="row"/>).
+    /// </summary>
     public bool TryGetDoorFirstFaceProgress(int col, int row, out int progress)
     {
         var key = (col & 0xFF) | ((row & 0xFF) << 8);
@@ -153,7 +155,9 @@ public class VoxelGridAnnotations
     /// <summary>Records a door tile that just transitioned from opening step 1 to 0 on this tick.</summary>
     public void AddJustClosedDoor(Vec2i doorTile) => doorTrackingLists[1].Add(doorTile);
 
-    /// <summary>Returns whether a closing door at (<paramref name="col"/>, <paramref name="row"/>) just reached progress 0 this tick.</summary>
+    /// <summary>
+    /// Returns whether a closing door at (<paramref name="col"/>, <paramref name="row"/>) just reached progress 0 this tick.
+    /// </summary>
     public bool WasDoorJustClosed(int col, int row)
     {
         var closed = doorTrackingLists[1];

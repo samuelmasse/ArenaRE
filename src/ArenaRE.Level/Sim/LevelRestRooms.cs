@@ -238,22 +238,7 @@ public class LevelRestRooms(
         ref int simFatigue,
         out bool fullyRecovered)
     {
-        var attrStep = (byte)(simAttrs[(int)PlayerAttribute.Endurance] / 10);
-
-        for (var i = 0; i < WorldPlayer.AttributeCount; i++)
-        {
-            if (simAttrs[i] < baseAttrs[i])
-            {
-                var sum = simAttrs[i] + attrStep;
-                simAttrs[i] = sum > 0xFF || sum > baseAttrs[i] ? baseAttrs[i] : (byte)sum;
-            }
-        }
-
-        if (classDef.HasValue)
-        {
-            var intelPct = ArenaRng.Scale256ToPercentSigned(simAttrs[(int)PlayerAttribute.Intelligence]);
-            maxSp = Math.Clamp(PlayerXpRules.ComputeMaxSpellPoints(classDef.Value, intelPct), 0, ushort.MaxValue);
-        }
+        RecoverSimulatedAttributes(simAttrs, baseAttrs, classDef, ref maxSp);
 
         var healMod = (ushort)(short)PlayerDerivedStats.Compute(simAttrs).Vitals.HealMod;
         var healRate = (ushort)((ushort)(healMod * 5u) + WorldPlayer.RestHpBaseFactor + healerBonus);
@@ -278,6 +263,27 @@ public class LevelRestRooms(
 
         var fatigueOk = (ushort)((ushort)simFatigue + WorldPlayer.FatigueRestThreshold) >= fatigueLimit;
         fullyRecovered = fatigueOk && simHp >= maxHp && (!regensSp || simSp >= maxSp);
+    }
+
+    private static void RecoverSimulatedAttributes(
+        Span<byte> simAttrs, ReadOnlySpan<byte> baseAttrs, ClassDef? classDef, ref int maxSp)
+    {
+        var attrStep = (byte)(simAttrs[(int)PlayerAttribute.Endurance] / 10);
+
+        for (var i = 0; i < WorldPlayer.AttributeCount; i++)
+        {
+            if (simAttrs[i] < baseAttrs[i])
+            {
+                var sum = simAttrs[i] + attrStep;
+                simAttrs[i] = sum > 0xFF || sum > baseAttrs[i] ? baseAttrs[i] : (byte)sum;
+            }
+        }
+
+        if (classDef.HasValue)
+        {
+            var intelPct = ArenaRng.Scale256ToPercentSigned(simAttrs[(int)PlayerAttribute.Intelligence]);
+            maxSp = Math.Clamp(PlayerXpRules.ComputeMaxSpellPoints(classDef.Value, intelPct), 0, ushort.MaxValue);
+        }
     }
 
     private ClassDef? GetPlayerClassDef()

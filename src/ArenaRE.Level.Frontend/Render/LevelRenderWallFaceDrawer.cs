@@ -71,11 +71,7 @@ public class LevelRenderWallFaceDrawer(
     }
 
     private bool TryBuildWorldWallSegment(
-        in WallFaceDrawParams p,
-        out int wx0,
-        out int wz0,
-        out int wx1,
-        out int wz1)
+        in WallFaceDrawParams p, out int wx0, out int wz0, out int wx1, out int wz1)
     {
         wx0 = 0;
         wz0 = 0;
@@ -99,40 +95,28 @@ public class LevelRenderWallFaceDrawer(
         else if (p.Placement.OriginalSide != 0 && p.Placement.OriginalSide != 3)
             (wx0, wx1) = (wx1, wx0);
 
-        if (p.Effects.IsDoor
-            && p.Effects.DoorStyle == LevelRasterConstants.DoorStyleSwinging
-            && (p.Effects.DoorProgress > 0 || p.Effects.IsActiveDoor))
+        if (p.Effects.Door.IsDoor
+            && p.Effects.Door.Style == LevelRasterConstants.DoorStyleSwinging
+            && (p.Effects.Door.Progress > 0 || p.Effects.Door.IsActive))
         {
             var doorQuad = new WorldQuad3D(
-                new((short)wx0, p.Geometry.TopY, (short)wz0),
-                new((short)wx1, p.Geometry.TopY, (short)wz1),
-                new((short)wx1, p.Geometry.BotY, (short)wz1),
-                new((short)wx0, p.Geometry.BotY, (short)wz0));
-            rasterizer.SwingDoorQuad(ref doorQuad, p.Effects.DoorProgress);
+                new((short)wx0, p.Geometry.TopY, (short)wz0), new((short)wx1, p.Geometry.TopY, (short)wz1),
+                new((short)wx1, p.Geometry.BotY, (short)wz1), new((short)wx0, p.Geometry.BotY, (short)wz0));
+            rasterizer.SwingDoorQuad(ref doorQuad, p.Effects.Door.Progress);
             wx0 = (ushort)doorQuad.V0.X;
             wz0 = (ushort)doorQuad.V0.Z;
             wx1 = (ushort)doorQuad.V1.X;
             wz1 = (ushort)doorQuad.V1.Z;
         }
 
-        if (p.Placement.FaceSide >= 0
-            && !p.Geometry.IsDiagonal
-            && LevelRenderMath.IsFaceBackfaceCulled(
-                wx0, wz0, wx1, wz1, p.Placement.FaceSide, state.Frame.Pose.CamX, state.Frame.Pose.CamZ))
-            return false;
-
-        return true;
+        return p.Placement.FaceSide < 0
+            || p.Geometry.IsDiagonal
+            || !LevelRenderMath.IsFaceBackfaceCulled(
+                wx0, wz0, wx1, wz1, p.Placement.FaceSide, state.Frame.Pose.CamX, state.Frame.Pose.CamZ);
     }
 
     private bool TryProjectWallEndpoints(
-        int wx0,
-        int wz0,
-        int wx1,
-        int wz1,
-        short relTopY,
-        short relBotY,
-        bool chasmAdjust,
-        out ProjectedWallFace proj)
+        int wx0, int wz0, int wx1, int wz1, short relTopY, short relBotY, bool chasmAdjust, out ProjectedWallFace proj)
     {
         proj = default;
         var (rotX0, rotZ0Raw) = rasterizer.RotateXZ(
@@ -172,10 +156,7 @@ public class LevelRenderWallFaceDrawer(
         proj = new(
             new(screenX0, topY0, botY0, screenX1, topY1, botY1),
             new(camX0, camZ0, camX1, camZ1, relTopY, relBotY),
-            rawZ0,
-            rawZ1,
-            texUStart,
-            texUSpan);
+            rawZ0, rawZ1, texUStart, texUSpan);
         return true;
     }
 
@@ -239,16 +220,16 @@ public class LevelRenderWallFaceDrawer(
             return false;
         }
 
-        if (p.Effects.IsDoor && p.Effects.DoorStyle != LevelRasterConstants.DoorStyleSwinging && p.Effects.DoorProgress > 0)
+        if (p.Effects.Door.IsDoor && p.Effects.Door.Style != LevelRasterConstants.DoorStyleSwinging && p.Effects.Door.Progress > 0)
         {
-            if (p.Effects.DoorProgress >= 8)
+            if (p.Effects.Door.Progress >= 8)
             {
                 activeTex = [];
                 return false;
             }
 
             LevelDoorTextureBuilder.BuildDoorTexture(
-                colMajorTex, state.TexCache.DoorTexScratch, p.Effects.DoorStyle, p.Effects.DoorProgress);
+                colMajorTex, state.TexCache.DoorTexScratch, p.Effects.Door.Style, p.Effects.Door.Progress);
             activeTex = state.TexCache.DoorTexScratch;
             return true;
         }
@@ -323,8 +304,8 @@ public class LevelRenderWallFaceDrawer(
             screen.BotY1,
             proj.RawZ0,
             proj.RawZ1,
-            p.Effects.IsDoor,
-            p.Effects.WriteDepth || (p.Effects.IsDoor && p.Effects.DoorProgress == 0));
+            p.Effects.Door.IsDoor,
+            p.Effects.WriteDepth || (p.Effects.Door.IsDoor && p.Effects.Door.Progress == 0));
     }
 
     private byte[]? GetColumnMajorTexture64(int textureId)

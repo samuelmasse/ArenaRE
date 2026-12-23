@@ -147,8 +147,7 @@ public class QuestSlotTables
 
             if (rem <= 0)
                 sideQuests.RemoveAt(i);
-            else
-                sideQuests[i] = q with { RemainingHours = rem };
+            else sideQuests[i] = q with { RemainingHours = rem };
         }
     }
 

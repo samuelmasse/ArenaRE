@@ -155,14 +155,8 @@ public class AppModernUiHost(
             else playViews.GameplayInput.PrimeWithoutInput(play);
 
             var quickOpen = playViews.GameplayInput.IsQuickMenuOpen;
-            playViews.Hud.Update(
-                play,
-                renderSettings,
-                delta,
-                overlayActive: quickOpen,
-                suppressMessages: quickOpen,
-                hasMeleeDirection: playViews.GameplayInput.HasMeleeDirection,
-                meleeDirectionOffset: playViews.GameplayInput.MeleeDirectionOffset);
+            playViews.Hud.Update(play, renderSettings, delta, quickOpen, quickOpen,
+                playViews.GameplayInput.HasMeleeDirection, playViews.GameplayInput.MeleeDirectionOffset);
             overlayInput.SetModernUiState(owningScreen: true, modalOpen: quickOpen);
             return;
         }
@@ -193,16 +187,7 @@ public class AppModernUiHost(
     {
         if (rootState.Current is NpcTalkState npcTalk)
         {
-            if (state.ActiveLevelPlay != null)
-            {
-                layers.EnsureBase(ModernScreenKind.GameplayHud, () => playViews.Hud.Create(ui.Default.Root));
-                playViews.Hud.Update(state.ActiveLevelPlay, renderSettings, delta, overlayActive: true, suppressMessages: true);
-            }
-            else layers.UnmountBase();
-
-            layers.EnsureOverlay(ModernScreenKind.NpcTalk, () => playViews.NpcTalk.Create(ui.Default.Root));
-            playViews.NpcTalk.Update(npcTalk, pollInput);
-            overlayInput.SetModernUiState(owningScreen: true, modalOpen: false);
+            UpdateNpcTalkView(npcTalk, delta, pollInput);
             return true;
         }
 
@@ -227,22 +212,41 @@ public class AppModernUiHost(
 
         if (rootState.Current is ShopServiceState shop)
         {
-            if (shop.CurrentOverlay == ShopOverlayKind.Spellmaker)
-            {
-                layers.EnsureBase(ModernScreenKind.Spellmaker, () => playViews.Spellmaker.Create(ui.Default.Root));
-                playViews.Spellmaker.Update(shop, pollInput);
-            }
-            else
-            {
-                layers.EnsureBase(ModernScreenKind.Shop, () => playViews.Shop.Create(ui.Default.Root));
-                playViews.Shop.Update(shop, pollInput);
-            }
-
-            overlayInput.SetModernUiState(owningScreen: true, modalOpen: false);
+            UpdateShopView(shop, pollInput);
             return true;
         }
 
         return UpdateOutOfWorldScreen(pollInput);
+    }
+
+    private void UpdateNpcTalkView(NpcTalkState npcTalk, double delta, bool pollInput)
+    {
+        if (state.ActiveLevelPlay != null)
+        {
+            layers.EnsureBase(ModernScreenKind.GameplayHud, () => playViews.Hud.Create(ui.Default.Root));
+            playViews.Hud.Update(state.ActiveLevelPlay, renderSettings, delta, true, true);
+        }
+        else layers.UnmountBase();
+
+        layers.EnsureOverlay(ModernScreenKind.NpcTalk, () => playViews.NpcTalk.Create(ui.Default.Root));
+        playViews.NpcTalk.Update(npcTalk, pollInput);
+        overlayInput.SetModernUiState(owningScreen: true, modalOpen: false);
+    }
+
+    private void UpdateShopView(ShopServiceState shop, bool pollInput)
+    {
+        if (shop.CurrentOverlay == ShopOverlayKind.Spellmaker)
+        {
+            layers.EnsureBase(ModernScreenKind.Spellmaker, () => playViews.Spellmaker.Create(ui.Default.Root));
+            playViews.Spellmaker.Update(shop, pollInput);
+        }
+        else
+        {
+            layers.EnsureBase(ModernScreenKind.Shop, () => playViews.Shop.Create(ui.Default.Root));
+            playViews.Shop.Update(shop, pollInput);
+        }
+
+        overlayInput.SetModernUiState(owningScreen: true, modalOpen: false);
     }
 
     private bool UpdateOutOfWorldScreen(bool pollInput)
@@ -277,25 +281,19 @@ public class AppModernUiHost(
     private SyncKey CaptureSyncKey()
     {
         var cur = rootState.Current;
-        return new(
-            cur,
-            cur is LevelPlayState lp ? lp.CurrentModal : ActivePlayModal.None,
-            cur is ShopServiceState sh ? sh.CurrentOverlay : ShopOverlayKind.None,
-            cur is TravelMapState tr ? tr.Runtime.View.Phase : TravelPhase.WorldMap,
-            menuViews.Overlays.Active,
-            renderSettings.IsModernUiActive,
-            overlayInput.IsDisplaySettingsOpen);
+        var modal = cur is LevelPlayState lp ? lp.CurrentModal : ActivePlayModal.None;
+        var shop = cur is ShopServiceState sh ? sh.CurrentOverlay : ShopOverlayKind.None;
+        var phase = cur is TravelMapState tr ? tr.Runtime.View.Phase : TravelPhase.WorldMap;
+        return new(cur, modal, shop, phase, menuViews.Overlays.Active,
+            renderSettings.IsModernUiActive, overlayInput.IsDisplaySettingsOpen);
     }
 
     private bool HasSyncKeyChanged(in SyncKey prev)
     {
         var now = CaptureSyncKey();
-        return !ReferenceEquals(now.State, prev.State)
-            || now.PlayModal != prev.PlayModal
-            || now.ShopOverlay != prev.ShopOverlay
-            || now.TravelPhase != prev.TravelPhase
-            || now.SettingsOverlay != prev.SettingsOverlay
-            || now.ModernUiActive != prev.ModernUiActive
+        return !ReferenceEquals(now.State, prev.State) || now.PlayModal != prev.PlayModal
+            || now.ShopOverlay != prev.ShopOverlay || now.TravelPhase != prev.TravelPhase
+            || now.SettingsOverlay != prev.SettingsOverlay || now.ModernUiActive != prev.ModernUiActive
             || now.DisplaySettingsOpen != prev.DisplaySettingsOpen;
     }
 
@@ -309,10 +307,12 @@ public class AppModernUiHost(
     private void RefreshPersistentHudIfActive(double delta, bool suppressMessages)
     {
         if (layers.BaseKind == ModernScreenKind.GameplayHud && state.ActiveLevelPlay != null)
-            playViews.Hud.Update(state.ActiveLevelPlay, renderSettings, delta, overlayActive: true, suppressMessages: suppressMessages);
+            playViews.Hud.Update(state.ActiveLevelPlay, renderSettings, delta, true, suppressMessages);
     }
 
-    private void ReleaseGameplayInput(bool resetPitch = false)
+    private void ReleaseGameplayInput() => ReleaseGameplayInput(false);
+
+    private void ReleaseGameplayInput(bool resetPitch)
     {
         if (state.LastPlay == null && !resetPitch)
             return;
@@ -332,13 +332,9 @@ public class AppModernUiHost(
     }
 
     private readonly record struct SyncKey(
-        State? State,
-        ActivePlayModal PlayModal,
-        ShopOverlayKind ShopOverlay,
-        TravelPhase TravelPhase,
-        ModernOverlayKind SettingsOverlay,
-        bool ModernUiActive,
-        bool DisplaySettingsOpen);
+        State? State, ActivePlayModal PlayModal, ShopOverlayKind ShopOverlay,
+        TravelPhase TravelPhase, ModernOverlayKind SettingsOverlay,
+        bool ModernUiActive, bool DisplaySettingsOpen);
 
     private struct HostState
     {

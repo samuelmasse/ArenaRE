@@ -13,6 +13,7 @@ public class ArenaRetroTextures(FnGraph noise, IGraphics2DBackend graphics) : ID
     private const int TilePixelCount = TileSize * TileSize;
 
     private TextureBank bank;
+    private bool initialized;
 
     /// <summary>Gets the seamless OP.IMG dark blue-charcoal granite panel texture.</summary>
     public Texture2D OpGranite => EnsureLoaded().OpGranite!;
@@ -41,7 +42,7 @@ public class ArenaRetroTextures(FnGraph noise, IGraphics2DBackend graphics) : ID
     /// <summary>Releases all generated GPU textures cleanly on shutdown.</summary>
     public void Dispose()
     {
-        if (!bank.Initialized)
+        if (!initialized)
             return;
 
         bank.OpGranite?.Dispose();
@@ -53,11 +54,12 @@ public class ArenaRetroTextures(FnGraph noise, IGraphics2DBackend graphics) : ID
         bank.InvDarkStone?.Dispose();
         bank.Parchment?.Dispose();
         bank = default;
+        initialized = false;
     }
 
     private ref TextureBank EnsureLoaded()
     {
-        if (bank.Initialized)
+        if (initialized)
             return ref bank;
 
         var primary = new float[TilePixelCount];
@@ -73,7 +75,7 @@ public class ArenaRetroTextures(FnGraph noise, IGraphics2DBackend graphics) : ID
         bank.TealMarble = BuildMaterial(primary, detail, pixels, ArenaRetroPalette.TealMarbleRamp, 811, 0.026f, 0.026f, 0.78f, 0.10f);
         bank.InvDarkStone = BuildMaterial(primary, detail, pixels, ArenaRetroPalette.InvDarkStoneRamp, 1013, 0.024f, 0.024f, 0.70f, 0.10f);
         bank.Parchment = BuildMaterial(primary, detail, pixels, ArenaRetroPalette.ParchmentRamp, 1213, 0.018f, 0.008f, 0.54f, 0.09f);
-        bank.Initialized = true;
+        initialized = true;
         return ref bank;
     }
 
@@ -144,6 +146,5 @@ public class ArenaRetroTextures(FnGraph noise, IGraphics2DBackend graphics) : ID
         public Texture2D? TealMarble;
         public Texture2D? InvDarkStone;
         public Texture2D? Parchment;
-        public bool Initialized;
     }
 }

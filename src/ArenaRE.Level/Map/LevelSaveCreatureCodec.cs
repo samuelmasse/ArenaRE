@@ -1,7 +1,7 @@
 namespace ArenaRE;
 
 /// <summary>Binary codec mapping live actor Ents, DOS 0x041E creature records, and 28-byte actor slots.</summary>
-internal static class LevelSaveCreatureCodec
+public static class LevelSaveCreatureCodec
 {
     public const int CreatureRecordBytes = 0x041E;
     public const ushort RecordFlagParalyzed = 0x0040;

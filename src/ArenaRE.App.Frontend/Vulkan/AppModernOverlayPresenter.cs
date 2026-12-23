@@ -141,7 +141,7 @@ public unsafe class AppModernOverlayPresenter(
 
     private VkDescriptorSet AllocateAndWriteSet(VkImageView imageView)
     {
-        var layout = pipelines.Handles.OverlaySetLayout;
+        var layout = pipelines.Handles.Overlay.SetLayout;
         var allocInfo = new VkDescriptorSetAllocateInfo
         {
             DescriptorPool = state.DescriptorPool,
@@ -212,16 +212,16 @@ public unsafe class AppModernOverlayPresenter(
         api.CmdBeginRendering(cmd, &renderInfo);
         BindViewportAndScissor(api, cmd, extent);
 
-        var h = pipelines.Handles;
-        api.CmdBindPipeline(cmd, VkPipelineBindPoint.Graphics, h.OverlayPipeline);
+        var h = pipelines.Handles.Overlay;
+        api.CmdBindPipeline(cmd, VkPipelineBindPoint.Graphics, h.Pipeline);
         DrawOverlayQuad(
-            api, cmd, h.OverlayPipelineLayout, state.Main.DescriptorSet, destRect,
+            api, cmd, h.PipelineLayout, state.Main.DescriptorSet, destRect,
             (OverlayWidth, OverlayHeight), hudTopFraction, flags, wingTint);
 
         if (hasCursor)
         {
             DrawOverlayQuad(
-                api, cmd, h.OverlayPipelineLayout, state.Cursor.DescriptorSet, cursorDestRect,
+                api, cmd, h.PipelineLayout, state.Cursor.DescriptorSet, cursorDestRect,
                 (CursorTextureSize, CursorTextureSize), 1f, 0u, Vec4.Zero);
         }
 

@@ -13,8 +13,12 @@ public class ModernSaveLoadView(
 {
     private readonly ModernTextScroll detailScroll = new();
     private readonly ModernTextScroll noticeScroll = new();
+
+    /// <summary>Refreshes save slot summaries and polls Modern controls.</summary>
+    public void Update(LoadSaveState loadSave) => data.Update(loadSave, true);
+
     /// <summary>Refreshes save slot summaries and optionally polls Modern controls.</summary>
-    public void Update(LoadSaveState loadSave, bool pollInput = true) => data.Update(loadSave, pollInput);
+    public void Update(LoadSaveState loadSave, bool pollInput) => data.Update(loadSave, pollInput);
 
     /// <summary>Clears cached save/load references on exit.</summary>
     public void Reset() => data.Reset();

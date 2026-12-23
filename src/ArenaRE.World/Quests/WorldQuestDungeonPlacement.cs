@@ -43,56 +43,22 @@ public class WorldQuestDungeonPlacement(AppArenaContent content, WorldQuests que
 
     /// <summary>Places Artifact Quest chests and Palace quest flats upon entering a dungeon floor.</summary>
     public DungeonQuestPlacementResult OnLevelEnteredQuests(
-        ArenaAreaKind areaKind,
-        int locationKind,
-        int currentProvince,
-        byte currentLocationId,
-        int currentFloor,
-        int totalFloors,
-        ushort gameFlags,
-        Span<ushort> targetCoords,
-        ref int targetCount,
-        ReadOnlySpan<byte> itemFlats,
-        Span<ushort> wallPlane,
-        Span<ushort> floorPlane,
-        int mapWidth,
-        int mapHeight,
-        ref ushort pendingFlags)
+        ArenaAreaKind areaKind, int locationKind, int currentProvince, byte currentLocationId,
+        int currentFloor, int totalFloors, ushort gameFlags, Span<ushort> targetCoords,
+        ref int targetCount, ReadOnlySpan<byte> itemFlats, Span<ushort> wallPlane,
+        Span<ushort> floorPlane, int mapWidth, int mapHeight, ref ushort pendingFlags)
     {
         var curLocal = (byte)(currentLocationId & 0x1F);
         var chestFlat = QuestRules.ArtifactChestItemId < itemFlats.Length
             ? itemFlats[QuestRules.ArtifactChestItemId]
             : UnsetFlatSentinel;
         var placedChest = TryPlaceArtifactChest(
-            areaKind,
-            currentProvince,
-            curLocal,
-            currentFloor,
-            totalFloors,
-            targetCoords,
-            ref targetCount,
-            chestFlat,
-            wallPlane,
-            out var chestSquare);
-
+            areaKind, currentProvince, curLocal, currentFloor, totalFloors,
+            targetCoords, ref targetCount, chestFlat, wallPlane, out var chestSquare);
         var placedSide = TryPlacePalaceDungeonFlats(
-            areaKind,
-            currentProvince,
-            curLocal,
-            currentFloor,
-            totalFloors,
-            gameFlags,
-            targetCoords,
-            targetCount,
-            itemFlats,
-            wallPlane,
-            mapWidth,
-            mapHeight,
-            ref pendingFlags,
-            out var primarySq,
-            out var extraSq,
-            out var hostageSq);
-
+            areaKind, currentProvince, curLocal, currentFloor, totalFloors, gameFlags,
+            targetCoords, targetCount, itemFlats, wallPlane, mapWidth, mapHeight,
+            ref pendingFlags, out var primarySq, out var extraSq, out var hostageSq);
         ClearCreatureFlatsFromFloor(floorPlane, itemFlats);
         var crystalTowerReload = locationKind == WorldGeography.LocationKindDungeon && curLocal == 0 && currentProvince == 4;
         return new(placedChest, chestSquare, placedSide, primarySq, extraSq, hostageSq, crystalTowerReload);
@@ -142,22 +108,10 @@ public class WorldQuestDungeonPlacement(AppArenaContent content, WorldQuests que
     }
 
     private bool TryPlacePalaceDungeonFlats(
-        ArenaAreaKind areaKind,
-        int currentProvince,
-        byte curLocal,
-        int currentFloor,
-        int totalFloors,
-        ushort gameFlags,
-        Span<ushort> targetCoords,
-        int targetCount,
-        ReadOnlySpan<byte> itemFlats,
-        Span<ushort> wallPlane,
-        int mapWidth,
-        int mapHeight,
-        ref ushort pendingFlags,
-        out ushort? primarySq,
-        out ushort? extraSq,
-        out ushort? hostageSq)
+        ArenaAreaKind areaKind, int currentProvince, byte curLocal, int currentFloor, int totalFloors,
+        ushort gameFlags, Span<ushort> targetCoords, int targetCount, ReadOnlySpan<byte> itemFlats,
+        Span<ushort> wallPlane, int mapWidth, int mapHeight, ref ushort pendingFlags,
+        out ushort? primarySq, out ushort? extraSq, out ushort? hostageSq)
     {
         primarySq = null;
         extraSq = null;
@@ -180,42 +134,33 @@ public class WorldQuestDungeonPlacement(AppArenaContent content, WorldQuests que
         {
             ref var rec = ref palaceQuests[i];
 
-            if (rec.Header.Kind != QuestKind.Active
-                || rec.Header.GoalReached
-                || rec.Header.GoalKind != QuestGoalKind.Person
-                || (rec.Endpoints.GiverLocationId >> 5) != currentProvince
-                || (byte)(rec.Endpoints.Goal & 0xFFu) != curLocal)
-            {
+            if (!MatchesActivePalaceDungeonQuest(in rec, currentProvince, curLocal))
                 continue;
-            }
 
             if (rec.Header.Stage is QuestStage.Fetch or QuestStage.Guard)
+            {
                 return PlaceFetchOrGuardFlats(
-                    in rec,
-                    activeTargets,
-                    itemFlats,
-                    wallPlane,
-                    mapWidth,
-                    mapHeight,
-                    ref pendingFlags,
-                    out primarySq,
-                    out extraSq);
+                    in rec, activeTargets, itemFlats, wallPlane, mapWidth, mapHeight,
+                    ref pendingFlags, out primarySq, out extraSq);
+            }
 
             if (rec.Header.Stage == QuestStage.Rescue)
+            {
                 return PlaceRescueFlats(
-                    in rec,
-                    activeTargets,
-                    itemFlats,
-                    wallPlane,
-                    mapWidth,
-                    mapHeight,
-                    ref pendingFlags,
-                    out primarySq,
-                    out hostageSq);
+                    in rec, activeTargets, itemFlats, wallPlane, mapWidth, mapHeight,
+                    ref pendingFlags, out primarySq, out hostageSq);
+            }
         }
 
         return false;
     }
+
+    private static bool MatchesActivePalaceDungeonQuest(in PalaceQuestRecord rec, int currentProvince, byte curLocal) =>
+        rec.Header.Kind == QuestKind.Active
+        && !rec.Header.GoalReached
+        && rec.Header.GoalKind == QuestGoalKind.Person
+        && (rec.Endpoints.GiverLocationId >> 5) == currentProvince
+        && (byte)(rec.Endpoints.Goal & 0xFFu) == curLocal;
 
     private bool PlaceFetchOrGuardFlats(
         in PalaceQuestRecord rec,

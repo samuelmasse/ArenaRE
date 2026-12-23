@@ -1,7 +1,7 @@
 namespace ArenaRE;
 
 /// <summary>Manages the scrollable list of up to 64 occupied Automap notes for <see cref="ModernScrollData"/>.</summary>
-internal class ModernScrollNoteList
+public class ModernScrollNoteList
 {
     private readonly string[] labels = new string[ModernScrollData.MaxVisibleNotes];
     private readonly int[] indices = new int[ModernScrollData.MaxVisibleNotes];

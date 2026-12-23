@@ -209,7 +209,10 @@ public class WorldTravelDestinationController(
     private void ExecuteAndFinishArrival(ushort baseRouteDays)
     {
         if (travelAssets.TravelHorseDfa is { Frames.Count: > 0 } horse)
-            session.State.Carryover.Render.CaptureScratchTierWindowForTransition(horse.Frames[0], WorldRenderCarryover.TravelHorseTierOffset);
+        {
+            session.State.Carryover.Render.CaptureScratchTierWindowForTransition(
+                horse.Frames[0], WorldRenderCarryover.TravelHorseTierOffset);
+        }
 
         var d = runtime.Destination;
         var request = new TravelDestinationRequest(

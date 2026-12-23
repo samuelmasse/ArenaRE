@@ -107,23 +107,9 @@ public class LevelMagicProjectileSpawner(
         var flightFlat = (byte)(choice.FlatBase + LevelMagicConstants.FlightFlatOffset);
         var headingNorm = heading & 0x01FF;
         var headingX2 = (ushort)(headingNorm << 1);
-        var launchZ = -((-origin.Z) >> 1);
-        var startPos = new Vec3i(origin.X, origin.Y, launchZ);
+        var startPos = new Vec3i(origin.X, origin.Y, -((-origin.Z) >> 1));
         var lightSlot = pool.AddLight(startPos.X, startPos.Y, LevelMagicConstants.SpellLightRadius);
-        var trig = content.Catalog.TrigTables;
-
-        var proj = arena.Alloc();
-        proj.Kind = LevelEntKind.Projectile;
-        proj.Position = startPos;
-        proj.Velocity = LevelMagicRules.ComputeProjectileVelocity(trig.Sine, trig.Cosine, headingX2);
-        proj.Heading = headingNorm;
-        proj.FlatIndex = flightFlat;
-        proj.SpellId = castRec.SpellId;
-        proj.AnimTimer = LevelMagicConstants.DefaultProjectileLife;
-        proj.LightRadius = LevelMagicConstants.SpellLightRadius;
-        proj.Flags = LevelEntFlags.EmitsLight | (isCreature ? LevelEntFlags.Hostile : LevelEntFlags.ProjectileFromPlayer);
-        proj.IsProjectile = true;
-
+        var proj = AllocateSpellProjectileEnt(castRec, isCreature, startPos, headingNorm, headingX2, flightFlat);
         var hasLaunchPreBucket = isCreature && choice.DelayPlusOne <= 1;
 
         if (hasLaunchPreBucket)
@@ -148,6 +134,29 @@ public class LevelMagicProjectileSpawner(
         AssignProjectileSlot(proj);
         pool.ActiveProjectileCount++;
         sounds.EnqueueSpatial("SLOWBALL.VOC", startPos, 0.90f, LevelSoundQueue.AutoPriority, 7, 0);
+        return proj;
+    }
+
+    private EntMutIdx AllocateSpellProjectileEnt(
+        in MagicCastSnapshot castRec,
+        bool isCreature,
+        Vec3i startPos,
+        int headingNorm,
+        ushort headingX2,
+        byte flightFlat)
+    {
+        var trig = content.Catalog.TrigTables;
+        var proj = arena.Alloc();
+        proj.Kind = LevelEntKind.Projectile;
+        proj.Position = startPos;
+        proj.Velocity = LevelMagicRules.ComputeProjectileVelocity(trig.Sine, trig.Cosine, headingX2);
+        proj.Heading = headingNorm;
+        proj.FlatIndex = flightFlat;
+        proj.SpellId = castRec.SpellId;
+        proj.AnimTimer = LevelMagicConstants.DefaultProjectileLife;
+        proj.LightRadius = LevelMagicConstants.SpellLightRadius;
+        proj.Flags = LevelEntFlags.EmitsLight | (isCreature ? LevelEntFlags.Hostile : LevelEntFlags.ProjectileFromPlayer);
+        proj.IsProjectile = true;
         return proj;
     }
 

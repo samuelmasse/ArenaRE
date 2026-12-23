@@ -1,7 +1,7 @@
 namespace ArenaRE;
 
 /// <summary>Grouped decoded .DFA animation graphics used across character creation stages.</summary>
-internal struct CharCreationDfaSet
+public struct CharCreationDfaSet
 {
     public DfaGraphic? TopUnroll;
     public DfaGraphic? GenericScroll;

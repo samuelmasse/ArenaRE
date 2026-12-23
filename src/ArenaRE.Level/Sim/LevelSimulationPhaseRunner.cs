@@ -44,7 +44,7 @@ public class LevelSimulationPhaseRunner(
     /// <summary>Runs one combined real-time simulation step used by headless and automated callers.</summary>
     public void StepRealTimeCore(LevelControlInput input, int minuteSlice, bool allowJump)
     {
-        var motorInput = allowJump ? input.Motor : input.Motor with { JumpRequested = false };
+        var motorInput = allowJump ? input.Motor : input.Motor.WithoutJump();
         motor.StepTick(motorInput, false, true);
         motor.RefreshCachedMovementSpeeds();
         motor.SyncClassicSoundListener();

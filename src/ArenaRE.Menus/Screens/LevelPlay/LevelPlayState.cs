@@ -38,13 +38,6 @@ public class LevelPlayState(
     /// <summary>Gets the level play modal dispatcher.</summary>
     public LevelPlayModalDispatcher ModalDispatcher => modalDispatcher;
 
-    /// <summary>Queues a gameplay UI action (such as a Modern HUD dock click or radial wheel selection) for the next tick.</summary>
-    public void EnqueueModernUiAction(LevelUiAction action)
-    {
-        if (action != LevelUiAction.None)
-            runtime.Core.LatchedInput.PendingUiActionLatched = action;
-    }
-
     /// <summary>Gets the most recent level transition requested during this level session.</summary>
     public LevelTransitionRequest? LastRequestedTransition => runtime.Core.LoadFlags.LastRequestedTransition;
 
@@ -91,6 +84,13 @@ public class LevelPlayState(
     {
         get => runtime.Core.LoadFlags.UseSlowFadeInOnNextLoad;
         set => runtime.Core.LoadFlags.UseSlowFadeInOnNextLoad = value;
+    }
+
+    /// <summary>Queues a gameplay UI action (such as a Modern HUD dock click or radial wheel selection) for the next tick.</summary>
+    public void EnqueueModernUiAction(LevelUiAction action)
+    {
+        if (action != LevelUiAction.None)
+            runtime.Core.LatchedInput.PendingUiActionLatched = action;
     }
 
     /// <summary>Forces any active initial fade-in to complete immediately when restoring a checkpoint.</summary>

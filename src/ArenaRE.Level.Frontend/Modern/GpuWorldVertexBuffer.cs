@@ -52,73 +52,58 @@ public class GpuWorldVertexBuffer
 
     /// <summary>Emits a vertical textured quad from <c>(x0, z0)</c> to <c>(x1, z1)</c> spanning <c>botUp..topUp</c>.</summary>
     public void AddVerticalQuad(
-        float x0,
-        float z0,
-        float x1,
-        float z1,
-        float botUp,
-        float topUp,
-        float u0,
-        float u1,
-        float vTop,
-        float vBot,
-        Vec2 normalXZ,
-        uint texId,
-        uint flags)
+        float x0, float z0, float x1, float z1, float botUp, float topUp,
+        float u0, float u1, float vTop, float vBot, Vec2 normalXZ, uint texId, uint flags)
     {
         var flags0 = flags;
         var flags1 = flags;
 
-        if (classicWall.Enabled)
-        {
-            var origX0 = (int)x0;
-            var origZ0 = (int)z0;
-            var origX1 = (int)x1;
-            var origZ1 = (int)z1;
-
-            if (!ClassicWallProjectionHelper.TryClipVerticalQuad(
-                classicWall.Snapshot, classicWall.CamXZ, classicWall.SinCos, classicWall.HeadingSteps,
-                classicWall.IsFullDaylight, ref x0, ref z0, ref x1, ref z1, ref u0, ref u1, out var isNearSpan, out var flipU))
-            {
-                return;
-            }
-
-            if (!classicWall.IsFullDaylight
-                && (flags & (GpuWorldVertex.FlagFullbright | GpuWorldVertex.FlagHasShadeOverride)) == 0u)
-            {
-                ClassicWallProjectionHelper.ComputeWallEndpointShade(
-                    pointLights.AsSpan(0, pointLightCount), classicWall.LightRange,
-                    origX0, origZ0, origX1, origZ1, normalXZ, out var r0, out var r1);
-
-                if (isNearSpan && flipU)
-                    (r0, r1) = (r1, r0);
-
-                var baseFlags = (flags & ~0x00001F00u)
-                    | GpuWorldVertex.FlagHasClassicWallShade
-                    | (isNearSpan ? (1u << 12) : 0u);
-                flags0 = baseFlags | ((uint)(r0 & 0x0F) << 8);
-                flags1 = baseFlags | ((uint)(r1 & 0x0F) << 8);
-            }
-        }
+        if (classicWall.Enabled
+            && !TryApplyClassicWallClipAndShade(ref x0, ref z0, ref x1, ref z1, ref u0, ref u1, normalXZ, flags, ref flags0, ref flags1))
+            return;
 
         EnsureCapacity(6);
-        var tl = new GpuWorldVertex
-        {
-            WorldPos = (x0, topUp, z0), TexCoord = (u0, vTop), NormalXZ = normalXZ, TexId = texId, Flags = flags0,
-        };
-        var tr = new GpuWorldVertex
-        {
-            WorldPos = (x1, topUp, z1), TexCoord = (u1, vTop), NormalXZ = normalXZ, TexId = texId, Flags = flags1,
-        };
-        var br = new GpuWorldVertex
-        {
-            WorldPos = (x1, botUp, z1), TexCoord = (u1, vBot), NormalXZ = normalXZ, TexId = texId, Flags = flags1,
-        };
-        var bl = new GpuWorldVertex
-        {
-            WorldPos = (x0, botUp, z0), TexCoord = (u0, vBot), NormalXZ = normalXZ, TexId = texId, Flags = flags0,
-        };
+        var tl = BuildVertex((x0, topUp, z0), (u0, vTop), normalXZ, texId, flags0);
+        var tr = BuildVertex((x1, topUp, z1), (u1, vTop), normalXZ, texId, flags1);
+        var br = BuildVertex((x1, botUp, z1), (u1, vBot), normalXZ, texId, flags1);
+        var bl = BuildVertex((x0, botUp, z0), (u0, vBot), normalXZ, texId, flags0);
         WriteQuad(in tl, in tr, in br, in bl);
+    }
+
+    private static GpuWorldVertex BuildVertex(Vec3 worldPos, Vec2 texCoord, Vec2 normalXZ, uint texId, uint flags) =>
+        new() { WorldPos = worldPos, TexCoord = texCoord, NormalXZ = normalXZ, TexId = texId, Flags = flags };
+
+    private bool TryApplyClassicWallClipAndShade(
+        ref float x0, ref float z0, ref float x1, ref float z1, ref float u0, ref float u1,
+        Vec2 normalXZ, uint flags, ref uint flags0, ref uint flags1)
+    {
+        var origX0 = (int)x0;
+        var origZ0 = (int)z0;
+        var origX1 = (int)x1;
+        var origZ1 = (int)z1;
+
+        if (!ClassicWallProjectionHelper.TryClipVerticalQuad(
+                classicWall.Snapshot, classicWall.CamXZ, classicWall.SinCos, classicWall.HeadingSteps,
+                classicWall.IsFullDaylight, ref x0, ref z0, ref x1, ref z1, ref u0, ref u1, out var isNearSpan, out var flipU))
+            return false;
+
+        if (classicWall.IsFullDaylight
+            || (flags & (GpuWorldVertex.FlagFullbright | GpuWorldVertex.FlagHasShadeOverride)) != 0u)
+            return true;
+
+        ClassicWallProjectionHelper.ComputeWallEndpointShade(
+            pointLights.AsSpan(0, pointLightCount), classicWall.LightRange,
+            origX0, origZ0, origX1, origZ1, normalXZ, out var r0, out var r1);
+
+        if (isNearSpan && flipU)
+            (r0, r1) = (r1, r0);
+
+        var baseFlags = (flags & ~0x00001F00u)
+            | GpuWorldVertex.FlagHasClassicWallShade
+            | (isNearSpan ? (1u << 12) : 0u);
+        flags0 = baseFlags | ((uint)(r0 & 0x0F) << 8);
+        flags1 = baseFlags | ((uint)(r1 & 0x0F) << 8);
+        return true;
     }
 
     /// <summary>Emits a horizontal quad spanning tile <c>(col, row)</c> at elevation <paramref name="worldUp"/>.</summary>

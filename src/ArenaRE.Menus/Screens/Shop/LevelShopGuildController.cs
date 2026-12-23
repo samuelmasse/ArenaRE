@@ -28,7 +28,6 @@ public class LevelShopGuildController(
     public void ExecuteMenuAction(string label)
     {
         var cleanLabel = ShopContextSeedRules.StripColorCodes(label);
-        var stock = runtime.Data.Stock;
         ref var nav = ref runtime.Data.Nav;
 
         if (nav.ActiveMenuPage == ShopMenuPage.GuildSteal)
@@ -37,6 +36,13 @@ public class LevelShopGuildController(
             ExecuteGuildSteal(cleanLabel is "Magic items" or "Magic item");
             return;
         }
+
+        ExecuteGuildRootAction(cleanLabel);
+    }
+
+    private void ExecuteGuildRootAction(string cleanLabel)
+    {
+        var stock = runtime.Data.Stock;
 
         switch (cleanLabel)
         {
@@ -171,7 +177,12 @@ public class LevelShopGuildController(
             new(
                 HaggleMode.BuyGuild,
                 entry.AskingPrice,
-                new(profile.ShopProfile.ShopQuality, profile.ShopProfile.PriceFactor, personality, 0, WorldGeography.BuildingKindMagesGuild),
+                new(
+                    profile.ShopProfile.ShopQuality,
+                    profile.ShopProfile.PriceFactor,
+                    personality,
+                    0,
+                    WorldGeography.BuildingKindMagesGuild),
                 new(profile.MerchantName, itemName, 2, null, 0, ctx),
                 false,
                 false),

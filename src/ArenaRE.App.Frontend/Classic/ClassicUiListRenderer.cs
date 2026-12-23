@@ -192,29 +192,49 @@ public static class ClassicUiListRenderer
         while (pos < rowText.Length)
         {
             var (segX, hasExplicitTab) = ParseTabPrefix(rowText, leftX - 1, ref pos);
-            var scan = pos;
-
-            while (scan < rowText.Length && rowText[scan] >= 0x20)
-                scan++;
-
+            var scan = ScanPrintableEnd(rowText, pos);
             var piece = rowText.AsSpan(pos, scan - pos);
 
             if (scan >= rowText.Length)
             {
-                if (piece.Length > 0)
-                {
-                    var drawX = rightAlignFinal
-                        ? rightX - font.MeasureText(piece)
-                        : (hasExplicitTab ? segX + 1 : leftX);
-                    fb.DrawText(font, piece, new(drawX, y), curColor);
-                }
-
+                DrawFinalSegment(fb, font, piece, leftX, rightX, y, segX, hasExplicitTab, rightAlignFinal, curColor);
                 break;
             }
 
             pos = DrawDelimitedPiece(
                 fb, font, rowText, piece, scan, leftX, rightX, y, segX, hasExplicitTab, isHighlighted, ref curColor);
         }
+    }
+
+    private static int ScanPrintableEnd(string rowText, int pos)
+    {
+        var scan = pos;
+
+        while (scan < rowText.Length && rowText[scan] >= 0x20)
+            scan++;
+
+        return scan;
+    }
+
+    private static void DrawFinalSegment(
+        ClassicFramebuffer fb,
+        ArenaFont font,
+        ReadOnlySpan<char> piece,
+        int leftX,
+        int rightX,
+        int y,
+        int segX,
+        bool hasExplicitTab,
+        bool rightAlignFinal,
+        byte curColor)
+    {
+        if (piece.Length == 0)
+            return;
+
+        var drawX = rightAlignFinal
+            ? rightX - font.MeasureText(piece)
+            : (hasExplicitTab ? segX + 1 : leftX);
+        fb.DrawText(font, piece, new(drawX, y), curColor);
     }
 
     private static int DrawDelimitedPiece(
@@ -235,9 +255,7 @@ public static class ClassicUiListRenderer
 
         if (delim == '\x01' && scan + 1 < rowText.Length)
         {
-            if (piece.Length > 0)
-                fb.DrawText(font, piece, new(hasExplicitTab ? segX + 1 : leftX, y), curColor);
-
+            DrawPieceIfNonEmpty(fb, font, piece, hasExplicitTab ? segX + 1 : leftX, y, curColor);
             var nextColor = (byte)rowText[scan + 1];
             curColor = isHighlighted ? GetHoverColor(nextColor) : nextColor;
             return scan + 2;
@@ -245,26 +263,12 @@ public static class ClassicUiListRenderer
 
         if (delim == '\n')
         {
-            if (piece.Length > 0)
-                fb.DrawText(font, piece, new(segX + 1, y), curColor);
-
+            DrawPieceIfNonEmpty(fb, font, piece, segX + 1, y, curColor);
             return scan + 1;
         }
 
         if (delim == '\r')
-        {
-            var isCrLf = scan + 1 < rowText.Length && rowText[scan + 1] == '\n';
-
-            if (piece.Length > 0)
-            {
-                if (isCrLf)
-                    fb.DrawText(font, piece, new(segX + 1, y), curColor);
-                else
-                    fb.DrawTextCentered(font, piece, (leftX + rightX) >> 1, y, curColor);
-            }
-
-            return isCrLf ? scan + 2 : scan + 1;
-        }
+            return DrawCarriageReturnPiece(fb, font, rowText, piece, scan, leftX, rightX, y, segX, curColor);
 
         if (delim == '\x08')
         {
@@ -274,10 +278,39 @@ public static class ClassicUiListRenderer
             return scan + 1;
         }
 
-        if (piece.Length > 0)
-            fb.DrawText(font, piece, new(hasExplicitTab ? segX + 1 : leftX, y), curColor);
-
+        DrawPieceIfNonEmpty(fb, font, piece, hasExplicitTab ? segX + 1 : leftX, y, curColor);
         return scan + 1;
+    }
+
+    private static int DrawCarriageReturnPiece(
+        ClassicFramebuffer fb,
+        ArenaFont font,
+        string rowText,
+        ReadOnlySpan<char> piece,
+        int scan,
+        int leftX,
+        int rightX,
+        int y,
+        int segX,
+        byte curColor)
+    {
+        var isCrLf = scan + 1 < rowText.Length && rowText[scan + 1] == '\n';
+
+        if (piece.Length > 0)
+        {
+            if (isCrLf)
+                fb.DrawText(font, piece, new(segX + 1, y), curColor);
+            else fb.DrawTextCentered(font, piece, (leftX + rightX) >> 1, y, curColor);
+        }
+
+        return isCrLf ? scan + 2 : scan + 1;
+    }
+
+    private static void DrawPieceIfNonEmpty(
+        ClassicFramebuffer fb, ArenaFont font, ReadOnlySpan<char> piece, int x, int y, byte color)
+    {
+        if (piece.Length > 0)
+            fb.DrawText(font, piece, new(x, y), color);
     }
 
     private static (int SegX, bool HasTab) ParseTabPrefix(string rowText, int defaultX, ref int pos)

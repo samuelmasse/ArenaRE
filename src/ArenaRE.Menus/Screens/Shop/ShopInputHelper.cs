@@ -165,31 +165,8 @@ public static class ShopInputHelper
         ref int scroll,
         ref int selected)
     {
-        if (AppMenuHost.ContainsInclusive(layout.UpRect, cursorPos))
-        {
-            if (selected > 0)
-            {
-                selected--;
-
-                if (selected < scroll)
-                    scroll = selected;
-            }
-
+        if (TryHandleListScrollArrows(in layout, cursorPos, count, visible, ref scroll, ref selected))
             return -1;
-        }
-
-        if (AppMenuHost.ContainsInclusive(layout.DownRect, cursorPos))
-        {
-            if (selected < count - 1)
-            {
-                selected++;
-
-                if (selected >= scroll + visible && scroll + visible < count)
-                    scroll++;
-            }
-
-            return -1;
-        }
 
         if (!AppMenuHost.ContainsInclusive(layout.LinesRect, cursorPos))
             return -1;
@@ -219,6 +196,43 @@ public static class ShopInputHelper
 
         selected = clickedIdx;
         return -1;
+    }
+
+    private static bool TryHandleListScrollArrows(
+        in ArenaListWindowLayout layout,
+        Vec2i cursorPos,
+        int count,
+        int visible,
+        ref int scroll,
+        ref int selected)
+    {
+        if (AppMenuHost.ContainsInclusive(layout.UpRect, cursorPos))
+        {
+            if (selected > 0)
+            {
+                selected--;
+
+                if (selected < scroll)
+                    scroll = selected;
+            }
+
+            return true;
+        }
+
+        if (AppMenuHost.ContainsInclusive(layout.DownRect, cursorPos))
+        {
+            if (selected < count - 1)
+            {
+                selected++;
+
+                if (selected >= scroll + visible && scroll + visible < count)
+                    scroll++;
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     private static void AppendFallbackAsciiKeyPresses(RootKeyboard keyboard, StringBuilder inputBuffer)

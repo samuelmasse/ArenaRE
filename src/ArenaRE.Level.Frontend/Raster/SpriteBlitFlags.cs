@@ -15,9 +15,9 @@ public readonly record struct SpriteBlitFlags(
     bool IsPackedDfa,
     SpriteScalerStackSlot StackSlot)
 {
-    /// <summary>Creates sprite blit flags for a column-list entity draw.</summary>
+    /// <summary>Creates sprite blit flags for a column-list ent draw.</summary>
     public SpriteBlitFlags(bool mirror, bool fullbright, bool translucent, bool isReflectPuddle, bool isPackedDfa)
-        : this(mirror, fullbright, translucent, isReflectPuddle, isPackedDfa, SpriteScalerStackSlot.ColumnEntity)
+        : this(mirror, fullbright, translucent, isReflectPuddle, isPackedDfa, SpriteScalerStackSlot.ColumnEnt)
     {
     }
 }

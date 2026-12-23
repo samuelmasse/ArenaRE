@@ -142,7 +142,15 @@ public class AppModernControls(RootInputActions actions, RootInputPrompts prompt
         actions.DefineContext("ModernMenu", InputPriority.PauseMenu, InputBlockPolicy.PassThrough, false),
     ];
 
-    private static DigitalAction[] DefineDigitals(RootInputActions actions)
+    private static DigitalAction[] DefineDigitals(RootInputActions actions) =>
+    [
+        .. DefineGameplayActionDigitals(actions),
+        .. DefineGameplayScreenDigitals(actions),
+        .. DefineAutomapDigitals(actions),
+        .. DefineMenuDigitals(actions),
+    ];
+
+    private static DigitalAction[] DefineGameplayActionDigitals(RootInputActions actions)
     {
         var hold = InputActionOptions.DefaultHold;
         var exact = InputActionOptions.DefaultDigital;
@@ -170,6 +178,16 @@ public class AppModernControls(RootInputActions actions, RootInputPrompts prompt
                 InputBinding.Key(Keys.Tab), InputBinding.Gamepad(GamepadButtons.B), InputBinding.Gamepad(GamepadButtons.LeftBumper)),
             actions.DefineDigital("ModernGameplay", "CharacterSheet", "Character Sheet & Equipment", "Modern Gameplay", any, exact,
                 InputBinding.Key(Keys.I)),
+        ];
+    }
+
+    private static DigitalAction[] DefineGameplayScreenDigitals(RootInputActions actions)
+    {
+        var exact = InputActionOptions.DefaultDigital;
+        const int any = InputPlayerRouting.AnyPlayer;
+
+        return
+        [
             actions.DefineDigital("ModernGameplay", "Automap", "Local Automap", "Modern Gameplay", any, exact,
                 InputBinding.Key(Keys.M), InputBinding.Gamepad(GamepadButtons.DPadRight)),
             actions.DefineDigital("ModernGameplay", "WorldMap", "World Travel Map", "Modern Gameplay", any, exact,
@@ -188,7 +206,16 @@ public class AppModernControls(RootInputActions actions, RootInputPrompts prompt
                 InputBinding.Key(Keys.Escape), InputBinding.Gamepad(GamepadButtons.Start)),
             actions.DefineDigital("ModernGameplay", "ToggleCompass", "Toggle Compass HUD", "Modern Gameplay", any, exact,
                 InputBinding.Key(Keys.F8)),
+        ];
+    }
 
+    private static DigitalAction[] DefineAutomapDigitals(RootInputActions actions)
+    {
+        var exact = InputActionOptions.DefaultDigital;
+        const int any = InputPlayerRouting.AnyPlayer;
+
+        return
+        [
             actions.DefineDigital("ModernAutomap", "Center", "Center Automap", "Modern Automap", any, exact,
                 InputBinding.Key(Keys.C), InputBinding.Gamepad(GamepadButtons.X)),
             actions.DefineDigital("ModernAutomap", "AddNote", "Add Map Note", "Modern Automap", any, exact,
@@ -196,7 +223,16 @@ public class AppModernControls(RootInputActions actions, RootInputPrompts prompt
             actions.DefineDigital("ModernAutomap", "Close", "Close Map Scroll", "Modern Automap", any, exact,
                 InputBinding.Key(Keys.Escape), InputBinding.Key(Keys.M),
                 InputBinding.Gamepad(GamepadButtons.B), InputBinding.Gamepad(GamepadButtons.Back)),
+        ];
+    }
 
+    private static DigitalAction[] DefineMenuDigitals(RootInputActions actions)
+    {
+        var exact = InputActionOptions.DefaultDigital;
+        const int any = InputPlayerRouting.AnyPlayer;
+
+        return
+        [
             actions.DefineDigital("ModernMenu", "Confirm", "Confirm / Select", "Modern Menu", any, exact,
                 InputBinding.Key(Keys.Enter), InputBinding.Key(Keys.KeypadEnter), InputBinding.Gamepad(GamepadButtons.A)),
             actions.DefineDigital("ModernMenu", "Cancel", "Back / Cancel", "Modern Menu", any, exact,

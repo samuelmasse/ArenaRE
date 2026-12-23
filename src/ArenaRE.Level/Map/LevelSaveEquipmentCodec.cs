@@ -1,7 +1,7 @@
 namespace ArenaRE;
 
 /// <summary>Serializes and extracts humanoid equipment and carried items for DOS 0x041E creature records.</summary>
-internal static class LevelSaveEquipmentCodec
+public static class LevelSaveEquipmentCodec
 {
     private const int InventoryOffset = 0x006E;
     private const int InventorySlots = 40;

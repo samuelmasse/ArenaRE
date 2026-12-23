@@ -59,16 +59,8 @@ public class LevelRenderFramePrep(
     }
 
     private void StoreFrameContext(
-        int playerX,
-        int playerZ,
-        int camX,
-        int camZ,
-        int eyeHeight,
-        int heading,
-        int playerCol,
-        int playerRow,
-        int horizonY,
-        bool isOutdoor)
+        int playerX, int playerZ, int camX, int camZ, int eyeHeight,
+        int heading, int playerCol, int playerRow, int horizonY, bool isOutdoor)
     {
         state.Frame = new()
         {
@@ -83,14 +75,9 @@ public class LevelRenderFramePrep(
                 PlayerRow = playerRow,
                 HorizonY = horizonY,
                 Camera = new(
-                    (short)camX,
-                    (short)eyeHeight,
-                    (short)camZ,
-                    heading,
-                    LevelRenderConstants.ViewCenterX,
-                    (short)horizonY,
-                    LevelRenderConstants.ProjScaleX,
-                    LevelRenderConstants.ProjScaleY),
+                    (short)camX, (short)eyeHeight, (short)camZ, heading,
+                    LevelRenderConstants.ViewCenterX, (short)horizonY,
+                    LevelRenderConstants.ProjScaleX, LevelRenderConstants.ProjScaleY),
             },
             World = new()
             {

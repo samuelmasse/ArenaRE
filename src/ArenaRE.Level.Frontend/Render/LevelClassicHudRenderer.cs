@@ -96,7 +96,9 @@ public class LevelClassicHudRenderer(
         set => state.Display.ExplicitDosWeaponFrame = value;
     }
 
-    /// <summary>Gets or sets an explicit base weapon type override (or -1 for unarmed) while <see cref="ExplicitDosWeaponFrame"/> is active.</summary>
+    /// <summary>
+    /// Gets or sets an explicit base weapon type override (or -1 for unarmed) while <see cref="ExplicitDosWeaponFrame"/> is active.
+    /// </summary>
     public int? ExplicitDosWeaponType
     {
         get => state.Display.ExplicitDosWeaponType;

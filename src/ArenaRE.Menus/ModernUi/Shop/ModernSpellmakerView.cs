@@ -11,8 +11,11 @@ public class ModernSpellmakerView(
     ModernSpellmakerData data,
     ModernSpellmakerModalsView modals)
 {
+    /// <summary>Refreshes Spellmaker draft state and polls Modern controls.</summary>
+    public void Update(ShopServiceState shop) => data.Update(shop, true);
+
     /// <summary>Refreshes Spellmaker draft state and optionally polls Modern controls.</summary>
-    public void Update(ShopServiceState shop, bool pollInput = true) => data.Update(shop, pollInput);
+    public void Update(ShopServiceState shop, bool pollInput) => data.Update(shop, pollInput);
 
     /// <summary>Clears cached Spellmaker references on exit.</summary>
     public void Reset() => data.Reset();

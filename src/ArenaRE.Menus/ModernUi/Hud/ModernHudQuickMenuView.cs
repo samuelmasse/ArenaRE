@@ -26,8 +26,11 @@ public class ModernHudQuickMenuView(
     /// <summary>Gets whether the hold-to-open radial Quick Menu is currently visible.</summary>
     public bool IsOpen => data.IsOpen;
 
-    /// <summary>Opens the radial Quick Menu with an optional highlighted sector.</summary>
-    public void Open(int selectedIndex = -1) => data.Open(selectedIndex);
+    /// <summary>Opens the radial Quick Menu with no sector pre-selected.</summary>
+    public void Open() => data.Open();
+
+    /// <summary>Opens the radial Quick Menu with <paramref name="selectedIndex"/> highlighted.</summary>
+    public void Open(int selectedIndex) => data.Open(selectedIndex);
 
     /// <summary>Closes the Quick Menu and resets its radial pointer.</summary>
     public void Reset() => data.Reset();

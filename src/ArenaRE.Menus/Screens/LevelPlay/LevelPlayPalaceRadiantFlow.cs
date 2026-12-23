@@ -1,12 +1,14 @@
 namespace ArenaRE;
 
 /// <summary>Executes provincial palace radiant quest talk, turn-ins, scolds, and two-step Yes/No offers over 3D play.</summary>
+[Level]
 public class LevelPlayPalaceRadiantFlow(
     WorldSession session,
     LevelPlayRenderHub render,
     LevelPlayRuntime runtime,
     LevelPlayRenderHelper renderHelper,
-    LevelPlayMessageBoxController messageBox)
+    LevelPlayMessageBoxController messageBox,
+    LevelPlayPalaceQuestText questText)
 {
     /// <summary>Runs the provincial palace radiant quest talk queue and presents the resulting 3D modal.</summary>
     public void BeginTalk()
@@ -36,28 +38,8 @@ public class LevelPlayPalaceRadiantFlow(
         var outcome = talkQueue.ProcessQueuedQuestTalk(
             geo.Location.AreaKind, geo.Place.BuildingKind, locId, false, null, out var msgId, out var entry);
 
-        if (!msgId.HasValue)
-            return;
-
-        switch (outcome)
-        {
-            case QuestTalkOutcome.ScoldedFailedQuest when entry.HasValue:
-                ShowFailedQuestScold(entry.Value.SlotIndex, msgId.Value);
-                break;
-            case QuestTalkOutcome.QueueEmptyPalaceNotice:
-                OpenExpandedQuestMessage(msgId.Value, BuildBasePalaceContext(default, default), false, null);
-                break;
-            case QuestTalkOutcome.ShowedMessage when entry.HasValue:
-                var msgCtx = BuildPalaceQuestContext(entry.Value.SlotIndex, entry.Value.IsErrand, null, default, default);
-                Action? onDismiss = freedPortrait
-                    ? () => runtime.Core.CursorSave.ActiveClipBottom = ClassicFramebuffer.Height
-                    : null;
-                OpenExpandedQuestMessage(msgId.Value, msgCtx, freedPortrait, onDismiss);
-                break;
-            case QuestTalkOutcome.OfferAccepted when entry.HasValue && !entry.Value.IsErrand:
-                BeginPalaceQuestIntro(entry.Value.SlotIndex, msgId.Value, entry.Value.RawTextWord);
-                break;
-        }
+        if (msgId.HasValue)
+            DispatchTalkOutcome(outcome, msgId.Value, entry, freedPortrait);
     }
 
     /// <summary>Resolves the active provincial palace radiant quest Yes/No decision.</summary>
@@ -82,22 +64,38 @@ public class LevelPlayPalaceRadiantFlow(
         }
     }
 
+    private void DispatchTalkOutcome(
+        QuestTalkOutcome outcome,
+        ushort msgId,
+        QueuedQuestEntry? entry,
+        bool freedPortrait)
+    {
+        switch (outcome)
+        {
+            case QuestTalkOutcome.ScoldedFailedQuest when entry.HasValue:
+                ShowFailedQuestScold(entry.Value.SlotIndex, msgId);
+                break;
+            case QuestTalkOutcome.QueueEmptyPalaceNotice:
+                OpenExpandedQuestMessage(msgId, questText.BuildBasePalaceContext(default, default), false, null);
+                break;
+            case QuestTalkOutcome.ShowedMessage when entry.HasValue:
+                var msgCtx = questText.BuildPalaceQuestContext(entry.Value.SlotIndex, entry.Value.IsErrand, null, default, default);
+                Action? onDismiss = freedPortrait
+                    ? () => runtime.Core.CursorSave.ActiveClipBottom = ClassicFramebuffer.Height
+                    : null;
+                OpenExpandedQuestMessage(msgId, msgCtx, freedPortrait, onDismiss);
+                break;
+            case QuestTalkOutcome.OfferAccepted when entry.HasValue && !entry.Value.IsErrand:
+                BeginPalaceQuestIntro(entry.Value.SlotIndex, msgId, entry.Value.RawTextWord);
+                break;
+        }
+    }
+
     private void ShowFailedQuestScold(int slotIndex, ushort scoldTextId)
     {
-        var ctx = BuildPalaceQuestContext(slotIndex, false, null, default, default);
-        var savedSeed = session.Rng.Seed;
-        string expanded;
-
-        try
-        {
-            session.Rng.Seed = session.Quests.Slots.PalaceQuests[slotIndex].Header.QuestSeed;
-            expanded = ExpandTextGuarded(scoldTextId, ctx);
-        }
-        finally
-        {
-            session.Rng.Seed = savedSeed;
-        }
-
+        var ctx = questText.BuildPalaceQuestContext(slotIndex, false, null, default, default);
+        var questSeed = session.Quests.Slots.PalaceQuests[slotIndex].Header.QuestSeed;
+        var expanded = questText.ExpandTextGuardedWithSeed(questSeed, scoldTextId, ctx);
         var wrapped = TextFormattingRules.WrapDosText(expanded, TextFormattingRules.DefaultWrapWidth);
         var color = PlayPalaceQuestRules.ResolveQuestMessageColor(scoldTextId, session.State.Flags.GameFlags);
         OpenPalaceMessageBox(wrapped, color, null, false);
@@ -105,8 +103,8 @@ public class LevelPlayPalaceRadiantFlow(
 
     private void BeginPalaceQuestIntro(int slotIndex, ushort introTextId, ushort offerTextId)
     {
-        var ctx = BuildPalaceQuestContext(slotIndex, false, null, default, default);
-        var expanded = ExpandTextGuarded(introTextId, ctx);
+        var ctx = questText.BuildPalaceQuestContext(slotIndex, false, null, default, default);
+        var expanded = questText.ExpandTextGuarded(introTextId, ctx);
         var wrapWidth = PlayPalaceQuestRules.ResolveQuestAskWrapWidth(introTextId, session.State.Flags.GameFlags);
         var wrapped = TextFormattingRules.WrapDosText(expanded, wrapWidth);
 
@@ -118,9 +116,9 @@ public class LevelPlayPalaceRadiantFlow(
         palaceState.TargetWorldPos = default;
         palaceState.PromptOpenCursorPos = render.Input.CursorPosition;
 
-        ref var story = ref runtime.Modal.StoryState;
-        story.PendingMainQuestCursorRegion = render.Input.ActiveCursorRegion;
-        story.ActiveMainQuestPromptText = wrapped;
+        ref var prompt = ref runtime.Modal.StoryState.MainQuestPrompt;
+        prompt.SavedCursorRegion = render.Input.ActiveCursorRegion;
+        prompt.ActivePromptText = wrapped;
         renderHelper.OpenModal(ActivePlayModal.MainQuestPrompt);
     }
 
@@ -132,41 +130,20 @@ public class LevelPlayPalaceRadiantFlow(
             return;
         }
 
-        var geo = session.Geography;
         ref readonly var rec = ref session.Quests.Slots.PalaceQuests[slotIndex];
         var currentCityPos = ShopContextSeedRules.GetCurrentCityWorldPosition(session);
         var targetPos = PlayPalaceQuestRules.ResolveTargetWorldPos(session.ActiveCityData, rec.Endpoints.TargetLocationId);
         string? dungeonName = null;
 
-        if (rec.Header.GoalKind == QuestGoalKind.Person)
+        if (rec.Header.GoalKind == QuestGoalKind.Person
+            && !TryPreparePersonOfferDungeon(slotIndex, currentCityPos, ref targetPos, out dungeonName))
         {
-            dungeonName = ExpandPersonDungeonNameGuarded(slotIndex, currentCityPos, targetPos);
-            var prepared = CreatePalaceQuests().PreparePalaceQuestOffer(
-                slotIndex,
-                geo.Location.ProvinceIndex,
-                currentCityPos,
-                (byte)session.Player.Identity.Level,
-                session.Player.Identity.ClassIndex,
-                session.Clock.TotalMinutes,
-                geo.Weather.WeatherByRegion,
-                session.ActiveCityData,
-                dungeonName);
-
-            if (!prepared)
-            {
-                FinishPalaceQuestPrompt();
-                return;
-            }
-
-            if (session.Quests.Runtime.PendingDungeonIndex is { } pendingIdx)
-            {
-                targetPos = PlayPalaceQuestRules.ResolveDungeonWorldPos(
-                    session.ActiveCityData, geo.Location.ProvinceIndex, pendingIdx, targetPos);
-            }
+            FinishPalaceQuestPrompt();
+            return;
         }
 
-        var offerCtx = BuildPalaceQuestContext(slotIndex, false, dungeonName, currentCityPos, targetPos);
-        var expanded = ExpandTextGuarded(offerTextId, offerCtx);
+        var offerCtx = questText.BuildPalaceQuestContext(slotIndex, false, dungeonName, currentCityPos, targetPos);
+        var expanded = questText.ExpandTextGuarded(offerTextId, offerCtx);
         var wrapped = TextFormattingRules.WrapDosText(expanded, TextFormattingRules.DefaultWrapWidth);
 
         ref var palaceState = ref runtime.Modal.PalaceQuestState;
@@ -175,36 +152,19 @@ public class LevelPlayPalaceRadiantFlow(
         palaceState.OfferTextId = offerTextId;
         palaceState.ExpandedDungeonName = dungeonName;
         palaceState.TargetWorldPos = targetPos;
-        runtime.Modal.StoryState.ActiveMainQuestPromptText = wrapped;
+        runtime.Modal.StoryState.MainQuestPrompt.ActivePromptText = wrapped;
         renderHelper.OpenModal(ActivePlayModal.MainQuestPrompt);
     }
 
-    private void DeclinePalaceQuestPrompt(int slotIndex, bool freeSlot)
+    private bool TryPreparePersonOfferDungeon(
+        int slotIndex,
+        Vec2i currentCityPos,
+        ref Vec2i targetPos,
+        out string? dungeonName)
     {
-        var openCursorPos = runtime.Modal.PalaceQuestState.PromptOpenCursorPos;
-        var openCursorRegion = runtime.Modal.StoryState.PendingMainQuestCursorRegion;
-        FinishPalaceQuestPrompt();
-        var refusalTextId = PlayPalaceQuestRules.TextPalaceRefused;
-
-        if (freeSlot)
-            CreatePalaceQuests().DeclinePalaceQuest(slotIndex, true, out refusalTextId);
-
-        var ctx = BuildPalaceQuestContext(slotIndex, false, null, default, default);
-        OpenExpandedQuestMessage(
-            refusalTextId,
-            ctx,
-            true,
-            () => RestorePrePromptViewportCursor(openCursorPos, openCursorRegion));
-    }
-
-    private void AcceptPalaceQuestOffer(int slotIndex, string? dungeonName, Vec2i targetPos)
-    {
-        var openCursorPos = runtime.Modal.PalaceQuestState.PromptOpenCursorPos;
-        var openCursorRegion = runtime.Modal.StoryState.PendingMainQuestCursorRegion;
-        FinishPalaceQuestPrompt();
         var geo = session.Geography;
-        var currentCityPos = ShopContextSeedRules.GetCurrentCityWorldPosition(session);
-        var outcome = CreatePalaceQuests().AcceptPalaceQuest(
+        dungeonName = questText.ExpandPersonDungeonNameGuarded(slotIndex, currentCityPos, targetPos);
+        var prepared = questText.CreatePalaceQuests().PreparePalaceQuestOffer(
             slotIndex,
             geo.Location.ProvinceIndex,
             currentCityPos,
@@ -213,10 +173,46 @@ public class LevelPlayPalaceRadiantFlow(
             session.Clock.TotalMinutes,
             geo.Weather.WeatherByRegion,
             session.ActiveCityData,
-            dungeonName,
-            out var updatedCityData,
-            out var acceptTextId,
-            out var logTextId);
+            dungeonName);
+
+        if (!prepared)
+            return false;
+
+        if (session.Quests.Runtime.PendingDungeonIndex is { } pendingIdx)
+        {
+            targetPos = PlayPalaceQuestRules.ResolveDungeonWorldPos(
+                session.ActiveCityData, geo.Location.ProvinceIndex, pendingIdx, targetPos);
+        }
+
+        return true;
+    }
+
+    private void DeclinePalaceQuestPrompt(int slotIndex, bool freeSlot)
+    {
+        var openCursorPos = runtime.Modal.PalaceQuestState.PromptOpenCursorPos;
+        var openCursorRegion = runtime.Modal.StoryState.MainQuestPrompt.SavedCursorRegion;
+        FinishPalaceQuestPrompt();
+        var refusalTextId = PlayPalaceQuestRules.TextPalaceRefused;
+
+        if (freeSlot)
+            questText.CreatePalaceQuests().DeclinePalaceQuest(slotIndex, true, out refusalTextId);
+
+        var ctx = questText.BuildPalaceQuestContext(slotIndex, false, null, default, default);
+        OpenExpandedQuestMessage(
+            refusalTextId, ctx, true, () => RestorePrePromptViewportCursor(openCursorPos, openCursorRegion));
+    }
+
+    private void AcceptPalaceQuestOffer(int slotIndex, string? dungeonName, Vec2i targetPos)
+    {
+        var openCursorPos = runtime.Modal.PalaceQuestState.PromptOpenCursorPos;
+        var openCursorRegion = runtime.Modal.StoryState.MainQuestPrompt.SavedCursorRegion;
+        FinishPalaceQuestPrompt();
+        var geo = session.Geography;
+        var currentCityPos = ShopContextSeedRules.GetCurrentCityWorldPosition(session);
+        var outcome = questText.CreatePalaceQuests().AcceptPalaceQuest(
+            slotIndex, geo.Location.ProvinceIndex, currentCityPos, (byte)session.Player.Identity.Level,
+            session.Player.Identity.ClassIndex, session.Clock.TotalMinutes, geo.Weather.WeatherByRegion,
+            session.ActiveCityData, dungeonName, out var updatedCityData, out var acceptTextId, out var logTextId);
 
         if (updatedCityData != null)
             session.SetActiveCityData(updatedCityData);
@@ -230,8 +226,8 @@ public class LevelPlayPalaceRadiantFlow(
             session.Player.Hud.HudPortraitDirty = true;
         }
 
-        var acceptCtx = BuildPalaceQuestContext(slotIndex, false, dungeonName, currentCityPos, targetPos);
-        var expanded = ExpandTextGuarded(acceptTextId, acceptCtx);
+        var acceptCtx = questText.BuildPalaceQuestContext(slotIndex, false, dungeonName, currentCityPos, targetPos);
+        var expanded = questText.ExpandTextGuarded(acceptTextId, acceptCtx);
         var wrapped = TextFormattingRules.WrapDosText(expanded, TextFormattingRules.DefaultWrapWidth);
         OpenPalaceMessageBox(
             wrapped,
@@ -239,7 +235,7 @@ public class LevelPlayPalaceRadiantFlow(
             () =>
             {
                 if (logTextId != 0)
-                    AppendPalaceQuestLogEntry(logTextId, slotIndex, dungeonName, currentCityPos, targetPos);
+                    questText.AppendPalaceQuestLogEntry(logTextId, slotIndex, dungeonName, currentCityPos, targetPos);
 
                 RestorePrePromptViewportCursor(openCursorPos, openCursorRegion);
             },
@@ -249,88 +245,13 @@ public class LevelPlayPalaceRadiantFlow(
     private void FinishPalaceQuestPrompt()
     {
         runtime.Modal.PalaceQuestState.Reset();
-        ref var story = ref runtime.Modal.StoryState;
-        story.ActiveMainQuestPromptText = null;
-        var savedCursorRegion = story.PendingMainQuestCursorRegion;
-        story.PendingMainQuestCursorRegion = -1;
+        ref var prompt = ref runtime.Modal.StoryState.MainQuestPrompt;
+        prompt.ActivePromptText = null;
+        var savedCursorRegion = prompt.SavedCursorRegion;
+        prompt.SavedCursorRegion = -1;
 
         if (savedCursorRegion >= 0)
             render.Input.RestoreCursorRegion(savedCursorRegion);
-    }
-
-    private WorldPalaceQuests CreatePalaceQuests() =>
-        new(session.Content, session.Quests, new WorldQuestRolls(session.Content, session.Rng, session.Quests, session.State));
-
-    private TextExpansionContext BuildBasePalaceContext(Vec2i playerPos, Vec2i targetPos)
-    {
-        var ctx = new TextExpansionContext();
-        ctx.Npc.SubjectGender = session.Player.Identity.IsFemale ? SubjectGender.Female : SubjectGender.Male;
-        ctx.World.CityRulerSeed = session.Geography.Place.LocationNameSeed != 0
-            ? session.Geography.Place.LocationNameSeed
-            : session.Geography.Location.LocationSeed;
-        ctx.World.ClockTotalMinutes = session.Clock.TotalMinutes;
-        ctx.Place.PlayerTile = playerPos;
-        ctx.Place.TargetPlace = targetPos;
-        return ctx;
-    }
-
-    private TextExpansionContext BuildPalaceQuestContext(
-        int slotIndex,
-        bool isErrand,
-        string? dungeonName,
-        Vec2i playerPos,
-        Vec2i targetPos)
-    {
-        var ctx = BuildBasePalaceContext(playerPos, targetPos);
-        var binder = new WorldQuestTextBinder(session.Content, session.Rng, session.Quests, session.TextEngine);
-        RunWithCompletedFlagCleared(() =>
-        {
-            if (isErrand)
-                binder.PopulateTavernErrandTextContext(ctx, slotIndex, session.Clock.TotalMinutes);
-            else binder.PopulatePalaceQuestTextContext(ctx, slotIndex, session.Clock.TotalMinutes, dungeonName);
-
-            return 0;
-        });
-        ctx.Quest.Actors.RecordMode = 0;
-        return ctx;
-    }
-
-    private string ExpandPersonDungeonNameGuarded(int slotIndex, Vec2i playerPos, Vec2i targetPos)
-    {
-        var ctx = BuildBasePalaceContext(playerPos, targetPos);
-        var binder = new WorldQuestTextBinder(session.Content, session.Rng, session.Quests, session.TextEngine);
-        return RunWithCompletedFlagCleared(() => binder.ExpandPersonDungeonName(slotIndex, ctx));
-    }
-
-    private string ExpandTextGuarded(int textId, TextExpansionContext ctx) =>
-        RunWithCompletedFlagCleared(() => session.TextEngine.GetRandomExpandedText(textId, session.Rng, ctx));
-
-    private T RunWithCompletedFlagCleared<T>(Func<T> action)
-    {
-        var savedCompleted = session.Quests.Runtime.HasCompletedPalaceQuest;
-        session.Quests.Runtime.HasCompletedPalaceQuest = false;
-
-        try
-        {
-            return action();
-        }
-        finally
-        {
-            session.Quests.Runtime.HasCompletedPalaceQuest = savedCompleted;
-        }
-    }
-
-    private void AppendPalaceQuestLogEntry(
-        int logTextId,
-        int slotIndex,
-        string? dungeonName,
-        Vec2i playerPos,
-        Vec2i targetPos)
-    {
-        var logCtx = BuildPalaceQuestContext(slotIndex, false, dungeonName, playerPos, targetPos);
-        var dateHeader = session.TextEngine.FormatOrdinalDate(session.Clock.TotalMinutes, includeYear: true);
-        var logBody = ExpandTextGuarded(logTextId, logCtx);
-        QuestRules.AppendQuestLogEntry(session.State.Archive.Logbook, dateHeader, logBody);
     }
 
     private void RestorePrePromptViewportCursor(Vec2i openCursorPos, int openCursorRegion)
@@ -350,7 +271,7 @@ public class LevelPlayPalaceRadiantFlow(
 
     private void OpenExpandedQuestMessage(ushort textId, TextExpansionContext ctx, bool drawHudOnDismiss, Action? onDismiss)
     {
-        var expanded = ExpandTextGuarded(textId, ctx);
+        var expanded = questText.ExpandTextGuarded(textId, ctx);
         var wrapped = TextFormattingRules.WrapDosText(expanded, TextFormattingRules.DefaultWrapWidth);
         var color = PlayPalaceQuestRules.ResolveQuestMessageColor(textId, session.State.Flags.GameFlags);
         OpenPalaceMessageBox(wrapped, color, onDismiss, drawHudOnDismiss);

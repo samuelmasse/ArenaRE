@@ -70,14 +70,14 @@ public class LevelAiActorStepper(
         if ((ent.ActorFlags & ActorBehaviorFlags.IsActiveSlot) == 0 && (ent.Flags & LevelEntFlags.Alerted) == 0)
         {
             if (dist >= LevelAiRules.CreatureActiveRadius
-                || state.Counters.ActiveCreatureCount >= LevelAiRules.MaxActiveCreatures)
+                || state.Counters.Slots.ActiveCreatureCount >= LevelAiRules.MaxActiveCreatures)
             {
                 return;
             }
 
             ent.ActorFlags |= ActorBehaviorFlags.IsActiveSlot;
             ent.Flags |= LevelEntFlags.Alerted;
-            state.Counters.ActiveCreatureCount++;
+            state.Counters.Slots.ActiveCreatureCount++;
         }
 
         if (elapsedMinutes > 0 && (ent.Flags & LevelEntFlags.Humanoid) == 0 && ent.MaxHp > 0)
@@ -95,8 +95,7 @@ public class LevelAiActorStepper(
 
         if ((ent.Flags & LevelEntFlags.Paralyzed) != 0)
             ent.AnimFrame = 0;
-        else
-            ThinkActiveCreature(ent, dist, isMonster);
+        else ThinkActiveCreature(ent, dist, isMonster);
 
         if (LevelAiRules.ApproxDist(ent.Position, motor.CameraPosition) >= LevelAiRules.CreatureActiveRadius)
         {
@@ -242,8 +241,7 @@ public class LevelAiActorStepper(
 
         if (!isMonster)
             TryHumanoidRangedOrSpell(ent);
-        else
-            TryMonsterInnateSpell(ent);
+        else TryMonsterInnateSpell(ent);
     }
 
     private void TryHumanoidRangedOrSpell(EntMutIdx ent)

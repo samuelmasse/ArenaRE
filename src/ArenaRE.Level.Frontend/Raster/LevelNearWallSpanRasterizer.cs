@@ -29,12 +29,8 @@ public class LevelNearWallSpanRasterizer(LevelRasterState state, LevelWallColumn
     }
 
     private bool BuildNearColumnTable(
-        in WallSpanEndpoints span,
-        in CameraView3D camera,
-        int texSteps,
-        out int nearStartX,
-        out int spanWidth,
-        out short endCamZ)
+        in WallSpanEndpoints span, in CameraView3D camera, int texSteps,
+        out int nearStartX, out int spanWidth, out short endCamZ)
     {
         nearStartX = span.Screen.ScreenX0;
         spanWidth = 0;
@@ -67,26 +63,10 @@ public class LevelNearWallSpanRasterizer(LevelRasterState state, LevelWallColumn
 
             var projX = (short)(projQ + camera.ViewCenterX);
 
-            if (projX >= state.Viewport.ClipLeft)
+            if (TryRecordNearSample(table, projX, curZ, texColOff, ref firstVis, ref nearStartX, ref spanWidth))
             {
-                if (projX > state.Viewport.ClipRight)
-                {
-                    passedRight = true;
-                    break;
-                }
-
-                if (firstVis)
-                {
-                    nearStartX = nearStartX < state.Viewport.ClipLeft ? state.Viewport.ClipLeft : projX;
-                    state.Spans.NearFirstDepth = curZ;
-                    firstVis = false;
-                }
-
-                if (projX >= nearStartX)
-                {
-                    spanWidth = projX - nearStartX;
-                    BackfillTexCol(table, spanWidth, texColOff);
-                }
+                passedRight = true;
+                break;
             }
 
             curCamX += stepCamX;
@@ -97,6 +77,31 @@ public class LevelNearWallSpanRasterizer(LevelRasterState state, LevelWallColumn
         FinishNearColumnTable(table, span.Screen.ScreenX1, passedRight, texColOff, texStep, ref nearStartX, ref spanWidth);
         endCamZ = (short)((uint)curCamZ >> 12);
         return spanWidth > 0;
+    }
+
+    private bool TryRecordNearSample(
+        int[] table, short projX, short curZ, ushort texColOff, ref bool firstVis, ref int nearStartX, ref int spanWidth)
+    {
+        if (projX < state.Viewport.ClipLeft)
+            return false;
+
+        if (projX > state.Viewport.ClipRight)
+            return true;
+
+        if (firstVis)
+        {
+            nearStartX = nearStartX < state.Viewport.ClipLeft ? state.Viewport.ClipLeft : projX;
+            state.Spans.NearFirstDepth = curZ;
+            firstVis = false;
+        }
+
+        if (projX >= nearStartX)
+        {
+            spanWidth = projX - nearStartX;
+            BackfillTexCol(table, spanWidth, texColOff);
+        }
+
+        return false;
     }
 
     private void FinishNearColumnTable(
@@ -165,17 +170,9 @@ public class LevelNearWallSpanRasterizer(LevelRasterState state, LevelWallColumn
     }
 
     private void DrawNearColumns(
-        ClassicFramebuffer fb,
-        ReadOnlySpan<byte> colMajorTexture,
-        in WallSpanEndpoints span,
-        LightTable? lightTable,
-        bool fullDaylight,
-        int nearStartX,
-        int spanWidth,
-        short top0,
-        short bot0,
-        short topStep,
-        short botStep)
+        ClassicFramebuffer fb, ReadOnlySpan<byte> colMajorTexture, in WallSpanEndpoints span,
+        LightTable? lightTable, bool fullDaylight, int nearStartX, int spanWidth,
+        short top0, short bot0, short topStep, short botStep)
     {
         var colsToDraw = spanWidth;
         short lightStep88 = 0;
@@ -204,26 +201,7 @@ public class LevelNearWallSpanRasterizer(LevelRasterState state, LevelWallColumn
             var topY = (short)(top0 + ((short)topFrac >> 6));
             botFrac = (ushort)(botFrac + (ushort)botStep);
             var botY = (short)(bot0 + ((short)botFrac >> 6));
-            var texOff = (uint)i < (uint)table.Length ? table[i] : 0;
-
-            if (texOff < 0 || texOff >= LevelRasterConstants.TexturePixelCount)
-                texOff = LevelRasterConstants.TexturePixelCount - LevelRasterConstants.TextureDim;
-
-            var texCol = (texOff >> 6) & (LevelRasterConstants.TextureDim - 1);
-            var slice = new WallColumnTexSlice(
-                texCol,
-                span.Texture.TextureHeight,
-                span.Texture.TextureStartRow,
-                span.Texture.TopWallRepeats,
-                span.Lighting.DissolveFrame);
-            var shading = new WallColumnShading(
-                fullDaylight ? PolyShadingMode.Unshaded : PolyShadingMode.Dithered,
-                fullDaylight ? null : lightTable,
-                rowA,
-                rowB,
-                span.Lighting.TransparentZero);
-            var colParams = new WallColumnParams(nearStartX + i, topY, botY, slice, shading);
-            columns.DrawWallColumn(fb, colMajorTexture, in colParams);
+            DrawNearColumn(fb, colMajorTexture, in span, lightTable, fullDaylight, table, i, nearStartX + i, topY, botY, rowA, rowB);
 
             if (!fullDaylight)
             {
@@ -232,6 +210,27 @@ public class LevelNearWallSpanRasterizer(LevelRasterState state, LevelWallColumn
                 rowB = Math.Min((ushort)(curLight88 + LevelRasterConstants.DitherBias88) >> 8, LevelRasterConstants.WallMaxShadeRow);
             }
         }
+    }
+
+    private void DrawNearColumn(
+        ClassicFramebuffer fb, ReadOnlySpan<byte> colMajorTexture, in WallSpanEndpoints span,
+        LightTable? lightTable, bool fullDaylight, int[] table, int tableIdx,
+        int screenX, short topY, short botY, int rowA, int rowB)
+    {
+        var texOff = (uint)tableIdx < (uint)table.Length ? table[tableIdx] : 0;
+
+        if (texOff < 0 || texOff >= LevelRasterConstants.TexturePixelCount)
+            texOff = LevelRasterConstants.TexturePixelCount - LevelRasterConstants.TextureDim;
+
+        var texCol = (texOff >> 6) & (LevelRasterConstants.TextureDim - 1);
+        var slice = new WallColumnTexSlice(
+            texCol, span.Texture.TextureHeight, span.Texture.TextureStartRow,
+            span.Texture.TopWallRepeats, span.Lighting.DissolveFrame);
+        var shading = new WallColumnShading(
+            fullDaylight ? PolyShadingMode.Unshaded : PolyShadingMode.Dithered,
+            fullDaylight ? null : lightTable, rowA, rowB, span.Lighting.TransparentZero);
+        var colParams = new WallColumnParams(screenX, topY, botY, slice, shading);
+        columns.DrawWallColumn(fb, colMajorTexture, in colParams);
     }
 
     private static void BackfillTexCol(int[] table, int relX, int texVal)

@@ -58,8 +58,11 @@ public class ModernHudQuickMenuData(AppModernControls modernControls)
     /// <summary>Gets the classic HUD icon index for sector <paramref name="index"/>, or -1 for the live player portrait.</summary>
     public static int GetSlotHudIcon(int index) => (uint)index < SlotCount ? SlotHudIcons[index] : -1;
 
-    /// <summary>Opens the radial Quick Menu with an optional preview sector highlighted.</summary>
-    public void Open(int selectedIndex = -1)
+    /// <summary>Opens the radial Quick Menu with no sector pre-selected.</summary>
+    public void Open() => Open(-1);
+
+    /// <summary>Opens the radial Quick Menu with <paramref name="selectedIndex"/> highlighted.</summary>
+    public void Open(int selectedIndex)
     {
         state.IsOpen = true;
         state.CancelledUntilRelease = false;
@@ -112,10 +115,7 @@ public class ModernHudQuickMenuData(AppModernControls modernControls)
 
         if (modernControls.Pause.WasPressed)
         {
-            state.IsOpen = false;
-            state.SelectedIndex = -1;
-            state.ReticleOffset = Vec2.Zero;
-            state.CancelledUntilRelease = true;
+            CancelUntilRelease();
             return LevelUiAction.None;
         }
 
@@ -123,22 +123,30 @@ public class ModernHudQuickMenuData(AppModernControls modernControls)
 
         if (direct != LevelUiAction.None)
         {
-            state.IsOpen = false;
-            state.SelectedIndex = -1;
-            state.ReticleOffset = Vec2.Zero;
-            state.CancelledUntilRelease = true;
+            CancelUntilRelease();
             return direct;
         }
 
         if (!held)
-        {
-            var chosen = state.SelectedIndex is >= 0 and < SlotCount ? SlotActions[state.SelectedIndex] : LevelUiAction.None;
-            Reset();
-            return chosen;
-        }
+            return CommitAndReset();
 
         UpdateRadialPointer(mouseDelta, leftStick, rightStick);
         return LevelUiAction.None;
+    }
+
+    private void CancelUntilRelease()
+    {
+        state.IsOpen = false;
+        state.SelectedIndex = -1;
+        state.ReticleOffset = Vec2.Zero;
+        state.CancelledUntilRelease = true;
+    }
+
+    private LevelUiAction CommitAndReset()
+    {
+        var chosen = state.SelectedIndex is >= 0 and < SlotCount ? SlotActions[state.SelectedIndex] : LevelUiAction.None;
+        Reset();
+        return chosen;
     }
 
     /// <summary>Formats the live rebindable shortcut badge for radial sector <paramref name="index"/>.</summary>

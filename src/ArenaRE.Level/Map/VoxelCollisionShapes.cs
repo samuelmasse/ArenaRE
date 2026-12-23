@@ -1,19 +1,19 @@
 namespace ArenaRE;
 
 /// <summary>Static 16x16 sub-tile collision shape masks, neighbor stamp offsets, and shape stamping.</summary>
-internal static class VoxelCollisionShapes
+public static class VoxelCollisionShapes
 {
     private static readonly byte[] ShapeSolid = BuildSolidShape();
     private static readonly byte[] ShapeFlat = BuildFlatShape();
     private static readonly byte[] ShapeHalfA = BuildHalfAShape();
     private static readonly byte[] ShapeHalfB = BuildHalfBShape();
 
-    internal static readonly (int Dx, int Dy)[] AheadTileDeltas = [(0, 1), (1, 0), (0, -1), (-1, 0)];
-    internal static readonly NeighborStamp[] PlayerNeighbors = CreateNeighborStamps(11);
-    internal static readonly NeighborStamp[] CreatureNeighbors = CreateNeighborStamps(13);
+    public static readonly (int Dx, int Dy)[] AheadTileDeltas = [(0, 1), (1, 0), (0, -1), (-1, 0)];
+    public static readonly VoxelNeighborStamp[] PlayerNeighbors = CreateNeighborStamps(11);
+    public static readonly VoxelNeighborStamp[] CreatureNeighbors = CreateNeighborStamps(13);
 
     /// <summary>Stamps a 16x16 collision shape into <paramref name="mask256"/> shifted by col/row offsets.</summary>
-    internal static void StampCollisionShape(Span<byte> mask256, int colShift, int rowShift, int shapeKind, byte fillByte)
+    public static void StampCollisionShape(Span<byte> mask256, int colShift, int rowShift, int shapeKind, byte fillByte)
     {
         var shape = GetShapeBytes(shapeKind);
 
@@ -72,9 +72,9 @@ internal static class VoxelCollisionShapes
         _ => null,
     };
 
-    private static NeighborStamp[] CreateNeighborStamps(int shiftMagnitude)
+    private static VoxelNeighborStamp[] CreateNeighborStamps(int shiftMagnitude)
     {
-        var stamps = new NeighborStamp[9];
+        var stamps = new VoxelNeighborStamp[9];
         var idx = 0;
 
         for (var dy = -1; dy <= 1; dy++)
@@ -142,6 +142,4 @@ internal static class VoxelCollisionShapes
 
         return shape;
     }
-
-    internal readonly record struct NeighborStamp(int Dx, int Dy, int ColShift, int RowShift, byte DefaultFill);
 }

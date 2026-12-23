@@ -37,19 +37,19 @@ public class LevelRenderSnapshot(
     public ModernLightSnapshot ActiveLightSnapshot => presented.Valid ? presented.Light : staged.Light;
 
     /// <summary>Gets the pre-tick actor snapshots captured for the active presented frame.</summary>
-    public IReadOnlyList<ActorFrameSnapshot> PreTickActors => GetActiveSlot().Entities.Actors ?? EmptyActors;
+    public IReadOnlyList<ActorFrameSnapshot> PreTickActors => GetActiveSlot().Ents.Actors ?? EmptyActors;
 
     /// <summary>Gets the pre-tick static and effect flat snapshots captured for the active presented frame.</summary>
-    public IReadOnlyList<FlatFrameSnapshot> PreTickFlats => GetActiveSlot().Entities.Flats ?? EmptyFlats;
+    public IReadOnlyList<FlatFrameSnapshot> PreTickFlats => GetActiveSlot().Ents.Flats ?? EmptyFlats;
 
     /// <summary>Gets the pre-tick loot pile snapshots captured for the active presented frame.</summary>
-    public IReadOnlyList<LootFrameSnapshot> PreTickLoot => GetActiveSlot().Entities.Loot ?? EmptyLoot;
+    public IReadOnlyList<LootFrameSnapshot> PreTickLoot => GetActiveSlot().Ents.Loot ?? EmptyLoot;
 
     /// <summary>Gets the pre-tick projectile snapshots captured for the active presented frame.</summary>
-    public IReadOnlyList<ProjectileFrameSnapshot> PreTickProjectiles => GetActiveSlot().Entities.Projectiles ?? EmptyProjectiles;
+    public IReadOnlyList<ProjectileFrameSnapshot> PreTickProjectiles => GetActiveSlot().Ents.Projectiles ?? EmptyProjectiles;
 
     /// <summary>Gets the pre-tick animated flat tick counter captured for the active presented frame.</summary>
-    public uint ActiveAnimTick => GetActiveSlot().Entities.AnimTick;
+    public uint ActiveAnimTick => GetActiveSlot().Ents.AnimTick;
 
     /// <summary>Rotates a relative world-space (X, Z) delta by 0..511 heading using Classic fixed-point trig tables.</summary>
     public (short X, short Z) RotateXZ(int heading, short dx, short dz) => rasterizer.RotateXZ(heading, dx, dz);
@@ -69,10 +69,10 @@ public class LevelRenderSnapshot(
     {
         staged.Valid = false;
         staged.HasLight = false;
-        staged.HasPreDrawEntities = false;
+        staged.HasPreDrawEnts = false;
         presented.Valid = false;
         presented.HasLight = false;
-        presented.HasPreDrawEntities = false;
+        presented.HasPreDrawEnts = false;
         liveLook.HeadingSteps = null;
 
         if (resetPitch)
@@ -80,16 +80,16 @@ public class LevelRenderSnapshot(
     }
 
     /// <summary>Captures pre-draw actor, flat, and projectile frames before Classic world rendering advances effects.</summary>
-    public void StagePreDrawEntities(ReadOnlySpan<EntMutIdx> flats)
+    public void StagePreDrawEnts(ReadOnlySpan<EntMutIdx> flats)
     {
         EnsureSlotInitialized(ref staged);
-        LevelRenderSnapshotCapture.CaptureActorSnapshots(actorBag.Ents, staged.Entities.Actors);
-        LevelRenderSnapshotCapture.CaptureFlatSnapshots(flats, staged.Entities.Flats);
-        LevelRenderSnapshotCapture.CaptureProjectileSnapshots(projectileBag.Ents, staged.Entities.Projectiles);
-        staged.HasPreDrawEntities = true;
+        LevelRenderSnapshotCapture.CaptureActorSnapshots(actorBag.Ents, staged.Ents.Actors);
+        LevelRenderSnapshotCapture.CaptureFlatSnapshots(flats, staged.Ents.Flats);
+        LevelRenderSnapshotCapture.CaptureProjectileSnapshots(projectileBag.Ents, staged.Ents.Projectiles);
+        staged.HasPreDrawEnts = true;
     }
 
-    /// <summary>Stages pre-tick camera, light, entities, doors, voxel planes, and temp walls right after Classic world draw.</summary>
+    /// <summary>Stages pre-tick camera, light, ents, doors, voxel planes, and temp walls right after Classic world draw.</summary>
     public void StagePreTick(
         in ModernLightSnapshot light,
         ReadOnlySpan<TempWallEntry> tempWalls,
@@ -104,17 +104,17 @@ public class LevelRenderSnapshot(
         staged.Camera = ReadCurrentCameraPose();
         staged.Light = light;
         staged.HasLight = true;
-        staged.Entities.AnimTick = animTick;
-        LevelRenderSnapshotCapture.CaptureLootSnapshots(loot, staged.Entities.Loot);
+        staged.Ents.AnimTick = animTick;
+        LevelRenderSnapshotCapture.CaptureLootSnapshots(loot, staged.Ents.Loot);
 
-        if (!staged.HasPreDrawEntities)
+        if (!staged.HasPreDrawEnts)
         {
-            LevelRenderSnapshotCapture.CaptureActorSnapshots(actorBag.Ents, staged.Entities.Actors);
-            LevelRenderSnapshotCapture.CaptureFlatSnapshots(flats, staged.Entities.Flats);
-            LevelRenderSnapshotCapture.CaptureProjectileSnapshots(projectileBag.Ents, staged.Entities.Projectiles);
+            LevelRenderSnapshotCapture.CaptureActorSnapshots(actorBag.Ents, staged.Ents.Actors);
+            LevelRenderSnapshotCapture.CaptureFlatSnapshots(flats, staged.Ents.Flats);
+            LevelRenderSnapshotCapture.CaptureProjectileSnapshots(projectileBag.Ents, staged.Ents.Projectiles);
         }
 
-        staged.HasPreDrawEntities = false;
+        staged.HasPreDrawEnts = false;
         LevelRenderSnapshotCapture.CaptureOpenDoors(grid, staged.DoorProgress);
         CaptureVoxelPlanes(ref staged.Voxels, tempWalls, activeTempWallCount, leakedWallShades, solidWallCaps);
         staged.Valid = true;
@@ -130,7 +130,7 @@ public class LevelRenderSnapshot(
         staged.Valid = false;
     }
 
-    /// <summary>Returns whether voxel planes and static entities should use the pre-tick snapshot for <paramref name="alpha"/>.</summary>
+    /// <summary>Returns whether voxel planes and static ents should use the pre-tick snapshot for <paramref name="alpha"/>.</summary>
     public bool ShouldUseSnapshotVoxels(float alpha)
     {
         if (!HasPreTickSnapshot)
@@ -251,10 +251,10 @@ public class LevelRenderSnapshot(
 
     private void EnsureSlotInitialized(ref SnapshotSlot slot)
     {
-        slot.Entities.Actors ??= [];
-        slot.Entities.Flats ??= [];
-        slot.Entities.Loot ??= [];
-        slot.Entities.Projectiles ??= [];
+        slot.Ents.Actors ??= [];
+        slot.Ents.Flats ??= [];
+        slot.Ents.Loot ??= [];
+        slot.Ents.Projectiles ??= [];
         slot.DoorProgress ??= [];
         slot.Voxels.WallPlane ??= new ushort[grid.WallPlane.Length];
         slot.Voxels.FloorPlane ??= new ushort[grid.FloorPlane.Length];
@@ -307,7 +307,7 @@ public class LevelRenderSnapshot(
         public float PitchRad;
     }
 
-    private struct EntityBagSnapshot
+    private struct EntBagSnapshot
     {
         public List<ActorFrameSnapshot> Actors;
         public List<FlatFrameSnapshot> Flats;
@@ -331,10 +331,10 @@ public class LevelRenderSnapshot(
     {
         public bool Valid;
         public bool HasLight;
-        public bool HasPreDrawEntities;
+        public bool HasPreDrawEnts;
         public CameraPoseState Camera;
         public ModernLightSnapshot Light;
-        public EntityBagSnapshot Entities;
+        public EntBagSnapshot Ents;
         public Dictionary<int, byte> DoorProgress;
         public VoxelPlaneSnapshot Voxels;
     }

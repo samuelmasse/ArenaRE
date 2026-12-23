@@ -44,8 +44,7 @@ public class AppScopeMount(
     public void SetInteriorMusicTrack(string track) => runtime.ActiveInteriorMusicTrack = track;
 
     /// <summary>Instantiates, optionally configures, and activates an application-scoped state.</summary>
-    public void OpenAppState<TState>(Action<TState>? configure)
-        where TState : State
+    public void OpenAppState<TState>(Action<TState>? configure) where TState : State
     {
         var next = app.New<TState>();
         configure?.Invoke(next);
@@ -53,8 +52,7 @@ public class AppScopeMount(
     }
 
     /// <summary>Instantiates, optionally configures, and activates a world-scoped state when a world is mounted.</summary>
-    public void OpenWorldState<TState>(Action<TState>? configure)
-        where TState : State
+    public void OpenWorldState<TState>(Action<TState>? configure) where TState : State
     {
         if (runtime.ActiveWorld == null)
             return;
@@ -65,8 +63,7 @@ public class AppScopeMount(
     }
 
     /// <summary>Instantiates, optionally configures, and activates a level-scoped state when a level is mounted.</summary>
-    public void OpenLevelState<TState>(Action<TState>? configure)
-        where TState : State
+    public void OpenLevelState<TState>(Action<TState>? configure) where TState : State
     {
         if (runtime.ActiveLevel == null)
             return;
@@ -88,6 +85,139 @@ public class AppScopeMount(
             world.Get<WorldSession>().Geography.EnterStartDungeon();
 
         return world;
+    }
+
+    /// <summary>Creates a quick-start world populated with the default hero in the starting dungeon.</summary>
+    public WorldSession CreateQuickStartWorld()
+    {
+        var world = CreateWorld("ArenaRE quick-start world");
+        var session = world.Get<WorldSession>();
+        var generator = world.Get<WorldCharacterGenerator>();
+        var draft = CharacterCreationDraft.Create("Talos Stormcrown", 16, 2, false, 0);
+        generator.RollStats(draft);
+        generator.FinalizeCharacter(draft, session.Player);
+        session.Quests.Slots.SetPlayerFace(session.Player.Identity);
+        session.Geography.EnterStartDungeon();
+        return session;
+    }
+
+    /// <summary>Creates a fresh world and applies <paramref name="snapshot"/> while preserving RNG and ceiling carryover.</summary>
+    public WorldSession CreateWorldFromSave(int slotIndex, in DosSaveSnapshot snapshot, bool rollTitleWeather)
+    {
+        uint? preservedRng = runtime.ActiveWorld?.Get<WorldSession>().Rng.Seed;
+        int? previousCeilingHeight = runtime.ActiveLevel?.Get<LevelVoxelGrid>().Meta.CeilingHeight;
+        var world = CreateWorld($"ArenaRE loaded slot {slotIndex:D2}");
+        var session = world.Get<WorldSession>();
+
+        if (previousCeilingHeight.HasValue)
+            session.State.Carryover.PreviousAreaCeilingHeight = previousCeilingHeight.Value;
+
+        if (preservedRng.HasValue)
+            session.Rng.Seed = preservedRng.Value;
+
+        if (rollTitleWeather)
+        {
+            session.Geography.RollDailyWeather(session.Rng, 0);
+            preservedRng = session.Rng.Seed;
+        }
+
+        world.Get<WorldSaveReader>().ApplySave(snapshot);
+
+        if (preservedRng.HasValue)
+            session.Rng.Seed = preservedRng.Value;
+
+        return session;
+    }
+
+    /// <summary>Mounts the <see cref="LevelScope"/> described by <see cref="WorldGeography"/> and enters 3D gameplay.</summary>
+    public void EnterActiveLevel()
+    {
+        if (runtime.ActiveWorld == null)
+            return;
+
+        var session = runtime.ActiveWorld.Get<WorldSession>();
+        var geo = session.Geography;
+        var prevHeading = runtime.ActiveLevel != null
+            ? runtime.ActiveLevel.Get<LevelPlayerMotor>().Heading
+            : geo.Outdoor.Heading;
+
+        if (runtime.ActiveLevel != null)
+            session.State.Carryover.PreviousAreaCeilingHeight = runtime.ActiveLevel.Get<LevelVoxelGrid>().Meta.CeilingHeight;
+
+        if (runtime.ActiveLevel != null && rootState.Current is TravelMapState or VisionState)
+            session.State.Carryover.Render.SubscreenRelocatedPlanes = true;
+
+        if (geo.Location.AreaKind != ArenaAreaKind.Interior)
+            SetInteriorMusicTrack(string.Empty);
+
+        var preserveHeading = prevHeading >= 0
+            && (geo.Location.AreaKind == ArenaAreaKind.City || geo.Location.AreaKind == ArenaAreaKind.Dungeon)
+            && geo.Outdoor.Position.X == 0;
+        MountLevel(
+            BuildDescriptor(geo),
+            preserveHeading ? level => level.Get<LevelPlayerMotor>().Heading = prevHeading : null);
+    }
+
+    /// <summary>Transitions between multi-level dungeon floors and flips arrival heading 180 degrees.</summary>
+    public void EnterFloorTransition(int targetFloor, int previousHeading)
+    {
+        if (runtime.ActiveWorld == null)
+            return;
+
+        runtime.ActiveLevel?.Get<LevelFloorReload>().SaveCurrentLevelStates();
+        var session = runtime.ActiveWorld.Get<WorldSession>();
+        session.Geography.Place.CurrentFloorLevel = Math.Max(0, targetFloor);
+        var arrivalHeading = (previousHeading + 256) & 0x1FF;
+        MountLevel(
+            BuildDescriptor(session.Geography),
+            level => level.Get<LevelPlayerMotor>().Heading = arrivalHeading);
+    }
+
+    /// <summary>Leaves a city through a city gate into the surrounding wilderness.</summary>
+    public void EnterWildernessFromCity(Vec3i cityPos, int heading, Vec2i gateTile)
+    {
+        if (runtime.ActiveWorld == null)
+            return;
+
+        var session = runtime.ActiveWorld.Get<WorldSession>();
+        runtime.ActiveWorld.Get<WorldAreaTransitions>().PrepareWildernessFromCity(cityPos, heading, gateTile);
+        SetInteriorMusicTrack(string.Empty);
+        MountLevel(BuildDescriptor(session.Geography), null);
+    }
+
+    /// <summary>Resumes the currently loaded <see cref="LevelScope"/> without reloading geometry.</summary>
+    public void ResumeCurrentLevel()
+    {
+        if (runtime.ActiveLevel == null)
+        {
+            EnterActiveLevel();
+            return;
+        }
+
+        var prev = rootState.Current;
+
+        if (runtime.ActiveWorld != null
+            && (prev is CharSheetState or LogbookState or TravelMapState
+                || (prev is ShopServiceState shop && shop.Runtime.Flags.VisitedSpellmaker)))
+        {
+            var grid = runtime.ActiveLevel.Get<LevelVoxelGrid>();
+            var clearDungeonFloorRow = prev is CharSheetState sheet && sheet.VisitedEquipmentPage;
+            runtime.ActiveWorld.Get<WorldSession>().State.Carryover.Render.MarkSubscreenRelocatedPlanes(
+                grid.Meta.AreaKind,
+                grid.WallPlane,
+                grid.Meta.MapSize,
+                clearDungeonFloorRow);
+        }
+
+        OpenLevelState<LevelPlayState>(play =>
+        {
+            play.SkipAreaArrivalMusicOnNextLoad = true;
+
+            if (prev is NpcTalkState or ShopServiceState or LoadSaveState)
+                play.SkipFadeInOnNextLoad = true;
+            else if (prev is AutomapState or CharSheetState or LogbookState or TravelMapState)
+                play.UseSlowFadeInOnNextLoad = true;
+        });
     }
 
     /// <summary>Replaces any active level with a newly loaded <see cref="LevelScope"/> and activates gameplay.</summary>

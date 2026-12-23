@@ -69,19 +69,9 @@ public static class AutomapColorClassifier
 
     /// <summary>Computes the VGA palette index for a non-wilderness automap square, or null when transparent parchment.</summary>
     public static byte? ClassifyAutomapPixel(
-        int col,
-        int row,
-        int mapWidth,
-        int mapHeight,
-        int playerCol,
-        int playerRow,
-        byte seenLevel,
-        ushort wallWord,
-        ushort floorWord,
-        ushort solidFloorThreshold,
-        byte levelDownTexId,
-        byte levelUpTexId,
-        ReadOnlySpan<int> menuTextureIds)
+        int col, int row, int mapWidth, int mapHeight, int playerCol, int playerRow,
+        byte seenLevel, ushort wallWord, ushort floorWord, ushort solidFloorThreshold,
+        byte levelDownTexId, byte levelUpTexId, ReadOnlySpan<int> menuTextureIds)
     {
         if (col < 0 || row < 0 || col >= mapWidth || row >= mapHeight)
             return null;
@@ -101,22 +91,8 @@ public static class AutomapColorClassifier
         if (signedWall >= 0 && wallHigh != wallLow)
             return ShadeAutomapColor(ShadeFloorWall, shadeDelta);
 
-        if (signedWall < 0)
-        {
-            var topNibble = (byte)(wallWord >> 12);
-
-            if (topNibble == 0x09)
-                return (wallHigh & 1) != 0 ? null : (byte)(WallColorBase - (seenLevel >> 1));
-
-            if (topNibble == 0x0A)
-                return (byte)(WallColorBase - (seenLevel >> 1));
-
-            if (topNibble == 0x0B)
-                return TriggerColor;
-
-            if (topNibble != 0x08)
-                return null;
-        }
+        if (signedWall < 0 && TryClassifyNegativeWall(wallWord, wallHigh, seenLevel, out var negColor))
+            return negColor;
 
         if (floorWord < solidFloorThreshold)
             return wallPositive ? ResolveWallColor(wallWord, seenLevel, levelDownTexId, levelUpTexId, menuTextureIds) : null;
@@ -126,6 +102,32 @@ public static class AutomapColorClassifier
 
         var waterThreshold = (ushort)(solidFloorThreshold + 0x0100);
         return ShadeAutomapColor(floorWord == waterThreshold ? ShadeFloorRaised : ShadeFloorHigh, shadeDelta);
+    }
+
+    private static bool TryClassifyNegativeWall(ushort wallWord, byte wallHigh, byte seenLevel, out byte? color)
+    {
+        var topNibble = (byte)(wallWord >> 12);
+
+        if (topNibble == 0x09)
+        {
+            color = (wallHigh & 1) != 0 ? null : (byte)(WallColorBase - (seenLevel >> 1));
+            return true;
+        }
+
+        if (topNibble == 0x0A)
+        {
+            color = (byte)(WallColorBase - (seenLevel >> 1));
+            return true;
+        }
+
+        if (topNibble == 0x0B)
+        {
+            color = TriggerColor;
+            return true;
+        }
+
+        color = null;
+        return topNibble != 0x08;
     }
 
     /// <summary>Computes the VGA palette index for a wilderness automap square.</summary>

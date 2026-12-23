@@ -86,47 +86,11 @@ public static class WildernessBlockRules
     }
 
     /// <summary>Compresses a 16-bit word buffer using Arena's word-RLE format with zero initial previous word.</summary>
-    public static byte[] CompressWildernessBlock(ReadOnlySpan<ushort> words) => CompressWildernessBlock(words, 0);
+    public static byte[] CompressWildernessBlock(ReadOnlySpan<ushort> words) => WildernessRleCodec.Compress(words);
 
     /// <summary>Compresses a 16-bit word buffer using Arena's word-RLE format.</summary>
-    public static byte[] CompressWildernessBlock(ReadOnlySpan<ushort> words, ushort initialPrev)
-    {
-        var output = new List<ushort>(words.Length / 2 + 16);
-        var headerCount = (ushort)words.Length;
-        output.Add(headerCount);
-
-        if (words.IsEmpty)
-            return WriteWordsLittleEndian(output);
-
-        var srcIdx = 0;
-        var runMode = 0;
-        var litStart = 0;
-        var prevWord = initialPrev;
-        ushort runCount = 1;
-
-        while (srcIdx < words.Length)
-        {
-            runCount = 1;
-            var curWord = words[srcIdx++];
-            var lookahead = srcIdx < words.Length ? words[srcIdx] : headerCount;
-
-            if (lookahead != curWord)
-            {
-                litStart = srcIdx - 1;
-                runMode = 1;
-            }
-            else
-            {
-                runMode = 2;
-            }
-
-            if (ScanCompressionRun(words, ref srcIdx, runMode, litStart, ref prevWord, ref curWord, ref runCount, output))
-                break;
-        }
-
-        EmitCompressionRun(words, runMode, litStart, prevWord, runCount, output);
-        return WriteWordsLittleEndian(output);
-    }
+    public static byte[] CompressWildernessBlock(ReadOnlySpan<ushort> words, ushort initialPrev) =>
+        WildernessRleCodec.Compress(words, initialPrev);
 
     /// <summary>Applies 16-bit wrapping gate-exit spawn nudge when transitioning from a city gate into wilderness.</summary>
     public static Vec2i NudgeWildernessGateSpawn(Vec2i position, Vec2i rawOutside, Vec2i gateTile)
@@ -145,10 +109,19 @@ public static class WildernessBlockRules
         var px = position.X;
         var py = position.Y;
 
-        if (diff > 0x0100) { px = (ushort)(px - step); py = (ushort)(py - step); }
-        else if (diff == 0x0100) { py = (ushort)(py - step); }
-        else if (diff > 0x0080) { px = (ushort)(px + step); py = (ushort)(py - step); }
-        else { px = (ushort)(px - step); }
+        if (diff > 0x0100)
+        {
+            px = (ushort)(px - step);
+            py = (ushort)(py - step);
+        }
+        else if (diff == 0x0100)
+            py = (ushort)(py - step);
+        else if (diff > 0x0080)
+        {
+            px = (ushort)(px + step);
+            py = (ushort)(py - step);
+        }
+        else px = (ushort)(px - step);
 
         return new(px, py);
     }
@@ -280,80 +253,5 @@ public static class WildernessBlockRules
             return OutOfBoundsCeilingMargin;
 
         return ceilPlane[nextWordIdx];
-    }
-
-    private static bool ScanCompressionRun(
-        ReadOnlySpan<ushort> words,
-        ref int srcIdx,
-        int runMode,
-        int litStart,
-        ref ushort prevWord,
-        ref ushort curWord,
-        ref ushort runCount,
-        List<ushort> output)
-    {
-        while (true)
-        {
-            if (srcIdx >= words.Length)
-                return true;
-
-            prevWord = curWord;
-            curWord = words[srcIdx++];
-
-            if (curWord != prevWord)
-            {
-                if (runMode == 1)
-                {
-                    runCount++;
-                    continue;
-                }
-
-                EmitCompressionRun(words, 2, litStart, prevWord, runCount, output);
-            }
-            else
-            {
-                if (runMode == 2)
-                {
-                    runCount++;
-                    continue;
-                }
-
-                EmitCompressionRun(words, 1, litStart, prevWord, runCount, output);
-            }
-
-            srcIdx--;
-            return false;
-        }
-    }
-
-    private static void EmitCompressionRun(
-        ReadOnlySpan<ushort> words,
-        int runMode,
-        int litStart,
-        ushort prevWord,
-        ushort runCount,
-        List<ushort> output)
-    {
-        if (runMode == 2)
-        {
-            output.Add((ushort)(0u - runCount));
-            output.Add(prevWord);
-            return;
-        }
-
-        output.Add(runCount);
-
-        for (var idx = 0; idx < runCount; idx++)
-            output.Add(words[litStart + idx]);
-    }
-
-    private static byte[] WriteWordsLittleEndian(List<ushort> words)
-    {
-        var bytes = new byte[words.Count * 2];
-
-        for (var i = 0; i < words.Count; i++)
-            BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(i * 2, 2), words[i]);
-
-        return bytes;
     }
 }

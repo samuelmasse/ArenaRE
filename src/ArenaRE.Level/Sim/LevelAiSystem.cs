@@ -10,10 +10,10 @@ public class LevelAiSystem(
     LevelAiTickRunner tickRunner)
 {
     /// <summary>Gets the count of currently active alerted creature slots (0..8).</summary>
-    public int ActiveCreatureCount => state.Counters.ActiveCreatureCount;
+    public int ActiveCreatureCount => state.Counters.Slots.ActiveCreatureCount;
 
     /// <summary>Gets the count of living non-surrendered creature slots latched at the most recent AI tick.</summary>
-    public int LatchedNearCreatureCount => state.Counters.LatchedNearCreatureCount;
+    public int LatchedNearCreatureCount => state.Counters.Slots.LatchedNearCreatureCount;
 
     /// <summary>Gets whether any living hostile actor is currently within melee reach.</summary>
     public bool IsHostileClose => state.IsHostileClose;
@@ -75,7 +75,7 @@ public class LevelAiSystem(
     public void TickTownsfolkReturn(bool isResting) => tickRunner.TickTownsfolkReturn(isResting);
 
     /// <summary>Clears the active street townsfolk slot count after a building wall trigger completes.</summary>
-    public void ClearActivePeopleCount() => state.Counters.DosPeopleActiveCount = 0;
+    public void ClearActivePeopleCount() => state.Counters.Slots.DosPeopleActiveCount = 0;
 
     /// <summary>Spawns <paramref name="count"/> hostile monsters or humanoid opponents near the player.</summary>
     public void SpawnCreaturePack(int creatureId, int count) => encounters.SpawnCreaturePack(creatureId, count);

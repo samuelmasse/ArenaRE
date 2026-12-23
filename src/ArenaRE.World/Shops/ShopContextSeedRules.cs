@@ -1,5 +1,3 @@
-using System.IO.Hashing;
-
 namespace ArenaRE;
 
 /// <summary>Pure deterministic building seed, coordinate, price, and formatting helpers for classic shops.</summary>

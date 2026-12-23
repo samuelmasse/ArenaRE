@@ -26,22 +26,14 @@ public class WorldHaggleEvaluator(ArenaRng rng)
                 return res;
         }
         else if (TryResolveBuyOffer(currentPrice, limit, perDelta, qualDelta, offer, out var res))
-        {
             return res;
-        }
 
         return HaggleRules.ComputeCounterOffer(mode, currentPrice, limit, moodTerm, firstOfferBuy, firstOfferSell, offer);
     }
 
     private bool TryResolveSellOffer(
-        ushort currentPrice,
-        ushort limit,
-        ushort perDelta,
-        ushort qualDelta,
-        ushort firstOfferSell,
-        ushort offer,
-        bool fixSellingRoll,
-        out HaggleOfferEvalResult result)
+        ushort currentPrice, ushort limit, ushort perDelta, ushort qualDelta,
+        ushort firstOfferSell, ushort offer, bool fixSellingRoll, out HaggleOfferEvalResult result)
     {
         if (offer <= currentPrice)
         {
@@ -56,19 +48,29 @@ public class WorldHaggleEvaluator(ArenaRng rng)
         }
 
         if (!fixSellingRoll)
+            return TryResolveClassicSellDivisor(currentPrice, limit, out result);
+
+        return TryResolveFixedSellRoll(currentPrice, limit, perDelta, qualDelta, offer, out result);
+    }
+
+    private static bool TryResolveClassicSellDivisor(ushort currentPrice, ushort limit, out HaggleOfferEvalResult result)
+    {
+        var divisor = (ushort)(currentPrice - limit);
+
+        if (divisor == 0)
         {
-            var divisor = (ushort)(currentPrice - limit);
-
-            if (divisor == 0)
-            {
-                result = new(HaggleOfferDecision.DivideFault, currentPrice, 0);
-                return true;
-            }
-
-            result = default;
-            return false;
+            result = new(HaggleOfferDecision.DivideFault, currentPrice, 0);
+            return true;
         }
 
+        result = default;
+        return false;
+    }
+
+    private bool TryResolveFixedSellRoll(
+        ushort currentPrice, ushort limit, ushort perDelta, ushort qualDelta, ushort offer,
+        out HaggleOfferEvalResult result)
+    {
         if (limit == currentPrice)
         {
             result = new(HaggleOfferDecision.DivideFault, currentPrice, 0);

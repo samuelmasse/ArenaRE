@@ -11,7 +11,8 @@ public class ModernSaveLoadData(AppModernControls modernControls, RootUiCursor u
     private readonly string[] slotSubtitles = new string[VisibleSlots];
     private readonly bool[] slotOccupied = new bool[VisibleSlots];
     private ModernListScroll slotScroll;
-    private SaveSnap snap = new()
+    private SaveModeState mode;
+    private SaveTextState text = new()
     {
         SelectedHeader = string.Empty,
         SelectedBody = string.Empty,
@@ -20,11 +21,11 @@ public class ModernSaveLoadData(AppModernControls modernControls, RootUiCursor u
     };
 
     /// <summary>Gets whether a gamepad is currently active.</summary>
-    public bool IsGamepadActive => snap.IsGamepadActive;
+    public bool IsGamepadActive => mode.IsGamepadActive;
     /// <summary>Gets whether the Save tab is currently active (vs Load tab).</summary>
-    public bool IsSaveMode => snap.IsSaveMode;
+    public bool IsSaveMode => mode.IsSaveMode;
     /// <summary>Gets whether saving is currently permitted (false when opened from Title Menu or restricted building).</summary>
-    public bool CanSaveTab => snap.CanSaveTab;
+    public bool CanSaveTab => mode.CanSaveTab;
     /// <summary>Gets the highlighted visible slot index (0..VisibleSlots-1).</summary>
     public int SelectedRow => slotScroll.SelectedSlot;
     /// <summary>Gets the live scroll state for the save slot list.</summary>
@@ -34,17 +35,17 @@ public class ModernSaveLoadData(AppModernControls modernControls, RootUiCursor u
     /// <summary>Gets the formatted visible slot range badge (e.g. <c>1-5 / 10</c>).</summary>
     public string RangeLabel => slotScroll.FormatRange();
     /// <summary>Gets whether inline save-label typing is active.</summary>
-    public bool IsEditingLabel => snap.IsEditingLabel;
+    public bool IsEditingLabel => mode.IsEditingLabel;
     /// <summary>Gets the live save label draft text with cursor.</summary>
-    public string EditDraft => snap.EditDraft;
+    public string EditDraft => text.EditDraft;
     /// <summary>Gets the selected slot detail heading.</summary>
-    public string SelectedHeader => snap.SelectedHeader;
+    public string SelectedHeader => text.SelectedHeader;
     /// <summary>Gets the selected slot detail metadata text.</summary>
-    public string SelectedBody => snap.SelectedBody;
+    public string SelectedBody => text.SelectedBody;
     /// <summary>Gets whether the selected slot currently holds saved game data.</summary>
-    public bool IsSelectedOccupied => snap.IsSelectedOccupied;
+    public bool IsSelectedOccupied => mode.IsSelectedOccupied;
     /// <summary>Gets any active notice dialog text (empty when none).</summary>
-    public string NoticeText => snap.NoticeText;
+    public string NoticeText => text.NoticeText;
 
     /// <summary>Gets the slot title line for visible row <paramref name="row"/>.</summary>
     public string GetSlotTitle(int row) => (uint)row < (uint)slotTitles.Length ? slotTitles[row] ?? string.Empty : string.Empty;
@@ -54,80 +55,83 @@ public class ModernSaveLoadData(AppModernControls modernControls, RootUiCursor u
     public bool IsSlotOccupied(int row) => (uint)row < (uint)slotOccupied.Length && slotOccupied[row];
 
     /// <summary>Refreshes save slot list, edit state, and processes Modern KBM/Controller controls.</summary>
-    public void Update(LoadSaveState loadSave, bool pollInput = true)
+    public void Update(LoadSaveState loadSave) => Update(loadSave, true);
+
+    /// <summary>Refreshes save slot list, edit state, and optionally processes Modern KBM/Controller controls.</summary>
+    public void Update(LoadSaveState loadSave, bool pollInput)
     {
-        snap.State = loadSave;
-        snap.IsGamepadActive = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
+        mode.State = loadSave;
+        mode.IsGamepadActive = modernControls.Actions.Devices.ActiveDevice == InputDeviceKind.Gamepad || uiCursor.IsHiddenByGamepad;
         var sess = loadSave.Session;
-        snap.IsSaveMode = sess.Ui.Mode == LoadSaveMode.Save;
-        snap.CanSaveTab = loadSave.CanSaveNow;
-        snap.IsEditingLabel = sess.Edit.EditingLabel;
-        snap.EditDraft = snap.IsEditingLabel ? $"{sess.Edit.DraftLabel}_" : string.Empty;
-        snap.NoticeText = sess.Ui.NoticeText ?? string.Empty;
+        mode.IsSaveMode = sess.Ui.Mode == LoadSaveMode.Save;
+        mode.CanSaveTab = loadSave.CanSaveNow;
+        mode.IsEditingLabel = sess.Edit.EditingLabel;
+        text.EditDraft = mode.IsEditingLabel ? $"{sess.Edit.DraftLabel}_" : string.Empty;
+        text.NoticeText = sess.Ui.NoticeText ?? string.Empty;
 
         PopulateSlots(loadSave);
 
-        if (!pollInput || loadSave.IsTransitioning || snap.IsEditingLabel)
+        if (!pollInput || loadSave.IsTransitioning || mode.IsEditingLabel)
             return;
 
         PollControls(loadSave, loadSave.Session.Buffers.Slots.Length);
     }
 
     /// <summary>Switches between Save and Load modes when permitted.</summary>
-    public void SwitchMode(LoadSaveMode mode) => snap.State?.ModernSwitchMode(mode);
+    public void SwitchMode(LoadSaveMode targetMode) => mode.State?.ModernSwitchMode(targetMode);
 
     /// <summary>Selects visible slot row <paramref name="row"/>.</summary>
     public void SelectRow(int row)
     {
         slotScroll.SelectedSlot = Math.Clamp(row, 0, Math.Max(0, slotScroll.VisibleCount - 1));
 
-        if (snap.State != null)
+        if (mode.State != null)
         {
-            snap.State.Session.Ui.SelectedIndex = slotScroll.SelectedAbs;
-            PopulateSlots(snap.State);
+            mode.State.Session.Ui.SelectedIndex = slotScroll.SelectedAbs;
+            PopulateSlots(mode.State);
         }
     }
 
     /// <summary>Scrolls the save slot list by <paramref name="delta"/> rows.</summary>
     public void ScrollBy(int delta)
     {
-        if (slotScroll.ScrollBy(delta) && snap.State != null)
-            PopulateSlots(snap.State);
+        if (slotScroll.ScrollBy(delta) && mode.State != null)
+            PopulateSlots(mode.State);
     }
 
     /// <summary>Applies mouse wheel scrolling to the save slot list.</summary>
     public void ScrollByWheel(float wheelY)
     {
-        if (slotScroll.ScrollByWheel(wheelY) && snap.State != null)
-            PopulateSlots(snap.State);
+        if (slotScroll.ScrollByWheel(wheelY) && mode.State != null)
+            PopulateSlots(mode.State);
     }
 
     /// <summary>Sets save slot scroll offset from a normalized scrollbar track fraction.</summary>
     public void SetScrollFraction(float fraction)
     {
-        if (slotScroll.SetFraction(fraction) && snap.State != null)
-            PopulateSlots(snap.State);
+        if (slotScroll.SetFraction(fraction) && mode.State != null)
+            PopulateSlots(mode.State);
     }
 
     /// <summary>Activates (loads or starts save-label entry for) the currently selected slot.</summary>
-    public void ActivateSelected() => snap.State?.ModernActivateSlot(Math.Max(0, slotScroll.SelectedAbs));
+    public void ActivateSelected() => mode.State?.ModernActivateSlot(Math.Max(0, slotScroll.SelectedAbs));
     /// <summary>Commits or cancels the active save-label edit.</summary>
     public void ResolveEdit(bool commit)
     {
         if (commit)
-            snap.State?.ModernCommitSaveEdit();
-        else snap.State?.ModernCancelEdit();
+            mode.State?.ModernCommitSaveEdit();
+        else mode.State?.ModernCancelEdit();
     }
 
     /// <summary>Dismisses any active notice modal.</summary>
-    public void DismissNotice() => snap.State?.ModernDismissNotice();
+    public void DismissNotice() => mode.State?.ModernDismissNotice();
     /// <summary>Exits Save/Load back to gameplay or the Title Menu.</summary>
-    public void Exit() => snap.State?.ModernExit();
+    public void Exit() => mode.State?.ModernExit();
 
     /// <summary>Clears cached references on unmount.</summary>
     public void Reset()
     {
-        snap.State = null;
+        mode.State = null;
         slotScroll.Reset(VisibleSlots);
     }
 
@@ -157,21 +161,21 @@ public class ModernSaveLoadData(AppModernControls modernControls, RootUiCursor u
         }
 
         var absIdx = Math.Clamp(slotScroll.SelectedAbs, 0, Math.Max(0, total - 1));
-        snap.IsSelectedOccupied = total > 0 && slots[absIdx].HasSaveData;
-        snap.SelectedHeader = $"SLOT {absIdx + 1}";
-        var actionHint = snap.IsSaveMode
+        mode.IsSelectedOccupied = total > 0 && slots[absIdx].HasSaveData;
+        text.SelectedHeader = $"SLOT {absIdx + 1}";
+        var actionHint = mode.IsSaveMode
             ? "Press Save to overwrite this slot."
             : "Press Load to resume this adventure.";
-        snap.SelectedBody = snap.IsSelectedOccupied
+        text.SelectedBody = mode.IsSelectedOccupied
             ? $"Saved Label:\n{slots[absIdx].Label}\n\n{actionHint}"
-            : (snap.IsSaveMode
+            : (mode.IsSaveMode
                 ? "Empty save slot.\n\nPress Save to record your current adventure."
                 : "This slot has no saved game.");
     }
 
     private void PollControls(LoadSaveState loadSave, int total)
     {
-        if (snap.NoticeText.Length > 0)
+        if (text.NoticeText.Length > 0)
         {
             if (modernControls.MenuConfirm.WasPressed || modernControls.MenuCancel.WasPressed)
                 loadSave.ModernDismissNotice();
@@ -185,8 +189,8 @@ public class ModernSaveLoadData(AppModernControls modernControls, RootUiCursor u
             return;
         }
 
-        if (snap.CanSaveTab && (modernControls.MenuTabNext.WasPressed || modernControls.MenuTabPrev.WasPressed))
-            loadSave.ModernSwitchMode(snap.IsSaveMode ? LoadSaveMode.Load : LoadSaveMode.Save);
+        if (mode.CanSaveTab && (modernControls.MenuTabNext.WasPressed || modernControls.MenuTabPrev.WasPressed))
+            loadSave.ModernSwitchMode(mode.IsSaveMode ? LoadSaveMode.Load : LoadSaveMode.Save);
 
         var navY = modernControls.MenuNavigate.DigitalStep.Y;
         var moved = (navY != 0 && slotScroll.StepSelection(navY))
@@ -202,17 +206,21 @@ public class ModernSaveLoadData(AppModernControls modernControls, RootUiCursor u
             ActivateSelected();
     }
 
-    private struct SaveSnap
+    private struct SaveModeState
     {
         public LoadSaveState? State;
-        public string SelectedHeader;
-        public string SelectedBody;
-        public string EditDraft;
-        public string NoticeText;
         public bool IsGamepadActive;
         public bool IsSaveMode;
         public bool CanSaveTab;
         public bool IsEditingLabel;
         public bool IsSelectedOccupied;
+    }
+
+    private struct SaveTextState
+    {
+        public string SelectedHeader;
+        public string SelectedBody;
+        public string EditDraft;
+        public string NoticeText;
     }
 }

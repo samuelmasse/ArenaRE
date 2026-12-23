@@ -1,7 +1,7 @@
 namespace ArenaRE;
 
 /// <summary>Dispatches Modern keyboard and gamepad navigation inputs across all 9 Character Creation stages.</summary>
-internal static class ModernCharGenInputDriver
+public static class ModernCharGenInputDriver
 {
     public static void Poll(
         CharCreationState state,
@@ -11,16 +11,9 @@ internal static class ModernCharGenInputDriver
         ref ModernCharGenSnap snap,
         Action confirmSelectedClass)
     {
-        if (snap.Stage == CharCreationStage.EnterName)
+        if (snap.Flow.Stage == CharCreationStage.EnterName)
         {
-            if (snap.IsGamepad && modernControls.MenuTertiary.WasPressed)
-                return;
-
-            if (snap.IsGamepad && modernControls.MenuConfirm.WasPressed)
-                state.ModernCommitName();
-            else if (snap.IsGamepad && modernControls.MenuCancel.WasPressed)
-                state.ModernBackFromIdentity();
-
+            PollEnterName(state, modernControls, in snap);
             return;
         }
 
@@ -28,7 +21,7 @@ internal static class ModernCharGenInputDriver
         var confirm = modernControls.MenuConfirm.WasPressed;
         var cancel = modernControls.MenuCancel.WasPressed;
 
-        switch (snap.Stage)
+        switch (snap.Flow.Stage)
         {
             case CharCreationStage.ChooseMode:
                 PollChooseMode(state, menuFocus, ref snap, step.Y, confirm, cancel);
@@ -39,27 +32,58 @@ internal static class ModernCharGenInputDriver
             case CharCreationStage.SelectClass:
                 PollClassList(state, content, modernControls, ref snap, step.Y, confirm, cancel, confirmSelectedClass);
                 break;
-            case CharCreationStage.SelectGender:
-                if (step.Y != 0 || step.X != 0)
-                    snap.SelectedIndex = menuFocus.StepWrapping(snap.SelectedIndex, step.Y != 0 ? step.Y : step.X, 2);
-                if (confirm && menuFocus.ShowFocusHighlight) state.ModernSelectGender(snap.SelectedIndex == 1);
-                else if (cancel) state.ModernBackFromIdentity();
-                break;
             case CharCreationStage.SelectProvince:
                 PollProvince(state, ref snap, step.Y, confirm, cancel);
-                break;
-            case CharCreationStage.RaceBio:
-                if (confirm) state.ModernStepBio(1);
-                else if (cancel) state.ModernStepBio(-1);
                 break;
             case CharCreationStage.AllocateStats:
                 PollStats(state, modernControls, menuFocus, in snap, step, confirm, cancel);
                 break;
-            case CharCreationStage.SelectPortrait:
-                if (step.X != 0) state.ModernStepFace(step.X);
-                if (confirm) state.ModernCommitCharacter();
-                else if (cancel) state.ModernBackFromPortrait();
+            default:
+                PollIdentityOrPortrait(state, menuFocus, ref snap, step, confirm, cancel);
                 break;
+        }
+    }
+
+    private static void PollEnterName(CharCreationState state, AppModernControls modernControls, in ModernCharGenSnap snap)
+    {
+        if (!snap.Flow.IsGamepad || modernControls.MenuTertiary.WasPressed)
+            return;
+
+        if (modernControls.MenuConfirm.WasPressed)
+            state.ModernCommitName();
+        else if (modernControls.MenuCancel.WasPressed)
+            state.ModernBackFromIdentity();
+    }
+
+    private static void PollIdentityOrPortrait(
+        CharCreationState state, ModernMenuFocus menuFocus, ref ModernCharGenSnap snap, Vec2i step, bool confirm, bool cancel)
+    {
+        if (snap.Flow.Stage == CharCreationStage.SelectGender)
+        {
+            if (step.Y != 0 || step.X != 0)
+                snap.Nav.SelectedIndex = menuFocus.StepWrapping(snap.Nav.SelectedIndex, step.Y != 0 ? step.Y : step.X, 2);
+
+            if (confirm && menuFocus.ShowFocusHighlight)
+                state.ModernSelectGender(snap.Nav.SelectedIndex == 1);
+            else if (cancel)
+                state.ModernBackFromIdentity();
+        }
+        else if (snap.Flow.Stage == CharCreationStage.RaceBio)
+        {
+            if (confirm)
+                state.ModernStepBio(1);
+            else if (cancel)
+                state.ModernStepBio(-1);
+        }
+        else if (snap.Flow.Stage == CharCreationStage.SelectPortrait)
+        {
+            if (step.X != 0)
+                state.ModernStepFace(step.X);
+
+            if (confirm)
+                state.ModernCommitCharacter();
+            else if (cancel)
+                state.ModernBackFromPortrait();
         }
     }
 
@@ -67,12 +91,12 @@ internal static class ModernCharGenInputDriver
         CharCreationState state, ModernMenuFocus menuFocus, ref ModernCharGenSnap snap, int stepY, bool confirm, bool cancel)
     {
         if (stepY != 0)
-            snap.SelectedIndex = menuFocus.StepWrapping(snap.SelectedIndex, stepY, 3);
+            snap.Nav.SelectedIndex = menuFocus.StepWrapping(snap.Nav.SelectedIndex, stepY, 3);
 
         if (confirm && menuFocus.ShowFocusHighlight)
         {
-            if (snap.SelectedIndex == 0) state.ModernChooseQuiz();
-            else if (snap.SelectedIndex == 1) state.ModernChooseClassList();
+            if (snap.Nav.SelectedIndex == 0) state.ModernChooseQuiz();
+            else if (snap.Nav.SelectedIndex == 1) state.ModernChooseClassList();
             else state.ModernCancelToTitle();
         }
         else if (cancel) state.ModernCancelToTitle();
@@ -81,7 +105,7 @@ internal static class ModernCharGenInputDriver
     private static void PollQuiz(
         CharCreationState state, ModernMenuFocus menuFocus, ref ModernCharGenSnap snap, int stepY, bool confirm, bool cancel)
     {
-        if (snap.Overlay == CharCreationOverlayKind.QuizConfirmClass)
+        if (snap.Flow.Overlay == CharCreationOverlayKind.QuizConfirmClass)
         {
             if (confirm) state.ModernConfirmQuizClass(true);
             else if (cancel) state.ModernConfirmQuizClass(false);
@@ -90,9 +114,9 @@ internal static class ModernCharGenInputDriver
         }
 
         if (stepY != 0)
-            snap.SelectedIndex = menuFocus.StepWrapping(snap.SelectedIndex, stepY, 3);
+            snap.Nav.SelectedIndex = menuFocus.StepWrapping(snap.Nav.SelectedIndex, stepY, 3);
 
-        if (confirm && menuFocus.ShowFocusHighlight) state.ModernPickQuizOption(Math.Clamp(snap.SelectedIndex, 0, 2));
+        if (confirm && menuFocus.ShowFocusHighlight) state.ModernPickQuizOption(Math.Clamp(snap.Nav.SelectedIndex, 0, 2));
         else if (cancel) state.ModernChooseClassList();
     }
 
@@ -107,16 +131,16 @@ internal static class ModernCharGenInputDriver
         Action confirmSelectedClass)
     {
         var count = content.Catalog.Characters.AlphabeticalClassIndices.Count;
-        snap.ClassListScroll.SyncTotal(count, ModernCharGenData.VisibleClassRows);
+        snap.Nav.ClassListScroll.SyncTotal(count, ModernCharGenData.VisibleClassRows);
 
         if (stepY != 0 && count > 0)
         {
-            var next = Math.Clamp(snap.SelectedIndex + stepY, 0, count - 1);
-            snap.SelectedIndex = next;
-            snap.ClassListScroll.SelectAbsolute(next);
+            var next = Math.Clamp(snap.Nav.SelectedIndex + stepY, 0, count - 1);
+            snap.Nav.SelectedIndex = next;
+            snap.Nav.ClassListScroll.SelectAbsolute(next);
         }
 
-        snap.ClassListScroll.ScrollByStick(modernControls.MenuScroll.Value.Y, 1f / 60f);
+        snap.Nav.ClassListScroll.ScrollByStick(modernControls.MenuScroll.Value.Y, 1f / 60f);
 
         if (confirm) confirmSelectedClass();
         else if (cancel) state.ModernBackFromIdentity();
@@ -124,7 +148,7 @@ internal static class ModernCharGenInputDriver
 
     private static void PollProvince(CharCreationState state, ref ModernCharGenSnap snap, int stepY, bool confirm, bool cancel)
     {
-        if (snap.Overlay == CharCreationOverlayKind.ProvinceConfirm)
+        if (snap.Flow.Overlay == CharCreationOverlayKind.ProvinceConfirm)
         {
             if (confirm) state.ModernConfirmProvince(true);
             else if (cancel) state.ModernConfirmProvince(false);
@@ -134,11 +158,12 @@ internal static class ModernCharGenInputDriver
 
         if (stepY != 0)
         {
-            snap.SelectedIndex = (snap.SelectedIndex + (stepY > 0 ? 1 : ModernCharGenData.RaceCount - 1)) % ModernCharGenData.RaceCount;
-            state.Draft.Identity.RaceIndex = snap.SelectedIndex;
+            var delta = stepY > 0 ? 1 : ModernCharGenData.RaceCount - 1;
+            snap.Nav.SelectedIndex = (snap.Nav.SelectedIndex + delta) % ModernCharGenData.RaceCount;
+            state.Draft.Identity.RaceIndex = snap.Nav.SelectedIndex;
         }
 
-        if (confirm) state.ModernPickProvince(snap.SelectedIndex);
+        if (confirm) state.ModernPickProvince(snap.Nav.SelectedIndex);
         else if (cancel) state.ModernBackFromProvince();
     }
 
@@ -151,7 +176,7 @@ internal static class ModernCharGenInputDriver
         bool confirm,
         bool cancel)
     {
-        if (snap.Overlay == CharCreationOverlayKind.StatsSpendPointsNotice)
+        if (snap.Flow.Overlay == CharCreationOverlayKind.StatsSpendPointsNotice)
         {
             if (confirm || cancel) state.ModernDismissOverlay();
             return;

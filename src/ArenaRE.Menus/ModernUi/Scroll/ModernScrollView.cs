@@ -12,8 +12,12 @@ public class ModernScrollView(
     ModernScrollTabsView tabsView)
 {
     private readonly ModernTextScroll modalBodyScroll = new();
+
+    /// <summary>Refreshes scroll data and polls Modern controls for <paramref name="activeState"/>.</summary>
+    public void Update(State activeState, double delta) => data.Update(activeState, delta, true);
+
     /// <summary>Refreshes scroll data and optionally polls Modern controls for <paramref name="activeState"/>.</summary>
-    public void Update(State activeState, double delta, bool pollInput = true) => data.Update(activeState, delta, pollInput);
+    public void Update(State activeState, double delta, bool pollInput) => data.Update(activeState, delta, pollInput);
 
     /// <summary>Clears cached scroll references when leaving Automap/TravelMap/Logbook.</summary>
     public void Reset() => data.Reset();

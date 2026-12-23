@@ -1,43 +1,32 @@
 namespace ArenaRE;
 
 /// <summary>Cached per-frame display snapshot for <see cref="ModernSpellmakerData"/>.</summary>
-internal struct ModernSpellmakerSnap
+public struct ModernSpellmakerSnap
 {
-    public ShopServiceState? Shop;
-    public SpellmakerSubOverlayKind SubOverlay;
-    public SpellmakerSubOverlayKind LastSubOverlay;
-    public string LastPickerTitle;
-    public string GoldText;
-    public string CostSummaryText;
-    public string SpellNameDisplay;
-    public string TargetLabel;
-    public string ElementLabel;
-    public string StatusLine;
-    public string PickerTitle;
-    public string FormTitle;
-    public string FormCostText;
-    public string MessageBoxText;
-    public ModernListScroll PickerScroll;
-    public int WorkbenchCol;
-    public int WorkbenchRow;
-    public int FormControlCount;
-    public int SelectedFormControl;
-    public bool IsGamepadActive;
-    public bool IsEditingName;
+    public BindState Bind;
+    public WorkbenchState Workbench;
+    public SummaryText Summary;
+    public ModalText Modal;
 
     public static ModernSpellmakerSnap CreateEmpty() => new()
     {
-        LastPickerTitle = string.Empty,
-        GoldText = "Gold: 0 GP",
-        CostSummaryText = string.Empty,
-        SpellNameDisplay = string.Empty,
-        TargetLabel = string.Empty,
-        ElementLabel = string.Empty,
-        StatusLine = string.Empty,
-        PickerTitle = string.Empty,
-        FormTitle = string.Empty,
-        FormCostText = string.Empty,
-        MessageBoxText = string.Empty,
+        Bind = new() { LastPickerTitle = string.Empty },
+        Summary = new()
+        {
+            GoldText = "Gold: 0 GP",
+            CostSummaryText = string.Empty,
+            SpellNameDisplay = string.Empty,
+            TargetLabel = string.Empty,
+            ElementLabel = string.Empty,
+            StatusLine = string.Empty,
+        },
+        Modal = new()
+        {
+            PickerTitle = string.Empty,
+            FormTitle = string.Empty,
+            FormCostText = string.Empty,
+            MessageBoxText = string.Empty,
+        },
     };
 
     public static string DescribeControl(in SpellmakerControlDescriptor ctrl, int index) => ctrl.FieldOffset switch
@@ -70,4 +59,41 @@ internal struct ModernSpellmakerSnap
         SpellmakerElement.Magic => "Magic",
         _ => "None",
     };
+
+    public struct BindState
+    {
+        public ShopServiceState? Shop;
+        public SpellmakerSubOverlayKind SubOverlay;
+        public SpellmakerSubOverlayKind LastSubOverlay;
+        public string LastPickerTitle;
+        public ModernListScroll PickerScroll;
+        public bool IsGamepadActive;
+        public bool IsEditingName;
+    }
+
+    public struct WorkbenchState
+    {
+        public int WorkbenchCol;
+        public int WorkbenchRow;
+        public int FormControlCount;
+        public int SelectedFormControl;
+    }
+
+    public struct SummaryText
+    {
+        public string GoldText;
+        public string CostSummaryText;
+        public string SpellNameDisplay;
+        public string TargetLabel;
+        public string ElementLabel;
+        public string StatusLine;
+    }
+
+    public struct ModalText
+    {
+        public string PickerTitle;
+        public string FormTitle;
+        public string FormCostText;
+        public string MessageBoxText;
+    }
 }

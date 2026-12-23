@@ -33,41 +33,42 @@ public unsafe class LevelVulkanAssets(
     private readonly VkDescriptorSet[] sceneSets = new VkDescriptorSet[VulkanGraphicsSession.FramesInFlight];
     private readonly Dictionary<object, uint> rawSpriteIds = [];
     private readonly Dictionary<PaletteRemapKey, uint> remapLutIds = [];
-    private AssetsState state;
+    private PoolGpuState gpu;
+    private PoolMaskState masks;
 
     /// <summary>Gets whether the GPU descriptor sets and pools have been initialized.</summary>
-    public bool IsInitialized => state.Initialized;
+    public bool IsInitialized => gpu.Initialized;
 
     /// <summary>Gets live GPU texel pool and texture slot utilization diagnostics.</summary>
     public VulkanAssetStats Stats => new(
-        state.NextTexelByte, TexelPoolBytes, state.NextTexId, MaxTexInfos, rawSpriteIds.Count, remapLutIds.Count, state.PoolOverflowCount);
+        gpu.NextTexelByte, TexelPoolBytes, gpu.NextTexId, MaxTexInfos, rawSpriteIds.Count, remapLutIds.Count, gpu.PoolOverflowCount);
 
     /// <summary>Gets the active Set 0 scene descriptor set for frame-in-flight <paramref name="slot"/>.</summary>
     public VkDescriptorSet GetSceneDescriptorSet(int slot) => sceneSets[slot];
 
     /// <summary>Returns a read-only view of the point lights uploaded for frame-in-flight <paramref name="slot"/>.</summary>
     public ReadOnlySpan<GpuPointLight> GetUploadedPointLights(int slot, int count) =>
-        state.Initialized && (uint)slot < (uint)pointLightBuffers.Length && count > 0
+        gpu.Initialized && (uint)slot < (uint)pointLightBuffers.Length && count > 0
             ? new((void*)pointLightBuffers[slot].MappedPointer, Math.Clamp(count, 0, MaxPointLights))
             : [];
 
     /// <summary>Ensures GPU buffers exist and static level textures match <see cref="LevelTextureBank.LoadVersion"/>.</summary>
     public void EnsureReady()
     {
-        if (!state.Initialized)
+        if (!gpu.Initialized)
             InitializeBuffers();
 
-        if (state.LoadedVersion != textures.LoadVersion)
+        if (masks.LoadedVersion != textures.LoadVersion)
             UploadStaticLevelTextures();
     }
 
     /// <summary>Resolves a 1-based level 64x64 wall/floor/cap texture ID into a valid GPU texture ID.</summary>
     public uint ResolveWorldTexId(int textureId)
     {
-        if ((uint)textureId < 128u && state.LoadedWorldMask[textureId])
+        if ((uint)textureId < 128u && masks.LoadedWorldMask[textureId])
             return (uint)textureId;
 
-        if (state.LoadedWorldMask[1])
+        if (masks.LoadedWorldMask[1])
             return 1u;
 
         return FallbackTexId;
@@ -79,7 +80,7 @@ public unsafe class LevelVulkanAssets(
         var idx = ((frameIndex % LevelTextureBank.ChasmAnimFrameCount) + LevelTextureBank.ChasmAnimFrameCount)
             % LevelTextureBank.ChasmAnimFrameCount;
         var id = (isLava ? LavaFrameBaseId : WaterFrameBaseId) + (uint)idx;
-        return state.LoadedChasmMask[(isLava ? 5 : 0) + idx] ? id : ResolveWorldTexId(1);
+        return masks.LoadedChasmMask[(isLava ? 5 : 0) + idx] ? id : ResolveWorldTexId(1);
     }
 
     /// <summary>Gets or uploads an 8-bit indexed sprite or sky graphic into the level GPU texel pool.</summary>
@@ -117,8 +118,8 @@ public unsafe class LevelVulkanAssets(
     /// <summary>Gets or uploads the 128x128 8-bit outdoor volumetric fog noise texture into the level GPU texel pool.</summary>
     public uint GetOrUploadFogNoiseTexture(ReadOnlySpan<ushort> noiseMap)
     {
-        if (state.FogNoiseTexId != 0u)
-            return state.FogNoiseTexId;
+        if (masks.FogNoiseTexId != 0u)
+            return masks.FogNoiseTexId;
 
         const int dim = LevelLightConstants.FogNoiseDim;
         const int count = dim * dim;
@@ -126,10 +127,10 @@ public unsafe class LevelVulkanAssets(
         if (noiseMap.Length < count)
             return 0u;
 
-        var scratch = state.FogNoiseScratch ??= new byte[count];
+        var scratch = masks.FogNoiseScratch ??= new byte[count];
         LevelVulkanAssetHelpers.NormalizeFogNoise(noiseMap, scratch, count);
         var id = AppendTexture(scratch, dim, dim, 0u);
-        return state.FogNoiseTexId = id == FallbackTexId ? 0u : id;
+        return masks.FogNoiseTexId = id == FallbackTexId ? 0u : id;
     }
 
     /// <summary>Uploads the active RGBA8 palette, LightTable, and point lights for frame slot <paramref name="slot"/>.</summary>
@@ -178,18 +179,18 @@ public unsafe class LevelVulkanAssets(
     private void InitializeBuffers()
     {
         pipelines.EnsureLoaded();
-        state.LoadedWorldMask = new bool[128];
-        state.LoadedChasmMask = new bool[10];
-        state.LoadedVersion = -1;
-        state.TexelBuffer = vk.CreateBuffer(TexelPoolBytes, VkBufferUsageFlags.StorageBuffer, VulkanMemoryUsage.CpuToGpu);
-        state.TexInfoBuffer = vk.CreateBuffer(
+        masks.LoadedWorldMask = new bool[128];
+        masks.LoadedChasmMask = new bool[10];
+        masks.LoadedVersion = -1;
+        gpu.TexelBuffer = vk.CreateBuffer(TexelPoolBytes, VkBufferUsageFlags.StorageBuffer, VulkanMemoryUsage.CpuToGpu);
+        gpu.TexInfoBuffer = vk.CreateBuffer(
             MaxTexInfos * (ulong)sizeof(GpuTexInfo), VkBufferUsageFlags.StorageBuffer, VulkanMemoryUsage.CpuToGpu);
 
         var count = (uint)sceneSets.Length;
         var poolSize = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = count * 5u };
         var poolInfo = new VkDescriptorPoolCreateInfo { MaxSets = count, PoolSizeCount = 1, PPoolSizes = &poolSize };
-        state.DescriptorPool = vk.CreateDescriptorPool(in poolInfo);
-        var setLayout = pipelines.Handles.SceneSetLayout;
+        gpu.DescriptorPool = vk.CreateDescriptorPool(in poolInfo);
+        var setLayout = pipelines.Handles.Scene.SetLayout;
         var lightBytes = (ulong)MaxPointLights * (ulong)sizeof(GpuPointLight);
 
         for (var i = 0; i < sceneSets.Length; i++)
@@ -200,21 +201,21 @@ public unsafe class LevelVulkanAssets(
             sceneSets[i] = AllocateAndWriteSet(i, setLayout);
         }
 
-        state.Initialized = true;
+        gpu.Initialized = true;
     }
 
     private VkDescriptorSet AllocateAndWriteSet(int slot, VkDescriptorSetLayout setLayout)
     {
         var alloc = new VkDescriptorSetAllocateInfo
         {
-            DescriptorPool = state.DescriptorPool, DescriptorSetCount = 1, PSetLayouts = &setLayout,
+            DescriptorPool = gpu.DescriptorPool, DescriptorSetCount = 1, PSetLayouts = &setLayout,
         };
         VkDescriptorSet set = default;
         vk.Vk.AllocateDescriptorSets(vk.Device, &alloc, &set).EnsureSuccess("vkAllocateDescriptorSets");
 
         var infos = stackalloc VkDescriptorBufferInfo[5];
-        infos[0] = new() { Buffer = state.TexelBuffer.Buffer, Offset = 0, Range = state.TexelBuffer.Size };
-        infos[1] = new() { Buffer = state.TexInfoBuffer.Buffer, Offset = 0, Range = state.TexInfoBuffer.Size };
+        infos[0] = new() { Buffer = gpu.TexelBuffer.Buffer, Offset = 0, Range = gpu.TexelBuffer.Size };
+        infos[1] = new() { Buffer = gpu.TexInfoBuffer.Buffer, Offset = 0, Range = gpu.TexInfoBuffer.Size };
         infos[2] = new() { Buffer = lightTableBuffers[slot].Buffer, Offset = 0, Range = lightTableBuffers[slot].Size };
         infos[3] = new() { Buffer = paletteBuffers[slot].Buffer, Offset = 0, Range = paletteBuffers[slot].Size };
         infos[4] = new() { Buffer = pointLightBuffers[slot].Buffer, Offset = 0, Range = pointLightBuffers[slot].Size };
@@ -236,21 +237,21 @@ public unsafe class LevelVulkanAssets(
 
     private void UploadStaticLevelTextures()
     {
-        if (state.LoadedVersion >= 0)
+        if (masks.LoadedVersion >= 0)
             vk.Vk.DeviceWaitIdle(vk.Device);
 
         rawSpriteIds.Clear();
         remapLutIds.Clear();
-        state.FogNoiseTexId = 0u;
-        state.LoadedWorldMask.AsSpan().Clear();
-        state.LoadedChasmMask.AsSpan().Clear();
-        state.NextTexelByte = 0u;
-        state.NextTexId = DynamicSlotStart;
-        state.PoolOverflowCount = 0;
+        masks.FogNoiseTexId = 0u;
+        masks.LoadedWorldMask.AsSpan().Clear();
+        masks.LoadedChasmMask.AsSpan().Clear();
+        gpu.NextTexelByte = 0u;
+        gpu.NextTexId = DynamicSlotStart;
+        gpu.PoolOverflowCount = 0;
 
-        var infos = new Span<GpuTexInfo>((void*)state.TexInfoBuffer.MappedPointer, (int)MaxTexInfos);
+        var infos = new Span<GpuTexInfo>((void*)gpu.TexInfoBuffer.MappedPointer, (int)MaxTexInfos);
         infos.Clear();
-        var texelDst = new Span<byte>((void*)state.TexelBuffer.MappedPointer, (int)TexelPoolBytes);
+        var texelDst = new Span<byte>((void*)gpu.TexelBuffer.MappedPointer, (int)TexelPoolBytes);
         var fallbackOff = ReserveTexels(4u);
         texelDst[(int)fallbackOff] = 0;
         infos[(int)FallbackTexId] = new() { Offset = fallbackOff, Width = 1u, Height = 1u, Flags = 0u };
@@ -265,12 +266,12 @@ public unsafe class LevelVulkanAssets(
             var offset = ReserveTexels(Texture64Bytes);
             tex.AsSpan(0, Texture64Bytes).CopyTo(texelDst.Slice((int)offset, Texture64Bytes));
             infos[id] = new() { Offset = offset, Width = 64u, Height = 64u, Flags = 0u };
-            state.LoadedWorldMask[id] = true;
+            masks.LoadedWorldMask[id] = true;
         }
 
         UploadChasmFrames(texelDst, infos, isLava: false);
         UploadChasmFrames(texelDst, infos, isLava: true);
-        state.LoadedVersion = textures.LoadVersion;
+        masks.LoadedVersion = textures.LoadVersion;
     }
 
     private void UploadChasmFrames(Span<byte> texelDst, Span<GpuTexInfo> infos, bool isLava)
@@ -288,7 +289,7 @@ public unsafe class LevelVulkanAssets(
             var offset = ReserveTexels(ChasmFrameBytes);
             src.AsSpan(0, ChasmFrameBytes).CopyTo(texelDst.Slice((int)offset, ChasmFrameBytes));
             infos[(int)(baseId + (uint)f)] = new() { Offset = offset, Width = ChasmFrameWidth, Height = ChasmFrameHeight, Flags = 0u };
-            state.LoadedChasmMask[maskOff + f] = true;
+            masks.LoadedChasmMask[maskOff + f] = true;
         }
     }
 
@@ -296,42 +297,46 @@ public unsafe class LevelVulkanAssets(
     {
         var byteLen = (uint)pixels.Length;
 
-        if (state.NextTexId >= MaxTexInfos || state.NextTexelByte + byteLen + 4u > TexelPoolBytes)
+        if (gpu.NextTexId >= MaxTexInfos || gpu.NextTexelByte + byteLen + 4u > TexelPoolBytes)
         {
-            state.PoolOverflowCount++;
+            gpu.PoolOverflowCount++;
             return FallbackTexId;
         }
 
         var offset = ReserveTexels(byteLen);
-        var texelDst = new Span<byte>((void*)state.TexelBuffer.MappedPointer, (int)TexelPoolBytes);
+        var texelDst = new Span<byte>((void*)gpu.TexelBuffer.MappedPointer, (int)TexelPoolBytes);
         pixels.CopyTo(texelDst.Slice((int)offset, (int)byteLen));
 
-        var id = state.NextTexId++;
-        var infos = new Span<GpuTexInfo>((void*)state.TexInfoBuffer.MappedPointer, (int)MaxTexInfos);
+        var id = gpu.NextTexId++;
+        var infos = new Span<GpuTexInfo>((void*)gpu.TexInfoBuffer.MappedPointer, (int)MaxTexInfos);
         infos[(int)id] = new() { Offset = offset, Width = width, Height = height, Flags = flags };
         return id;
     }
 
     private uint ReserveTexels(uint byteLen)
     {
-        var offset = state.NextTexelByte;
-        state.NextTexelByte += (byteLen + 3u) & ~3u;
+        var offset = gpu.NextTexelByte;
+        gpu.NextTexelByte += (byteLen + 3u) & ~3u;
         return offset;
     }
 
-    private struct AssetsState
+    private struct PoolGpuState
     {
         public VulkanBuffer TexelBuffer;
         public VulkanBuffer TexInfoBuffer;
         public VkDescriptorPool DescriptorPool;
+        public uint NextTexelByte;
+        public uint NextTexId;
+        public int PoolOverflowCount;
+        public bool Initialized;
+    }
+
+    private struct PoolMaskState
+    {
         public bool[] LoadedWorldMask;
         public bool[] LoadedChasmMask;
         public byte[]? FogNoiseScratch;
-        public uint NextTexelByte;
-        public uint NextTexId;
         public uint FogNoiseTexId;
-        public int PoolOverflowCount;
         public int LoadedVersion;
-        public bool Initialized;
     }
 }
