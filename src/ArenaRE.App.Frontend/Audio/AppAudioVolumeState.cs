@@ -8,4 +8,5 @@ public struct AppAudioVolumeState
     public int MusicLevel;
     public int DetailLevel;
     public int NextSfxSlot;
+    public double AudioClockSeconds;
 }

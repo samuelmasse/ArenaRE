@@ -42,6 +42,7 @@ public class AppAudioState
     public void ClearFadeState()
     {
         fade.IsFadingOut = false;
+        fade.IsFadingIn = false;
         fade.FadeElapsedSeconds = 0.0;
         fade.FadeDurationSeconds = 0.0;
         fade.MusicFadeGain = 1f;

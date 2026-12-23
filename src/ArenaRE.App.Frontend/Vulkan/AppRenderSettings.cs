@@ -16,6 +16,12 @@ public class AppRenderSettings
     /// <summary>Render scale step increment in percentage points (25%).</summary>
     public const int RenderScaleStep = 25;
 
+    /// <summary>Minimum classic per-frame speed delay (0 = fastest, no extra PIT ticks).</summary>
+    public const int MinFrameDelay = 0;
+
+    /// <summary>Maximum classic per-frame speed delay (9 extra PIT ticks per frame).</summary>
+    public const int MaxFrameDelay = 9;
+
     private const double NoticeDurationSeconds = 2.0;
 
     private SettingsState state = new()
@@ -52,6 +58,13 @@ public class AppRenderSettings
     {
         get => state.RenderScale;
         set => state.RenderScale = Math.Clamp(value, MinRenderScale, MaxRenderScale);
+    }
+
+    /// <summary>Gets or sets the classic per-frame speed delay in extra 18.2 Hz ticks (0..9).</summary>
+    public int FrameDelay
+    {
+        get => state.FrameDelay;
+        set => state.FrameDelay = Math.Clamp(value, MinFrameDelay, MaxFrameDelay);
     }
 
     /// <summary>Gets the active F5 mode-switch banner text, or empty if no notice is currently visible.</summary>
@@ -139,6 +152,7 @@ public class AppRenderSettings
         public ArenaRenderMode RenderMode;
         public ArenaUiMode UiMode;
         public int RenderScale;
+        public int FrameDelay;
         public string NoticeText;
         public long NoticeExpiresAt;
     }

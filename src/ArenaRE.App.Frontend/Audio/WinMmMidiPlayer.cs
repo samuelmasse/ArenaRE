@@ -42,8 +42,8 @@ public partial class WinMmMidiPlayer : IDisposable
         return true;
     }
 
-    /// <summary>Starts looping <paramref name="sequence"/> on the General MIDI output device.</summary>
-    public void Play(XmiSequence sequence)
+    /// <summary>Starts playing <paramref name="sequence"/> on the General MIDI output device, looping when <paramref name="loop"/> is true.</summary>
+    public void Play(XmiSequence sequence, bool loop)
     {
         if (Volatile.Read(ref state.Disposed))
             return;
@@ -51,6 +51,7 @@ public partial class WinMmMidiPlayer : IDisposable
         lock (midiLock)
         {
             state.ActiveSequence = sequence;
+            state.Loop = loop;
             state.SequenceGeneration++;
             SilenceAllChannelsLocked();
         }
@@ -129,11 +130,13 @@ public partial class WinMmMidiPlayer : IDisposable
         {
             XmiSequence? seq;
             int gen;
+            bool loop;
 
             lock (midiLock)
             {
                 seq = state.ActiveSequence;
                 gen = state.SequenceGeneration;
+                loop = state.Loop;
             }
 
             if (seq == null)
@@ -143,11 +146,11 @@ public partial class WinMmMidiPlayer : IDisposable
                 continue;
             }
 
-            RunSequenceLoop(seq, gen);
+            RunSequenceLoop(seq, gen, loop);
         }
     }
 
-    private void RunSequenceLoop(XmiSequence seq, int gen)
+    private void RunSequenceLoop(XmiSequence seq, int gen, bool loop)
     {
         var events = seq.Events;
         var totalTicks = Math.Max(120, seq.TotalTicks);
@@ -169,6 +172,12 @@ public partial class WinMmMidiPlayer : IDisposable
 
             if (currentTick >= totalTicks)
             {
+                if (!loop)
+                {
+                    FinishOneShotLocked(gen);
+                    return;
+                }
+
                 if (!TryRestartLoopLocked(gen))
                     return;
 
@@ -182,6 +191,18 @@ public partial class WinMmMidiPlayer : IDisposable
 
             if (!sentAny)
                 Thread.Sleep(3);
+        }
+    }
+
+    private void FinishOneShotLocked(int gen)
+    {
+        lock (midiLock)
+        {
+            if (state.SequenceGeneration != gen)
+                return;
+
+            state.ActiveSequence = null;
+            SilenceAllChannelsLocked();
         }
     }
 

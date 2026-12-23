@@ -4,6 +4,8 @@ namespace ArenaRE;
 [App]
 public class AppAudioMusicController(AppArenaContent content, AppAudioState state, AppAudioDevice device)
 {
+    private const double FadeRecoveryDurationSeconds = 0.25;
+
     private AudioCatalog AudioTables => content.Catalog.Tables.Domains.Media.Audio;
 
     /// <summary>Restores the active song name silently when resuming from a mid-gameplay checkpoint.</summary>
@@ -17,7 +19,7 @@ public class AppAudioMusicController(AppArenaContent content, AppAudioState stat
 
         if (string.IsNullOrEmpty(song.ActiveSong))
             song.SequenceStatus = AilMusicStatus.Stopped;
-        else if (isTownJingle && device.IsHeadlessOutput)
+        else if (isTownJingle && (device.IsHeadlessOutput || device.IsSilentMixer))
             song.SequenceStatus = AilMusicStatus.Done;
         else song.SequenceStatus = AilMusicStatus.Playing;
     }
@@ -74,8 +76,16 @@ public class AppAudioMusicController(AppArenaContent content, AppAudioState stat
         ref var song = ref state.Song;
         ref var fade = ref state.Fade;
 
-        if (song.ActiveSong == key && !fade.IsFadingOut && song.SequenceStatus == AilMusicStatus.Playing)
+        if (song.ActiveSong == key && song.SequenceStatus == AilMusicStatus.Playing)
+        {
+            if (fade.IsFadingOut)
+            {
+                song.ActiveSongLoop = loop;
+                BeginFadeRecovery();
+            }
+
             return;
+        }
 
         if (fade.IsFadingOut && fade.PendingSong == key)
         {
@@ -113,6 +123,7 @@ public class AppAudioMusicController(AppArenaContent content, AppAudioState stat
     {
         state.EnsureLevelsInitialized();
         var dt = Math.Max(0.0, deltaSeconds);
+        state.Volumes.AudioClockSeconds += dt;
         ref var fade = ref state.Fade;
 
         if (fade.HeadlessSpeechRemainingSeconds > 0.0)
@@ -120,23 +131,8 @@ public class AppAudioMusicController(AppArenaContent content, AppAudioState stat
 
         StepActiveSongCompletion(dt);
 
-        if (!fade.IsFadingOut)
-            return;
-
-        fade.FadeElapsedSeconds += dt;
-        var progress = fade.FadeDurationSeconds > 0.0 ? Math.Clamp(fade.FadeElapsedSeconds / fade.FadeDurationSeconds, 0.0, 1.0) : 1.0;
-        fade.MusicFadeGain = (float)(1.0 - progress);
-        device.ApplyVolumes();
-
-        if (progress + 1e-9 < 1.0)
-            return;
-
-        var nextSong = fade.PendingSong;
-        var nextLoop = fade.PendingSongLoop;
-        StopMusic();
-
-        if (!string.IsNullOrEmpty(nextSong))
-            StartMusicImmediate(nextSong, nextLoop);
+        if (fade.IsFadingIn || fade.IsFadingOut)
+            StepMusicFade(dt);
     }
 
     /// <summary>Plays <paramref name="xmiName"/> honoring the 30-frame combat music hold counter.</summary>
@@ -221,11 +217,56 @@ public class AppAudioMusicController(AppArenaContent content, AppAudioState stat
         if (fade.IsFadingOut)
             return;
 
+        fade.IsFadingIn = false;
         fade.IsFadingOut = true;
         fade.FadeElapsedSeconds = 0.0;
         fade.FadeDurationSeconds = fadeOutSeconds;
         fade.MusicFadeGain = 1f;
         device.ApplyVolumes();
+    }
+
+    private void BeginFadeRecovery()
+    {
+        ref var fade = ref state.Fade;
+        fade.IsFadingOut = false;
+        fade.PendingSong = null;
+        fade.PendingSongLoop = true;
+        fade.IsFadingIn = fade.MusicFadeGain < 0.99f;
+        fade.FadeDurationSeconds = FadeRecoveryDurationSeconds;
+        fade.FadeElapsedSeconds = Math.Clamp(fade.MusicFadeGain, 0f, 1f) * FadeRecoveryDurationSeconds;
+
+        if (!fade.IsFadingIn)
+            fade.MusicFadeGain = 1f;
+
+        device.ApplyVolumes();
+    }
+
+    private void StepMusicFade(double dt)
+    {
+        ref var fade = ref state.Fade;
+        fade.FadeElapsedSeconds += dt;
+        var progress = fade.FadeDurationSeconds > 0.0 ? Math.Clamp(fade.FadeElapsedSeconds / fade.FadeDurationSeconds, 0.0, 1.0) : 1.0;
+
+        if (fade.IsFadingIn)
+        {
+            fade.MusicFadeGain = progress + 1e-9 >= 1.0 ? 1f : (float)progress;
+            fade.IsFadingIn = progress + 1e-9 < 1.0;
+            device.ApplyVolumes();
+            return;
+        }
+
+        fade.MusicFadeGain = (float)(1.0 - progress);
+        device.ApplyVolumes();
+
+        if (progress + 1e-9 < 1.0)
+            return;
+
+        var nextSong = fade.PendingSong;
+        var nextLoop = fade.PendingSongLoop;
+        StopMusic();
+
+        if (!string.IsNullOrEmpty(nextSong))
+            StartMusicImmediate(nextSong, nextLoop);
     }
 
     private void StepActiveSongCompletion(double dt)
@@ -254,9 +295,18 @@ public class AppAudioMusicController(AppArenaContent content, AppAudioState stat
         if (device.IsHeadlessOutput)
             return TryStartHeadlessMusic(key, loop);
 
+        if (device.IsSilentMixer)
+        {
+            if (!device.TryLoadSongSequence(key, true, out var silentSeq) || !device.TryStartOpl2(silentSeq, loop))
+                return false;
+
+            RecordStartedSong(key, loop, silentSeq, !loop);
+            return true;
+        }
+
         if (state.Song.Backend == ArenaMusicBackend.GeneralMidi && device.HasGeneralMidi)
         {
-            if (device.TryLoadSongSequence(key, false, out var gmSeq) && device.TryStartMidi(gmSeq))
+            if (device.TryLoadSongSequence(key, false, out var gmSeq) && device.TryStartMidi(gmSeq, loop))
             {
                 RecordStartedSong(key, loop, gmSeq, false);
                 return true;
@@ -290,10 +340,9 @@ public class AppAudioMusicController(AppArenaContent content, AppAudioState stat
         state.Emit(new("music", key));
 
         if (completeImmediately)
-        {
             song.SequenceStatus = AilMusicStatus.Done;
-            song.IsTownArrivalSongActive = false;
-        }
         else song.SequenceStatus = AilMusicStatus.Playing;
+
+        song.IsTownArrivalSongActive = !loop && !completeImmediately && AppAudioSelector.IsTownArrivalTrack(key, AudioTables);
     }
 }

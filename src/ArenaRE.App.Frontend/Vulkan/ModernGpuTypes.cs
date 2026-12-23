@@ -134,7 +134,7 @@ public struct ArenaWorldPushConstants
     public Vec4 HurtTint;
 }
 
-/// <summary>80-byte push constants for the native-resolution outdoor/indoor <c>ArenaSky.slang</c> backdrop pass.</summary>
+/// <summary>96-byte push constants for the native-resolution outdoor/indoor <c>ArenaSky.slang</c> backdrop pass.</summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct ArenaSkyPushConstants
 {
@@ -147,11 +147,14 @@ public struct ArenaSkyPushConstants
     /// <summary>Optional combat hurt tint RGB (XYZ) and blend strength (W).</summary>
     public Vec4 HurtTint;
 
-    /// <summary>Chasm backdrop view params: focalX (X), yaw pan in texels (Y), horizon fade start rows (Z), fade end rows (W).</summary>
+    /// <summary>Chasm backdrop view params: focalX (X), cos(heading) (Y), horizon fade start rows (Z), fade end rows (W).</summary>
     public Vec4 ChasmViewParams;
 
-    /// <summary>True 3D camera pitch params: sin(pitch) (X), cos(pitch) (Y), focalY (Z), unused (W).</summary>
+    /// <summary>True 3D camera pitch params: sin(pitch) (X), cos(pitch) (Y), focalY (Z), baseFocalY (W).</summary>
     public Vec4 PitchParams;
+
+    /// <summary>World-space chasm water/lava plane params: camX (X), camZ (Y), eye height above water (Z), sin(heading) (W).</summary>
+    public Vec4 ChasmPlaneParams;
 }
 
 /// <summary>48-byte push constants for the transparent HUD, first-person weapon, modal, and cursor overlay pass.</summary>
@@ -167,12 +170,20 @@ public struct ArenaOverlayPushConstants
     /// <summary>Normalized Y coordinate where the opaque bottom HUD panel begins (147 / 200).</summary>
     public float HudTopFrac;
 
-    /// <summary>Bit 0 = render styled widescreen side wings flanking the bottom HUD panel.</summary>
+    /// <summary>Bit 0 = render styled widescreen side wings; bit 1 = extend boat prow edges across widescreen margins.</summary>
     public uint Flags;
 
     /// <summary>Widescreen HUD wing base stone RGB (XYZ) and trim brightness (W).</summary>
     public Vec4 WingTint;
 }
+
+/// <summary>Mapped window pointer coordinates for Modern Renderer + Classic UI widescreen gameplay.</summary>
+public readonly record struct ModernClassicPointer(
+    Vec2i ClassicPos,
+    Vec2i ViewportPos,
+    Vec2 WindowUv,
+    float ViewportClassicWidth,
+    bool IsWidescreen);
 
 /// <summary>Compiled Vulkan layouts and pipelines owned by <see cref="AppModernPipelines"/>.</summary>
 public readonly record struct AppModernPipelineHandles(

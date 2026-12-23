@@ -69,10 +69,7 @@ public class AppPaperdollRenderer(AppArenaContent content, AppAssetCache assets)
         var equipCif = assets.TryGetCif(isFemale ? "1EQUIP.CIF" : "0EQUIP.CIF");
         DrawEquippedSlotPass(fb, equipCif, equipped, race, isFemale, true, paperdollTables);
 
-        var shirtName = isFemale
-            ? (isCaster ? "FRSHIRT.IMG" : "FSSHIRT.IMG")
-            : (isCaster ? "MRSHIRT.IMG" : "MSSHIRT.IMG");
-        var shirt = assets.TryGetImage(shirtName);
+        var shirt = TryGetShirtImage(isFemale, isCaster);
 
         if (shirt != null)
             fb.DrawImage(shirt);
@@ -81,6 +78,15 @@ public class AppPaperdollRenderer(AppArenaContent content, AppAssetCache assets)
 
         if (drawAcNumbers && acFont != null && armorClasses.Length >= ArmorLocationCount)
             ClassicPaperdollMath.DrawPlayerArmorClass(fb, acFont, isFemale, armorClasses, paperdollTables);
+    }
+
+    /// <summary>Loads the base shirt graphic for the specified paperdoll sex and spellcasting profile.</summary>
+    public ImgGraphic? TryGetShirtImage(bool isFemale, bool isCaster)
+    {
+        var shirtName = isFemale
+            ? (isCaster ? "FRSHIRT.IMG" : "FSSHIRT.IMG")
+            : (isCaster ? "MRSHIRT.IMG" : "MSSHIRT.IMG");
+        return assets.TryGetImage(shirtName);
     }
 
     /// <summary>Draws a character face from FACES1r/FACESF1r at its embedded CIF header offset.</summary>

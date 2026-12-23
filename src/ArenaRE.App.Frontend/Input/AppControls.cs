@@ -35,103 +35,93 @@ public class AppControls(RootInputActions actions, RootInputPrompts prompts)
     public DigitalAction RunModifier => digitals[1];
     /// <summary>Gets the gameplay jump action.</summary>
     public DigitalAction Jump => digitals[2];
-    /// <summary>Gets the gameplay keyboard interact action.</summary>
-    public DigitalAction Interact => digitals[3];
     /// <summary>Gets the gameplay options menu action.</summary>
-    public DigitalAction OptionsMenu => digitals[4];
+    public DigitalAction OptionsMenu => digitals[3];
     /// <summary>Gets the draw/sheathe weapon action.</summary>
-    public DigitalAction ToggleWeapon => digitals[5];
+    public DigitalAction ToggleWeapon => digitals[4];
     /// <summary>Gets the cast spell action.</summary>
-    public DigitalAction CastSpell => digitals[6];
+    public DigitalAction CastSpell => digitals[5];
     /// <summary>Gets the recast last spell action.</summary>
-    public DigitalAction RecastLastSpell => digitals[7];
+    public DigitalAction RecastLastSpell => digitals[6];
     /// <summary>Gets the open automap action.</summary>
-    public DigitalAction Automap => digitals[8];
+    public DigitalAction Automap => digitals[7];
     /// <summary>Gets the open world travel map action.</summary>
-    public DigitalAction WorldMap => digitals[9];
+    public DigitalAction WorldMap => digitals[8];
     /// <summary>Gets the pilfer/steal action.</summary>
-    public DigitalAction Pilfer => digitals[10];
+    public DigitalAction Pilfer => digitals[9];
     /// <summary>Gets the status summary popup action.</summary>
-    public DigitalAction StatusBox => digitals[11];
+    public DigitalAction StatusBox => digitals[10];
     /// <summary>Gets the use item popup action.</summary>
-    public DigitalAction UseItem => digitals[12];
+    public DigitalAction UseItem => digitals[11];
     /// <summary>Gets the open character sheet action.</summary>
-    public DigitalAction CharacterSheet => digitals[13];
-    /// <summary>Gets the cycle classic 3D detail preset action.</summary>
-    public DigitalAction DetailCycle => digitals[14];
+    public DigitalAction CharacterSheet => digitals[12];
+    /// <summary>Gets the show player tile coordinates action.</summary>
+    public DigitalAction ShowCoords => digitals[13];
     /// <summary>Gets the cycle hurt/damage flash mode action.</summary>
-    public DigitalAction CycleHurtMode => digitals[15];
+    public DigitalAction CycleHurtMode => digitals[14];
     /// <summary>Gets the F4 classic pixel-mode toggle action.</summary>
-    public DigitalAction ToggleF4Mode => digitals[16];
+    public DigitalAction ToggleF4Mode => digitals[15];
     /// <summary>Gets the toggle compass HUD action.</summary>
-    public DigitalAction ToggleCompass => digitals[17];
+    public DigitalAction ToggleCompass => digitals[16];
     /// <summary>Gets the open logbook action.</summary>
-    public DigitalAction Logbook => digitals[18];
+    public DigitalAction Logbook => digitals[17];
     /// <summary>Gets the camp/rest action.</summary>
-    public DigitalAction CampRest => digitals[19];
-    /// <summary>Gets the NPC talk action.</summary>
-    public DigitalAction Talk => digitals[20];
+    public DigitalAction CampRest => digitals[18];
 
-    /// <summary>Gets the automap recenter action.</summary>
-    public DigitalAction AutomapCenter => digitals[21];
-    /// <summary>Gets the automap new note action.</summary>
-    public DigitalAction AutomapAddNote => digitals[22];
     /// <summary>Gets the automap close action.</summary>
-    public DigitalAction AutomapClose => digitals[23];
+    public DigitalAction AutomapClose => digitals[19];
 
     /// <summary>Gets the classic menu confirm (Enter) action.</summary>
-    public DigitalAction MenuConfirm => digitals[24];
+    public DigitalAction MenuConfirm => digitals[20];
     /// <summary>Gets the classic menu advance / continue (Space) action.</summary>
-    public DigitalAction MenuAdvance => digitals[25];
+    public DigitalAction MenuAdvance => digitals[21];
     /// <summary>Gets the classic menu cancel / back (Escape) action.</summary>
-    public DigitalAction MenuCancel => digitals[26];
+    public DigitalAction MenuCancel => digitals[22];
     /// <summary>Gets the list jump-to-start (Home) action.</summary>
-    public DigitalAction MenuHome => digitals[27];
+    public DigitalAction MenuHome => digitals[23];
     /// <summary>Gets the list jump-to-end (End) action.</summary>
-    public DigitalAction MenuEnd => digitals[28];
+    public DigitalAction MenuEnd => digitals[24];
     /// <summary>Gets the dialog explicit Yes action.</summary>
-    public DigitalAction MenuYes => digitals[29];
+    public DigitalAction MenuYes => digitals[25];
     /// <summary>Gets the dialog explicit No action.</summary>
-    public DigitalAction MenuNo => digitals[30];
+    public DigitalAction MenuNo => digitals[26];
     /// <summary>Gets the character-sheet toggle / alternate button action (Tab).</summary>
-    public DigitalAction MenuTab => digitals[31];
+    public DigitalAction MenuTab => digitals[27];
     /// <summary>Gets the logbook close / leave action (L).</summary>
-    public DigitalAction MenuCloseLogbook => digitals[32];
+    public DigitalAction MenuCloseLogbook => digitals[28];
     /// <summary>Gets the rescan / camp-interrupt / reroll action (R).</summary>
-    public DigitalAction MenuRescan => digitals[33];
+    public DigitalAction MenuRescan => digitals[29];
     /// <summary>Gets the travel-map Find / portrait-cycle action (F).</summary>
-    public DigitalAction MenuFind => digitals[34];
+    public DigitalAction MenuFind => digitals[30];
     /// <summary>Gets the travel-map Travel action (T).</summary>
-    public DigitalAction MenuTravel => digitals[35];
+    public DigitalAction MenuTravel => digitals[31];
 
     /// <summary>Gets the global Classic/Modern renderer toggle action.</summary>
-    public DigitalAction ToggleRenderer => digitals[36];
+    public DigitalAction ToggleRenderer => digitals[32];
     /// <summary>Gets the global Classic/Modern UI toggle action.</summary>
-    public DigitalAction ToggleUiMode => digitals[37];
+    public DigitalAction ToggleUiMode => digitals[33];
     /// <summary>Gets the global General MIDI / OPL2 music backend toggle action.</summary>
-    public DigitalAction ToggleMusicBackend => digitals[38];
+    public DigitalAction ToggleMusicBackend => digitals[34];
     /// <summary>Gets the global Display &amp; Rendering Settings modal toggle action.</summary>
-    public DigitalAction ToggleDisplaySettings => digitals[39];
+    public DigitalAction ToggleDisplaySettings => digitals[35];
     /// <summary>Gets the Display Settings modal Escape close action.</summary>
-    public DigitalAction CloseModal => digitals[40];
+    public DigitalAction CloseModal => digitals[36];
     /// <summary>Gets the Display Settings fine-step Shift modifier hold action.</summary>
-    public DigitalAction FineStep => digitals[41];
+    public DigitalAction FineStep => digitals[37];
 
     /// <summary>Gets the gameplay forward/backward movement axis.</summary>
     public AxisAction MoveForward => axes[0];
     /// <summary>Gets the gameplay left/right turn (or strafe with StrafeOn) axis.</summary>
     public AxisAction Turn => axes[1];
-    /// <summary>Gets the gameplay 3D detail-distance adjustment axis.</summary>
-    public AxisAction DetailLevel => axes[2];
+    /// <summary>Gets the gameplay classic frame-delay speed adjustment axis.</summary>
+    public AxisAction FrameDelay => axes[2];
     /// <summary>Gets the classic menu PageUp/PageDown axis.</summary>
     public AxisAction MenuPage => axes[3];
     /// <summary>Gets the classic menu Minus/Plus value adjustment axis.</summary>
     public AxisAction MenuAdjust => axes[4];
 
-    /// <summary>Gets the automap 2D pan vector.</summary>
-    public Vector2Action AutomapPan => vectors[0];
     /// <summary>Gets the classic menu 2D navigation vector.</summary>
-    public Vector2Action MenuNavigate => vectors[1];
+    public Vector2Action MenuNavigate => vectors[0];
 
     /// <summary>Formats the active key label for <paramref name="id"/> without per-frame allocations.</summary>
     public string FormatPrompt(InputActionId id, string fallback)
@@ -203,7 +193,6 @@ public class AppControls(RootInputActions actions, RootInputPrompts prompts)
             actions.DefineDigital("Gameplay", "RunModifier", "Run / Running Jump Hold", "Gameplay", any, hold,
                 InputBinding.Modifier(InputModifierMask.Shift)),
             actions.DefineDigital("Gameplay", "Jump", "Jump", "Gameplay", any, hold, InputBinding.Key(Keys.J)),
-            actions.DefineDigital("Gameplay", "Interact", "Interact / Activate", "Gameplay", any, hold, InputBinding.Key(Keys.Space)),
             actions.DefineDigital("Gameplay", "OptionsMenu", "Open Options Menu", "Gameplay", any, hold, InputBinding.Key(Keys.Escape)),
             actions.DefineDigital("Gameplay", "ToggleWeapon", "Draw / Sheathe Weapon", "Gameplay", any, hold, InputBinding.Key(Keys.A)),
             actions.DefineDigital("Gameplay", "CastSpell", "Cast Spell", "Gameplay", any, exact, InputBinding.Key(Keys.C)),
@@ -211,12 +200,12 @@ public class AppControls(RootInputActions actions, RootInputPrompts prompts)
                 InputBinding.Key(Keys.C, InputModifierMask.Shift)),
             actions.DefineDigital("Gameplay", "Automap", "Open Automap", "Gameplay", any, exact, InputBinding.Key(Keys.M)),
             actions.DefineDigital("Gameplay", "WorldMap", "Open World Map", "Gameplay", any, exact,
-                InputBinding.Key(Keys.W), InputBinding.Key(Keys.M, InputModifierMask.Shift)),
+                InputBinding.Key(Keys.M, InputModifierMask.Shift)),
             actions.DefineDigital("Gameplay", "Pilfer", "Pilfer / Steal", "Gameplay", any, hold, InputBinding.Key(Keys.P)),
             actions.DefineDigital("Gameplay", "StatusBox", "Show Status", "Gameplay", any, hold, InputBinding.Key(Keys.S)),
             actions.DefineDigital("Gameplay", "UseItem", "Use Item", "Gameplay", any, hold, InputBinding.Key(Keys.U)),
             actions.DefineDigital("Gameplay", "CharacterSheet", "Character Sheet", "Gameplay", any, hold, InputBinding.Key(Keys.F1)),
-            actions.DefineDigital("Gameplay", "DetailCycle", "Cycle 3D Detail", "Gameplay", any, hold, InputBinding.Key(Keys.F2)),
+            actions.DefineDigital("Gameplay", "ShowCoords", "Show Coordinates", "Gameplay", any, hold, InputBinding.Key(Keys.F2)),
             actions.DefineDigital("Gameplay", "CycleHurtMode", "Cycle Hurt Feedback Mode", "Gameplay", any, hold,
                 InputBinding.Key(Keys.F3)),
             actions.DefineDigital("Gameplay", "ToggleF4Mode", "Toggle Classic Pixel Mode", "Gameplay", any, hold,
@@ -224,11 +213,8 @@ public class AppControls(RootInputActions actions, RootInputPrompts prompts)
             actions.DefineDigital("Gameplay", "ToggleCompass", "Toggle Compass HUD", "Gameplay", any, hold, InputBinding.Key(Keys.F8)),
             actions.DefineDigital("Gameplay", "Logbook", "Open Logbook", "Gameplay", any, hold, InputBinding.Key(Keys.L)),
             actions.DefineDigital("Gameplay", "CampRest", "Camp / Rest", "Gameplay", any, hold, InputBinding.Key(Keys.R)),
-            actions.DefineDigital("Gameplay", "Talk", "Talk to NPC", "Gameplay", any, hold, InputBinding.Key(Keys.T)),
 
-            actions.DefineDigital("Automap", "Center", "Center Automap", InputBinding.Key(Keys.C)),
-            actions.DefineDigital("Automap", "AddNote", "Add Automap Note", InputBinding.Key(Keys.N)),
-            actions.DefineDigital("Automap", "Close", "Close Automap", InputBinding.Key(Keys.Escape), InputBinding.Key(Keys.M)),
+            actions.DefineDigital("Automap", "Close", "Close Automap", InputBinding.Key(Keys.Escape)),
 
             actions.DefineDigital("Menu", "Confirm", "Confirm / Select", InputBinding.Key(Keys.Enter), InputBinding.Key(Keys.KeypadEnter)),
             actions.DefineDigital("Menu", "Advance", "Continue / Next Page", InputBinding.Key(Keys.Space)),
@@ -262,9 +248,9 @@ public class AppControls(RootInputActions actions, RootInputPrompts prompts)
         actions.DefineAxis("Gameplay", "Turn", "Turn Left / Right (Hold StrafeOn to Strafe)",
             InputBinding.Axis(Keys.Left, Keys.Right), InputBinding.Axis(Keys.Keypad4, Keys.Keypad6))
             .WithLabels("left", "right"),
-        actions.DefineAxis("Gameplay", "DetailLevel", "Adjust 3D View Distance",
-            InputBinding.Axis(Keys.Minus, Keys.Equal), InputBinding.Axis(Keys.KeypadSubtract, Keys.KeypadAdd))
-            .WithLabels("lower", "higher"),
+        actions.DefineAxis("Gameplay", "FrameDelay", "Adjust Game Speed",
+            InputBinding.Axis(Keys.Minus, Keys.Equal))
+            .WithLabels("slower", "faster"),
         actions.DefineAxis("Menu", "Page", "Scroll Page Up / Down",
             InputBinding.Axis(Keys.PageUp, Keys.PageDown))
             .WithLabels("previous", "next"),
@@ -275,7 +261,6 @@ public class AppControls(RootInputActions actions, RootInputPrompts prompts)
 
     private static Vector2Action[] DefineVectors(RootInputActions actions) =>
     [
-        actions.DefineVector2("Automap", "Pan", "Pan Automap", InputBinding.Arrows(), InputBinding.Wasd()),
         actions.DefineVector2("Menu", "Navigate", "Navigate Menu", InputBinding.Arrows()),
     ];
 

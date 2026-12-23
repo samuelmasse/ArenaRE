@@ -7,5 +7,6 @@ public struct WinMmPlaybackState
     public XmiSequence? ActiveSequence;
     public int SequenceGeneration;
     public float MasterVolume;
+    public bool Loop;
     public bool Disposed;
 }

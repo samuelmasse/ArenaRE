@@ -90,6 +90,8 @@ public class AppModernControls(RootInputActions actions, RootInputPrompts prompt
     public DigitalAction MenuCloseSheet => digitals[30];
     /// <summary>Gets the Modern Menu Start/Pause toggle (<c>Start</c>).</summary>
     public DigitalAction MenuStart => digitals[31];
+    /// <summary>Gets the Modern Menu inspect / examine action (<c>F</c> / <c>R3</c>).</summary>
+    public DigitalAction MenuInspect => digitals[32];
 
     /// <summary>Gets the Modern Menu decrease/increase adjustment axis (<c>-</c>/<c>=</c> or <c>LT</c>/<c>RT</c>).</summary>
     public AxisAction MenuAdjust => axes[0];
@@ -104,6 +106,8 @@ public class AppModernControls(RootInputActions actions, RootInputPrompts prompt
     public Vector2Action AutomapPan => vectors[3];
     /// <summary>Gets the Modern Menu 2D navigation vector (<c>Arrows</c>, <c>WASD</c>, <c>D-Pad</c>, <c>Left Stick</c>).</summary>
     public Vector2Action MenuNavigate => vectors[4];
+    /// <summary>Gets the Modern Menu secondary scroll vector (<c>Right Stick</c>).</summary>
+    public Vector2Action MenuScroll => vectors[5];
 
     /// <summary>Formats the live binding label for <paramref name="id"/> with zero per-frame allocations.</summary>
     public string FormatPrompt(InputActionId id, bool preferGamepad, string fallback)
@@ -213,6 +217,8 @@ public class AppModernControls(RootInputActions actions, RootInputPrompts prompt
                 InputBinding.Key(Keys.Tab), InputBinding.Key(Keys.I)),
             actions.DefineDigital("ModernMenu", "Start", "Pause / Close Menu", "Modern Menu", any, exact,
                 InputBinding.Gamepad(GamepadButtons.Start)),
+            actions.DefineDigital("ModernMenu", "Inspect", "Inspect / Examine", "Modern Menu", any, exact,
+                InputBinding.Key(Keys.F), InputBinding.Gamepad(GamepadButtons.RightThumb)),
         ];
     }
 
@@ -236,6 +242,8 @@ public class AppModernControls(RootInputActions actions, RootInputPrompts prompt
             InputBinding.Wasd(), InputBinding.Arrows(), InputBinding.Stick(GamepadStick.Left)),
         actions.DefineVector2("ModernMenu", "Navigate", "Navigate Modern Menus",
             InputBinding.Arrows(), InputBinding.Wasd(), InputBinding.DPad(), InputBinding.Stick(GamepadStick.Left)),
+        actions.DefineVector2("ModernMenu", "Scroll", "Scroll Lists & Text",
+            InputBinding.Stick(GamepadStick.Right)),
     ];
 
     private struct CacheState

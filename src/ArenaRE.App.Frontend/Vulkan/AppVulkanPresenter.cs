@@ -109,6 +109,31 @@ public unsafe class AppVulkanPresenter(
         return new(cx, cy);
     }
 
+    /// <summary>Maps window pointer coordinates into classic, unclamped widescreen viewport, and 9-zone spaces.</summary>
+    public static ModernClassicPointer MapWindowToModernClassic(Vec2 windowPosition, Vec2u canvasSize)
+    {
+        var width = Math.Max(1f, canvasSize.X);
+        var height = Math.Max(1f, canvasSize.Y);
+        var uv = new Vec2(Math.Clamp(windowPosition.X / width, 0f, 1f), Math.Clamp(windowPosition.Y / height, 0f, 1f));
+        var extent = new VkExtent2D { Width = Math.Max(1u, canvasSize.X), Height = Math.Max(1u, canvasSize.Y) };
+        var rect = ComputeDestRect(extent, ClassicDisplayAspect);
+        var localX = (uv.X - rect.X) / Math.Max(0.0001f, rect.Z - rect.X);
+        var localY = (uv.Y - rect.Y) / Math.Max(0.0001f, rect.W - rect.Y);
+        var cx = Math.Clamp((int)(localX * ClassicWidth), 0, (int)ClassicWidth - 1);
+        var cy = Math.Clamp((int)(localY * ClassicHeight), 0, (int)ClassicHeight - 1);
+        var isWidescreen = (width / height) > ClassicDisplayAspect + 0.002f;
+
+        if (!isWidescreen)
+            return new(new(cx, cy), new(cx, cy), uv, ClassicWidth, false);
+
+        var widthFrac = Math.Max(0.0001f, rect.Z - rect.X);
+        var unclampedX = (int)MathF.Floor(localX * ClassicWidth);
+        return new(new(cx, cy), new(unclampedX, cy), uv, ClassicWidth / widthFrac, true);
+    }
+
+    /// <summary>Computes the centered 4:3 destination rectangle in normalized swapchain UVs (left, top, right, bottom).</summary>
+    public static Vec4 ComputeClassicDestRect(VkExtent2D extent) => ComputeDestRect(extent, ClassicDisplayAspect);
+
     private void RecordPresentPass(VkCommandBuffer cmd, float displayAspect)
     {
         frameContext.EnsureColorAttachmentLayout();

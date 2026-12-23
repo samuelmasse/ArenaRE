@@ -4,6 +4,7 @@ namespace ArenaRE;
 public struct AppAudioFadeState
 {
     public bool IsFadingOut;
+    public bool IsFadingIn;
     public double FadeElapsedSeconds;
     public double FadeDurationSeconds;
     public float MusicFadeGain;

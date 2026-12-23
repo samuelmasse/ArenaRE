@@ -18,6 +18,7 @@ struct SkyPushConstants
     float4 hurtTint;
     float4 chasmViewParams;
     float4 pitchParams;
+    float4 chasmPlaneParams;
 };
 
 [[vk::push_constant]]
@@ -55,17 +56,60 @@ float4 readPaletteColor(uint index)
         1.0);
 }
 
-int wrapCoord(int value, int size)
-{
-    int m = value % size;
-    return m < 0 ? m + size : m;
-}
-
 float4 sampleChasmColor(GpuTexInfo info, int tx, int ty, uint shadeRow)
 {
     uint texel = readTexelByte(info, tx, ty);
     uint shadedIdx = (shadeRow > 0u && shadeRow < 15u) ? readLightByte(shadeRow, texel) : texel;
     return readPaletteColor(shadedIdx);
+}
+
+float4 sampleChasmPatch(GpuTexInfo info, float u, float v, uint shadeRow)
+{
+    float texW = max(float(info.width), 1.0);
+    float texH = max(float(info.height), 1.0);
+    float z = 1.0 + v * 1.1;
+    float sy = (texH * 0.94) / z;
+    float sx = texW * 0.5 + (u - 0.5) * 2.85 * sy;
+    int ix = clamp(int(floor(sx)), 0, max(int(info.width) - 1, 0));
+    int iy = clamp(int(floor(sy)), 0, max(int(info.height) - 1, 0));
+    return sampleChasmColor(info, ix, iy, shadeRow);
+}
+
+float4 sampleChasmRow(GpuTexInfo info, float wx, float v, float rowIdx, uint shadeRow)
+{
+    const float ovX = 0.25;
+    const float perX = 1.0 - ovX;
+    float uRaw = wx * (1.0 / 384.0) + rowIdx * 0.37;
+    float pu = uRaw - floor(uRaw / perX) * perX;
+    float4 c0 = sampleChasmPatch(info, pu, v, shadeRow);
+
+    if (pu < ovX)
+    {
+        float bx = smoothstep(0.0, ovX, pu);
+        float4 c1 = sampleChasmPatch(info, pu + perX, v, shadeRow);
+        c0 = lerp(c1, c0, bx);
+    }
+
+    return c0;
+}
+
+float4 sampleChasmWorldPlane(GpuTexInfo info, float wx, float wz, uint shadeRow)
+{
+    const float ovZ = 0.28;
+    const float perZ = 1.0 - ovZ;
+    float vRaw = wz * (1.0 / 144.0);
+    float rowIdx = floor(vRaw / perZ);
+    float pv = vRaw - rowIdx * perZ;
+    float4 c0 = sampleChasmRow(info, wx, pv, rowIdx, shadeRow);
+
+    if (pv < ovZ)
+    {
+        float by = smoothstep(0.0, ovZ, pv);
+        float4 c1 = sampleChasmRow(info, wx, pv + perZ, rowIdx - 1.0, shadeRow);
+        c0 = lerp(c1, c0, by);
+    }
+
+    return c0;
 }
 
 [shader("vertex")]
@@ -110,17 +154,17 @@ float4 fragmentMain(VsOut input) : SV_Target
     float sinPitch = pc.pitchParams.x;
     float cosPitch = pc.pitchParams.y;
     float focalY = max(pc.pitchParams.z, 0.01);
-    float equivUvY = input.uv.y;
+    float baseFocalY = max(pc.pitchParams.w, 0.01);
+    float focalX = max(pc.chasmViewParams.x, 0.01);
 
-    if (abs(sinPitch) > 0.00001)
-    {
-        float ny = (1.0 - 2.0 * input.uv.y) / focalY;
-        float worldY = ny * cosPitch + sinPitch;
-        float worldHoriz = cosPitch - ny * sinPitch;
-        equivUvY = worldHoriz <= 0.0001
-            ? (worldY >= 0.0 ? 0.0 : 2.0)
-            : (0.5 - 0.5 * focalY * (worldY / worldHoriz));
-    }
+    float nx = (2.0 * input.uv.x - 1.0) / focalX;
+    float ny = (1.0 - 2.0 * input.uv.y) / focalY;
+    float worldY = ny * cosPitch + sinPitch;
+    float worldFwd = cosPitch - ny * sinPitch;
+    float skyHoriz = sqrt(worldFwd * worldFwd + (nx * sinPitch) * (nx * sinPitch));
+    float equivUvY = skyHoriz <= 0.0001
+        ? (worldY >= 0.0 ? 0.0 : 2.0)
+        : (0.5 - 0.5 * baseFocalY * (worldY / skyHoriz));
 
     float4 color = fogColor;
 
@@ -161,32 +205,25 @@ float4 fragmentMain(VsOut input) : SV_Target
             }
         }
     }
-    else if (chasmTexId != 0u)
+    else if (chasmTexId != 0u && worldY < -0.0001)
     {
         GpuTexInfo info = texTable[chasmTexId];
-        int texW = max(int(info.width), 1);
-        int texH = max(int(info.height), 1);
-        float classicRow = (equivUvY - horizonY) * 147.0;
-        float focalX = max(pc.chasmViewParams.x, 0.01);
-        float uClassic = (input.uv.x - 0.5) / focalX + 0.5;
-        int rawX = int(floor(uClassic * float(texW) + pc.chasmViewParams.y));
-        int overlap = min(32, texW / 4);
-        int period = max(texW - overlap, 1);
-        int mx = wrapCoord(rawX, period);
-        int ty = clamp(int(floor(classicRow)), 0, texH - 1);
-        color = sampleChasmColor(info, mx, ty, chasmShadeRow);
-        if (mx < overlap)
-        {
-            float blend = float(mx) / float(overlap);
-            float4 tailColor = sampleChasmColor(info, mx + period, ty, chasmShadeRow);
-            color = lerp(tailColor, color, blend);
-        }
+        float eyeAboveWater = max(pc.chasmPlaneParams.z, 12.0);
+        float t = eyeAboveWater / (-worldY);
+        float sinH = pc.chasmPlaneParams.w;
+        float cosH = pc.chasmViewParams.y;
+        float wx = pc.chasmPlaneParams.x + t * (worldFwd * sinH + nx * cosH);
+        float wz = pc.chasmPlaneParams.y + t * (worldFwd * cosH - nx * sinH);
+        color = sampleChasmWorldPlane(info, wx, wz, chasmShadeRow);
 
         float fadeEnd = pc.chasmViewParams.w;
+
         if (fadeEnd > 0.01)
         {
             float fadeStart = pc.chasmViewParams.z;
-            float vis = smoothstep(fadeStart, fadeEnd, classicRow);
+            float trueHoriz = max(length(float2(worldFwd, nx)), 0.0001);
+            float rowBelow = (-worldY / trueHoriz) * 160.0;
+            float vis = smoothstep(fadeStart, fadeEnd, rowBelow);
             color = lerp(fogColor, color, vis);
         }
     }

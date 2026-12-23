@@ -8,6 +8,7 @@ public struct AudioDeviceHandles
     public AudioBus? MusicBus;
     public AudioVoice? MusicVoice;
     public AudioVoice? SpeechVoice;
+    public AudioVoice? FootstepVoice;
     public WinMmMidiPlayer? MidiPlayer;
     public OplTimbreBank? TimbreBank;
 }

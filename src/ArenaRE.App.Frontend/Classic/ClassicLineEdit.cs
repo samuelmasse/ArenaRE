@@ -7,6 +7,7 @@ public class ClassicLineEdit
     private int maxLength;
     private int cursorIndex;
     private int blinkCounter;
+    private bool cursorVisible = true;
     private bool digitsOnly;
     private bool escExits;
 
@@ -14,7 +15,7 @@ public class ClassicLineEdit
     public int Length => buffer.Length;
 
     /// <summary>Gets whether the XOR block cursor is visible on the current blink phase.</summary>
-    public bool IsCursorVisible => ((blinkCounter >> 3) & 1) == 0;
+    public bool IsCursorVisible => cursorVisible;
 
     /// <summary>Gets or sets the maximum number of characters allowed in the buffer.</summary>
     public int MaxLength
@@ -59,6 +60,7 @@ public class ClassicLineEdit
 
             cursorIndex = buffer.Length;
             blinkCounter = 0;
+            cursorVisible = true;
         }
     }
 
@@ -70,6 +72,7 @@ public class ClassicLineEdit
         {
             cursorIndex = Math.Clamp(value, 0, buffer.Length);
             blinkCounter = 0;
+            cursorVisible = true;
         }
     }
 
@@ -77,7 +80,11 @@ public class ClassicLineEdit
     public int BlinkCounter
     {
         get => blinkCounter;
-        set => blinkCounter = Math.Max(0, value);
+        set
+        {
+            blinkCounter = Math.Max(0, value);
+            cursorVisible = ((blinkCounter >> 3) & 1) == 0;
+        }
     }
 
     /// <summary>Creates a new single-line editor with default 30-character capacity and Escape cancellation enabled.</summary>
@@ -114,6 +121,7 @@ public class ClassicLineEdit
 
         cursorIndex = buffer.Length;
         blinkCounter = 0;
+        cursorVisible = true;
     }
 
     /// <summary>Clears all text and resets the caret and blink phase to 0.</summary>
@@ -122,10 +130,24 @@ public class ClassicLineEdit
         buffer.Clear();
         cursorIndex = 0;
         blinkCounter = 0;
+        cursorVisible = true;
+    }
+
+    /// <summary>Seeds the blink counter from a carried-over scratch value with the XOR caret initially hidden.</summary>
+    public void SeedCarriedBlinkCounter(int initialCounter)
+    {
+        blinkCounter = (initialCounter - 1) & 0xFFFF;
+        cursorVisible = false;
     }
 
     /// <summary>Advances the cursor blink phase counter by one tick.</summary>
-    public void StepBlink() => blinkCounter = (blinkCounter + 1) & 0x7FFF;
+    public void StepBlink()
+    {
+        blinkCounter = (blinkCounter + 1) & 0xFFFF;
+
+        if ((blinkCounter & 7) == 0)
+            cursorVisible = !cursorVisible;
+    }
 
     /// <summary>Attempts to insert printable ASCII character <paramref name="ch"/> at <see cref="CursorIndex"/>.</summary>
     public bool TryInsertChar(char ch)
@@ -142,6 +164,7 @@ public class ClassicLineEdit
         buffer.Insert(cursorIndex, ch);
         cursorIndex++;
         blinkCounter = 0;
+        cursorVisible = true;
         return true;
     }
 
@@ -165,6 +188,7 @@ public class ClassicLineEdit
         cursorIndex--;
         buffer.Remove(cursorIndex, 1);
         blinkCounter = 0;
+        cursorVisible = true;
         return true;
     }
 
@@ -176,6 +200,7 @@ public class ClassicLineEdit
 
         buffer.Remove(cursorIndex, 1);
         blinkCounter = 0;
+        cursorVisible = true;
         return true;
     }
 
@@ -187,6 +212,7 @@ public class ClassicLineEdit
 
         cursorIndex--;
         blinkCounter = 0;
+        cursorVisible = true;
         return true;
     }
 
@@ -198,6 +224,7 @@ public class ClassicLineEdit
 
         cursorIndex++;
         blinkCounter = 0;
+        cursorVisible = true;
         return true;
     }
 
@@ -209,6 +236,7 @@ public class ClassicLineEdit
 
         cursorIndex = 0;
         blinkCounter = 0;
+        cursorVisible = true;
         return true;
     }
 
@@ -220,6 +248,7 @@ public class ClassicLineEdit
 
         cursorIndex = buffer.Length;
         blinkCounter = 0;
+        cursorVisible = true;
         return true;
     }
 
@@ -253,6 +282,7 @@ public class ClassicLineEdit
 
         cursorIndex = idx;
         blinkCounter = 0;
+        cursorVisible = true;
         return cursorIndex;
     }
 

@@ -2,13 +2,19 @@ namespace ArenaRE;
 
 /// <summary>Application-scoped audio mixer, voice pool, General MIDI, and OPL2 playback backend.</summary>
 [App]
-public class AppAudioDevice(Log log, Ma ma, AppArenaContent content, AppAudioState state)
+public class AppAudioDevice(
+    Log log,
+    Ma ma,
+    AppArenaContent content,
+    AppAudioState state,
+    AppRenderSettings renderSettings)
 {
     private const int SampleRate = 44100;
     private const int SfxVoiceCount = 12;
 
     private readonly Dictionary<string, DecodedVocSound> vocCache = [];
     private readonly AudioVoice?[] sfxVoices = new AudioVoice?[SfxVoiceCount];
+    private readonly ModernSfxVoicePool modernPool = new(SfxVoiceCount);
     private AudioDeviceHandles handles;
 
     /// <summary>Gets whether the audio mixer is open.</summary>
@@ -19,6 +25,12 @@ public class AppAudioDevice(Log log, Ma ma, AppArenaContent content, AppAudioSta
 
     /// <summary>Gets whether audio playback is running without live mixer output.</summary>
     public bool IsHeadlessOutput => handles.Mixer == null || handles.MusicBus == null || handles.MusicVoice == null;
+
+    /// <summary>Gets whether the open audio mixer is running in device-free offline mode.</summary>
+    public bool IsSilentMixer => handles.Mixer != null && handles.Mixer.Silent;
+
+    /// <summary>Gets whether Modern UI audio enhancements (multi-voice, stereo pan, smooth rolloff) are active.</summary>
+    public bool IsModernAudioActive => renderSettings.IsModernUiActive;
 
     /// <summary>Gets whether the hardware speech voice is currently playing.</summary>
     public bool IsSpeechVoicePlaying => handles.SpeechVoice != null && handles.SpeechVoice.IsPlaying;
@@ -44,6 +56,7 @@ public class AppAudioDevice(Log log, Ma ma, AppArenaContent content, AppAudioSta
         handles.MusicBus = handles.Mixer.CreateBus();
         handles.MusicVoice = handles.Mixer.CreateVoice();
         handles.SpeechVoice = handles.Mixer.CreateVoice();
+        handles.FootstepVoice = handles.Mixer.CreateVoice();
 
         for (var i = 0; i < SfxVoiceCount; i++)
             sfxVoices[i] = handles.Mixer.CreateVoice();
@@ -71,6 +84,8 @@ public class AppAudioDevice(Log log, Ma ma, AppArenaContent content, AppAudioSta
         handles.MidiPlayer?.Dispose();
         handles.SpeechVoice?.Stop();
         handles.SpeechVoice?.Dispose();
+        handles.FootstepVoice?.Stop();
+        handles.FootstepVoice?.Dispose();
         handles.MusicVoice?.Stop();
         handles.MusicVoice?.Dispose();
 
@@ -85,6 +100,7 @@ public class AppAudioDevice(Log log, Ma ma, AppArenaContent content, AppAudioSta
         handles.MusicBus?.Dispose();
         handles.Mixer?.Dispose();
         handles = default;
+        modernPool.Clear();
         vocCache.Clear();
         state.Reset();
     }
@@ -101,28 +117,32 @@ public class AppAudioDevice(Log log, Ma ma, AppArenaContent content, AppAudioSta
         handles.MidiPlayer?.SetVolume(musicLevel / 100f * 0.80f * fadeScale);
     }
 
+    /// <summary>Registers or clears an offline PCM sink on the silent miniaudio mixer.</summary>
+    public void SetOfflineSink(IPcmAudioSink? sink) => handles.Mixer?.SetOfflineSink(sink);
+
+    /// <summary>Advances the silent offline miniaudio mixer by <paramref name="seconds"/>.</summary>
+    public void AdvanceOfflineMixer(double seconds) => handles.Mixer?.Advance(seconds);
+
     /// <summary>Plays a Creative .VOC sound effect from the mounted Arena archive.</summary>
     public void PlaySfx(string vocName, float volume, float pan, int dosSoundId, int dosTilePos)
     {
         if (string.IsNullOrEmpty(vocName))
             return;
 
-        state.Emit(new("sfx", vocName.ToUpperInvariant(), dosSoundId, dosTilePos));
+        var upperVoc = vocName.ToUpperInvariant();
+        state.Emit(new("sfx", upperVoc, dosSoundId, dosTilePos));
 
         if (handles.Mixer == null || handles.SfxBus == null || !content.IsLoaded)
+            return;
+
+        if (!TrySelectSfxVoice(upperVoc, dosSoundId, pan, out var voice, out var effectivePan))
             return;
 
         if (!TryGetVoc(vocName, out var decoded))
             return;
 
-        var voice = sfxVoices[state.Volumes.NextSfxSlot];
-        state.Volumes.NextSfxSlot = (state.Volumes.NextSfxSlot + 1) % SfxVoiceCount;
-
-        if (voice == null)
-            return;
-
         var wavBytes = decoded.WavBytes;
-        var opts = new AudioPlayOptions(volume, pan, 1f, false, 0, decoded.FrameCount, false, handles.SfxBus);
+        var opts = new AudioPlayOptions(volume, effectivePan, 1f, false, 0, decoded.FrameCount, false, handles.SfxBus);
 
         bool OpenSfx([NotNullWhen(true)] out IPcmStream? stream, out string error)
         {
@@ -146,6 +166,12 @@ public class AppAudioDevice(Log log, Ma ma, AppArenaContent content, AppAudioSta
         if (!TryGetVoc(vocName, out var decoded))
             return false;
 
+        if (!renderSettings.IsModernUiActive)
+            sfxVoices[0]?.Stop();
+
+        if (handles.Mixer.Silent)
+            state.Fade.HeadlessSpeechRemainingSeconds = Math.Max(0.25, decoded.FrameCount / (double)Math.Max(1, decoded.SampleRate));
+
         state.Emit(new("speech", vocName.ToUpperInvariant()));
         var wavBytes = decoded.WavBytes;
         var opts = new AudioPlayOptions(volume, 0f, 1f, false, 0, decoded.FrameCount, false, handles.SfxBus);
@@ -167,6 +193,10 @@ public class AppAudioDevice(Log log, Ma ma, AppArenaContent content, AppAudioSta
         handles.SpeechVoice?.Stop();
     }
 
+    /// <summary>Holds headless speech state active indefinitely so silent playback waits for manual advance.</summary>
+    public void HoldHeadlessSpeechIndefinitely() =>
+        state.Fade.HeadlessSpeechRemainingSeconds = double.PositiveInfinity;
+
     /// <summary>Stops both General MIDI and OPL2 music outputs immediately.</summary>
     public void StopMusicOutputs()
     {
@@ -175,7 +205,7 @@ public class AppAudioDevice(Log log, Ma ma, AppArenaContent content, AppAudioSta
     }
 
     /// <summary>Starts <paramref name="sequence"/> on the active Windows General MIDI player.</summary>
-    public bool TryStartMidi(XmiSequence sequence)
+    public bool TryStartMidi(XmiSequence sequence, bool loop)
     {
         if (handles.MidiPlayer == null)
             return false;
@@ -183,7 +213,7 @@ public class AppAudioDevice(Log log, Ma ma, AppArenaContent content, AppAudioSta
         handles.MusicVoice?.Stop();
         state.Fade.MusicFadeGain = 1f;
         ApplyVolumes();
-        handles.MidiPlayer.Play(sequence);
+        handles.MidiPlayer.Play(sequence, loop);
         return true;
     }
 
@@ -223,6 +253,51 @@ public class AppAudioDevice(Log log, Ma ma, AppArenaContent content, AppAudioSta
         }
 
         return content.Archive.TryReadAllBytes(xmiKey, out var raw) && XmiParser.TryParse(raw, out sequence);
+    }
+
+    private bool TrySelectSfxVoice(
+        string upperVoc,
+        int dosSoundId,
+        float pan,
+        [NotNullWhen(true)] out AudioVoice? voice,
+        out float effectivePan)
+    {
+        voice = null;
+        effectivePan = 0f;
+
+        if (!renderSettings.IsModernUiActive)
+        {
+            var classicVoice = sfxVoices[0];
+
+            if (classicVoice == null || classicVoice.IsPlaying || IsSpeechVoicePlaying)
+                return false;
+
+            voice = classicVoice;
+            return true;
+        }
+
+        if (AppAudio.IsFootstepSoundId(dosSoundId) && handles.FootstepVoice != null)
+        {
+            if (handles.FootstepVoice.IsPlaying)
+                return false;
+
+            voice = handles.FootstepVoice;
+            return true;
+        }
+
+        if (!modernPool.TryAcquire(
+            sfxVoices,
+            upperVoc,
+            dosSoundId,
+            state.Volumes.AudioClockSeconds,
+            ref state.Volumes.NextSfxSlot,
+            out voice))
+        {
+            return false;
+        }
+
+        effectivePan = pan;
+        return true;
     }
 
     private bool TryPlayHeadlessSpeech(string vocName)
