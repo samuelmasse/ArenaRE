@@ -28,16 +28,26 @@ public class LevelModernOverlayBuilder(
         in ModernOverlayFrameInput input,
         ReadOnlySpan<byte> modalSourcePixels,
         ReadOnlySpan<byte> preModalWorldPixels,
+        ReadOnlySpan<byte> dissolveSourcePixels,
         ReadOnlySpan<byte> dissolveRevealMask,
         ReadOnlySpan<byte> paletteRgba8,
         int compassHeadingSteps) =>
-        Build(in input, modalSourcePixels, preModalWorldPixels, dissolveRevealMask, paletteRgba8, compassHeadingSteps, false);
+        Build(
+            in input,
+            modalSourcePixels,
+            preModalWorldPixels,
+            dissolveSourcePixels,
+            dissolveRevealMask,
+            paletteRgba8,
+            compassHeadingSteps,
+            false);
 
     /// <summary>Builds the 320x200 RGBA8 overlay with optional cursor suppression when a floating widescreen cursor is used.</summary>
     public Vec4 Build(
         in ModernOverlayFrameInput input,
         ReadOnlySpan<byte> modalSourcePixels,
         ReadOnlySpan<byte> preModalWorldPixels,
+        ReadOnlySpan<byte> dissolveSourcePixels,
         ReadOnlySpan<byte> dissolveRevealMask,
         ReadOnlySpan<byte> paletteRgba8,
         int compassHeadingSteps,
@@ -56,13 +66,14 @@ public class LevelModernOverlayBuilder(
         input.SourceFramebuffer.Pixels.Slice(HudTopY * Width).CopyTo(overlayPixels.Slice(HudTopY * Width));
 
         var notice = renderSettings.ActiveNoticeText;
-        var hasCompassBox = !input.BlankViewport && input.DrawLiveOverlays && !input.HideCompass && hudRenderer.CompassVisible;
+        var allowForeground = !input.BlankViewport || (!input.IsModalOpen && !input.IsDissolving && input.DrawLiveOverlays);
+        var hasCompassBox = allowForeground && input.DrawLiveOverlays && !input.HideCompass && hudRenderer.CompassVisible;
         var compassHeading = input.HideCompass ? -1 : compassHeadingSteps;
         var bakeCursor = input.DrawCursor && !suppressBakedCursor;
 
         if (!input.IsModalOpen && !input.IsDissolving)
         {
-            if (!input.BlankViewport)
+            if (allowForeground)
             {
                 hudRenderer.DrawModernForegroundOverlay(
                     overlayFb, input.DrawLiveOverlays, input.DrawWeapon, input.PrePhysicsTile, compassHeading, notice);
@@ -85,6 +96,7 @@ public class LevelModernOverlayBuilder(
             in input,
             modalSourcePixels,
             preModalWorldPixels,
+            dissolveSourcePixels,
             dissolveRevealMask,
             overlayPixels,
             compassHeading,
@@ -94,7 +106,7 @@ public class LevelModernOverlayBuilder(
         return ModernOverlayRowCompositor.SampleWingTint(input.SourceFramebuffer.Pixels, packedPalette);
     }
 
-    /// <summary>Renders the classic directional or sword cursor into the 32x32 RGBA8 buffer clipped at <paramref name="cursorY"/>.</summary>
+    /// <summary>Renders the classic directional or sword cursor into the 32x32 RGBA8 buffer at <paramref name="cursorY"/>.</summary>
     public bool BuildCursorOverlay(int cursorY, int cursorRegion)
     {
         cursorRgba.AsSpan().Clear();
@@ -205,6 +217,7 @@ public class LevelModernOverlayBuilder(
         in ModernOverlayFrameInput input,
         ReadOnlySpan<byte> modalSource,
         ReadOnlySpan<byte> preModalWorld,
+        ReadOnlySpan<byte> dissolveSource,
         ReadOnlySpan<byte> revealMask,
         Span<byte> overlayPixels,
         int compassHeadingSteps,
@@ -223,18 +236,44 @@ public class LevelModernOverlayBuilder(
 
         ModernOverlayRowCompositor.PackLiveViewport(overlayPixels, packedPalette, overlayRgba, HudTopY, hasCompassBox);
         ModernOverlayRowCompositor.ComputePerRowDiffSpans(toSpans.MinX, toSpans.MaxX, toSpans.IsSolid, modalSource, preModalWorld, HudTopY);
-        ModernOverlayRowCompositor.CompositeModalRows(
-            overlayRgba,
-            packedPalette,
-            toSpans.MinX,
-            toSpans.MaxX,
-            toSpans.IsSolid,
-            modalSource,
-            preModalWorld,
-            revealMask,
-            HudTopY,
-            input.IsDissolving,
-            input.IsDissolvingOut);
+
+        if (input.IsDissolving && !input.IsDissolvingOut && !input.DissolveFromBlack && dissolveSource.Length >= HudTopY * Width)
+        {
+            ModernOverlayRowCompositor.ComputePerRowDiffSpans(
+                fromSpans.MinX, fromSpans.MaxX, fromSpans.IsSolid, dissolveSource, preModalWorld, HudTopY);
+            ModernOverlayRowCompositor.CompositeTwoBufferDissolveRows(
+                overlayRgba,
+                packedPalette,
+                fromSpans.MinX,
+                fromSpans.MaxX,
+                fromSpans.IsSolid,
+                toSpans.MinX,
+                toSpans.MaxX,
+                toSpans.IsSolid,
+                dissolveSource,
+                modalSource,
+                preModalWorld,
+                revealMask,
+                HudTopY,
+                false);
+        }
+        else
+        {
+            ModernOverlayRowCompositor.CompositeModalRows(
+                overlayRgba,
+                packedPalette,
+                toSpans.MinX,
+                toSpans.MaxX,
+                toSpans.IsSolid,
+                modalSource,
+                preModalWorld,
+                revealMask,
+                HudTopY,
+                input.IsDissolving,
+                input.IsDissolvingOut,
+                input.DissolveFromBlack);
+        }
+
         ModernOverlayRowCompositor.PackOpaqueBottomPanel(input.SourceFramebuffer.Pixels, packedPalette, overlayRgba, HudTopY);
         BlendNoticeAndCursor(overlayPixels, notice, bakeCursor, input.CursorPos);
     }
@@ -266,7 +305,8 @@ public class LevelModernOverlayBuilder(
                 dissolveToPixels,
                 cleanBackdropPixels,
                 dissolveRevealMask,
-                topY);
+                topY,
+                input.DissolveFromBlack);
             return;
         }
 

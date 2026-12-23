@@ -40,19 +40,21 @@ internal static class ModernOverlayRowCompositor
         ReadOnlySpan<byte> revealMask,
         int topY,
         bool isDissolving,
-        bool isDissolvingOut)
+        bool isDissolvingOut,
+        bool dissolveFromBlack)
     {
         if (modalSource.Length < topY * Width || preModalWorld.Length < topY * Width)
             return;
 
         var hasMask = isDissolving && revealMask.Length >= topY * Width;
+        var maskUnrevealedBlack = hasMask && dissolveFromBlack && !isDissolvingOut;
 
         for (var y = 0; y < topY; y++)
         {
             var minX = rowMinX[y];
             var maxX = rowMaxX[y];
 
-            if (maxX < minX)
+            if (!maskUnrevealedBlack && maxX < minX)
                 continue;
 
             var solid = rowIsSolid[y];
@@ -61,6 +63,13 @@ internal static class ModernOverlayRowCompositor
             for (var x = 0; x < Width; x++)
             {
                 var off = rowOff + x;
+
+                if (maskUnrevealedBlack && revealMask[off] == 0)
+                {
+                    overlayRgba[off] = packedPalette[0];
+                    continue;
+                }
+
                 var inSolidSpan = solid && x >= minX && x <= maxX;
 
                 if (!inSolidSpan && modalSource[off] == preModalWorld[off])
@@ -132,7 +141,8 @@ internal static class ModernOverlayRowCompositor
         ReadOnlySpan<byte> toPixels,
         ReadOnlySpan<byte> backdrop,
         ReadOnlySpan<byte> revealMask,
-        int topY)
+        int topY,
+        bool dissolveFromBlack)
     {
         var pixelLimit = topY * Width;
 
@@ -146,7 +156,7 @@ internal static class ModernOverlayRowCompositor
             var tMin = toMinX[y];
             var tMax = toMaxX[y];
 
-            if (fMax < fMin && tMax < tMin)
+            if (!dissolveFromBlack && fMax < fMin && tMax < tMin)
                 continue;
 
             var fSolid = fromIsSolid[y];
@@ -164,6 +174,10 @@ internal static class ModernOverlayRowCompositor
 
                     if (inTo || toPixels[off] != backdrop[off])
                         overlayRgba[off] = packedPalette[toPixels[off]];
+                }
+                else if (dissolveFromBlack)
+                {
+                    overlayRgba[off] = packedPalette[0];
                 }
                 else
                 {

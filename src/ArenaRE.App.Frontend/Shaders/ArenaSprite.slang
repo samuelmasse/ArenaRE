@@ -49,6 +49,7 @@ struct VsOut
     nointerpolation uint texId : TEXCOORD2;
     nointerpolation uint flags : TEXCOORD3;
     float3 worldPos : TEXCOORD4;
+    float4 clipPos : TEXCOORD5;
 };
 
 uint readTexelByte(GpuTexInfo info, int tx, int ty)
@@ -63,6 +64,32 @@ uint readLightByte(uint row, uint index)
     uint linearIdx = min(row, 14u) * 256u + (index & 255u);
     uint word = lightTable[linearIdx >> 2u];
     return (word >> ((linearIdx & 3u) * 8u)) & 255u;
+}
+
+uint readFogGridByte(uint idx)
+{
+    uint linearIdx = 8192u + min(idx, 999u);
+    uint word = lightTable[linearIdx >> 2u];
+    return (word >> ((linearIdx & 3u) * 8u)) & 255u;
+}
+
+float sampleClassicFogGridRow(float4 clipPos)
+{
+    float2 ndc = clipPos.xy / max(abs(clipPos.w), 0.0001);
+    float2 suv = saturate(float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5));
+    float gx = clamp(suv.x * 40.0, 0.0, 39.0);
+    float gy = clamp(suv.y * (147.0 / 8.0), 0.0, 18.375);
+    uint x0 = min(uint(floor(gx)), 39u);
+    uint x1 = min(x0 + 1u, 39u);
+    uint y0 = min(uint(floor(gy)), 18u);
+    uint y1 = min(y0 + 1u, 19u);
+    float fx = gx - float(x0);
+    float fy = gy - float(y0);
+    float v00 = float(readFogGridByte(y0 * 40u + x0)) * (1.0 / 16.0);
+    float v10 = float(readFogGridByte(y0 * 40u + x1)) * (1.0 / 16.0);
+    float v01 = float(readFogGridByte(y1 * 40u + x0)) * (1.0 / 16.0);
+    float v11 = float(readFogGridByte(y1 * 40u + x1)) * (1.0 / 16.0);
+    return clamp(lerp(lerp(v00, v10, fx), lerp(v01, v11, fx), fy), 0.0, 13.0);
 }
 
 float4 readPaletteColor(uint index)
@@ -143,12 +170,9 @@ float evaluateVolumetricFog(float3 camPos, float3 surfPos, float2 fragXY)
         return 0.0;
 
     float3 ray = surfPos - camPos;
-    float rayLen = length(ray);
-
-    if (rayLen < 1.0)
-        return 0.0;
-
-    float totalDist = min(rayLen, 768.0);
+    float rayLen = max(length(ray), 1.0);
+    float nearFade = 0.62 + 0.38 * saturate(rayLen / 180.0);
+    float totalDist = clamp(rayLen, 48.0, 768.0);
     float3 dir = ray / rayLen;
     float2 scroll = float2(
         float((pc.renderFlags.y >> 8u) & 0xFFFu),
@@ -162,18 +186,21 @@ float evaluateVolumetricFog(float3 camPos, float3 surfPos, float2 fragXY)
     {
         float t = (float(i) + jitter) * stepLen;
         float3 p = camPos + dir * t;
-        float groundW = exp(-max(p.y, 0.0) / 38.0);
-        float airW = exp(-max(p.y - 12.0, 0.0) / 105.0);
+        float groundW = exp(-max(p.y, 0.0) / 48.0);
+        float airW = exp(-max(p.y - 12.0, 0.0) / 130.0);
         float nGround = sampleFogNoiseBilinear(noiseTexId, (p.xz + scroll * 1.4) * (1.0 / 8.0));
         float nAir = sampleFogNoiseBilinear(
             noiseTexId, (p.xz * 0.55 + float2(-scroll.y * 0.75, scroll.x * 0.6)) * (1.0 / 14.0));
-        float wispGround = pow(smoothstep(0.24, 0.84, nGround), 1.35);
-        float wispAir = pow(smoothstep(0.26, 0.86, nAir), 1.25);
-        float density = 0.0052 * wispGround * groundW + 0.0022 * wispAir * airW + 0.00035;
+        float wispGround = pow(smoothstep(0.22, 0.86, nGround), 1.25);
+        float wispAir = pow(smoothstep(0.24, 0.88, nAir), 1.2);
+        float density = 0.0024 * wispGround * groundW + 0.0014 * wispAir * airW + 0.00055;
         opticalDepth += density * stepLen;
     }
 
-    return 1.0 - exp(-opticalDepth);
+    float nVeil = sampleFogNoiseBilinear(noiseTexId, (surfPos.xz * 0.35 + scroll * 1.1) * (1.0 / 8.0));
+    float baseVeil = (0.30 + 0.32 * smoothstep(0.14, 0.88, nVeil)) * nearFade;
+    float volT = (1.0 - exp(-opticalDepth)) * nearFade;
+    return clamp(max(volT, baseVeil), 0.0, 0.74);
 }
 
 [shader("vertex")]
@@ -181,6 +208,7 @@ VsOut vertexMain(VsIn input)
 {
     VsOut output;
     output.position = mul(pc.viewProj, float4(input.worldPos, 1.0));
+    output.clipPos = output.position;
     output.uv = input.texCoord;
     output.worldCenterXZ = input.worldCenterXZ;
     output.texId = input.texId;
@@ -239,7 +267,10 @@ float4 fragmentMain(VsOut input) : SV_Target
         }
         else
         {
-            transColor = readPaletteColor(pc.renderFlags.y & 255u);
+            bool isFogActive = (pc.renderFlags.w & 2u) != 0u;
+            transColor = isFogActive
+                ? readPaletteColor(pc.renderFlags.y & 255u)
+                : float4(0.0, 0.0, 0.0, 1.0);
             transAlpha = saturate(float(min(texel, 13u)) / 13.0);
         }
 
@@ -256,9 +287,47 @@ float4 fragmentMain(VsOut input) : SV_Target
         return float4(transColor.rgb, transAlpha);
     }
 
+    bool isFogOverlay = (input.flags & 8u) == 0u && (pc.renderFlags.w & 4u) != 0u;
+    bool useClassicFogGrid = (pc.renderFlags.w & 16u) != 0u;
+    float viewDist = length(input.worldCenterXZ - pc.camPosAndMaxDist.xz);
+    float fogStart = pc.lightParams.w;
+    float maxDist = pc.camPosAndMaxDist.w;
+    float distFogT = ((input.flags & 8u) == 0u && maxDist > fogStart && viewDist > fogStart)
+        ? saturate((viewDist - fogStart) / max(maxDist - fogStart, 1.0))
+        : 0.0;
+    float volT = (isFogOverlay && !useClassicFogGrid)
+        ? evaluateVolumetricFog(pc.camPosAndMaxDist.xyz, input.worldPos, input.position.xy)
+        : 0.0;
+
     float4 color;
 
-    if ((input.flags & 1u) != 0u)
+    if (isFogOverlay && useClassicFogGrid)
+    {
+        uint litIdx = texel;
+
+        if ((input.flags & 1u) == 0u)
+        {
+            if ((input.flags & 4u) != 0u)
+            {
+                uint fixedRow = (input.flags >> 8u) & 255u;
+                litIdx = readLightByte(fixedRow, texel);
+            }
+            else if (pc.renderFlags.z == 0u)
+            {
+                float baseRow = evaluateSpriteShadeRow(input.worldCenterXZ);
+                litIdx = readLightByte(min(uint(round(baseRow)), 14u), texel);
+            }
+        }
+
+        float fogRow = sampleClassicFogGridRow(input.clipPos);
+        uint fr0 = min(uint(floor(fogRow)), 13u);
+        uint fr1 = min(fr0 + 1u, 13u);
+        float ffrac = fogRow - float(fr0);
+        float4 c0 = readPaletteColor(readLightByte(fr0, litIdx));
+        float4 c1 = readPaletteColor(readLightByte(fr1, litIdx));
+        color = lerp(c0, c1, ffrac);
+    }
+    else if ((input.flags & 1u) != 0u)
     {
         color = readPaletteColor(texel);
     }
@@ -266,6 +335,18 @@ float4 fragmentMain(VsOut input) : SV_Target
     {
         uint fixedRow = (input.flags >> 8u) & 255u;
         color = readPaletteColor(readLightByte(fixedRow, texel));
+    }
+    else if (isFogOverlay)
+    {
+        float baseRow = pc.renderFlags.z != 0u ? 0.0 : evaluateSpriteShadeRow(input.worldCenterXZ);
+        float combinedT = 1.0 - (1.0 - volT) * (1.0 - distFogT * distFogT);
+        float foggedRow = clamp(baseRow + combinedT * (13.0 - baseRow), 0.0, 13.0);
+        uint r0 = min(uint(floor(foggedRow)), 13u);
+        uint r1 = min(r0 + 1u, 13u);
+        float frac = foggedRow - float(r0);
+        float4 c0 = readPaletteColor(readLightByte(r0, texel));
+        float4 c1 = readPaletteColor(readLightByte(r1, texel));
+        color = lerp(c0, c1, frac);
     }
     else if (pc.renderFlags.z != 0u)
     {
@@ -288,25 +369,10 @@ float4 fragmentMain(VsOut input) : SV_Target
         }
     }
 
-    if ((input.flags & 8u) == 0u)
+    if (!isFogOverlay && distFogT > 0.0)
     {
-        float viewDist = length(input.worldCenterXZ - pc.camPosAndMaxDist.xz);
-        float fogStart = pc.lightParams.w;
-        float maxDist = pc.camPosAndMaxDist.w;
-
-        if (maxDist > fogStart && viewDist > fogStart)
-        {
-            float fogT = saturate((viewDist - fogStart) / max(maxDist - fogStart, 1.0));
-            float4 fogColor = readPaletteColor(pc.renderFlags.y & 255u);
-            color = lerp(color, fogColor, fogT * fogT);
-        }
-
-        if ((pc.renderFlags.w & 4u) != 0u)
-        {
-            float volT = evaluateVolumetricFog(pc.camPosAndMaxDist.xyz, input.worldPos, input.position.xy);
-            float4 fogColor = readPaletteColor(pc.renderFlags.y & 255u);
-            color.rgb = lerp(color.rgb, fogColor.rgb, volT);
-        }
+        float4 fogColor = readPaletteColor(pc.renderFlags.y & 255u);
+        color = lerp(color, fogColor, distFogT * distFogT);
     }
 
     if (pc.hurtTint.w > 0.001)

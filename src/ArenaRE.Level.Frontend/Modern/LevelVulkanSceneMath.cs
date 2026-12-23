@@ -41,7 +41,12 @@ public static class LevelVulkanSceneMath
     }
 
     /// <summary>Builds a distortion-free, zero-roll perspective view-projection matrix from yaw and true 3D pitch.</summary>
-    public static Mat4 BuildViewProjection(in InterpolatedCameraPose cam, float focalX, float focalY)
+    public static Mat4 BuildViewProjection(in InterpolatedCameraPose cam, float focalX, float focalY) =>
+        BuildViewProjection(in cam, focalX, focalY, false);
+
+    /// <summary>Builds a zero-roll perspective view-projection matrix with optional Classic (159, 74) screen center alignment.</summary>
+    public static Mat4 BuildViewProjection(
+        in InterpolatedCameraPose cam, float focalX, float focalY, bool alignClassicCenter)
     {
         var s = MathF.Sin(cam.HeadingRad);
         var c = MathF.Cos(cam.HeadingRad);
@@ -62,44 +67,92 @@ public static class LevelVulkanSceneMath
         var dotU = cam.CamX * ux + cam.EyeUp * uy + cam.CamZ * uz;
         var dotF = cam.CamX * fx + cam.EyeUp * fy + cam.CamZ * fz;
 
+        var row3 = new Vec4(fx, fy, fz, -dotF);
         var row0 = new Vec4(focalX * c, 0f, -focalX * s, -focalX * dotR);
         var row1 = new Vec4(focalY * ux, focalY * uy, focalY * uz, -focalY * dotU);
         var row2 = new Vec4(a * fx, a * fy, a * fz, -a * dotF + b);
-        var row3 = new Vec4(fx, fy, fz, -dotF);
+
+        if (alignClassicCenter)
+        {
+            const float centerXBias = -1f / (LevelRenderConstants.ViewportWidth * 0.5f);
+            const float centerYBias = -0.5f / (LevelClassicHudRenderer.HudTopY * 0.5f);
+            row0 += row3 * centerXBias;
+            row1 += row3 * centerYBias;
+        }
+
         return Mat4.CreateRows(row0, row1, row2, row3);
     }
+
+    /// <summary>Captures a cohesive pre-tick lighting snapshot from live lighting, sky, and render carryover state.</summary>
+    public static ModernLightSnapshot BuildLightSnapshot(
+        LevelClassicLightEngine lightEngine,
+        int chasmFrame,
+        int waterShadeRow,
+        byte backdropChasmKind,
+        short ceilingPlaneHeight,
+        bool floorUsedNormalLight,
+        bool isSkyFog,
+        int skyShadeRow) =>
+        new(
+            new(
+                lightEngine.IsOutdoor,
+                lightEngine.IsFullDaylight,
+                lightEngine.LightRowLimit,
+                lightEngine.LightRowDark,
+                lightEngine.BehindWallPenalty,
+                chasmFrame,
+                lightEngine.ActiveLightTable),
+            new(
+                lightEngine.IsFogActive,
+                lightEngine.IsFogOverlayActive,
+                lightEngine.SuppressSkyGradientForStaleFog
+                    ? (byte)(lightEngine.PreserveDrawPageForStaleFog ? 2 : 1)
+                    : (byte)0,
+                isSkyFog,
+                lightEngine.FogFillColor,
+                lightEngine.FogScrollX,
+                lightEngine.FogScrollY,
+                floorUsedNormalLight),
+            new(waterShadeRow, skyShadeRow, lightEngine.PlayerLightRadius, backdropChasmKind, ceilingPlaneHeight));
 
     /// <summary>Packs camera pose, dynamic lighting, distance fog, and screen-tint parameters into world push constants.</summary>
     public static ArenaWorldPushConstants BuildWorldPushConstants(
         LevelClassicLightEngine lightEngine,
         LevelVulkanAssets assets,
+        in ModernLightSnapshot light,
         in InterpolatedCameraPose camera,
         Mat4 viewProj,
         uint lightCount,
         float maxDrawDist,
         Vec4 hurtTint,
-        float interpAlpha)
+        float interpAlpha,
+        bool isModernUiActive,
+        bool useClassicFogGrid)
     {
-        var isOutdoor = lightEngine.IsOutdoor;
-        var isFog = lightEngine.IsFogActive;
-        var isFogOverlay = lightEngine.IsFogOverlayActive;
-        var isFullDay = lightEngine.IsFullDaylight;
-        var lightRowLimit = isFullDay ? 0f : lightEngine.LightRowLimit;
-        var darkRow = isFullDay ? 0f : lightEngine.LightRowDark;
+        var isOutdoor = light.Surface.IsOutdoor;
+        var isFog = light.Fog.IsFogActive;
+        var isFogOverlay = light.Fog.IsFogOverlayActive;
+        var isFullDay = light.Surface.IsFullDaylight;
+        var lightRowLimit = isFullDay ? 0f : light.Surface.LightRowLimit;
+        var darkRow = isFullDay ? 0f : light.Surface.LightRowDark;
         var diagDrawDist = maxDrawDist * 1.42f;
-        var fogStart = isFog ? 480f : (isFullDay ? 1e9f : diagDrawDist * 0.85f);
-        var fogEnd = isFog ? 896f : (isFullDay ? 0f : diagDrawDist);
+        var fogStart = isFog ? MathF.Max(640f, diagDrawDist * 0.70f) : (isFullDay ? 1e9f : diagDrawDist * 0.85f);
+        var fogEnd = isFog ? MathF.Max(1024f, diagDrawDist * 0.95f) : (isFullDay ? 0f : diagDrawDist);
         var fogNoiseTexId = isFogOverlay ? assets.GetOrUploadFogNoiseTexture(lightEngine.GetFogNoiseMap()) : 0u;
         var packedCountAndNoise = (lightCount & 0xFFu) | ((fogNoiseTexId & 0x1FFFu) << 8);
-        var scrollX = ((uint)MathF.Floor((lightEngine.FogScrollX + 4f * interpAlpha) * 0.5f)) & 0xFFFu;
-        var scrollY = ((uint)MathF.Floor((lightEngine.FogScrollY + 4f * interpAlpha) * 0.5f)) & 0xFFFu;
-        var packedFogFillAndScroll = (lightEngine.FogFillColor & 0xFFu) | (scrollX << 8) | (scrollY << 20);
-        var outdoorFlags = (isOutdoor ? 1u : 0u) | (isFog ? 2u : 0u) | (isFogOverlay ? 4u : 0u);
+        var scrollX = ((uint)MathF.Floor((light.Fog.FogScrollX + 4f * interpAlpha) * 0.5f)) & 0xFFFu;
+        var scrollY = ((uint)MathF.Floor((light.Fog.FogScrollY + 4f * interpAlpha) * 0.5f)) & 0xFFFu;
+        var packedFogFillAndScroll = (light.Fog.FogFillColor & 0xFFu) | (scrollX << 8) | (scrollY << 20);
+        var outdoorFlags = (isOutdoor ? 1u : 0u)
+            | (isFog ? 2u : 0u)
+            | (isFogOverlay ? 4u : 0u)
+            | (!isModernUiActive && light.Fog.FloorUsedNormalLight ? 8u : 0u)
+            | (useClassicFogGrid ? 16u : 0u);
         return new()
         {
             ViewProj = viewProj,
             CamPosAndMaxDist = (camera.CamX, camera.EyeUp, camera.CamZ, fogEnd),
-            LightParams = (lightRowLimit, lightEngine.BehindWallPenalty, darkRow, fogStart),
+            LightParams = (lightRowLimit, light.Surface.BehindWallPenalty, darkRow, fogStart),
             RenderFlags = (packedCountAndNoise, packedFogFillAndScroll, isFullDay ? 1u : 0u, outdoorFlags),
             HurtTint = hurtTint,
         };

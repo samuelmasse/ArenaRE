@@ -23,7 +23,7 @@ public class LevelVulkanWorldStructureEmitter(
         var voxels = content.Catalog.Tables.Domains.Media.Renderer.Voxels;
         var bottomSlot = hiByte & 0x07;
         var heightSlot = (hiByte >> 3) & 0x0F;
-        var bank = !ctx.IsOutdoor ? 0 : ctx.IsWilderness ? 2 : 1;
+        var bank = !ctx.Area.IsOutdoor ? 0 : ctx.Area.IsWilderness ? 2 : 1;
         var texVOff = voxels.RaisedTexVTable[bank * 8 + bottomSlot] & 0x3F;
         var texH = voxels.RaisedTexHTable[heightSlot];
         var texStartV = (LevelRasterConstants.TextureDim - (texH + texVOff)) & 0x3F;
@@ -34,10 +34,12 @@ public class LevelVulkanWorldStructureEmitter(
         var rawSideTex = sideIds != null && (uint)sideSlot < (uint)sideIds.Length ? sideIds[sideSlot] : Math.Max(1, sideSlot);
         var sideTexId = assets.ResolveWorldTexId(rawSideTex);
 
+        var wallPlane = snapshot.ResolveWallPlane(ctx.Camera.InterpAlpha);
+
         for (var side = 0; side < 4; side++)
         {
             StepSide(col, row, side, out var nbCol, out var nbRow);
-            var nbWord = grid.InBounds(nbCol, nbRow) ? grid.WallPlane[(nbRow << 7) | nbCol] : (ushort)0;
+            var nbWord = grid.InBounds(nbCol, nbRow) ? wallPlane[(nbRow << 7) | nbCol] : (ushort)0;
 
             if (LevelRenderMath.IsNeighborOccluding(nbWord))
                 continue;
@@ -46,9 +48,14 @@ public class LevelVulkanWorldStructureEmitter(
                     corners, col, row, 0, side, side, out var x0, out var z0, out var x1, out var z1))
                 continue;
 
+            var normal = LevelVulkanWorldGeometry.GetCardinalNormal(side);
+
+            if (LevelVulkanWorldGeometry.IsCardinalFaceCulled(in ctx, x0, z0, x1, z1, side, normal))
+                continue;
+
             maskedVerts.AddVerticalQuad(
                 x0, z0, x1, z1, raisedBottom, raisedTop, 0f, 64f, texStartV, texStartV + texH,
-                LevelVulkanWorldGeometry.GetCardinalNormal(side), sideTexId, GpuWorldVertex.FlagTransparentZero);
+                normal, sideTexId, GpuWorldVertex.FlagTransparentZero);
         }
 
         EmitRaisedBlockCaps(opaqueVerts, in ctx, col, row, (loByte >> 4) & 0x0F, raisedBottom, raisedTop);
@@ -78,17 +85,33 @@ public class LevelVulkanWorldStructureEmitter(
 
         if (kind == 0xA)
         {
+            var wallPlane = snapshot.ResolveWallPlane(ctx.Camera.InterpAlpha);
+            var nsSide = row >= ctx.Camera.PlayerRow ? 0 : 2;
+            var nsRow = row >= ctx.Camera.PlayerRow ? row - 1 : row + 1;
+            var ewSide = col >= ctx.Camera.PlayerCol ? 3 : 1;
+            var ewCol = col >= ctx.Camera.PlayerCol ? col - 1 : col + 1;
+            var nsWord = grid.InBounds(col, nsRow) ? wallPlane[(nsRow << 7) | col] : (ushort)0;
+            var ewWord = grid.InBounds(ewCol, row) ? wallPlane[(row << 7) | ewCol] : (ushort)0;
+            int originalSide;
+
+            if (!LevelRenderMath.IsNeighborOccluding(nsWord))
+                originalSide = nsSide;
+            else if (!LevelRenderMath.IsNeighborOccluding(ewWord))
+                originalSide = ewSide;
+            else return;
+
             var edgeSide = (loByte >> 6) & 0x03;
             var shift = ((hiByte & 0x0F) >> 1) << 3;
 
-            if (ctx.IsOutdoor)
+            if (ctx.Area.IsOutdoor)
                 shift = (shift << 2) - 8;
 
             if (LevelVulkanWorldGeometry.TryResolveWallSegment(
-                    corners, col, row, 4, edgeSide, edgeSide, out var x0, out var z0, out var x1, out var z1))
+                    corners, col, row, 4, edgeSide, originalSide, out var x0, out var z0, out var x1, out var z1))
             {
                 maskedVerts.AddVerticalQuad(
-                    x0, z0, x1, z1, shift, ctx.CeilH + shift, 0f, 64f, 0f, 64f, Vec2.Zero, texId, GpuWorldVertex.FlagTransparentZero);
+                    x0, z0, x1, z1, shift, ctx.Area.CeilH + shift, 0f, 64f, 0f, 64f,
+                    Vec2.Zero, texId, GpuWorldVertex.FlagTransparentZero);
             }
 
             return;
@@ -102,11 +125,20 @@ public class LevelVulkanWorldStructureEmitter(
 
         if (kind == 0xD)
         {
+            var wallPlane = snapshot.ResolveWallPlane(ctx.Camera.InterpAlpha);
+            var nsRow = row >= ctx.Camera.PlayerRow ? row - 1 : row + 1;
+            var ewCol = col >= ctx.Camera.PlayerCol ? col - 1 : col + 1;
+            var nsWord = grid.InBounds(col, nsRow) ? wallPlane[(nsRow << 7) | col] : (ushort)0;
+            var ewWord = grid.InBounds(ewCol, row) ? wallPlane[(row << 7) | ewCol] : (ushort)0;
+
+            if (LevelRenderMath.IsNeighborOccluding(nsWord) && LevelRenderMath.IsNeighborOccluding(ewWord))
+                return;
+
             var diagSide = (hiByte & 0x01) != 0 ? 2 : 0;
 
             if (LevelVulkanWorldGeometry.TryResolveWallSegment(
                     corners, col, row, 8, diagSide, diagSide, out var x0, out var z0, out var x1, out var z1))
-                opaqueVerts.AddVerticalQuad(x0, z0, x1, z1, 0f, ctx.CeilH, 0f, 64f, 0f, 64f, Vec2.Zero, texId, 0u);
+                opaqueVerts.AddVerticalQuad(x0, z0, x1, z1, 0f, ctx.Area.CeilH, 0f, 64f, 0f, 64f, Vec2.Zero, texId, 0u);
         }
     }
 
@@ -118,10 +150,12 @@ public class LevelVulkanWorldStructureEmitter(
         var corners = content.Catalog.Tables.Domains.Media.Renderer.Voxels.WallCornerTable;
         var highestTop = (curTier + 2) * LevelRenderConstants.UpperTierHeight;
 
+        var ceilingPlane = snapshot.ResolveCeilingPlane(ctx.Camera.InterpAlpha);
+
         for (var side = 0; side < 4; side++)
         {
             StepSide(col, row, side, out var nbCol, out var nbRow);
-            var nbWord = grid.InBounds(nbCol, nbRow) ? grid.CeilingPlane[(nbRow << 7) | nbCol] : (ushort)0;
+            var nbWord = grid.InBounds(nbCol, nbRow) ? ceilingPlane[(nbRow << 7) | nbCol] : (ushort)0;
             var baseTiers = 0;
             var extraTiers = curTier;
 
@@ -140,17 +174,26 @@ public class LevelVulkanWorldStructureEmitter(
                     corners, col, row, 0, side, side, out var x0, out var z0, out var x1, out var z1))
                 continue;
 
+            var normal = LevelVulkanWorldGeometry.GetCardinalNormal(side);
+
+            if (LevelVulkanWorldGeometry.IsCardinalFaceCulled(in ctx, x0, z0, x1, z1, side, normal))
+                continue;
+
             var repeatCount = extraTiers + 1;
             var botUp = (baseTiers + 1) * LevelRenderConstants.UpperTierHeight;
             var topUp = botUp + repeatCount * LevelRenderConstants.UpperTierHeight;
             opaqueVerts.AddVerticalQuad(
-                x0, z0, x1, z1, botUp, topUp, 0f, 64f, 0f, repeatCount * 64f, LevelVulkanWorldGeometry.GetCardinalNormal(side), texId, 0u);
+                x0, z0, x1, z1, botUp, topUp, 0f, 64f, 0f, repeatCount * 64f, normal, texId, 0u);
         }
 
-        var xMin = col * (float)LevelVoxelGrid.TileUnits;
-        var zMin = row * (float)LevelVoxelGrid.TileUnits;
-        var roofTex = textures.GetTopTexture64() != null ? ctx.TopTexId : texId;
-        opaqueVerts.AddHorizontalTile(xMin, xMin + 128f, zMin, zMin + 128f, highestTop, 0f, 64f, 0f, 64f, swapUvAxes: false, roofTex, 0u);
+        if (ctx.Camera.EyeUp > highestTop)
+        {
+            var xMin = col * (float)LevelVoxelGrid.TileUnits;
+            var zMin = row * (float)LevelVoxelGrid.TileUnits;
+            var roofTex = textures.GetTopTexture64() != null ? ctx.Surface.TopTexId : texId;
+            opaqueVerts.AddHorizontalTile(
+                xMin, xMin + 128f, zMin, zMin + 128f, highestTop, 0f, 64f, 0f, 64f, swapUvAxes: false, roofTex, 0u);
+        }
     }
 
     private void EmitRaisedBlockCaps(
@@ -170,13 +213,13 @@ public class LevelVulkanWorldStructureEmitter(
         var x0 = col * (float)LevelVoxelGrid.TileUnits;
         var z0 = row * (float)LevelVoxelGrid.TileUnits;
 
-        if (ctx.EyeUp > raisedTop)
+        if (ctx.Camera.EyeUp > raisedTop)
         {
             opaqueVerts.AddHorizontalTile(
                 x0, x0 + 128f, z0, z0 + 128f, raisedTop, 0f, 64f, 0f, 64f, swapUvAxes: true, capTexId, GpuWorldVertex.FlagFullbright);
         }
 
-        if (ctx.EyeUp < raisedBottom)
+        if (ctx.Camera.EyeUp < raisedBottom)
         {
             opaqueVerts.AddHorizontalTile(
                 x0, x0 + 128f, z0, z0 + 128f, raisedBottom + 2, 0f, 64f, 0f, 64f,
@@ -193,21 +236,27 @@ public class LevelVulkanWorldStructureEmitter(
         ushort wallWord,
         uint texId)
     {
+        var wallPlane = snapshot.ResolveWallPlane(ctx.Camera.InterpAlpha);
+
         for (var side = 0; side < 4; side++)
         {
             StepSide(col, row, side, out var nbCol, out var nbRow);
-            var nbWord = grid.InBounds(nbCol, nbRow) ? grid.WallPlane[(nbRow << 7) | nbCol] : (ushort)0;
+            var nbWord = grid.InBounds(nbCol, nbRow) ? wallPlane[(nbRow << 7) | nbCol] : (ushort)0;
 
-            if (LevelRenderMath.IsNeighborOccluding(nbWord) || (ctx.IsWilderness && wallWord == nbWord))
+            if (LevelRenderMath.IsNeighborOccluding(nbWord) || (ctx.Area.IsWilderness && wallWord == nbWord))
                 continue;
 
             if (!LevelVulkanWorldGeometry.TryResolveWallSegment(
                     corners, col, row, 0, side, side, out var x0, out var z0, out var x1, out var z1))
                 continue;
 
+            var normal = LevelVulkanWorldGeometry.GetCardinalNormal(side);
+
+            if (LevelVulkanWorldGeometry.IsCardinalFaceCulled(in ctx, x0, z0, x1, z1, side, normal))
+                continue;
+
             maskedVerts.AddVerticalQuad(
-                x0, z0, x1, z1, 0f, ctx.CeilH, 0f, 64f, 0f, 64f,
-                LevelVulkanWorldGeometry.GetCardinalNormal(side), texId, GpuWorldVertex.FlagTransparentZero);
+                x0, z0, x1, z1, 0f, ctx.Area.CeilH, 0f, 64f, 0f, 64f, normal, texId, GpuWorldVertex.FlagTransparentZero);
         }
     }
 
@@ -224,27 +273,29 @@ public class LevelVulkanWorldStructureEmitter(
     {
         var doorStyle = (loByte >> 6) & 0x03;
         var curProgress = (hiByte >> 1) & 0x07;
-        var progress = snapshot.LerpDoorProgress(cellIdx, curProgress, ctx.InterpAlpha);
-        var nsSide = row >= ctx.PlayerRow ? 0 : 2;
-        var ewSide = col >= ctx.PlayerCol ? 3 : 1;
+        var progress = snapshot.LerpDoorProgress(cellIdx, curProgress, ctx.Camera.InterpAlpha);
+        var nsSide = row >= ctx.Camera.PlayerRow ? 0 : 2;
+        var ewSide = col >= ctx.Camera.PlayerCol ? 3 : 1;
 
-        TryEmitDoorSide(maskedVerts, corners, col, row, nsSide, ctx.CeilH, doorStyle, progress, texId);
-        TryEmitDoorSide(maskedVerts, corners, col, row, ewSide, ctx.CeilH, doorStyle, progress, texId);
+        var wallPlane = snapshot.ResolveWallPlane(ctx.Camera.InterpAlpha);
+        TryEmitDoorSide(maskedVerts, in ctx, wallPlane, corners, col, row, nsSide, doorStyle, progress, texId);
+        TryEmitDoorSide(maskedVerts, in ctx, wallPlane, corners, col, row, ewSide, doorStyle, progress, texId);
     }
 
     private void TryEmitDoorSide(
         GpuWorldVertexBuffer maskedVerts,
+        in WorldBuildContext ctx,
+        ReadOnlySpan<ushort> wallPlane,
         short[] corners,
         int col,
         int row,
         int side,
-        float ceilH,
         int doorStyle,
         float progress,
         uint texId)
     {
         StepSide(col, row, side, out var nbCol, out var nbRow);
-        var nbWord = grid.InBounds(nbCol, nbRow) ? grid.WallPlane[(nbRow << 7) | nbCol] : (ushort)0;
+        var nbWord = grid.InBounds(nbCol, nbRow) ? wallPlane[(nbRow << 7) | nbCol] : (ushort)0;
 
         if (LevelRenderMath.IsNeighborOccluding(nbWord))
             return;
@@ -253,88 +304,13 @@ public class LevelVulkanWorldStructureEmitter(
                 corners, col, row, 0, side, side, out var x0, out var z0, out var x1, out var z1))
             return;
 
-        LevelVulkanWorldGeometry.EmitAnimatedDoor(
-            maskedVerts, x0, z0, x1, z1, ceilH, doorStyle, progress, LevelVulkanWorldGeometry.GetCardinalNormal(side), texId);
-    }
+        var normal = LevelVulkanWorldGeometry.GetCardinalNormal(side);
 
-    /// <summary>Emits wrapped outdoor floor tiles beyond the active draw rings and a continuous horizon ground skirt.</summary>
-    public void EmitOutdoorHorizonGround(GpuWorldVertexBuffer opaqueVerts, in WorldBuildContext ctx, bool hasChasmBackdrop)
-    {
-        const int floorRings = 56;
-        var inMinCol = Math.Max(0, ctx.PlayerCol - ctx.DrawRings);
-        var inMaxCol = Math.Min(ctx.MapW - 1, ctx.PlayerCol + ctx.DrawRings);
-        var inMinRow = Math.Max(0, ctx.PlayerRow - ctx.DrawRings);
-        var inMaxRow = Math.Min(ctx.MapD - 1, ctx.PlayerRow + ctx.DrawRings);
-        var rowStart = ctx.PlayerRow - floorRings;
-        var rowEnd = ctx.PlayerRow + floorRings;
-        var colStart = ctx.PlayerCol - floorRings;
-        var colEnd = ctx.PlayerCol + floorRings;
-        Span<int> slotCounts = stackalloc int[12];
+        if (progress <= 0.01f && LevelVulkanWorldGeometry.IsCardinalFaceCulled(in ctx, x0, z0, x1, z1, side, normal))
+            return;
 
-        for (var row = rowStart; row <= rowEnd; row++)
-        {
-            var inDrawRow = row >= inMinRow && row <= inMaxRow;
-            var inMapRow = (uint)row < (uint)ctx.MapD;
-            var wrappedRowBase = (row & 127) << 7;
-            var z0 = row * (float)LevelVoxelGrid.TileUnits;
-            var runSlot = -1;
-            var runStart = colStart;
-
-            for (var col = colStart; col <= colEnd; col++)
-            {
-                var slot = -1;
-
-                if (!inDrawRow || col < inMinCol || col > inMaxCol)
-                {
-                    var floorHi = grid.FloorPlane[wrappedRowBase | (col & 127)] >> 8;
-                    slot = floorHi < 0x0C ? floorHi : (!hasChasmBackdrop ? 0 : -1);
-
-                    if (slot >= 0 && inMapRow && (uint)col < (uint)ctx.MapW)
-                        slotCounts[slot]++;
-                }
-
-                if (slot == runSlot)
-                    continue;
-
-                if (runSlot >= 0)
-                    EmitFloorRun(opaqueVerts, runStart, col, z0, runSlot);
-
-                runSlot = slot;
-                runStart = col;
-            }
-
-            if (runSlot >= 0)
-                EmitFloorRun(opaqueVerts, runStart, colEnd + 1, z0, runSlot);
-        }
-
-        var dominantSlot = 0;
-
-        for (var i = 1; i < slotCounts.Length; i++)
-        {
-            if (slotCounts[i] > slotCounts[dominantSlot])
-                dominantSlot = i;
-        }
-
-        EmitGroundSkirtBands(
-            opaqueVerts, colStart * 128f, (colEnd + 1) * 128f, rowStart * 128f, (rowEnd + 1) * 128f, dominantSlot + 1);
-    }
-
-    private void EmitFloorRun(GpuWorldVertexBuffer dst, int startCol, int endCol, float z0, int floorSlot)
-    {
-        var texId = assets.ResolveWorldTexId(floorSlot + 1);
-        dst.AddHorizontalTile(
-            startCol * 128f, endCol * 128f, z0, z0 + 128f, 0f, 0f, (endCol - startCol) * 64f, 0f, 64f, swapUvAxes: true, texId, 0u);
-    }
-
-    private void EmitGroundSkirtBands(GpuWorldVertexBuffer dst, float bx0, float bx1, float bz0, float bz1, int rawTexId)
-    {
-        const float reach = 115000f;
-        var texId = assets.ResolveWorldTexId(rawTexId);
-        var (ox0, ox1, oz0, oz1) = (bx0 - reach, bx1 + reach, bz0 - reach, bz1 + reach);
-        dst.AddHorizontalTile(ox0, ox1, oz0, bz0, 0f, 0f, (ox1 - ox0) * 0.5f, 0f, reach * 0.5f, swapUvAxes: true, texId, 0u);
-        dst.AddHorizontalTile(ox0, ox1, bz1, oz1, 0f, 0f, (ox1 - ox0) * 0.5f, 0f, reach * 0.5f, swapUvAxes: true, texId, 0u);
-        dst.AddHorizontalTile(ox0, bx0, bz0, bz1, 0f, 0f, reach * 0.5f, 0f, (bz1 - bz0) * 0.5f, swapUvAxes: true, texId, 0u);
-        dst.AddHorizontalTile(bx1, ox1, bz0, bz1, 0f, 0f, reach * 0.5f, 0f, (bz1 - bz0) * 0.5f, swapUvAxes: true, texId, 0u);
+        var doorNormal = progress > 0.01f ? Vec2.Zero : normal;
+        LevelVulkanWorldGeometry.EmitAnimatedDoor(maskedVerts, x0, z0, x1, z1, ctx.Area.CeilH, doorStyle, progress, doorNormal, texId);
     }
 
     private static void StepSide(int col, int row, int side, out int nbCol, out int nbRow)

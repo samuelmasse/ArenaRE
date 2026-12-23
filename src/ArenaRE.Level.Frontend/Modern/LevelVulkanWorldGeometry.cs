@@ -1,127 +1,5 @@
 namespace ArenaRE;
 
-/// <summary>Shared per-frame geometry emission parameters for Modern voxel world builders.</summary>
-public readonly record struct WorldBuildContext(
-    float CamX,
-    float CamZ,
-    int PlayerCol,
-    int PlayerRow,
-    float EyeUp,
-    int CeilH,
-    int MapW,
-    int MapD,
-    int DrawRings,
-    bool HasCeiling,
-    bool IsOutdoor,
-    bool IsWilderness,
-    uint CeilTexId,
-    uint TopTexId,
-    int ChasmAnimFrame,
-    int WaterShadeRow,
-    float InterpAlpha);
-
-/// <summary>Growable preallocated vertex accumulator for dynamic Modern Vulkan 3D world geometry.</summary>
-public class GpuWorldVertexBuffer
-{
-    private GpuWorldVertex[] vertices = new GpuWorldVertex[32768];
-    private int count;
-
-    /// <summary>Gets the number of emitted vertices in the current frame.</summary>
-    public int Count => count;
-
-    /// <summary>Gets the populated vertex span for upload.</summary>
-    public ReadOnlySpan<GpuWorldVertex> Span => vertices.AsSpan(0, count);
-
-    /// <summary>Resets the write cursor to zero without freeing backing storage.</summary>
-    public void Clear() => count = 0;
-
-    /// <summary>Emits a vertical textured quad from <c>(x0, z0)</c> to <c>(x1, z1)</c> spanning <c>botUp..topUp</c>.</summary>
-    public void AddVerticalQuad(
-        float x0,
-        float z0,
-        float x1,
-        float z1,
-        float botUp,
-        float topUp,
-        float u0,
-        float u1,
-        float vTop,
-        float vBot,
-        Vec2 normalXZ,
-        uint texId,
-        uint flags)
-    {
-        EnsureCapacity(6);
-        var tl = new GpuWorldVertex
-        {
-            WorldPos = (x0, topUp, z0), TexCoord = (u0, vTop), NormalXZ = normalXZ, TexId = texId, Flags = flags,
-        };
-        var tr = new GpuWorldVertex
-        {
-            WorldPos = (x1, topUp, z1), TexCoord = (u1, vTop), NormalXZ = normalXZ, TexId = texId, Flags = flags,
-        };
-        var br = new GpuWorldVertex
-        {
-            WorldPos = (x1, botUp, z1), TexCoord = (u1, vBot), NormalXZ = normalXZ, TexId = texId, Flags = flags,
-        };
-        var bl = new GpuWorldVertex
-        {
-            WorldPos = (x0, botUp, z0), TexCoord = (u0, vBot), NormalXZ = normalXZ, TexId = texId, Flags = flags,
-        };
-        WriteQuad(in tl, in tr, in br, in bl);
-    }
-
-    /// <summary>Emits a horizontal quad spanning tile <c>(col, row)</c> at elevation <paramref name="worldUp"/>.</summary>
-    public void AddHorizontalTile(
-        float x0,
-        float x1,
-        float z0,
-        float z1,
-        float worldUp,
-        float u0,
-        float u1,
-        float v0,
-        float v1,
-        bool swapUvAxes,
-        uint texId,
-        uint flags)
-    {
-        EnsureCapacity(6);
-        var uv00 = swapUvAxes ? new Vec2(v0, u0) : new Vec2(u0, v0);
-        var uv10 = swapUvAxes ? new Vec2(v0, u1) : new Vec2(u1, v0);
-        var uv11 = swapUvAxes ? new Vec2(v1, u1) : new Vec2(u1, v1);
-        var uv01 = swapUvAxes ? new Vec2(v1, u0) : new Vec2(u0, v1);
-        var v00 = new GpuWorldVertex { WorldPos = (x0, worldUp, z0), TexCoord = uv00, NormalXZ = Vec2.Zero, TexId = texId, Flags = flags };
-        var v10 = new GpuWorldVertex { WorldPos = (x1, worldUp, z0), TexCoord = uv10, NormalXZ = Vec2.Zero, TexId = texId, Flags = flags };
-        var v11 = new GpuWorldVertex { WorldPos = (x1, worldUp, z1), TexCoord = uv11, NormalXZ = Vec2.Zero, TexId = texId, Flags = flags };
-        var v01 = new GpuWorldVertex { WorldPos = (x0, worldUp, z1), TexCoord = uv01, NormalXZ = Vec2.Zero, TexId = texId, Flags = flags };
-        WriteQuad(in v00, in v10, in v11, in v01);
-    }
-
-    private void WriteQuad(in GpuWorldVertex v0, in GpuWorldVertex v1, in GpuWorldVertex v2, in GpuWorldVertex v3)
-    {
-        var i = count;
-        vertices[i] = v0;
-        vertices[i + 1] = v1;
-        vertices[i + 2] = v2;
-        vertices[i + 3] = v0;
-        vertices[i + 4] = v2;
-        vertices[i + 5] = v3;
-        count = i + 6;
-    }
-
-    private void EnsureCapacity(int extra)
-    {
-        var required = count + extra;
-
-        if (required <= vertices.Length)
-            return;
-
-        var next = Math.Max(vertices.Length * 2, required);
-        Array.Resize(ref vertices, next);
-    }
-}
-
 /// <summary>Pure geometry helpers for Arena cardinal wall corners, swinging/sliding/raising/splitting doors, and normals.</summary>
 public static class LevelVulkanWorldGeometry
 {
@@ -135,6 +13,14 @@ public static class LevelVulkanWorldGeometry
         2 => new(0f, 1f),
         _ => new(-1f, 0f),
     };
+
+    /// <summary>Returns whether a cardinal wall face is facing away from the camera, matching Classic integer rules when enabled.</summary>
+    public static bool IsCardinalFaceCulled(
+        in WorldBuildContext ctx, float x0, float z0, float x1, float z1, int side, Vec2 normal) =>
+        ctx.Camera.UseClassicFaceCull
+            ? LevelRenderMath.IsFaceBackfaceCulled(
+                (int)x0, (int)z0, (int)x1, (int)z1, side, (int)ctx.Camera.CamX, (int)ctx.Camera.CamZ)
+            : (ctx.Camera.CamX - x0) * normal.X + (ctx.Camera.CamZ - z0) * normal.Y <= 0f;
 
     /// <summary>Resolves world endpoints for a wall, edge-barrier, or diagonal face via <paramref name="wallCornerTable"/>.</summary>
     public static bool TryResolveWallSegment(
@@ -199,7 +85,7 @@ public static class LevelVulkanWorldGeometry
 
         if (doorStyle == LevelRasterConstants.DoorStyleSwinging)
         {
-            EmitSwingingDoor(dst, x0, z0, x1, z1, ceilH, p, texId, flags);
+            EmitSwingingDoor(dst, x0, z0, x1, z1, ceilH, p, normalXZ, texId, flags);
             return;
         }
 
@@ -240,6 +126,7 @@ public static class LevelVulkanWorldGeometry
         float z1,
         float ceilH,
         float progress,
+        Vec2 normalXZ,
         uint texId,
         uint flags)
     {
@@ -257,6 +144,6 @@ public static class LevelVulkanWorldGeometry
             ez = z0 + relZ * c + relX * s;
         }
 
-        dst.AddVerticalQuad(x0, z0, ex, ez, 0f, ceilH, 0f, 64f, 0f, 64f, Vec2.Zero, texId, flags);
+        dst.AddVerticalQuad(x0, z0, ex, ez, 0f, ceilH, 0f, 64f, 0f, 64f, progress > 0.001f ? Vec2.Zero : normalXZ, texId, flags);
     }
 }

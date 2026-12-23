@@ -20,7 +20,7 @@ public unsafe class LevelVulkanAssets(
     private const uint DynamicSlotStart = 139u;
     private const uint MaxTexInfos = 8192u;
     private const ulong TexelPoolBytes = 16ul * 1024ul * 1024ul;
-    private const ulong LightTableBytes = 16ul * 256ul;
+    private const ulong LightTableBytes = 36ul * 256ul;
     private const ulong PaletteBytes = 256ul * 4ul;
     private const int Texture64Bytes = 64 * 64;
     private const int ChasmFrameWidth = 320;
@@ -44,6 +44,12 @@ public unsafe class LevelVulkanAssets(
 
     /// <summary>Gets the active Set 0 scene descriptor set for frame-in-flight <paramref name="slot"/>.</summary>
     public VkDescriptorSet GetSceneDescriptorSet(int slot) => sceneSets[slot];
+
+    /// <summary>Returns a read-only view of the point lights uploaded for frame-in-flight <paramref name="slot"/>.</summary>
+    public ReadOnlySpan<GpuPointLight> GetUploadedPointLights(int slot, int count) =>
+        state.Initialized && (uint)slot < (uint)pointLightBuffers.Length && count > 0
+            ? new((void*)pointLightBuffers[slot].MappedPointer, Math.Clamp(count, 0, MaxPointLights))
+            : [];
 
     /// <summary>Ensures GPU buffers exist and static level textures match <see cref="LevelTextureBank.LoadVersion"/>.</summary>
     public void EnsureReady()
@@ -121,70 +127,52 @@ public unsafe class LevelVulkanAssets(
             return 0u;
 
         var scratch = state.FogNoiseScratch ??= new byte[count];
-        ushort min = ushort.MaxValue;
-        ushort max = ushort.MinValue;
-
-        for (var i = 0; i < count; i++)
-        {
-            var v = noiseMap[i];
-            if (v < min) min = v;
-            if (v > max) max = v;
-        }
-        var span = Math.Max(1, max - min);
-        for (var i = 0; i < count; i++)
-            scratch[i] = (byte)(((noiseMap[i] - min) * 255) / span);
-
+        LevelVulkanAssetHelpers.NormalizeFogNoise(noiseMap, scratch, count);
         var id = AppendTexture(scratch, dim, dim, 0u);
         return state.FogNoiseTexId = id == FallbackTexId ? 0u : id;
     }
 
     /// <summary>Uploads the active RGBA8 palette, LightTable, and point lights for frame slot <paramref name="slot"/>.</summary>
-    public uint UploadPerFrameLighting(int slot, ReadOnlySpan<byte> paletteRgba8, float camX, float camZ)
+    public uint UploadPerFrameLighting(
+        int slot,
+        ReadOnlySpan<byte> paletteRgba8,
+        float camX,
+        float camZ,
+        LightTable? lightTableOverride,
+        int playerLightRadius,
+        bool suppressNearLightsForFog)
     {
         paletteRgba8[..(int)PaletteBytes].CopyTo(new Span<byte>((void*)paletteBuffers[slot].MappedPointer, (int)PaletteBytes));
         var lgtDst = new Span<byte>((void*)lightTableBuffers[slot].MappedPointer, (int)LightTableBytes);
+        LevelVulkanAssetHelpers.CopyLightTableBlock(lightTableOverride ?? lightEngine.ActiveLightTable, lgtDst[..4096]);
+        LevelVulkanAssetHelpers.CopyLightTableBlock(lightEngine.NormalLightTable, lgtDst.Slice(4096, 4096));
+        var fogGridDst = lgtDst.Slice(8192, 1024);
+        var fogGridSrc = lightEngine.LastFogGridQuantized;
 
-        if (lightEngine.ActiveLightTable is { } activeTable)
-        {
-            var src = activeTable.EmsEntries;
-            src[..Math.Min(src.Length, lgtDst.Length)].CopyTo(lgtDst);
-        }
-        else
-        {
-            for (var r = 0; r < 15; r++)
-                for (var c = 0; c < 256; c++)
-                    lgtDst[r * 256 + c] = (byte)c;
-        }
+        if (fogGridSrc.Length >= 1000)
+            fogGridSrc[..1000].CopyTo(fogGridDst);
+        else fogGridDst.Clear();
 
-        return UploadPointLights(slot, camX, camZ);
+        return UploadPointLights(slot, camX, camZ, playerLightRadius, suppressNearLightsForFog);
     }
 
-    private uint UploadPointLights(int slot, float camX, float camZ)
+    private uint UploadPointLights(int slot, float camX, float camZ, int playerLightRadius, bool suppressNearLightsForFog)
     {
         var dst = new Span<GpuPointLight>((void*)pointLightBuffers[slot].MappedPointer, MaxPointLights);
         var count = 0;
 
-        if (lightEngine.PlayerLightRadius > 0)
-            dst[count++] = new() { X = camX, Z = camZ, Radius = lightEngine.PlayerLightRadius };
+        if (playerLightRadius > 0)
+            dst[count++] = new() { X = camX, Z = camZ, Radius = playerLightRadius };
 
-        AppendLights(dst, lightEngine.NearLights, 1, ref count);
-        AppendLights(dst, lightEngine.DynamicLights, 0, ref count);
+        if (!suppressNearLightsForFog)
+            LevelVulkanAssetHelpers.AppendLights(dst, lightEngine.NearLights, 1, MaxPointLights, ref count);
+
+        LevelVulkanAssetHelpers.AppendLights(dst, lightEngine.DynamicLights, 0, MaxPointLights, ref count);
 
         if (count == 0)
             dst[0] = default;
 
         return (uint)count;
-    }
-
-    private static void AppendLights(Span<GpuPointLight> dst, ReadOnlySpan<PointLightSource> src, int startIndex, ref int count)
-    {
-        for (var i = startIndex; i < src.Length && count < MaxPointLights; i++)
-        {
-            var l = src[i];
-
-            if (l.Radius > 0)
-                dst[count++] = new() { X = l.X, Z = l.Y, Radius = l.Radius };
-        }
     }
 
     private void InitializeBuffers()

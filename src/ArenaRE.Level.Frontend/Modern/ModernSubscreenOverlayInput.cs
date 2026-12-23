@@ -8,4 +8,5 @@ public readonly record struct ModernSubscreenOverlayInput(
     bool DrawCursor,
     bool HasForegroundDiff,
     bool IsDissolving,
-    bool BlankViewport);
+    bool BlankViewport,
+    bool DissolveFromBlack);

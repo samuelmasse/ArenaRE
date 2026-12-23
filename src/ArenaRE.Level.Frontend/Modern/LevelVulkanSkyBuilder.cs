@@ -6,7 +6,6 @@ public class LevelVulkanSkyBuilder(
     WorldSession session,
     LevelSkyState skyState,
     LevelSkyPaletteController skyPalette,
-    LevelClassicLightEngine lightEngine,
     LevelVulkanAssets assets,
     LevelVulkanCelestialBuilder celestialBuilder,
     LevelVulkanWeatherBuilder weatherBuilder)
@@ -25,6 +24,10 @@ public class LevelVulkanSkyBuilder(
     /// <summary>Gets the outdoor rain streak or snowflake vertices for the current frame.</summary>
     public ReadOnlySpan<GpuSpriteVertex> WeatherVertices => weatherVerts.Span;
 
+    /// <summary>Captures current sky fog and horizon shade row right after Classic world draw.</summary>
+    public (bool IsSkyFog, int ActiveSkyShadeRow) CaptureSkyFogState() =>
+        (skyPalette.EvaluateFogActive(), skyPalette.ActiveSkyShadeRow);
+
     /// <summary>Builds sky/chasm shader push constants and populates widescreen sky-object and weather vertex buffers.</summary>
     public ArenaSkyPushConstants Build(
         in InterpolatedCameraPose camera,
@@ -33,32 +36,46 @@ public class LevelVulkanSkyBuilder(
         Vec4 hurtTint,
         uint chasmTexId,
         uint chasmShadeRow,
-        float chasmSurfaceUp)
+        float chasmSurfaceUp,
+        in ModernLightSnapshot light,
+        bool isModernUiActive,
+        bool useClassicFogGrid)
     {
         skyVerts.Clear();
         weatherVerts.Clear();
 
         var isOutdoor = skyPalette.IsOutdoorArea;
-        var isFog = isOutdoor && skyPalette.EvaluateFogActive();
+        var isSkyFog = isOutdoor && light.Fog.IsSkyFog;
+        var staleFogSky = isOutdoor && !isSkyFog && !isModernUiActive ? light.Fog.StaleFogSkyMode : (byte)0;
+        var suppressSkyGrad = staleFogSky != 0;
+        var skipSkyGrad = isSkyFog || suppressSkyGrad || (!isOutdoor && light.Fog.IsFogActive);
         uint lightningFlashColor = 0u;
-        var isLightning = isOutdoor && !isFog && weatherBuilder.TryGetLightningFlashColor(out lightningFlashColor);
+        var isLightning = isOutdoor && !isSkyFog && weatherBuilder.TryGetLightningFlashColor(out lightningFlashColor);
         var ditherTexId = ResolveDitherTexId();
         var reversedGrad = ResolveGradientReversed();
 
-        if (isOutdoor && !isFog)
-            EmitSkyDomeObjects(in camera, focalX, isLightning);
+        if (isOutdoor && !isSkyFog)
+            EmitSkyDomeObjects(in camera, focalX, isLightning, light.SkyWater.ActiveSkyShadeRow, suppressSkyGrad);
 
         if (isOutdoor)
             weatherBuilder.EmitPrecipitation(weatherVerts, in camera, focalX, focalY);
 
         var packedMeta = (reversedGrad ? 1u : 0u)
+            | (isOutdoor && light.Fog.IsFogOverlayActive ? 2u : 0u)
+            | (!isModernUiActive && !isOutdoor && light.Fog.FloorUsedNormalLight ? 4u : 0u)
+            | (useClassicFogGrid ? 8u : 0u)
             | ((chasmTexId & 0xFFFu) << 8)
             | ((chasmShadeRow & 0xFFu) << 20);
         var skyStartAndCount = (uint)LevelSkyConstants.SkyPaletteStartIndex
             | ((uint)LevelSkyConstants.SkyPaletteEntryCount << 8)
             | ((lightningFlashColor & 0xFFu) << 16);
         var (fadeStart, fadeEnd) = ResolveChasmHorizonFade(camera.EyeUp, isOutdoor);
-        var fogColor = lightEngine.FogFillColor;
+        var fogColor = staleFogSky switch
+        {
+            1 => 0u,
+            2 => (uint)LevelLightConstants.FogFillColorValue,
+            _ => (uint)light.Fog.FogFillColor,
+        };
         var sinH = MathF.Sin(camera.HeadingRad);
         var cosH = MathF.Cos(camera.HeadingRad);
         var sinPitch = MathF.Sin(camera.PitchRad);
@@ -66,7 +83,7 @@ public class LevelVulkanSkyBuilder(
         var eyeAboveWater = MathF.Max(camera.EyeUp - chasmSurfaceUp, 12f);
         return new()
         {
-            SkyParams = (HorizonFrac, isOutdoor ? 1f : 0f, isFog ? 1f : 0f, isLightning ? 1f : 0f),
+            SkyParams = (HorizonFrac, isOutdoor ? 1f : 0f, skipSkyGrad ? 1f : 0f, isLightning ? 1f : 0f),
             PaletteParams = (fogColor, ditherTexId, skyStartAndCount, packedMeta),
             HurtTint = hurtTint,
             ChasmViewParams = (focalX, cosH, fadeStart, fadeEnd),
@@ -91,7 +108,7 @@ public class LevelVulkanSkyBuilder(
         if (eyeUp <= 0f)
             return (0f, 0f);
 
-        return isOutdoor ? (0.5f, 3.5f) : (3f, 8f);
+        return isOutdoor ? (0.5f, 3.5f) : (7.5f, 10.5f);
     }
 
     private bool ResolveGradientReversed()
@@ -106,7 +123,8 @@ public class LevelVulkanSkyBuilder(
         return topIdx > botIdx;
     }
 
-    private void EmitSkyDomeObjects(in InterpolatedCameraPose camera, float focalX, bool isLightning)
+    private void EmitSkyDomeObjects(
+        in InterpolatedCameraPose camera, float focalX, bool isLightning, int skyShadeRow, bool skipCelestials)
     {
         var sinH = MathF.Sin(camera.HeadingRad);
         var cosH = MathF.Cos(camera.HeadingRad);
@@ -133,12 +151,12 @@ public class LevelVulkanSkyBuilder(
             return;
         }
 
-        if (session.Geography.Weather.ActiveWeatherCode == WorldGeography.WeatherClear)
+        if (!skipCelestials && session.Geography.Weather.ActiveWeatherCode == WorldGeography.WeatherClear)
             celestialBuilder.EmitCelestials(skyVerts, in ctx);
 
         EmitVolcano(in ctx, focalX);
-        EmitHorizonTable(in ctx, focalX, isCloud: true);
-        EmitHorizonTable(in ctx, focalX, isCloud: false);
+        EmitHorizonTable(in ctx, focalX, isCloud: true, skyShadeRow);
+        EmitHorizonTable(in ctx, focalX, isCloud: false, skyShadeRow);
     }
 
     private void EmitVolcano(in SkyPlaneContext ctx, float focalX)
@@ -183,11 +201,10 @@ public class LevelVulkanSkyBuilder(
             pyTop, w, h, texId, flags, allowUltrawideWiden: false);
     }
 
-    private void EmitHorizonTable(in SkyPlaneContext ctx, float focalX, bool isCloud)
+    private void EmitHorizonTable(in SkyPlaneContext ctx, float focalX, bool isCloud, int shadeRow)
     {
         var count = isCloud ? skyState.Horizon.CloudCount : skyState.Horizon.MountainCount;
         var table = isCloud ? skyState.Horizon.SkyClouds : skyState.Horizon.SkyMountains;
-        var shadeRow = skyPalette.ActiveSkyShadeRow;
         var shadeFlag = shadeRow < 0
             ? GpuSpriteVertex.FlagFullbright
             : GpuSpriteVertex.FlagHasShadeOverride | ((uint)Math.Clamp(shadeRow, 0, 14) << 8);

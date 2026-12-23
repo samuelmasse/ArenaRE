@@ -46,6 +46,30 @@ uint readLightByte(uint row, uint index)
     return (word >> ((linearIdx & 3u) * 8u)) & 255u;
 }
 
+uint readFogGridByte(uint idx)
+{
+    uint linearIdx = 8192u + min(idx, 999u);
+    uint word = lightTable[linearIdx >> 2u];
+    return (word >> ((linearIdx & 3u) * 8u)) & 255u;
+}
+
+float sampleClassicFogGridRow(float2 suv)
+{
+    float gx = clamp(suv.x * 40.0, 0.0, 39.0);
+    float gy = clamp(suv.y * (147.0 / 8.0), 0.0, 18.375);
+    uint x0 = min(uint(floor(gx)), 39u);
+    uint x1 = min(x0 + 1u, 39u);
+    uint y0 = min(uint(floor(gy)), 18u);
+    uint y1 = min(y0 + 1u, 19u);
+    float fx = gx - float(x0);
+    float fy = gy - float(y0);
+    float v00 = float(readFogGridByte(y0 * 40u + x0)) * (1.0 / 16.0);
+    float v10 = float(readFogGridByte(y0 * 40u + x1)) * (1.0 / 16.0);
+    float v01 = float(readFogGridByte(y1 * 40u + x0)) * (1.0 / 16.0);
+    float v11 = float(readFogGridByte(y1 * 40u + x1)) * (1.0 / 16.0);
+    return clamp(lerp(lerp(v00, v10, fx), lerp(v01, v11, fx), fy), 0.0, 13.0);
+}
+
 float4 readPaletteColor(uint index)
 {
     uint packed = paletteData[index & 255u];
@@ -147,6 +171,9 @@ float4 fragmentMain(VsOut input) : SV_Target
     float horizonY = max(pc.skyParams.x, 0.01);
     uint packedMeta = pc.paletteParams.w;
     bool reversedGrad = (packedMeta & 1u) != 0u;
+    bool isFogOverlay = (packedMeta & 2u) != 0u;
+    bool floorUsedNormalLight = (packedMeta & 4u) != 0u;
+    bool useClassicFogGrid = (packedMeta & 8u) != 0u;
     uint chasmTexId = (packedMeta >> 8u) & 0xFFFu;
     uint chasmShadeRow = (packedMeta >> 20u) & 0xFFu;
     uint ditherTexId = pc.paletteParams.y;
@@ -214,7 +241,17 @@ float4 fragmentMain(VsOut input) : SV_Target
         float cosH = pc.chasmViewParams.y;
         float wx = pc.chasmPlaneParams.x + t * (worldFwd * sinH + nx * cosH);
         float wz = pc.chasmPlaneParams.y + t * (worldFwd * cosH - nx * sinH);
-        color = sampleChasmWorldPlane(info, wx, wz, chasmShadeRow);
+        uint effectiveRow = chasmShadeRow;
+
+        if (isFogOverlay)
+        {
+            uint fogRow = useClassicFogGrid
+                ? uint(round(sampleClassicFogGridRow(saturate(input.uv))))
+                : uint(round(lerp(7.0, 11.0, saturate(t / 512.0))));
+            effectiveRow = chasmShadeRow >= 15u ? fogRow : min(max(chasmShadeRow, fogRow), 13u);
+        }
+
+        color = sampleChasmWorldPlane(info, wx, wz, effectiveRow);
 
         float fadeEnd = pc.chasmViewParams.w;
 
@@ -224,8 +261,15 @@ float4 fragmentMain(VsOut input) : SV_Target
             float trueHoriz = max(length(float2(worldFwd, nx)), 0.0001);
             float rowBelow = (-worldY / trueHoriz) * 160.0;
             float vis = smoothstep(fadeStart, fadeEnd, rowBelow);
-            color = lerp(fogColor, color, vis);
+            float4 horizonFadeColor = (!isOutdoor && isFog && floorUsedNormalLight)
+                ? readPaletteColor(112u)
+                : fogColor;
+            color = lerp(horizonFadeColor, color, vis);
         }
+    }
+    else if (!isOutdoor && isFog && floorUsedNormalLight)
+    {
+        color = readPaletteColor(112u);
     }
 
     if (pc.hurtTint.w > 0.001)

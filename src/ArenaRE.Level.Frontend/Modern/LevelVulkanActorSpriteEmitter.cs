@@ -1,45 +1,5 @@
 namespace ArenaRE;
 
-/// <summary>Shared per-frame billboard projection parameters for Modern 3D sprite emitters.</summary>
-public readonly record struct SpriteBuildContext(
-    Vec2 CamXZ,
-    Vec2 CamRightXZ,
-    Vec2 CamFwdXZ,
-    Vec2i PlayerTile,
-    float EyeUp,
-    float SinPitch,
-    float CosPitch,
-    int CeilH,
-    int DrawRings,
-    float InterpAlpha,
-    uint AnimTick)
-{
-    /// <summary>Returns whether world coordinate (<paramref name="wx"/>, <paramref name="wz"/>) is in front and in draw range.</summary>
-    public bool IsWithinRange(float wx, float wz)
-    {
-        var dx = wx - CamXZ.X;
-        var dz = wz - CamXZ.Y;
-        var horizDepth = dx * CamFwdXZ.X + dz * CamFwdXZ.Y;
-
-        if (MathF.Abs(SinPitch) <= 0.0001f)
-        {
-            if (horizDepth <= LevelRasterConstants.SpriteMinDepth)
-                return false;
-        }
-        else
-        {
-            var vertSpan = SinPitch >= 0f ? MathF.Max(CeilH, EyeUp + 128f) - EyeUp : MathF.Min(-98f, EyeUp - 128f) - EyeUp;
-
-            if (horizDepth * CosPitch + vertSpan * SinPitch <= LevelRasterConstants.SpriteMinDepth * CosPitch)
-                return false;
-        }
-
-        var col = (int)MathF.Floor(wx / LevelVoxelGrid.TileUnits);
-        var row = (int)MathF.Floor(wz / LevelVoxelGrid.TileUnits);
-        return Math.Abs(col - PlayerTile.X) <= DrawRings && Math.Abs(row - PlayerTile.Y) <= DrawRings;
-    }
-}
-
 /// <summary>Emits 3D billboards for directional creatures, palette-remapped townsfolk, and layered humanoids/guards.</summary>
 [Level]
 public class LevelVulkanActorSpriteEmitter(
@@ -55,9 +15,38 @@ public class LevelVulkanActorSpriteEmitter(
 
     private readonly byte[] townsfolkRemap = new byte[256];
 
-    /// <summary>Emits all visible actor Ents from <see cref="LevelActorBag"/> into opaque and translucent vertex buffers.</summary>
-    public void EmitActors(GpuSpriteVertexBuffer opaqueVerts, GpuSpriteVertexBuffer translucentVerts, in SpriteBuildContext ctx)
+    /// <summary>Emits all visible actor Ents from <see cref="LevelActorBag"/> or the pre-tick snapshot into vertex buffers.</summary>
+    public void EmitActors(
+        GpuSpriteVertexBuffer opaqueVerts,
+        GpuSpriteVertexBuffer translucentVerts,
+        LevelVoxelGrid grid,
+        ReadOnlySpan<ushort> wallPlane,
+        in SpriteBuildContext ctx)
     {
+        if (snapshot.HasPreTickSnapshot && ctx.InterpAlpha < 0.999f)
+        {
+            var prevs = snapshot.PreTickActors;
+
+            for (var i = 0; i < prevs.Count; i++)
+            {
+                var prev = prevs[i];
+                var pos = snapshot.InterpolateActorPosition(in prev, ctx.InterpAlpha);
+                var sameCellPull = ctx.UseClassicProjection
+                    ? LevelVulkanSpriteDepthHelper.ComputeSameCellSlotPull(snapshot, prevs, i, pos, in ctx)
+                    : 0f;
+                var cornerPull = ctx.UseClassicProjection && ctx.AllowClassicHorizontalCull
+                    ? LevelVulkanSpriteDepthHelper.ComputeCardinalFlatCornerPull(
+                        grid, wallPlane, in ctx, (int)pos.X >> 7, (int)pos.Y >> 7, (int)pos.X, (int)pos.Y)
+                    : 0f;
+                EmitSingleActor(
+                    opaqueVerts, translucentVerts, in ctx, prev.Ent, pos,
+                    prev.Heading, prev.CreatureTypeId, prev.AnimFrame, prev.Flags, prev.Kind, prev.ColorMaskOrRank,
+                    MathF.Max(sameCellPull, cornerPull));
+            }
+
+            return;
+        }
+
         var ents = actorBag.Ents;
 
         for (var i = 0; i < ents.Length; i++)
@@ -67,55 +56,108 @@ public class LevelVulkanActorSpriteEmitter(
             if (!ent.IsAlive)
                 continue;
 
-            var pos = snapshot.LerpActorPosition(ent, ctx.InterpAlpha);
-
-            if (!ctx.IsWithinRange(pos.X, pos.Y))
-                continue;
-
-            var isDead = (ent.Flags & LevelEntFlags.Dead) != 0;
-            var isHumanoid = (ent.Flags & LevelEntFlags.Humanoid) != 0;
-            var isAttacking = isHumanoid ? ent.AnimFrame >= 6 && ent.AnimFrame != 255 : !isDead && ent.AnimFrame >= 8;
-            var creatureId = ent.CreatureTypeId;
-            var isTranslucent = creatureId is 12 or 15 || (!isDead && (ent.Flags & LevelEntFlags.Invisible) != 0);
-            var relativeOctant = ResolveRelativeOctant(in ctx, ent, pos.X, pos.Y);
-            var dst = isTranslucent ? translucentVerts : opaqueVerts;
-
-            if (!isDead && (ent.Kind == LevelEntKind.Townsfolk || creatureId is 100 or 101))
-            {
-                EmitTownsfolkActor(dst, in ctx, ent, pos, relativeOctant, isTranslucent);
-                continue;
-            }
-
-            var isStaticCorpse = isDead && (ent.Flags & LevelEntFlags.Humanoid) != 0 && ent.AnimFrame == 255;
-
-            if (!isStaticCorpse
-                && (creatureId == 102 || creatureId is >= 24 and <= 41)
-                && TryEmitLayeredHumanoid(dst, in ctx, ent, pos, creatureId, relativeOctant, isAttacking, isTranslucent))
-            {
-                continue;
-            }
-
-            EmitStandardCreature(dst, in ctx, ent, pos, creatureId, relativeOctant, isAttacking, isDead, isStaticCorpse, isTranslucent);
+            var colorOrRank = ent.Kind == LevelEntKind.Townsfolk || ent.CreatureTypeId is 100 or 101
+                ? LevelRenderMath.ComputeTownsfolkColorMask(ent)
+                : (ushort)Math.Clamp(ent.AiState, 0, 255);
+            EmitSingleActor(
+                opaqueVerts, translucentVerts, in ctx, ent, new(ent.Position.X, ent.Position.Y, ent.Position.Z),
+                ent.Heading, ent.CreatureTypeId, ent.AnimFrame, ent.Flags, ent.Kind, colorOrRank, 0f);
         }
+    }
+
+    private void EmitSingleActor(
+        GpuSpriteVertexBuffer opaqueVerts,
+        GpuSpriteVertexBuffer translucentVerts,
+        in SpriteBuildContext ctx,
+        EntMutIdx ent,
+        Vec3 pos,
+        int heading,
+        int creatureId,
+        int animFrame,
+        LevelEntFlags entFlags,
+        LevelEntKind kind,
+        ushort colorOrRank,
+        float sameCellPull)
+    {
+        if (ctx.UseClassicProjection)
+        {
+            if (!ctx.IsWithinDrawRings(pos.X, pos.Y))
+                return;
+        }
+        else if (!ctx.IsWithinRange(pos.X, pos.Y))
+        {
+            return;
+        }
+
+        var isDead = (entFlags & LevelEntFlags.Dead) != 0;
+        var isHumanoid = (entFlags & LevelEntFlags.Humanoid) != 0;
+        var isAttacking = isHumanoid ? animFrame >= 6 && animFrame != 255 : !isDead && animFrame >= 8;
+        var isTranslucent = creatureId is 12 or 15 || (!isDead && (entFlags & LevelEntFlags.Invisible) != 0);
+        var relativeOctant = ResolveRelativeOctant(in ctx, heading, entFlags, kind, pos.X, pos.Y);
+        var dst = isTranslucent ? translucentVerts : opaqueVerts;
+
+        if (!isDead && (kind == LevelEntKind.Townsfolk || creatureId is 100 or 101))
+        {
+            EmitTownsfolkActor(dst, in ctx, pos, creatureId, animFrame, colorOrRank, relativeOctant, isTranslucent, sameCellPull);
+            return;
+        }
+
+        var isStaticCorpse = isDead && isHumanoid && animFrame == 255;
+
+        if (!isStaticCorpse
+            && (creatureId == 102 || creatureId is >= 24 and <= 41)
+            && TryEmitLayeredHumanoid(
+                dst, in ctx, ent, pos, creatureId, animFrame, colorOrRank, relativeOctant, isAttacking, isTranslucent, sameCellPull))
+        {
+            return;
+        }
+
+        EmitStandardCreature(
+            dst, in ctx, pos, creatureId, animFrame, relativeOctant, isAttacking, isDead, isStaticCorpse, isTranslucent, sameCellPull);
     }
 
     private void EmitStandardCreature(
         GpuSpriteVertexBuffer dst,
         in SpriteBuildContext ctx,
-        EntMutIdx ent,
         Vec3 pos,
         int creatureId,
+        int animFrame,
         int relativeOctant,
         bool isAttacking,
         bool isDead,
         bool isStaticCorpse,
-        bool isTranslucent)
+        bool isTranslucent,
+        float sameCellPull)
     {
-        if (!textures.ResolveCreatureSprite(creatureId, relativeOctant, isAttacking, isDead, ent.AnimFrame, out var frame, out var flipX))
+        if (!textures.ResolveCreatureSprite(creatureId, relativeOctant, isAttacking, isDead, animFrame, out var frame, out var flipX))
             return;
 
         var texId = assets.GetOrUploadRawSprite(frame.Pixels, frame.Size.X, frame.Size.Y);
         var scaleMod = isStaticCorpse ? 0 : LookupMonsterScale(creatureId);
+        var flags = BuildTranslucentFlags(isTranslucent);
+
+        if (ctx.UseClassicProjection)
+        {
+            var relBaseY = (int)pos.Z + (int)ctx.EyeUp;
+
+            if (isStaticCorpse)
+            {
+                LevelVulkanClassicSpriteProjection.TryEmitFlat(
+                    dst, snapshot, in ctx, (int)pos.X, (int)pos.Y, relBaseY,
+                    frame.Size.X, frame.Size.Y, false, false, false, false,
+                    LevelRasterConstants.ViewportHeight - 1, 0f, texId, flags);
+            }
+            else
+            {
+                LevelVulkanClassicSpriteProjection.TryEmitFramed(
+                    dst, snapshot, in ctx, (int)pos.X, (int)pos.Y, 0, relBaseY,
+                    frame.Size.X, frame.Size.Y, false, scaleMod, true, LevelRasterConstants.DefaultActorHeightScale,
+                    flipX, sameCellPull, false, texId, flags);
+            }
+
+            return;
+        }
+
         var worldW = scaleMod > 0 ? (frame.Size.X * scaleMod) / 256f : (float)frame.Size.X;
         var worldH = scaleMod > 0 ? (frame.Size.Y * scaleMod) / 256f : (float)frame.Size.Y;
 
@@ -124,72 +166,49 @@ public class LevelVulkanActorSpriteEmitter(
         else flipX = false;
 
         var botUp = -pos.Z;
-        var flags = 0u;
-
-        if (isTranslucent)
-        {
-            var renderCarry = session.State.Carryover.Render;
-            flags = GpuSpriteVertex.FlagTranslucent
-                | ((uint)renderCarry.ActiveLightTableRemapPrimary << 8)
-                | ((uint)renderCarry.ActiveLightTableRemapSecondary << 16);
-        }
-
         dst.AddBillboard(
-            (pos.X, pos.Y),
-            botUp,
-            botUp + worldH,
-            worldW * 0.5f,
-            0f,
-            0f,
-            ctx.CamRightXZ,
-            ctx.CamFwdXZ,
-            frame.Size.X,
-            frame.Size.Y,
-            flipX,
-            texId,
-            flags);
+            (pos.X, pos.Y), botUp, botUp + worldH, worldW * 0.5f, 0f, 0f,
+            ctx.CamRightXZ, ctx.CamFwdXZ, frame.Size.X, frame.Size.Y, flipX, texId, flags);
     }
 
     private void EmitTownsfolkActor(
         GpuSpriteVertexBuffer dst,
         in SpriteBuildContext ctx,
-        EntMutIdx ent,
         Vec3 pos,
+        int creatureId,
+        int animFrame,
+        ushort colorMask,
         int relativeOctant,
-        bool isTranslucent)
+        bool isTranslucent,
+        float sameCellPull)
     {
-        var isFemale = ent.CreatureTypeId == 101;
-
-        if (!textures.GetTownsfolkSprite(isFemale, relativeOctant, ent.AnimFrame, out var frame, out var flipX))
+        if (!textures.GetTownsfolkSprite(creatureId == 101, relativeOctant, animFrame, out var frame, out var flipX))
             return;
 
-        var colorMask = LevelRenderMath.ComputeTownsfolkColorMask(ent);
         var province = session.Geography.Location.ProvinceIndex;
         textures.BuildPersonPaletteRemap([], colorMask, province, townsfolkRemap);
 
         var texId = assets.GetOrUploadRawSprite(frame.Pixels, frame.Size.X, frame.Size.Y);
         var lutTexId = assets.GetOrUploadRemapLut(colorMask, province, townsfolkRemap);
-        var worldW = (float)frame.Size.X;
-        var worldH = (frame.Size.Y * Math.Max(1, config.Options.SpriteHeightScale)) / 256f;
         var flags = isTranslucent
             ? GpuSpriteVertex.FlagTranslucent
             : (lutTexId != LevelVulkanAssets.FallbackTexId
                 ? GpuSpriteVertex.FlagRemapLut | ((lutTexId & 0x1FFFu) << 16)
                 : 0u);
+
+        if (ctx.UseClassicProjection)
+        {
+            LevelVulkanClassicSpriteProjection.TryEmitFramed(
+                dst, snapshot, in ctx, (int)pos.X, (int)pos.Y, 0, -(int)pos.Z + (int)ctx.EyeUp,
+                frame.Size.X, frame.Size.Y, false, 0, true, config.Options.SpriteHeightScale,
+                flipX, sameCellPull, false, texId, flags);
+            return;
+        }
+
+        var worldH = (frame.Size.Y * Math.Max(1, config.Options.SpriteHeightScale)) / 256f;
         dst.AddBillboard(
-            (pos.X, pos.Y),
-            pos.Z,
-            pos.Z + worldH,
-            worldW * 0.5f,
-            0f,
-            0f,
-            ctx.CamRightXZ,
-            ctx.CamFwdXZ,
-            frame.Size.X,
-            frame.Size.Y,
-            flipX,
-            texId,
-            flags);
+            (pos.X, pos.Y), pos.Z, pos.Z + worldH, frame.Size.X * 0.5f, 0f, 0f,
+            ctx.CamRightXZ, ctx.CamFwdXZ, frame.Size.X, frame.Size.Y, flipX, texId, flags);
     }
 
     private bool TryEmitLayeredHumanoid(
@@ -198,53 +217,66 @@ public class LevelVulkanActorSpriteEmitter(
         EntMutIdx ent,
         Vec3 pos,
         int creatureId,
+        int animFrame,
+        ushort guardRankRaw,
         int relativeOctant,
         bool isAttacking,
-        bool isTranslucent)
+        bool isTranslucent,
+        float sameCellPull)
     {
-        var plan = ResolveHumanoidPlan(ent, creatureId, out var includeWeapon);
+        var plan = ResolveHumanoidPlan(ent, creatureId, guardRankRaw, out var includeWeapon);
         var layers = config.SpriteCache.OutfitLayersScratch;
 
-        if (!textures.ResolveOutfitLayers(plan, relativeOctant, isAttacking, ent.AnimFrame, layers, false, includeWeapon))
+        if (!textures.ResolveOutfitLayers(plan, relativeOctant, isAttacking, animFrame, layers, false, includeWeapon))
             return false;
 
         var flags = isTranslucent ? GpuSpriteVertex.FlagTranslucent : 0u;
         var heightScale = Math.Max(1, config.Options.SpriteHeightScale);
+        var baseRelY = -(int)pos.Z + (int)ctx.EyeUp;
 
         for (var i = 0; i < layers.Count; i++)
         {
             var layer = layers[i];
             var frame = layer.Frame;
             var texId = assets.GetOrUploadRawSprite(frame.Pixels, frame.Size.X, frame.Size.Y);
-            var worldW = (float)frame.Size.X;
+
+            if (ctx.UseClassicProjection)
+            {
+                LevelVulkanClassicSpriteProjection.TryEmitFramed(
+                    dst, snapshot, in ctx, (int)pos.X, (int)pos.Y, layer.LateralShift, baseRelY + layer.HeightOffset,
+                    frame.Size.X, frame.Size.Y, false, 0, true, config.Options.SpriteHeightScale,
+                    layer.FlipX, sameCellPull + i * LayerDepthStep, false, texId, flags);
+                continue;
+            }
+
             var worldH = (frame.Size.Y * heightScale) / 256f;
             var botUp = pos.Z - layer.HeightOffset;
             dst.AddBillboard(
-                (pos.X, pos.Y),
-                botUp,
-                botUp + worldH,
-                worldW * 0.5f,
-                layer.LateralShift,
-                i * LayerDepthStep,
-                ctx.CamRightXZ,
-                ctx.CamFwdXZ,
-                frame.Size.X,
-                frame.Size.Y,
-                layer.FlipX,
-                texId,
-                flags);
+                (pos.X, pos.Y), botUp, botUp + worldH, frame.Size.X * 0.5f, layer.LateralShift, i * LayerDepthStep,
+                ctx.CamRightXZ, ctx.CamFwdXZ, frame.Size.X, frame.Size.Y, layer.FlipX, texId, flags);
         }
 
         return layers.Count > 0;
     }
 
-    private LevelOutfitSpritePlan ResolveHumanoidPlan(EntMutIdx ent, int creatureId, out bool includeWeapon)
+    private uint BuildTranslucentFlags(bool isTranslucent)
+    {
+        if (!isTranslucent)
+            return 0u;
+
+        var renderCarry = session.State.Carryover.Render;
+        return GpuSpriteVertex.FlagTranslucent
+            | ((uint)renderCarry.ActiveLightTableRemapPrimary << 8)
+            | ((uint)renderCarry.ActiveLightTableRemapSecondary << 16);
+    }
+
+    private LevelOutfitSpritePlan ResolveHumanoidPlan(EntMutIdx ent, int creatureId, ushort guardRankRaw, out bool includeWeapon)
     {
         includeWeapon = true;
 
         if (creatureId == 102)
         {
-            var rank = Math.Clamp(ent.AiState, 0, 2);
+            var rank = Math.Clamp((int)guardRankRaw, 0, 2);
             config.SpriteCache.GuardPlans[rank] ??= textures.BuildGuardOutfitPlan(rank, false);
             return config.SpriteCache.GuardPlans[rank]!.Value;
         }
@@ -253,7 +285,7 @@ public class LevelVulkanActorSpriteEmitter(
         var classIdx = Math.Clamp(creatureId - 24, 0, classPlans.Length - 1);
         var resolver = config.Options.ResolveHumanoidOutfit;
 
-        if (resolver != null)
+        if (resolver != null && ent.IsAlive)
         {
             var info = resolver(ent);
 
@@ -291,14 +323,15 @@ public class LevelVulkanActorSpriteEmitter(
         return content.Catalog.Tables.Combat.MonsterScaleTable[idx];
     }
 
-    private static int ResolveRelativeOctant(in SpriteBuildContext ctx, EntMutIdx ent, float wx, float wz)
+    private static int ResolveRelativeOctant(
+        in SpriteBuildContext ctx, int heading, LevelEntFlags flags, LevelEntKind kind, float wx, float wz)
     {
-        if ((ent.Flags & LevelEntFlags.Dead) != 0
-            || (ent.Kind == LevelEntKind.Townsfolk && (ent.Flags & LevelEntFlags.Busy) != 0))
-            return LevelTextureBank.EncodeDosActorView(0, (ent.Flags & LevelEntFlags.Mirror) != 0);
+        if ((flags & LevelEntFlags.Dead) != 0
+            || (kind == LevelEntKind.Townsfolk && (flags & LevelEntFlags.Busy) != 0))
+            return LevelTextureBank.EncodeDosActorView(0, (flags & LevelEntFlags.Mirror) != 0);
 
         var headingToPlayer = LevelSkyMath.ComputeHeading((ushort)wx, (ushort)wz, (ushort)ctx.CamXZ.X, (ushort)ctx.CamXZ.Y);
-        var viewIdx = LevelTextureBank.ComputeDosActorView(ent.Heading, headingToPlayer, out var flipX);
+        var viewIdx = LevelTextureBank.ComputeDosActorView(heading, headingToPlayer, out var flipX);
         return LevelTextureBank.EncodeDosActorView(viewIdx, flipX);
     }
 }

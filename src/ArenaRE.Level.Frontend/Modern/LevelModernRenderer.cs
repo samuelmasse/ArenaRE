@@ -29,17 +29,36 @@ public unsafe class LevelModernRenderer(
     /// <summary>Sets or clears zero-latency Modern UI camera yaw and true 3D vertical pitch angle in radians.</summary>
     public void SetLiveCameraLook(float? headingSteps, float pitchRad) => snapshot.SetLiveCameraLook(headingSteps, pitchRad);
 
-    /// <summary>Resets sub-tick interpolation history after a level load, floor change, or teleport.</summary>
-    public void ResetInterpolation(bool resetPitch = true) => snapshot.Reset(resetPitch);
+    /// <summary>Resets sub-tick interpolation history and vertical pitch after a level load or teleport.</summary>
+    public void ResetInterpolation() => snapshot.Reset(true);
 
-    /// <summary>Captures pre-tick camera, door, actor, and projectile state for smooth sub-tick interpolation.</summary>
-    public void CapturePreTickSnapshot() => snapshot.CapturePreTick();
+    /// <summary>Resets sub-tick interpolation history, optionally preserving vertical pitch on subscreen return.</summary>
+    public void ResetInterpolation(bool resetPitch) => snapshot.Reset(resetPitch);
+
+    /// <summary>Captures pre-draw flat and projectile frames before Classic world rendering advances animations.</summary>
+    public void CapturePreDrawEntitySnapshots() => snapshot.StagePreDrawEntities(spriteBuilder.LiveFlats);
+
+    /// <summary>Stages pre-tick camera, light, voxel, door, actor, flat, loot, and projectile state after Classic draw.</summary>
+    public void CapturePreTickSnapshot()
+    {
+        var (chasmFrame, waterShadeRow, backdropChasmKind, ceilingPlaneHeight, floorUsedNormalLight, tempWalls, activeTempWallCount) =
+            worldBuilder.CaptureRenderCarryoverAndTempWalls();
+        var light = CaptureCurrentLightSnapshot(
+            chasmFrame, waterShadeRow, backdropChasmKind, ceilingPlaneHeight, floorUsedNormalLight);
+        snapshot.StagePreTick(
+            in light, tempWalls, activeTempWallCount, worldBuilder.LiveLeakedWallShades,
+            spriteBuilder.LiveFlats, spriteBuilder.LiveLoot, spriteBuilder.LiveAnimTick);
+    }
+
+    /// <summary>Commits the staged pre-tick snapshot once the matching Classic <c>DrawPage</c> is presented to the framebuffer.</summary>
+    public void CommitPresentedSnapshot() => snapshot.CommitPresented();
 
     /// <summary>Renders the full-resolution widescreen Vulkan 3D scene and composites the crisp HUD/modal/cursor overlay.</summary>
     public void RenderFrame(
         in ModernOverlayFrameInput overlayInput,
         ReadOnlySpan<byte> modalSourcePixels,
         ReadOnlySpan<byte> preModalWorldPixels,
+        ReadOnlySpan<byte> dissolveSourcePixels,
         ReadOnlySpan<byte> dissolveRevealMask,
         ReadOnlySpan<byte> paletteRgba8,
         int detailRings,
@@ -56,7 +75,7 @@ public unsafe class LevelModernRenderer(
         var isWidescreen = swapExtent.Width * 3u > swapExtent.Height * 4u + 4u;
         var useFloatingCursor = isWidescreen && overlayInput.DrawCursor && !isOpaqueFullScreen;
         var wingTint = overlayBuilder.Build(
-            in overlayInput, modalSourcePixels, preModalWorldPixels, dissolveRevealMask, paletteRgba8,
+            in overlayInput, modalSourcePixels, preModalWorldPixels, dissolveSourcePixels, dissolveRevealMask, paletteRgba8,
             compassHeading, useFloatingCursor);
         var flags = (isWidescreen && !isOpaqueFullScreen ? AppModernOverlayPresenter.FlagWidescreenWings : 0u)
             | (isWidescreen && !effectiveBlank && overlayInput.ExtendBoatEdges && overlayInput.DrawWeapon && !overlayInput.IsModalOpen
@@ -175,31 +194,62 @@ public unsafe class LevelModernRenderer(
         var targetExtent = scaled ? LevelVulkanSceneTarget.ComputeScaledExtent(swapExtent, renderScale) : swapExtent;
 
         var (vpRect, focalX, focalY) = LevelVulkanSceneMath.ComputeViewport(targetExtent, fullHeight);
-        var viewProj = LevelVulkanSceneMath.BuildViewProjection(in camera, focalX, focalY);
+        var allowClassicClip = !renderSettings.IsModernUiActive
+            && interpAlpha <= 0f
+            && MathF.Abs(camera.PitchRad) <= 0.0001f
+            && focalX >= 0.99f;
+        var viewProj = LevelVulkanSceneMath.BuildViewProjection(in camera, focalX, focalY, allowClassicClip);
         var hurtTint = ComputeHurtTint();
 
-        var lightCount = assets.UploadPerFrameLighting(slot, paletteRgba8, camera.CamX, camera.CamZ);
-        worldBuilder.Build(in camera, detailRings, interpAlpha, out var maxDrawDist);
-        spriteBuilder.Build(in camera, maxDrawDist, interpAlpha);
+        var (chasmFrame, waterShadeRow, backdropChasmKind, ceilingPlaneHeight, floorUsedNormalLight, liveTempWalls, liveTempWallCount) =
+            worldBuilder.CaptureRenderCarryoverAndTempWalls();
+        var light = snapshot.HasLightSnapshot
+            ? snapshot.ActiveLightSnapshot
+            : CaptureCurrentLightSnapshot(chasmFrame, waterShadeRow, backdropChasmKind, ceilingPlaneHeight, floorUsedNormalLight);
+        var voxelPlanes = snapshot.ResolveVoxelPlanes(interpAlpha, liveTempWalls, liveTempWallCount);
+        var lightCount = assets.UploadPerFrameLighting(
+            slot, paletteRgba8, camera.CamX, camera.CamZ, light.Surface.ActiveLightTable,
+            light.SkyWater.PlayerLightRadius, light.Fog.IsFogActive);
+        var useClassicFogGrid = allowClassicClip
+            && light.Fog.IsFogOverlayActive
+            && lightEngine.LastFogGridQuantized.Length >= 1000;
+        worldBuilder.Build(
+            in camera, detailRings, interpAlpha, in light, in voxelPlanes,
+            snapshot, assets.GetUploadedPointLights(slot, (int)lightCount),
+            renderSettings.IsModernUiActive, allowClassicClip, out var maxDrawDist);
+        spriteBuilder.Build(in camera, maxDrawDist, interpAlpha, renderSettings.IsModernUiActive, focalX >= 0.99f);
         var skyPush = skyBuilder.Build(
             in camera, focalX, focalY, hurtTint,
-            worldBuilder.ActiveChasmTexId, worldBuilder.ActiveChasmShadeRow, worldBuilder.ActiveChasmSurfaceUp);
+            worldBuilder.ActiveChasmTexId, worldBuilder.ActiveChasmShadeRow, worldBuilder.ActiveChasmSurfaceUp,
+            in light, renderSettings.IsModernUiActive, useClassicFogGrid);
         var worldPush = LevelVulkanSceneMath.BuildWorldPushConstants(
-            lightEngine, assets, in camera, viewProj, lightCount, maxDrawDist, hurtTint, interpAlpha);
+            lightEngine, assets, in light, in camera, viewProj, lightCount, maxDrawDist, hurtTint, interpAlpha,
+            renderSettings.IsModernUiActive, useClassicFogGrid);
 
         var uploaded = UploadVertexStreams(slot);
         var cmd = frameContext.CommandBuffer;
         var (colorView, depthView) = sceneTarget.AcquireAttachments(cmd, targetExtent, scaled);
 
-        RecordScenePass(
-            cmd, slot, colorView, depthView, targetExtent, vpRect, in skyPush, in worldPush, in uploaded, blankViewport);
+        LevelVulkanScenePassRecorder.RecordScenePass(
+            vk.Vk, pipelines, assets, cmd, slot, colorView, depthView, targetExtent, vpRect,
+            in skyPush, in worldPush, in uploaded, blankViewport);
 
         if (scaled)
             sceneTarget.BlitToSwapchain(cmd, swapExtent, renderScale);
         else frameContext.MarkRendered();
 
-        compassHeading = ((int)MathF.Round(camera.HeadingSteps)) & 0x1FF;
+        compassHeading = !renderSettings.IsModernUiActive && interpAlpha <= 0f
+            ? snapshot.LiveCompassHeading
+            : ((int)MathF.Round(camera.HeadingSteps)) & 0x1FF;
         return true;
+    }
+
+    private ModernLightSnapshot CaptureCurrentLightSnapshot(
+        int chasmFrame, int waterShadeRow, byte backdropChasmKind, short ceilingPlaneHeight, bool floorUsedNormalLight)
+    {
+        var (isSkyFog, skyShadeRow) = skyBuilder.CaptureSkyFogState();
+        return LevelVulkanSceneMath.BuildLightSnapshot(
+            lightEngine, chasmFrame, waterShadeRow, backdropChasmKind, ceilingPlaneHeight, floorUsedNormalLight, isSkyFog, skyShadeRow);
     }
 
     private void EnsureVertexRings()
@@ -219,114 +269,18 @@ public unsafe class LevelModernRenderer(
         };
     }
 
-    private UploadedStreams UploadVertexStreams(int slot)
-    {
-        var (woBuf, woCnt) = rings.WorldOpaque.Upload(slot, worldBuilder.OpaqueVertices);
-        var (wmBuf, wmCnt) = rings.WorldMasked.Upload(slot, worldBuilder.MaskedVertices);
-        var (soBuf, soCnt) = rings.SpriteOpaque.Upload(slot, spriteBuilder.OpaqueVertices);
-        var (stBuf, stCnt) = rings.SpriteTranslucent.Upload(slot, spriteBuilder.TranslucentVertices);
-        var (skyBuf, skyCnt) = rings.SkySprites.Upload(slot, skyBuilder.SkyVertices);
-        var (wBuf, wCnt) = rings.WeatherSprites.Upload(slot, skyBuilder.WeatherVertices);
-        return new(woBuf, woCnt, wmBuf, wmCnt, soBuf, soCnt, stBuf, stCnt, skyBuf, skyCnt, wBuf, wCnt);
-    }
-
-    private void RecordScenePass(
-        VkCommandBuffer cmd,
-        int slot,
-        VkImageView colorView,
-        VkImageView depthView,
-        VkExtent2D extent,
-        Box2 vpRect,
-        in ArenaSkyPushConstants skyPush,
-        in ArenaWorldPushConstants worldPush,
-        in UploadedStreams streams,
-        bool blankViewport)
-    {
-        var api = vk.Vk;
-        var clearColor = new VkClearValue();
-        clearColor.Color.Float32[3] = 1f;
-        var clearDepth = new VkClearValue { DepthStencil = new() { Depth = 1f, Stencil = 0 } };
-        var colorAttach = new VkRenderingAttachmentInfo
-        {
-            ImageView = colorView,
-            ImageLayout = VkImageLayout.ColorAttachmentOptimal,
-            LoadOp = VkAttachmentLoadOp.Clear,
-            StoreOp = VkAttachmentStoreOp.Store,
-            ClearValue = clearColor,
-        };
-        var depthAttach = new VkRenderingAttachmentInfo
-        {
-            ImageView = depthView,
-            ImageLayout = VkImageLayout.DepthAttachmentOptimal,
-            LoadOp = VkAttachmentLoadOp.Clear,
-            StoreOp = VkAttachmentStoreOp.Store,
-            ClearValue = clearDepth,
-        };
-        var renderInfo = new VkRenderingInfo
-        {
-            RenderArea = new() { Offset = default, Extent = extent },
-            LayerCount = 1,
-            ColorAttachmentCount = 1,
-            PColorAttachments = &colorAttach,
-            PDepthAttachment = &depthAttach,
-        };
-
-        api.CmdBeginRendering(cmd, &renderInfo);
-
-        if (!blankViewport)
-        {
-            LevelVulkanSceneTarget.BindViewportAndScissor(api, cmd, extent, vpRect);
-            DrawAllSceneSubpasses(api, cmd, slot, in skyPush, in worldPush, in streams);
-        }
-
-        api.CmdEndRendering(cmd);
-    }
-
-    private void DrawAllSceneSubpasses(
-        Vk api,
-        VkCommandBuffer cmd,
-        int slot,
-        in ArenaSkyPushConstants skyPush,
-        in ArenaWorldPushConstants worldPush,
-        in UploadedStreams s)
-    {
-        var h = pipelines.Handles;
-        var set = assets.GetSceneDescriptorSet(slot);
-        var sceneStages = VkShaderStageFlags.Vertex | VkShaderStageFlags.Fragment;
-        var localSkyPush = skyPush;
-        var localWorldPush = worldPush;
-
-        api.CmdBindPipeline(cmd, VkPipelineBindPoint.Graphics, h.SkyPipeline);
-        api.CmdBindDescriptorSets(cmd, VkPipelineBindPoint.Graphics, h.SkyPipelineLayout, 0, 1, &set, 0, null);
-        api.CmdPushConstants(cmd, h.SkyPipelineLayout, VkShaderStageFlags.Fragment, 0, (uint)sizeof(ArenaSkyPushConstants), &localSkyPush);
-        api.CmdDraw(cmd, 3, 1, 0, 0);
-
-        api.CmdBindDescriptorSets(cmd, VkPipelineBindPoint.Graphics, h.ScenePipelineLayout, 0, 1, &set, 0, null);
-        api.CmdPushConstants(cmd, h.ScenePipelineLayout, sceneStages, 0, (uint)sizeof(ArenaWorldPushConstants), &localWorldPush);
-
-        DrawVertexBuffer(api, cmd, h.SpriteSkyPipeline, s.SkyBuf, s.SkyCount);
-        DrawVertexBuffer(api, cmd, h.WorldOpaquePipeline, s.WorldOpaqueBuf, s.WorldOpaqueCount);
-        DrawVertexBuffer(api, cmd, h.WorldMaskedPipeline, s.WorldMaskedBuf, s.WorldMaskedCount);
-        DrawVertexBuffer(api, cmd, h.SpriteOpaquePipeline, s.SpriteOpaqueBuf, s.SpriteOpaqueCount);
-        DrawVertexBuffer(api, cmd, h.SpriteTranslucentPipeline, s.SpriteTransBuf, s.SpriteTransCount);
-        DrawVertexBuffer(api, cmd, h.SpriteSkyPipeline, s.WeatherBuf, s.WeatherCount);
-    }
+    private UploadedSceneStreams UploadVertexStreams(int slot) => new(
+        rings.WorldOpaque.Upload(slot, worldBuilder.OpaqueVertices),
+        rings.WorldMasked.Upload(slot, worldBuilder.MaskedVertices),
+        rings.SpriteOpaque.Upload(slot, spriteBuilder.OpaqueVertices),
+        rings.SpriteTranslucent.Upload(slot, spriteBuilder.TranslucentVertices),
+        rings.SkySprites.Upload(slot, skyBuilder.SkyVertices),
+        rings.WeatherSprites.Upload(slot, skyBuilder.WeatherVertices));
 
     private Vec4 ComputeHurtTint() =>
         skyRenderer.IsHurtShakeActive && skyRenderer.HurtDisplayMode == LevelSkyConstants.HurtModeCrossHatch
             ? new(0.85f, 0.08f, 0.05f, 0.28f)
             : Vec4.Zero;
-
-    private static void DrawVertexBuffer(Vk api, VkCommandBuffer cmd, VkPipeline pipeline, VkBuffer buffer, int count)
-    {
-        if (count <= 0 || buffer.IsNull)
-            return;
-
-        ulong offset = 0;
-        api.CmdBindPipeline(cmd, VkPipelineBindPoint.Graphics, pipeline);
-        api.CmdBindVertexBuffers(cmd, 0, 1, &buffer, &offset);
-        api.CmdDraw(cmd, (uint)count, 1, 0, 0);
-    }
 
     private struct VertexRingSet
     {
@@ -338,12 +292,4 @@ public unsafe class LevelModernRenderer(
         public LevelVulkanVertexRing<GpuSpriteVertex> WeatherSprites;
         public bool Initialized;
     }
-
-    private readonly record struct UploadedStreams(
-        VkBuffer WorldOpaqueBuf, int WorldOpaqueCount,
-        VkBuffer WorldMaskedBuf, int WorldMaskedCount,
-        VkBuffer SpriteOpaqueBuf, int SpriteOpaqueCount,
-        VkBuffer SpriteTransBuf, int SpriteTransCount,
-        VkBuffer SkyBuf, int SkyCount,
-        VkBuffer WeatherBuf, int WeatherCount);
 }

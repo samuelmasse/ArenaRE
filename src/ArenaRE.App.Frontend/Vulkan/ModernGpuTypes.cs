@@ -56,6 +56,15 @@ public struct GpuWorldVertex
     /// <summary>Clamp V texel coordinate to [0..Height-1] instead of wrapping.</summary>
     public const uint FlagClampV = 1u << 4;
 
+    /// <summary>Push vertex depth to the background plane so low indoor ceilings sit behind taller foreground walls.</summary>
+    public const uint FlagBackgroundDepth = 1u << 5;
+
+    /// <summary>Interpolate Classic per-endpoint wall shade rows (bits 8..11) linearly in screen space (bit 12 = near span).</summary>
+    public const uint FlagHasClassicWallShade = 1u << 6;
+
+    /// <summary>Scales indoor ceiling light distance by <c>(flags >> 8) / 255</c> for Classic eyeHeight=50 floor-table light.</summary>
+    public const uint FlagCeilingLightUsesFloorScale = 1u << 7;
+
     /// <summary>World position (X = east, Y = up above floor, Z = south).</summary>
     public Vec3 WorldPos;
 

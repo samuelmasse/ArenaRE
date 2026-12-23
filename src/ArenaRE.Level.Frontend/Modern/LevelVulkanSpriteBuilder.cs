@@ -9,13 +9,14 @@ public class LevelVulkanSpriteBuilder(
     LevelRenderConfigState config,
     LevelFlatBag flatBag,
     LevelLootBag lootBag,
-    LevelProjectileBag projectileBag,
     LevelVulkanAssets assets,
     LevelRenderSnapshot snapshot,
-    LevelVulkanActorSpriteEmitter actorEmitter)
+    LevelVulkanActorSpriteEmitter actorEmitter,
+    LevelVulkanProjectileSpriteEmitter projectileEmitter)
 {
     private readonly GpuSpriteVertexBuffer opaqueVerts = new();
     private readonly GpuSpriteVertexBuffer translucentVerts = new();
+    private readonly bool[] cellHasFlatEnt = new bool[LevelVoxelGrid.GridCells];
 
     /// <summary>Gets the opaque 3D sprite vertices generated for the current frame.</summary>
     public ReadOnlySpan<GpuSpriteVertex> OpaqueVertices => opaqueVerts.Span;
@@ -23,11 +24,26 @@ public class LevelVulkanSpriteBuilder(
     /// <summary>Gets the alpha-blended translucent 3D sprite vertices generated for the current frame.</summary>
     public ReadOnlySpan<GpuSpriteVertex> TranslucentVertices => translucentVerts.Span;
 
+    /// <summary>Gets live flat Ents for pre-tick snapshot staging.</summary>
+    public ReadOnlySpan<EntMutIdx> LiveFlats => flatBag.Ents;
+
+    /// <summary>Gets live loot Ents for pre-tick snapshot staging.</summary>
+    public ReadOnlySpan<EntMutIdx> LiveLoot => lootBag.Ents;
+
+    /// <summary>Gets the live animated flat tick counter matching Classic <c>DrawMapFlatSprite</c>.</summary>
+    public uint LiveAnimTick => config.Options.DosFrameCounter >= 0 ? (uint)config.Options.DosFrameCounter : session.Clock.PitTicks;
+
     /// <summary>Rebuilds all visible 3D world sprite billboards around <paramref name="camera"/>.</summary>
-    public void Build(in InterpolatedCameraPose camera, float maxDrawDist, float interpAlpha)
+    public void Build(
+        in InterpolatedCameraPose camera,
+        float maxDrawDist,
+        float interpAlpha,
+        bool isModernUiActive,
+        bool allowClassicHorizontalCull)
     {
         opaqueVerts.Clear();
         translucentVerts.Clear();
+        cellHasFlatEnt.AsSpan().Clear();
 
         var s = MathF.Sin(camera.HeadingRad);
         var c = MathF.Cos(camera.HeadingRad);
@@ -37,60 +53,92 @@ public class LevelVulkanSpriteBuilder(
             (int)MathF.Round(maxDrawDist / LevelVoxelGrid.TileUnits),
             LevelRenderConstants.MinDetailRings,
             LevelRenderConstants.MaxDetailRings);
+        var spriteDrawRings = !isModernUiActive && camera.EyeUp < 0f ? Math.Max(1, drawRings >> 1) : drawRings;
+        var animTick = snapshot.ShouldUseSnapshotVoxels(interpAlpha) ? snapshot.ActiveAnimTick : LiveAnimTick;
+        var useClassicProj = !isModernUiActive && interpAlpha <= 0f && MathF.Abs(sp) <= 0.0001f;
         var ctx = new SpriteBuildContext(
-            (camera.CamX, camera.CamZ),
+            camera,
             (c, -s),
             (s, c),
             ((int)MathF.Floor(camera.CamX / LevelVoxelGrid.TileUnits), (int)MathF.Floor(camera.CamZ / LevelVoxelGrid.TileUnits)),
-            camera.EyeUp,
-            sp,
-            cp,
-            Math.Max(64, grid.Meta.CeilingHeight),
-            drawRings,
+            (sp, cp),
+            (Math.Max(64, grid.Meta.CeilingHeight), spriteDrawRings),
             interpAlpha,
-            config.Options.DosFrameCounter >= 0 ? (uint)config.Options.DosFrameCounter : session.Clock.PitTicks);
+            SpriteBuildContext.PackTickAndFlags(animTick, useClassicProj, allowClassicHorizontalCull));
 
-        actorEmitter.EmitActors(opaqueVerts, translucentVerts, in ctx);
+        var wallPlane = snapshot.ResolveWallPlane(interpAlpha);
+        actorEmitter.EmitActors(opaqueVerts, translucentVerts, grid, wallPlane, in ctx);
         EmitFlats(in ctx);
-        EmitPerchedFloorFlats(in ctx);
+        EmitPerchedAndWallPlaneFlats(in ctx);
         EmitLoot(in ctx);
-        EmitProjectiles(in ctx, camera.EyeUp);
+        projectileEmitter.EmitProjectiles(opaqueVerts, in ctx);
     }
 
     private void EmitFlats(in SpriteBuildContext ctx)
     {
+        var wallPlane = snapshot.ResolveWallPlane(ctx.InterpAlpha);
+
+        if (snapshot.ShouldUseSnapshotVoxels(ctx.InterpAlpha))
+        {
+            var prevs = snapshot.PreTickFlats;
+
+            for (var i = 0; i < prevs.Count; i++)
+            {
+                var prev = prevs[i];
+                EmitSingleFlat(in ctx, wallPlane, prev.Position, prev.FlatIndex, prev.AnimFrame, prev.Flags);
+            }
+
+            return;
+        }
+
         var ents = flatBag.Ents;
 
         for (var i = 0; i < ents.Length; i++)
         {
             var ent = ents[i];
 
-            if (!ent.IsAlive)
-                continue;
-
-            if ((ent.Flags & LevelEntFlags.EffectFlat) != 0)
-            {
-                EmitEffectFlat(in ctx, ent);
-                continue;
-            }
-
-            var col = ent.Position.X >> 7;
-            var row = ent.Position.Y >> 7;
-
-            if (!grid.InBounds(col, row))
-                continue;
-
-            var flatIdx = ent.FlatIndex;
-            var wallWord = grid.WallPlane[(row << 7) | col];
-
-            if ((wallWord >> 12) == 0x8 && (wallWord & 0x0200) == 0)
-                flatIdx = wallWord & 0xFF;
-
-            EmitMapFlat(in ctx, col, row, flatIdx, ent.Position.Z);
+            if (ent.IsAlive)
+                EmitSingleFlat(in ctx, wallPlane, ent.Position, ent.FlatIndex, ent.AnimFrame, ent.Flags);
         }
     }
 
-    private void EmitPerchedFloorFlats(in SpriteBuildContext ctx)
+    private void EmitSingleFlat(
+        in SpriteBuildContext ctx,
+        ReadOnlySpan<ushort> wallPlane,
+        Vec3i position,
+        int flatIdx,
+        int animFrame,
+        LevelEntFlags flags)
+    {
+        if ((flags & LevelEntFlags.EffectFlat) != 0)
+        {
+            EmitEffectFlat(in ctx, wallPlane, position, flatIdx, animFrame);
+            return;
+        }
+
+        var col = position.X >> 7;
+        var row = position.Y >> 7;
+
+        if (!grid.InBounds(col, row))
+            return;
+
+        var cellIdx = (row << 7) | col;
+        cellHasFlatEnt[cellIdx] = true;
+        var wallWord = wallPlane[cellIdx];
+
+        if ((wallWord >> 12) == 0x8)
+        {
+            if (LevelVulkanSpriteDepthHelper.IsWallFlatOccludedByNeighbors(grid, wallPlane, in ctx, col, row))
+                return;
+
+            if ((wallWord & 0x0200) == 0)
+                flatIdx = wallWord & 0xFF;
+        }
+
+        EmitMapFlat(in ctx, wallPlane, col, row, flatIdx, position.Z);
+    }
+
+    private void EmitPerchedAndWallPlaneFlats(in SpriteBuildContext ctx)
     {
         var mapW = Math.Clamp(grid.Meta.MapSize.X, 1, LevelVoxelGrid.GridDim);
         var mapD = Math.Clamp(grid.Meta.MapSize.Y, 1, LevelVoxelGrid.GridDim);
@@ -98,6 +146,8 @@ public class LevelVulkanSpriteBuilder(
         var maxCol = Math.Min(mapW - 1, ctx.PlayerTile.X + ctx.DrawRings);
         var minRow = Math.Max(0, ctx.PlayerTile.Y - ctx.DrawRings);
         var maxRow = Math.Min(mapD - 1, ctx.PlayerTile.Y + ctx.DrawRings);
+        var floorPlane = snapshot.ResolveFloorPlane(ctx.InterpAlpha);
+        var wallPlane = snapshot.ResolveWallPlane(ctx.InterpAlpha);
 
         for (var row = minRow; row <= maxRow; row++)
         {
@@ -106,37 +156,48 @@ public class LevelVulkanSpriteBuilder(
             for (var col = minCol; col <= maxCol; col++)
             {
                 var cellIdx = rowBase | col;
-                var floorLow = grid.FloorPlane[cellIdx] & 0xFF;
 
-                if (floorLow == 0)
+                if (cellHasFlatEnt[cellIdx])
                     continue;
 
-                var wallWord = grid.WallPlane[cellIdx];
-                var elevation = 0;
-                var flatIdx = floorLow;
+                var floorLow = floorPlane[cellIdx] & 0xFF;
+                var wallWord = wallPlane[cellIdx];
 
-                if ((wallWord & 0x8000) == 0 && wallWord != 0)
+                if (floorLow != 0)
                 {
-                    elevation = (wallWord & 0xFF) != (wallWord >> 8) ? grid.GetWallTopHeight(wallWord) : ctx.CeilH;
-                    flatIdx = Math.Max(0, flatIdx - 1);
+                    var elevation = 0;
+                    var flatIdx = floorLow;
+
+                    if ((wallWord & 0x8000) == 0 && wallWord != 0)
+                    {
+                        elevation = (wallWord & 0xFF) != (wallWord >> 8) ? grid.GetWallTopHeight(wallWord) : ctx.CeilH;
+                        flatIdx = Math.Max(0, flatIdx - 1);
+                    }
+
+                    EmitMapFlat(in ctx, wallPlane, col, row, flatIdx, elevation);
                 }
 
-                EmitMapFlat(in ctx, col, row, flatIdx, elevation);
+                if ((wallWord >> 12) == 0x8
+                    && (wallWord & 0x0200) == 0
+                    && !LevelVulkanSpriteDepthHelper.IsWallFlatOccludedByNeighbors(grid, wallPlane, in ctx, col, row))
+                {
+                    EmitMapFlat(in ctx, wallPlane, col, row, wallWord & 0xFF, 0);
+                }
             }
         }
     }
 
-    private void EmitMapFlat(in SpriteBuildContext ctx, int col, int row, int flatIdx, int baseUp)
+    private void EmitMapFlat(in SpriteBuildContext ctx, ReadOnlySpan<ushort> wallPlane, int col, int row, int flatIdx, int baseUp)
     {
         var infFlats = grid.Meta.Inf?.Flats;
 
         if (infFlats == null || (uint)flatIdx >= (uint)infFlats.Count)
             return;
 
-        var wx = (col << 7) + 64f;
-        var wz = (row << 7) + 64f;
+        var wx = (col << 7) + 64;
+        var wz = (row << 7) + 64;
 
-        if (!ctx.IsWithinRange(wx, wz))
+        if (ctx.UseClassicProjection ? !ctx.IsWithinDrawRings(wx, wz) : !ctx.IsWithinRange(wx, wz))
             return;
 
         var asset = textures.GetFlatSprite(flatIdx);
@@ -148,197 +209,122 @@ public class LevelVulkanSpriteBuilder(
         var frameIdx = asset.Frames.Count > 1 ? (int)((ctx.AnimTick & 0xFFu) % (uint)asset.Frames.Count) : 0;
         var frame = asset.Frames[frameIdx];
         var texId = assets.GetOrUploadRawSprite(frame.Pixels, frame.Size.X, frame.Size.Y);
-        var scale = (def.IsDoubleScale ? 2f : 1f) * (def.IsQuarterDepth ? 4f : 1f);
-        var worldW = frame.Size.X * scale;
-        var worldH = frame.Size.Y * scale;
-        var botUp = baseUp - def.YOffset + (def.IsHanging ? ctx.CeilH : 0);
         var dst = def.IsTranslucent ? translucentVerts : opaqueVerts;
         var flags = (def.IsFullbright ? GpuSpriteVertex.FlagFullbright : 0u)
             | (def.IsTranslucent ? GpuSpriteVertex.FlagTranslucent : 0u);
+
+        if (ctx.UseClassicProjection)
+        {
+            var yDelta = def.YOffset + (def.IsHanging ? -ctx.CeilH : 0);
+            var cornerPull = ctx.AllowClassicHorizontalCull
+                ? LevelVulkanSpriteDepthHelper.ComputeCardinalFlatCornerPull(grid, wallPlane, in ctx, col, row, wx, wz)
+                : 0f;
+            LevelVulkanClassicSpriteProjection.TryEmitFlat(
+                dst, snapshot, in ctx, wx, wz, -baseUp + yDelta + (int)ctx.EyeUp,
+                frame.Size.X, frame.Size.Y, def.IsQuarterDepth, def.IsDoubleScale, asset.IsPackedDfa,
+                true, LevelRasterConstants.ViewportHeight - 2, cornerPull, texId, flags);
+            return;
+        }
+
+        var scale = (def.IsDoubleScale ? 2f : 1f) * (def.IsQuarterDepth ? 4f : 1f);
+        var botUp = (float)(baseUp - def.YOffset + (def.IsHanging ? ctx.CeilH : 0));
         dst.AddBillboard(
-            (wx, wz),
-            botUp,
-            botUp + worldH,
-            worldW * 0.5f,
-            0f,
-            0f,
-            ctx.CamRightXZ,
-            ctx.CamFwdXZ,
-            frame.Size.X,
-            frame.Size.Y,
-            false,
-            texId,
-            flags);
+            (wx, wz), botUp, botUp + frame.Size.Y * scale, frame.Size.X * scale * 0.5f, 0f, 0f,
+            ctx.CamRightXZ, ctx.CamFwdXZ, frame.Size.X, frame.Size.Y, false, texId, flags);
     }
 
-    private void EmitEffectFlat(in SpriteBuildContext ctx, EntMutIdx ent)
+    private void EmitEffectFlat(in SpriteBuildContext ctx, ReadOnlySpan<ushort> wallPlane, Vec3i position, int flatIndex, int animFrame)
     {
-        var asset = textures.GetEffectFlatSprite(ent.FlatIndex);
+        var asset = textures.GetEffectFlatSprite(flatIndex);
 
-        if (asset == null || asset.Frames.Count == 0 || (uint)ent.AnimFrame >= (uint)asset.Frames.Count)
+        if (asset == null || asset.Frames.Count == 0 || (uint)animFrame >= (uint)asset.Frames.Count)
             return;
 
-        var wx = (float)ent.Position.X;
-        var wz = (float)ent.Position.Y;
-
-        if (!ctx.IsWithinRange(wx, wz))
+        if (ctx.UseClassicProjection ? !ctx.IsWithinDrawRings(position.X, position.Y) : !ctx.IsWithinRange(position.X, position.Y))
             return;
 
-        var frame = asset.Frames[ent.AnimFrame];
+        var frame = asset.Frames[animFrame];
         var texId = assets.GetOrUploadRawSprite(frame.Pixels, frame.Size.X, frame.Size.Y);
-        var isLitHit = ent.FlatIndex is 0x18 or 0x1A;
-        var flags = isLitHit ? 0u : GpuSpriteVertex.FlagFullbright;
-        var botUp = (float)ent.Position.Z;
+        var flags = flatIndex is 0x18 or 0x19 or 0x1A ? 0u : GpuSpriteVertex.FlagFullbright;
+        var wallPull = LevelVulkanSpriteDepthHelper.ComputeWallImpactDepthPull(
+            grid, wallPlane, in ctx, position.X, position.Y, out var wallPullScale);
+
+        if (ctx.UseClassicProjection)
+        {
+            LevelVulkanClassicSpriteProjection.TryEmitFramed(
+                opaqueVerts, snapshot, in ctx, position.X, position.Y, 0, -position.Z + (int)ctx.EyeUp,
+                frame.Size.X, frame.Size.Y, false, 0, false, LevelRasterConstants.DefaultActorHeightScale,
+                false, wallPull, false, texId, flags);
+            return;
+        }
+
+        var drawX = ctx.CamXZ.X + (position.X - ctx.CamXZ.X) * wallPullScale;
+        var drawZ = ctx.CamXZ.Y + (position.Y - ctx.CamXZ.Y) * wallPullScale;
+        var botUp = ctx.EyeUp + (position.Z - ctx.EyeUp) * wallPullScale;
+        var topUp = ctx.EyeUp + (position.Z + frame.Size.Y - ctx.EyeUp) * wallPullScale;
         opaqueVerts.AddBillboard(
-            (wx, wz),
-            botUp,
-            botUp + frame.Size.Y,
-            frame.Size.X * 0.5f,
-            0f,
-            0f,
-            ctx.CamRightXZ,
-            ctx.CamFwdXZ,
-            frame.Size.X,
-            frame.Size.Y,
-            false,
-            texId,
-            flags);
+            (drawX, drawZ), botUp, topUp, frame.Size.X * 0.5f * wallPullScale, 0f, 0f,
+            ctx.CamRightXZ, ctx.CamFwdXZ, frame.Size.X, frame.Size.Y, false, texId, flags);
     }
 
     private void EmitLoot(in SpriteBuildContext ctx)
     {
-        var ents = lootBag.Ents;
         var infFlats = grid.Meta.Inf?.Flats;
 
-        for (var i = 0; i < ents.Length; i++)
+        if (snapshot.ShouldUseSnapshotVoxels(ctx.InterpAlpha))
         {
-            var ent = ents[i];
-
-            if (!ent.IsAlive)
-                continue;
-
-            var wx = (float)ent.Position.X;
-            var wz = (float)ent.Position.Y;
-
-            if (!ctx.IsWithinRange(wx, wz))
-                continue;
-
-            var asset = textures.GetFlatSprite(ent.FlatIndex) ?? textures.GetCorpseFlatSprite();
-
-            if (asset == null || asset.Frames.Count == 0)
-                continue;
-
-            InfFlatEntry? def = infFlats != null && (uint)ent.FlatIndex < (uint)infFlats.Count ? infFlats[ent.FlatIndex] : null;
-            var frameIdx = asset.Frames.Count > 1 ? (int)((session.Clock.PitTicks >> 1) % asset.Frames.Count) : 0;
-            var frame = asset.Frames[frameIdx];
-            var texId = assets.GetOrUploadRawSprite(frame.Pixels, frame.Size.X, frame.Size.Y);
-            var scale = ((def?.IsDoubleScale ?? false) ? 2f : 1f) * ((def?.IsQuarterDepth ?? false) ? 4f : 1f);
-            var botUp = ent.Position.Z - (def.HasValue ? def.Value.YOffset : 0);
-            var isTrans = def?.IsTranslucent ?? false;
-            var dst = isTrans ? translucentVerts : opaqueVerts;
-            var flags = ((def?.IsFullbright ?? false) ? GpuSpriteVertex.FlagFullbright : 0u)
-                | (isTrans ? GpuSpriteVertex.FlagTranslucent : 0u);
-            dst.AddBillboard(
-                (wx, wz),
-                botUp,
-                botUp + frame.Size.Y * scale,
-                frame.Size.X * scale * 0.5f,
-                0f,
-                0f,
-                ctx.CamRightXZ,
-                ctx.CamFwdXZ,
-                frame.Size.X,
-                frame.Size.Y,
-                false,
-                texId,
-                flags);
-        }
-    }
-
-    private void EmitProjectiles(in SpriteBuildContext ctx, float eyeUp)
-    {
-        if (snapshot.HasPreTickSnapshot && ctx.InterpAlpha < 0.999f)
-        {
-            var prevs = snapshot.PreTickProjectiles;
+            var prevs = snapshot.PreTickLoot;
 
             for (var i = 0; i < prevs.Count; i++)
-            {
-                var prev = prevs[i];
-
-                if (prev.IsInvisible)
-                    continue;
-
-                var pos = snapshot.InterpolateProjectilePosition(in prev, ctx.InterpAlpha);
-                EmitSingleProjectile(in ctx, eyeUp, pos, prev.SpellId, prev.FlatIndex, prev.AnimFrame, prev.AnimTimer);
-            }
+                EmitSingleLoot(in ctx, infFlats, prevs[i].Position, prevs[i].FlatIndex);
 
             return;
         }
 
-        var ents = projectileBag.Ents;
+        var ents = lootBag.Ents;
 
         for (var i = 0; i < ents.Length; i++)
         {
             var ent = ents[i];
 
-            if (!ent.IsAlive || (ent.Flags & LevelEntFlags.Invisible) != 0)
-                continue;
-
-            var pos = new Vec3(ent.Position.X, ent.Position.Y, ent.Position.Z);
-            EmitSingleProjectile(in ctx, eyeUp, pos, ent.SpellId, ent.FlatIndex, ent.AnimFrame, ent.AnimTimer);
+            if (ent.IsAlive)
+                EmitSingleLoot(in ctx, infFlats, ent.Position, ent.FlatIndex);
         }
     }
 
-    private void EmitSingleProjectile(
-        in SpriteBuildContext ctx, float eyeUp, Vec3 pos, int spellId, int flatIndex, int animFrame, int animTimer)
+    private void EmitSingleLoot(in SpriteBuildContext ctx, IReadOnlyList<InfFlatEntry>? infFlats, Vec3i position, int flatIndex)
     {
-        if (!ctx.IsWithinRange(pos.X, pos.Y))
+        if (ctx.UseClassicProjection ? !ctx.IsWithinDrawRings(position.X, position.Y) : !ctx.IsWithinRange(position.X, position.Y))
             return;
 
-        var asset = ResolveProjectileAsset(spellId, flatIndex, animTimer);
+        var asset = textures.GetFlatSprite(flatIndex) ?? textures.GetCorpseFlatSprite();
 
         if (asset == null || asset.Frames.Count == 0)
             return;
 
-        var frame = asset.GetFrame(animFrame % asset.Frames.Count);
+        InfFlatEntry? def = infFlats != null && (uint)flatIndex < (uint)infFlats.Count ? infFlats[flatIndex] : null;
+        var frameIdx = asset.Frames.Count > 1 ? (int)((session.Clock.PitTicks >> 1) % asset.Frames.Count) : 0;
+        var frame = asset.Frames[frameIdx];
         var texId = assets.GetOrUploadRawSprite(frame.Pixels, frame.Size.X, frame.Size.Y);
-        var isQuarter = grid.Meta.EffectFlatsQuarterDepth && spellId >= 0 && flatIndex is >= 0 and < 12;
-        var scaleMod = spellId < 0 ? 4f : 1f;
-        var scaledW = frame.Size.X * scaleMod;
-        var scaledH = frame.Size.Y * scaleMod;
-        var depthMult = isQuarter ? 4f : 1f;
-        var topUp = pos.Z + scaledH;
-        var botUp = topUp - scaledH * depthMult;
-        var halfW = scaledW * depthMult * 0.5f;
-        var drawX = pos.X;
-        var drawZ = pos.Y;
+        var isTrans = def?.IsTranslucent ?? false;
+        var dst = isTrans ? translucentVerts : opaqueVerts;
+        var flags = ((def?.IsFullbright ?? false) ? GpuSpriteVertex.FlagFullbright : 0u)
+            | (isTrans ? GpuSpriteVertex.FlagTranslucent : 0u);
 
-        // Perspective-invariant ray pull keeps quarter-depth projectiles above the floor depth plane.
-        if (botUp < 0.5f && eyeUp > 2f)
+        if (ctx.UseClassicProjection)
         {
-            var k = Math.Clamp((eyeUp - 0.5f) / (eyeUp - botUp), 0.15f, 1f);
-            drawX = ctx.CamXZ.X + (drawX - ctx.CamXZ.X) * k;
-            drawZ = ctx.CamXZ.Y + (drawZ - ctx.CamXZ.Y) * k;
-            botUp = eyeUp + (botUp - eyeUp) * k;
-            topUp = eyeUp + (topUp - eyeUp) * k;
-            halfW *= k;
+            var yDelta = def.HasValue ? (int)def.Value.YOffset : 0;
+            LevelVulkanClassicSpriteProjection.TryEmitFlat(
+                dst, snapshot, in ctx, position.X, position.Y, -position.Z + yDelta + (int)ctx.EyeUp,
+                frame.Size.X, frame.Size.Y, def?.IsQuarterDepth ?? false, def?.IsDoubleScale ?? false, asset.IsPackedDfa,
+                false, LevelRasterConstants.ViewportHeight - 2, 0f, texId, flags);
+            return;
         }
 
-        opaqueVerts.AddBillboard(
-            (drawX, drawZ), botUp, topUp, halfW, 0f, 0f, ctx.CamRightXZ, ctx.CamFwdXZ,
-            frame.Size.X, frame.Size.Y, false, texId, GpuSpriteVertex.FlagFullbright);
-    }
-
-    private LevelSpriteAsset? ResolveProjectileAsset(int spellId, int flatIndex, int animTimer)
-    {
-        if (spellId < 0)
-            return textures.GetProjectileSprite(LevelTextureBank.ArrowMissileFlatIndex, false);
-
-        if (flatIndex >= 0 && flatIndex < LevelTextureBank.EffectFlatCount)
-            return textures.GetEffectFlatSprite(flatIndex);
-
-        var spell = session.State.Archive.TryGetSpell(spellId);
-        var element = spell.HasValue ? (int)spell.Value.Element : 0;
-        return textures.GetProjectileSprite(element, animTimer <= 2);
+        var scale = ((def?.IsDoubleScale ?? false) ? 2f : 1f) * ((def?.IsQuarterDepth ?? false) ? 4f : 1f);
+        var botUp = (float)(position.Z - (def.HasValue ? def.Value.YOffset : 0));
+        dst.AddBillboard(
+            (position.X, position.Y), botUp, botUp + frame.Size.Y * scale, frame.Size.X * scale * 0.5f, 0f, 0f,
+            ctx.CamRightXZ, ctx.CamFwdXZ, frame.Size.X, frame.Size.Y, false, texId, flags);
     }
 }

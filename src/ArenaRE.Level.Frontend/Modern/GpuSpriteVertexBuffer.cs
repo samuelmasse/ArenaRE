@@ -82,6 +82,45 @@ public class GpuSpriteVertexBuffer
         WriteQuad(in tl, in tr, in br, in bl);
     }
 
+    /// <summary>Emits a pre-projected billboard quad with explicit texel U/V bounds and separate lighting center.</summary>
+    public void AddClassicProjectedBillboard(
+        Vec2 quadCenterXZ,
+        Vec2 lightCenterXZ,
+        float botUp,
+        float topUp,
+        float halfWidth,
+        Vec2 camRightXZ,
+        float u0,
+        float u1,
+        float vTop,
+        float vBot,
+        uint texId,
+        uint flags)
+    {
+        EnsureCapacity(6);
+        var lx = quadCenterXZ.X - camRightXZ.X * halfWidth;
+        var lz = quadCenterXZ.Y - camRightXZ.Y * halfWidth;
+        var rx = quadCenterXZ.X + camRightXZ.X * halfWidth;
+        var rz = quadCenterXZ.Y + camRightXZ.Y * halfWidth;
+        var tl = new GpuSpriteVertex
+        {
+            WorldPos = (lx, topUp, lz), TexCoord = (u0, vTop), WorldCenterXZ = lightCenterXZ, TexId = texId, Flags = flags,
+        };
+        var tr = new GpuSpriteVertex
+        {
+            WorldPos = (rx, topUp, rz), TexCoord = (u1, vTop), WorldCenterXZ = lightCenterXZ, TexId = texId, Flags = flags,
+        };
+        var br = new GpuSpriteVertex
+        {
+            WorldPos = (rx, botUp, rz), TexCoord = (u1, vBot), WorldCenterXZ = lightCenterXZ, TexId = texId, Flags = flags,
+        };
+        var bl = new GpuSpriteVertex
+        {
+            WorldPos = (lx, botUp, lz), TexCoord = (u0, vBot), WorldCenterXZ = lightCenterXZ, TexId = texId, Flags = flags,
+        };
+        WriteQuad(in tl, in tr, in br, in bl);
+    }
+
     /// <summary>Emits a slanted solid-color camera-plane streak quad from <paramref name="topPos"/> to <paramref name="botPos"/>.</summary>
     public void AddSlantedStreak(
         Vec3 topPos,
@@ -92,10 +131,22 @@ public class GpuSpriteVertexBuffer
     {
         EnsureCapacity(6);
         var center = new Vec2((topPos.X + botPos.X) * 0.5f, (topPos.Z + botPos.Z) * 0.5f);
-        var tl = new GpuSpriteVertex { WorldPos = topPos - halfSideVec, TexCoord = Vec2.Zero, WorldCenterXZ = center, TexId = texId, Flags = flags };
-        var tr = new GpuSpriteVertex { WorldPos = topPos + halfSideVec, TexCoord = (1f, 0f), WorldCenterXZ = center, TexId = texId, Flags = flags };
-        var br = new GpuSpriteVertex { WorldPos = botPos + halfSideVec, TexCoord = (1f, 1f), WorldCenterXZ = center, TexId = texId, Flags = flags };
-        var bl = new GpuSpriteVertex { WorldPos = botPos - halfSideVec, TexCoord = (0f, 1f), WorldCenterXZ = center, TexId = texId, Flags = flags };
+        var tl = new GpuSpriteVertex
+        {
+            WorldPos = topPos - halfSideVec, TexCoord = Vec2.Zero, WorldCenterXZ = center, TexId = texId, Flags = flags,
+        };
+        var tr = new GpuSpriteVertex
+        {
+            WorldPos = topPos + halfSideVec, TexCoord = (1f, 0f), WorldCenterXZ = center, TexId = texId, Flags = flags,
+        };
+        var br = new GpuSpriteVertex
+        {
+            WorldPos = botPos + halfSideVec, TexCoord = (1f, 1f), WorldCenterXZ = center, TexId = texId, Flags = flags,
+        };
+        var bl = new GpuSpriteVertex
+        {
+            WorldPos = botPos - halfSideVec, TexCoord = (0f, 1f), WorldCenterXZ = center, TexId = texId, Flags = flags,
+        };
         WriteQuad(in tl, in tr, in br, in bl);
     }
 

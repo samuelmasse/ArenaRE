@@ -318,7 +318,7 @@ public class ModernShopData(
             case ShopOverlayKind.MessageBox:
             case ShopOverlayKind.StripMessage:
                 snap.ModalTitle = snap.SignboardTitle;
-                snap.ModalBody = ModernShopRowParser.CleanText(model.Payloads.MessageBoxText);
+                snap.ModalBody = ModernShopRowParser.CleanText(model.Payloads.MessageBox?.Text);
                 snap.ModalPrimaryLabel = snap.IsGamepadActive ? "CONTINUE (A)" : "CONTINUE [Enter]";
                 snap.ModalSecondaryLabel = string.Empty;
                 break;
