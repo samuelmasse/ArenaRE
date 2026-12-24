@@ -51,11 +51,50 @@ public class LevelCharSheetItemInspector(
 
         var item = p.Pack.Inventory[slotIdx];
         isPlainColor = item.DosCategory is InventoryItem.DosCategoryArmor or InventoryItem.DosCategoryWeapon
-            || (item.DosCategory == InventoryItem.DosCategoryStack && !item.IsUnidentified);
+            || (item.DosCategory == InventoryItem.DosCategoryStack && item.IsUnidentified);
         isSpecialPopup = item.IsArtifact;
         var tables = content.IsLoaded ? content.Catalog.Tables : default;
-        var built = magic.BuildItemDescription(slotIdx).TrimEnd('\r', '\n');
+        var rawBuilt = magic.BuildItemDescription(slotIdx);
+
+        if (isSpecialPopup)
+            return BuildSpecialItemPopupText(in item, rawBuilt);
+
+        var built = rawBuilt.TrimEnd('\r', '\n');
         return built.Length > 0 ? built : ItemNamingRules.GetDisplayName(item, tables);
+    }
+
+    private string BuildSpecialItemPopupText(in InventoryItem item, string rawBuilt)
+    {
+        var tables = content.IsLoaded ? content.Catalog.Tables : default;
+        var prefix = rawBuilt.Length > 0
+            ? (rawBuilt.EndsWith('\r') ? rawBuilt : rawBuilt + "\r")
+            : ItemNamingRules.GetDisplayName(item, tables) + "\r";
+
+        if (!content.IsLoaded)
+            return prefix;
+
+        if (!session.TextEngine.IsLoaded)
+            session.TextEngine.Load();
+
+        var questPieces = tables.Items.QuestPieceTable;
+        var specialIdx = questPieces.Length;
+
+        for (var i = 0; i < questPieces.Length; i++)
+        {
+            if (questPieces[i] == item.RawType)
+            {
+                specialIdx = i;
+                break;
+            }
+        }
+
+        var expanded = session.TextEngine.GetRandomExpandedText(0x01F9 + specialIdx, session.Rng);
+
+        if (string.IsNullOrEmpty(expanded))
+            return prefix;
+
+        var wrapped = TextFormattingRules.WrapDosText(expanded, TextFormattingRules.DefaultWrapWidth);
+        return prefix + wrapped;
     }
 
     /// <summary>Builds the full modal inspection description for the selected spell, quest line, or inventory item.</summary>

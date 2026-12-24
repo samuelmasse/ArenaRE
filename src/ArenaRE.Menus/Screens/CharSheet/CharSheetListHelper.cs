@@ -69,8 +69,18 @@ public static class CharSheetListHelper
     /// <summary>Hit-tests <paramref name="cursorPos"/> against Page 2 list rows, returning the absolute row or -1.</summary>
     public static int HitTestListRow(Vec2i cursorPos, int scroll, int count)
     {
-        var row = (cursorPos.Y - 50) / 11;
-        return row is >= 0 and < CharSheetLayout.VisibleListRows && scroll + row < count ? scroll + row : -1;
+        var shownRows = Math.Min(count, CharSheetLayout.VisibleListRows);
+        var thresholdY = 61;
+
+        for (var row = 0; row < shownRows; row++)
+        {
+            if (cursorPos.Y <= thresholdY)
+                return scroll + row < count ? scroll + row : -1;
+
+            thresholdY += 11;
+        }
+
+        return -1;
     }
 
     /// <summary>Splits a feedback string on line endings and appends non-empty lines to <paramref name="panelLines"/>.</summary>

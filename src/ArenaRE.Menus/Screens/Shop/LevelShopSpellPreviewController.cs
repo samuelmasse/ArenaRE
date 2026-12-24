@@ -5,6 +5,7 @@ namespace ArenaRE;
 public class LevelShopSpellPreviewController(
     AppMenuHost menuHost,
     WorldSession session,
+    WorldShopPricing pricing,
     WorldSpellmaker spellmaker,
     WorldShopTextContexts textContexts,
     LevelShopRuntime runtime,
@@ -108,7 +109,8 @@ public class LevelShopSpellPreviewController(
             ? ResolveElementName(spellmaker.Forms.GetElementOptions(previewDraft), previewDraft.Element)
             : "None";
         var tgtName = ResolveTargetName(spellmaker.Forms.GetTargetOptions(previewDraft), previewDraft.TargetType);
-        var spCost = (ushort)Math.Max(1, opt.Spell.Cost / Math.Max(1, session.Player.Identity.Level + 1));
+        var previewCost = pricing.ApplyHolidayPrice(opt.Spell.Cost, ShopRules.BuildingKindMagesGuild, 2);
+        var spCost = (ushort)Math.Max(1, previewCost / Math.Max(1, session.Player.Identity.Level + 1));
         return new(opt.Spell.Name, elemName, tgtName, spCost, opt.Price, descLines, opt.AlreadyKnown);
     }
 

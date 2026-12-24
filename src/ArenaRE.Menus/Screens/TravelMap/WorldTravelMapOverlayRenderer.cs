@@ -108,6 +108,10 @@ public class WorldTravelMapOverlayRenderer(
     public void RenderTravelingFrame()
     {
         RenderTravelingBackdropOnly();
+
+        if (runtime.Transition.TravelAnimFrame < 0)
+            return;
+
         var horse = travelAssets.TravelHorseDfa;
 
         if (horse != null && horse.Frames.Count > 0)

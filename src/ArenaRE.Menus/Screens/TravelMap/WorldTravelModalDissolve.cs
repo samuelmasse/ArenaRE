@@ -16,7 +16,10 @@ public class WorldTravelModalDissolve(
     public void Cancel() => host.Dissolve.Cancel();
 
     /// <summary>Captures the province backdrop and dissolves the Journey Summary parchment box into view.</summary>
-    public void StartJourneySummaryDissolve(int? dissolveFromHoveredIdx, string noticeText)
+    public void StartJourneySummaryDissolve(
+        int? dissolveFromHoveredIdx,
+        in TravelDestinationState previousDestination,
+        string noticeText)
     {
         runtime.Modal.NoticeText = noticeText;
         runtime.Modal.NoticeReturnsToLevel = false;
@@ -27,20 +30,22 @@ public class WorldTravelModalDissolve(
             return;
         }
 
-        if (dissolveFromHoveredIdx.HasValue && dissolveFromHoveredIdx.Value != runtime.View.HoveredLocationIdx)
-        {
-            var newHovered = runtime.View.HoveredLocationIdx;
-            runtime.View.HoveredLocationIdx = dissolveFromHoveredIdx.Value;
-            renderer.RenderProvinceMap(false);
-            host.Ui.DrawCursor(host.Screen, runtime.View.CursorPos);
-            host.Screen.Pixels.CopyTo(modalDissolveFromPixels);
-            runtime.View.HoveredLocationIdx = newHovered;
-            renderer.RenderProvinceMap(false);
-            host.Screen.Pixels.CopyTo(modalBackdropPixels);
-        }
-        else CaptureCurrentProvinceBackdrop(false);
+        var newHovered = runtime.View.HoveredLocationIdx;
+        var newDestination = runtime.Destination;
+        runtime.Destination = previousDestination;
 
-        BeginParchmentBoxDissolve(noticeText, TravelPhase.JourneySummary);
+        if (dissolveFromHoveredIdx.HasValue)
+            runtime.View.HoveredLocationIdx = dissolveFromHoveredIdx.Value;
+
+        renderer.RenderProvinceMap(true);
+        host.Ui.DrawCursor(host.Screen, runtime.View.CursorPos);
+        host.Screen.Pixels.CopyTo(modalDissolveFromPixels);
+        runtime.Destination = newDestination;
+        runtime.View.HoveredLocationIdx = newHovered;
+        renderer.RenderProvinceMap(false);
+        host.Screen.Pixels.CopyTo(modalBackdropPixels);
+
+        BeginParchmentBoxDissolve(noticeText, TravelPhase.JourneySummary, false);
     }
 
     /// <summary>Dissolves the Journey Summary box over the previously saved province backdrop (used by Find).</summary>
@@ -57,7 +62,7 @@ public class WorldTravelModalDissolve(
 
         modalBackdropPixels.AsSpan().CopyTo(modalDissolveFromPixels);
         modalBackdropPixels.AsSpan().CopyTo(host.Screen.Pixels);
-        BeginParchmentBoxDissolve(noticeText, TravelPhase.JourneySummary);
+        BeginParchmentBoxDissolve(noticeText, TravelPhase.JourneySummary, false);
     }
 
     /// <summary>Captures the province backdrop and dissolves a province-level notice parchment box into view.</summary>
@@ -75,7 +80,7 @@ public class WorldTravelModalDissolve(
         }
 
         CaptureCurrentProvinceBackdrop(true);
-        BeginParchmentBoxDissolve(noticeText, TravelPhase.RefusalNotice);
+        BeginParchmentBoxDissolve(noticeText, TravelPhase.RefusalNotice, false);
     }
 
     /// <summary>Captures the province backdrop and dissolves the Find-location parchment prompt into view.</summary>
@@ -127,6 +132,45 @@ public class WorldTravelModalDissolve(
         runtime.Transition.ModalDissolvingOut = true;
         runtime.Transition.AwaitingModalMouseRelease = host.Mouse.IsMainDown() || host.Mouse.IsSecondaryDown();
         host.Dissolve.Start(modalDissolveFromPixels, modalBackdropPixels);
+    }
+
+    /// <summary>Captures the overland travel backdrop and dissolves a quest-expiration parchment notice into view.</summary>
+    public void StartTravelExpiryDissolve(int animFrame, string noticeText)
+    {
+        runtime.Transition.TravelAnimFrame = animFrame;
+        runtime.Transition.HoldBlackVram = false;
+        runtime.Modal.ArrivalText = noticeText;
+        runtime.Modal.NoticeText = noticeText;
+
+        if (host.IsModernUiActive)
+        {
+            runtime.View.Phase = TravelPhase.ArrivalNotice;
+            runtime.Transition.ModalDissolvingOut = false;
+            host.Dissolve.Cancel();
+            return;
+        }
+
+        renderer.RenderTravelingFrame();
+        host.Screen.Pixels.CopyTo(modalBackdropPixels);
+        host.Screen.Pixels.CopyTo(modalDissolveFromPixels);
+        BeginParchmentBoxDissolve(noticeText, TravelPhase.ArrivalNotice, true);
+    }
+
+    /// <summary>Dissolves an overland quest-expiration parchment notice back out to the traveling frame.</summary>
+    public void StartTravelExpiryDismiss(Action onComplete)
+    {
+        if (host.IsModernUiActive)
+        {
+            runtime.Transition.ModalDissolvingOut = false;
+            host.Dissolve.Cancel();
+            onComplete();
+            return;
+        }
+
+        onModalDissolveOutComplete = onComplete;
+        runtime.Transition.ModalDissolvingOut = true;
+        runtime.Transition.AwaitingModalMouseRelease = host.Mouse.IsMainDown() || host.Mouse.IsSecondaryDown();
+        host.Dissolve.Start(modalBoxPixels, modalBackdropPixels);
     }
 
     /// <summary>Begins dissolving the Journey Summary parchment box back out to the province map.</summary>
@@ -190,7 +234,8 @@ public class WorldTravelModalDissolve(
 
         var isProvinceModal = runtime.View.Phase == TravelPhase.JourneySummary
             || runtime.View.Phase == TravelPhase.SearchInput
-            || (runtime.View.Phase == TravelPhase.RefusalNotice && runtime.View.SelectedProvince >= 0);
+            || (runtime.View.Phase == TravelPhase.RefusalNotice && runtime.View.SelectedProvince >= 0)
+            || (runtime.View.Phase == TravelPhase.ArrivalNotice && runtime.PendingArrivalAfterExpiry.HasValue);
 
         if (!isProvinceModal)
             return false;
@@ -218,11 +263,12 @@ public class WorldTravelModalDissolve(
         modalBackdropPixels.AsSpan().CopyTo(host.Screen.Pixels);
     }
 
-    private void BeginParchmentBoxDissolve(string noticeText, TravelPhase targetPhase)
+    private void BeginParchmentBoxDissolve(string noticeText, TravelPhase targetPhase, bool leftAlignLines)
     {
         var boxRect = host.Ui.DrawMessageBox(
             host.Screen, host.Ui.ParchTiles, host.Ui.ArenaFont, noticeText,
-            WorldTravelMapRenderer.MapDefaultTextColor, 5, true, true, 0, 0, 0, ClassicFramebuffer.Height);
+            WorldTravelMapRenderer.MapDefaultTextColor, 5, true, true, 0, 0, 0,
+            ClassicFramebuffer.Height, leftAlignLines);
         host.Screen.Pixels.CopyTo(modalBoxPixels);
         PreserveShortBoxOvershootRowsInBackdrop(boxRect, noticeText);
 

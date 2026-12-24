@@ -5,6 +5,7 @@ public readonly record struct CharSheetOverlayView(
     CharSheetPanelView Panel,
     string? ModalMessage,
     byte ModalTextColor,
+    bool ModalIsSpecialItemPopup,
     string? ConfirmPrompt,
     IReadOnlyList<string>? ConfirmOptions,
     Vec2i ConfirmOpenedCursorPos,

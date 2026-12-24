@@ -51,6 +51,7 @@ public class LevelShopTavernRestController(
 
         if (dream.Triggered)
         {
+            clockAndRest.PlaceDreamSpawn();
             transitions.FadeOutToVision(VisionRequest.FromRestDream(new(rested, 0, RestOutcomeFlags.None, null, dream, null)));
             return;
         }

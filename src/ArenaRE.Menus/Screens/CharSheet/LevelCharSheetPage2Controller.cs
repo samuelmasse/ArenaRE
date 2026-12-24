@@ -53,6 +53,7 @@ public class LevelCharSheetPage2Controller(
             {
                 runtime.Modal.ModalMessage = null;
                 runtime.Modal.ModalTextColor = 0;
+                runtime.Modal.ModalIsSpecialItemPopup = false;
             });
 
     /// <summary>Rebuilds the quest and Staff of Chaos lines for <paramref name="runtime"/>.</summary>
@@ -122,7 +123,8 @@ public class LevelCharSheetPage2Controller(
         bool rightClicked,
         Action<int> onOghmaBonus,
         Action renderWithCursor,
-        Action renderWithoutCursor)
+        Action renderWithoutCursor,
+        Action renderSpecialNoCursor)
     {
         if (modals.TryDismissPanel(runtime, clicked, rightClicked))
             return;
@@ -140,7 +142,7 @@ public class LevelCharSheetPage2Controller(
 
         if (rightClicked)
         {
-            modals.HandleRightClick(runtime);
+            modals.HandleRightClick(runtime, renderWithCursor, renderSpecialNoCursor);
             return;
         }
 
@@ -160,6 +162,7 @@ public class LevelCharSheetPage2Controller(
         {
             runtime.Modal.ModalMessage = actions.BuildQuestStaffProgressText();
             runtime.Modal.ModalTextColor = 0;
+            runtime.Modal.ModalIsSpecialItemPopup = false;
             return;
         }
 

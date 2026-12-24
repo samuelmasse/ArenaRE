@@ -19,5 +19,5 @@ public readonly record struct CharSheetRenderContext(
             new(page, showSpells, selectedRow, scroll, cursorPos, true, false, false),
             new(bonusPoints, bonusPoints > 0, selectedAttr),
             new(false, null, 0, false),
-            new(new(null, CharSheetLayout.SheetTextDesc, CharSheetLayout.SheetTextBright), null, 0, null, null, default, null));
+            new(new(null, CharSheetLayout.SheetTextDesc, CharSheetLayout.SheetTextBright), null, 0, false, null, null, default, null));
 }

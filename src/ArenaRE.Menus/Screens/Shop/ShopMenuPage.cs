@@ -17,4 +17,7 @@ public enum ShopMenuPage
 
     /// <summary>Mages Guild Steal submenu (Potions / Magic Items).</summary>
     GuildSteal = 4,
+
+    /// <summary>Tavern Rumor Type submenu (General / Work).</summary>
+    TavernRumorType = 5,
 }

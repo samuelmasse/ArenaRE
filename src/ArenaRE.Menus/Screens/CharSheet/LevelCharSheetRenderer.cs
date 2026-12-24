@@ -163,15 +163,20 @@ public class LevelCharSheetRenderer(
 
         if (!string.IsNullOrEmpty(overlays.ModalMessage))
         {
+            var isSpecial = overlays.ModalIsSpecialItemPopup;
             var isPage2Box = overlays.ModalTextColor != 0;
             var lineCount = CountLines(overlays.ModalMessage);
-            var font = isPage2Box
-                ? (host.Ui.ArenaFont ?? host.Ui.TeenyFont)
-                : (lineCount > 5 ? (host.Ui.TeenyFont ?? host.Ui.ArenaFont) : (host.Ui.ArenaFont ?? host.Ui.TeenyFont));
-            var color = isPage2Box ? overlays.ModalTextColor : CharSheetLayout.SheetTextBright;
-            var margin = isPage2Box ? 5 : 6;
-            var minWidth = isPage2Box ? 0 : 168;
-            var clipBottom = isPage2Box ? ClassicFramebuffer.Height : 196;
+            var font = isSpecial
+                ? (host.Ui.TeenyFont ?? host.Ui.ArenaFont)
+                : isPage2Box
+                    ? (host.Ui.ArenaFont ?? host.Ui.TeenyFont)
+                    : (lineCount > 5 ? (host.Ui.TeenyFont ?? host.Ui.ArenaFont) : (host.Ui.ArenaFont ?? host.Ui.TeenyFont));
+            var color = isSpecial
+                ? CharSheetLayout.SheetTextBright
+                : (isPage2Box ? overlays.ModalTextColor : CharSheetLayout.SheetTextBright);
+            var margin = (isSpecial || isPage2Box) ? 5 : 6;
+            var minWidth = (isSpecial || isPage2Box) ? 0 : 168;
+            var clipBottom = (isSpecial || isPage2Box) ? ClassicFramebuffer.Height : 196;
             host.Ui.DrawMessageBox(
                 screen,
                 host.Ui.Marble2Tiles ?? host.Ui.MarbleTiles,
@@ -184,7 +189,8 @@ public class LevelCharSheetRenderer(
                 0,
                 0,
                 minWidth,
-                clipBottom);
+                clipBottom,
+                isSpecial);
         }
     }
 

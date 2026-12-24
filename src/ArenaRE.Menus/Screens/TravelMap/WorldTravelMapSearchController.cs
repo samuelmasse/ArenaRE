@@ -22,6 +22,7 @@ public class WorldTravelMapSearchController(
     public void BeginSearchPrompt()
     {
         searchEdit.Reset(string.Empty, SearchMaxChars, false, true);
+        searchEdit.SeedCarriedBlinkCounter(0x0087);
         runtime.Modal.SearchQuery = string.Empty;
         var prompt = content.Catalog.Tables.Domains.UiScreens.TravelMap.GuardMessages.SearchPrompt;
         transitions.StartSearchInputDissolve(prompt);

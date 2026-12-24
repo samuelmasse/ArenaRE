@@ -20,15 +20,18 @@ public class LevelShopTavernServiceController(
     }
 
     /// <summary>Opens the confirmation dialog for sneaking upstairs into an unoccupied tavern room.</summary>
-    public void PromptSneakIntoRoom() =>
+    public void PromptSneakIntoRoom()
+    {
+        runtime.Flags.LingeringHaggleButtonsImg = "YESNO.IMG";
         runtime.BeginYesNo(
             ShopYesNoPurpose.ConfirmTavernSneak,
             0,
-            "SNEAK INTO ROOM",
-            "Attempt to sneak upstairs into an unoccupied room without paying?",
+            string.Empty,
+            textContexts.ShopUi.Messages.TavernSneakPrompt,
             "Yes",
             "No",
-            null);
+            "Cancel");
+    }
 
     /// <summary>Opens the Tavern drinks menu.</summary>
     public void OpenBuyDrinkList()
@@ -50,19 +53,9 @@ public class LevelShopTavernServiceController(
         if (room.IsFreeHoliday)
         {
             ref readonly var id = ref runtime.Data.BuildingIdentity;
-            ref readonly var profile = ref runtime.Data.BuildingProfile;
 
             if (shops.Tavern.TryRentRoom(id.LocationKey, id.BuildingIndex, room.RoomTier, 1, 0u, out _))
-            {
-                runtime.BeginYesNo(
-                    ShopYesNoPurpose.ConfirmRestInRoom,
-                    room.RoomTier,
-                    "HOLIDAY ROOM",
-                    $"On this festival day {profile.BuildingTitle} offers a {room.Name} room freely for 1 night! Rest now?",
-                    "Yes",
-                    "No",
-                    null);
-            }
+                transitions.DissolveMessageBoxIn(textContexts.ShopUi.Messages.TavernFreeRoomMessage, 0x60, false);
 
             return;
         }
@@ -142,34 +135,38 @@ public class LevelShopTavernServiceController(
     {
         if (choice != 0)
         {
-            runtime.Data.Nav.StatusMessage = "You decide not to risk sneaking upstairs.";
+            runtime.Flags.LingeringHaggleButtonsImg = null;
             return;
         }
 
         ref readonly var id = ref runtime.Data.BuildingIdentity;
         ref readonly var profile = ref runtime.Data.BuildingProfile;
 
-        if (shops.Tavern.TrySneakIntoRoom(id.LocationKey, id.BuildingIndex, profile.ShopProfile.ShopLevel, out var sneak))
+        if (shops.Tavern.TrySneakIntoRoomDeferredWitness(
+            id.LocationKey, id.BuildingIndex, profile.ShopProfile.ShopLevel, false, out var sneak))
         {
             var rooms = runtime.Data.Stock.TavernRooms;
-            var roomName = (uint)sneak.RoomTier < (uint)rooms.Count ? rooms[sneak.RoomTier].Name : "unoccupied";
-            runtime.BeginYesNo(
-                ShopYesNoPurpose.ConfirmRestInRoom,
-                sneak.RoomTier,
-                "SNEAK SUCCEEDED",
-                $"You slip unnoticed into a {roomName} room for the night! Rest now?",
-                "Yes",
-                "No",
-                null);
+            var roomName = (uint)sneak.RoomTier < (uint)rooms.Count ? rooms[sneak.RoomTier].Name : "Single";
+            var msg = textContexts.ShopUi.Messages.TavernSneakRoomFormat.Replace("%s", roomName, StringComparison.Ordinal);
+            runtime.Flags.LingeringHaggleButtonsImg = "YESNO.IMG";
+            transitions.DissolveMessageBoxIn(msg, 0x60, false);
             return;
         }
 
-        if (sneak.Lockpick.GuardsAlerted)
-        {
-            crimeHandler.TriggerCrimeGuardsAndClose("Hey! Get out of there! Guards!");
-            return;
-        }
+        runtime.Flags.LingeringHaggleButtonsImg = "YESNO.IMG";
+        transitions.DissolveMessageBoxIn(
+            textContexts.ShopUi.Messages.TavernSneakFailedMessage,
+            0x60,
+            false,
+            HandleFailedTavernSneakWitness,
+            useFontA: true);
+    }
 
-        runtime.Data.Nav.StatusMessage = "The stairs creak and you retreat before the innkeeper spots you.";
+    private void HandleFailedTavernSneakWitness()
+    {
+        runtime.Flags.LingeringHaggleButtonsImg = null;
+
+        if (shops.Rolls.RollShopWitnessCheck(ShopContextSeedRules.ClassicStealMessageBoxWitnessBias, true))
+            crimeHandler.TriggerCrimeGuardsAndClose(string.Empty);
     }
 }

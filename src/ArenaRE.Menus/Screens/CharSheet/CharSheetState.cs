@@ -48,7 +48,12 @@ public class CharSheetState(
     public void ModernConfirmDrop(bool confirm) => page2.ModernConfirmDrop(runtime, confirm);
 
     /// <summary>Dismisses any active modal notice on the Character Sheet.</summary>
-    public void ModernDismissModal() => runtime.Modal.ModalMessage = null;
+    public void ModernDismissModal()
+    {
+        runtime.Modal.ModalMessage = null;
+        runtime.Modal.ModalTextColor = 0;
+        runtime.Modal.ModalIsSpecialItemPopup = false;
+    }
 
     /// <summary>Starts inline character name editing from Modern UI.</summary>
     public void ModernBeginRename() => runtime.NameEdit = CharSheetNameEditor.Begin(session.Player.Identity.Name);
@@ -182,7 +187,8 @@ public class CharSheetState(
         var drawCursor = !modern
             && !runtime.Fade.IsFadingIn
             && !runtime.Page.Display.HideCursorDuringHold
-            && !page2.HideCursorForPanel;
+            && !page2.HideCursorForPanel
+            && !runtime.Modal.ModalIsSpecialItemPopup;
         var hideLvlUp = !modern && levelUp.InLevelUpMode && runtime.Fade.IsFadingIn;
         DrawPixels(drawCursor, hideLvlUp);
         host.Presenter.Present(screen, runtime.Fade);
@@ -218,7 +224,8 @@ public class CharSheetState(
                 rightClicked,
                 ConfigureLevelUpBonus,
                 () => DrawPixels(true, false),
-                () => DrawPixels(true, false));
+                () => DrawPixels(true, false),
+                () => DrawPixels(false, false));
         }
     }
 
@@ -234,12 +241,15 @@ public class CharSheetState(
         if (!dismissed)
             return;
 
-        if (runtime.Modal.ModalTextColor != 0)
+        if (runtime.Modal.ModalIsSpecialItemPopup)
+            page2.DismissModalWithDissolve(runtime, () => DrawPixels(false, false), DrawPixelsWithoutModalNoCursor);
+        else if (runtime.Modal.ModalTextColor != 0)
             page2.DismissModalWithDissolve(runtime, () => DrawPixels(true, false), DrawPixelsWithoutModal);
         else
         {
             runtime.Modal.ModalMessage = null;
             runtime.Modal.ModalTextColor = 0;
+            runtime.Modal.ModalIsSpecialItemPopup = false;
         }
     }
 
@@ -280,11 +290,28 @@ public class CharSheetState(
     {
         var savedMsg = runtime.Modal.ModalMessage;
         var savedColor = runtime.Modal.ModalTextColor;
+        var savedSpecial = runtime.Modal.ModalIsSpecialItemPopup;
         runtime.Modal.ModalMessage = null;
         runtime.Modal.ModalTextColor = 0;
+        runtime.Modal.ModalIsSpecialItemPopup = false;
         DrawPixels(true, false);
         runtime.Modal.ModalMessage = savedMsg;
         runtime.Modal.ModalTextColor = savedColor;
+        runtime.Modal.ModalIsSpecialItemPopup = savedSpecial;
+    }
+
+    private void DrawPixelsWithoutModalNoCursor()
+    {
+        var savedMsg = runtime.Modal.ModalMessage;
+        var savedColor = runtime.Modal.ModalTextColor;
+        var savedSpecial = runtime.Modal.ModalIsSpecialItemPopup;
+        runtime.Modal.ModalMessage = null;
+        runtime.Modal.ModalTextColor = 0;
+        runtime.Modal.ModalIsSpecialItemPopup = false;
+        DrawPixels(false, false);
+        runtime.Modal.ModalMessage = savedMsg;
+        runtime.Modal.ModalTextColor = savedColor;
+        runtime.Modal.ModalIsSpecialItemPopup = savedSpecial;
     }
 
     private CharSheetRenderContext BuildRenderContext(bool drawCursor, bool hideLevelUpOverlay)
@@ -308,6 +335,7 @@ public class CharSheetState(
                 new(runtime.PanelLines.Count > 0 ? runtime.PanelLines : null, modal.PanelFirstLineColor, modal.PanelBodyColor),
                 modal.ModalMessage,
                 modal.ModalTextColor,
+                modal.ModalIsSpecialItemPopup,
                 modal.ConfirmPrompt,
                 !string.IsNullOrEmpty(modal.ConfirmPrompt) ? YesNoOptions : null,
                 page2.ConfirmOpenedCursorPos,

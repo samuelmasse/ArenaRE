@@ -129,8 +129,11 @@ public class WorldTravelMapTransitions(
     }
 
     /// <summary>Captures the province backdrop and dissolves the Journey Summary parchment box into view.</summary>
-    public void StartJourneySummaryDissolve(int? dissolveFromHoveredIdx, string noticeText) =>
-        modalDissolve.StartJourneySummaryDissolve(dissolveFromHoveredIdx, noticeText);
+    public void StartJourneySummaryDissolve(
+        int? dissolveFromHoveredIdx,
+        in TravelDestinationState previousDestination,
+        string noticeText) =>
+        modalDissolve.StartJourneySummaryDissolve(dissolveFromHoveredIdx, in previousDestination, noticeText);
 
     /// <summary>Dissolves the Journey Summary box over the previously saved province backdrop (used by Find).</summary>
     public void StartJourneySummaryDissolveFromBackdrop(string noticeText) =>
@@ -157,9 +160,45 @@ public class WorldTravelMapTransitions(
     public void StartOverlandFadeAndExecute(Action executeJourney) =>
         arrivalTransitions.StartOverlandFadeAndExecute(executeJourney);
 
-    /// <summary>Runs the departure fade into either the main-quest dungeon splash or the active destination level.</summary>
-    public void FinishArrivalTransition(in TravelArrivalResult arrival) =>
+    /// <summary>Runs any queued overland quest-expiration notices, then enters the destination or dungeon splash.</summary>
+    public void FinishArrivalTransition(in TravelArrivalResult arrival)
+    {
+        if (!host.IsModernUiActive && arrival.ExpiryNotices.Count > 0)
+        {
+            runtime.PendingExpiryNotices.Clear();
+
+            for (var i = 0; i < arrival.ExpiryNotices.Count; i++)
+                runtime.PendingExpiryNotices.Enqueue(arrival.ExpiryNotices[i]);
+
+            runtime.PendingArrivalAfterExpiry = arrival with { ExpiryNotices = [] };
+            var first = runtime.PendingExpiryNotices.Dequeue();
+            modalDissolve.StartTravelExpiryDissolve(first.AnimFrame, first.Text);
+            return;
+        }
+
         arrivalTransitions.FinishArrivalTransition(in arrival);
+    }
+
+    /// <summary>Dissolves the active overland quest-expiration notice out and opens the next notice or finishes arrival.</summary>
+    public void DismissTravelExpiryNotice()
+    {
+        modalDissolve.StartTravelExpiryDismiss(() =>
+        {
+            if (runtime.PendingExpiryNotices.Count > 0)
+            {
+                var next = runtime.PendingExpiryNotices.Dequeue();
+                modalDissolve.StartTravelExpiryDissolve(next.AnimFrame, next.Text);
+                return;
+            }
+
+            var deferred = runtime.PendingArrivalAfterExpiry;
+            runtime.PendingArrivalAfterExpiry = null;
+
+            if (deferred is { } arrivalValue)
+                arrivalTransitions.FinishArrivalTransition(in arrivalValue);
+            else arrivalTransitions.EnterDestinationLevel();
+        });
+    }
 
     /// <summary>Fades out a main-quest dungeon splash screen and enters the active destination level.</summary>
     public void ExitDungeonSplashToLevel() => arrivalTransitions.ExitDungeonSplashToLevel();

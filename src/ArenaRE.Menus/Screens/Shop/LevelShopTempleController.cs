@@ -43,10 +43,12 @@ public class LevelShopTempleController(
             return;
         }
 
-        if (shops.Temple.TryHealAtTemple(out _))
+        if (shops.Temple.TryHealAtTemple(true, out _))
         {
             runtime.Flags.HudDirtyOnExit = true;
-            runtime.ShowStripMessage(FormatSingleArg(TempleUi.HealedFormat, playerName));
+            runtime.ShowStripMessage(
+                FormatSingleArg(TempleUi.HealedFormat, playerName),
+                () => session.Player.Vitals.Hp = session.Player.Vitals.MaxHp);
             return;
         }
 

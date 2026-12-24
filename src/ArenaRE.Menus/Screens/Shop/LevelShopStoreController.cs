@@ -192,7 +192,7 @@ public class LevelShopStoreController(
             return;
         }
 
-        shops.Store.TryStealStoreItem(storeStock, out var steal);
+        shops.Store.TryStealStoreItemDeferredWitness(storeStock, false, out var steal);
 
         if (steal.Lockpick.Succeeded)
         {
@@ -204,9 +204,17 @@ public class LevelShopStoreController(
             return;
         }
 
-        Action? failDismiss = steal.Lockpick.GuardsAlerted
-            ? () => crimeHandler.TriggerCrimeGuardsAndClose(string.Empty)
-            : null;
-        transitions.DissolveMessageBoxIn(ShopUi.Messages.StealFailedMessage, 0x60, false, failDismiss);
+        transitions.DissolveMessageBoxIn(
+            ShopUi.Messages.StealFailedMessage,
+            0x60,
+            false,
+            HandleFailedStoreStealWitness,
+            useFontA: true);
+    }
+
+    private void HandleFailedStoreStealWitness()
+    {
+        if (shops.Rolls.RollShopWitnessCheck(ShopContextSeedRules.ClassicStealMessageBoxWitnessBias, true))
+            crimeHandler.TriggerCrimeGuardsAndClose(string.Empty);
     }
 }

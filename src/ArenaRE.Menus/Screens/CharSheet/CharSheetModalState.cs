@@ -26,4 +26,7 @@ public struct CharSheetModalState
 
     /// <summary>VGA color index override for the active modal notice, or 0 for default Page 1 styling.</summary>
     public byte ModalTextColor;
+
+    /// <summary>Whether the active modal notice is a Page 2 special/artifact lore popup.</summary>
+    public bool ModalIsSpecialItemPopup;
 }

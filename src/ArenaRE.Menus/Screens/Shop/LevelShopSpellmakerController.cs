@@ -24,6 +24,7 @@ public class LevelShopSpellmakerController(
         sm.FormSelectedControl = 0;
         sm.EditingName = false;
         sm.NameDrawnAtEditY = false;
+        sm.ClearConfirmTextColor = 0xA0;
         runtime.Submodals.SpellmakerLists.Reset();
 
         runtime.Flags.VisitedSpellmaker = true;
@@ -196,6 +197,7 @@ public class LevelShopSpellmakerController(
                 runtime.Data.InputBuffer.Clear();
                 runtime.Submodals.SpellmakerLists.PendingBuyCommit = false;
                 runtime.Submodals.SpellmakerEditor.NameDrawnAtEditY = false;
+                runtime.Submodals.SpellmakerEditor.ClearConfirmTextColor = 0xA0;
             },
             hideCursor: true);
     }
@@ -224,13 +226,20 @@ public class LevelShopSpellmakerController(
         var keyboard = menuHost.Keyboard;
         var inputBuffer = runtime.Data.InputBuffer;
         ref var sm = ref runtime.Submodals.SpellmakerEditor;
-        ShopInputHelper.PollSpellNameTextEntry(keyboard, inputBuffer, spellmaker);
+        sm.NameBlinkCounter = (sm.NameBlinkCounter + 1) & 0xFFFF;
+
+        if ((sm.NameBlinkCounter & 7) == 0)
+            sm.NameCursorVisible = !sm.NameCursorVisible;
+
+        if (ShopInputHelper.PollSpellNameTextEntry(keyboard, inputBuffer, spellmaker))
+            sm.NameCursorVisible = false;
 
         if (keyboard.IsKeyPressed(Keys.Enter)
             || keyboard.IsKeyPressed(Keys.KeypadEnter)
             || keyboard.IsKeyPressed(Keys.Escape))
         {
             sm.EditingName = false;
+            sm.NameCursorVisible = false;
             sm.NameDrawnAtEditY = true;
             runtime.Submodals.SpellmakerLists.NameEditExitHideCursor = !menuHost.IsModernUiActive;
             spellmaker.SetSpellName(inputBuffer.ToString());
@@ -242,6 +251,7 @@ public class LevelShopSpellmakerController(
             && !AppMenuHost.ContainsInclusive(ShopServiceLayout.SmNameRect, runtime.Data.Nav.CursorPos))
         {
             sm.EditingName = false;
+            sm.NameCursorVisible = false;
             sm.NameDrawnAtEditY = true;
             spellmaker.SetSpellName(inputBuffer.ToString());
             return true;
@@ -276,7 +286,12 @@ public class LevelShopSpellmakerController(
 
     private void BeginNameEdit()
     {
-        runtime.Submodals.SpellmakerEditor.EditingName = true;
+        ref var sm = ref runtime.Submodals.SpellmakerEditor;
+        sm.EditingName = true;
+        sm.NameDrawnAtEditY = true;
+        sm.NameBlinkCounter = 3;
+        sm.NameCursorVisible = false;
+        sm.ClearConfirmTextColor = 0xA0;
         runtime.Submodals.SpellmakerLists.StatusLine = "Type custom spell name (Enter to confirm).";
     }
 

@@ -12,6 +12,7 @@ public class LevelNpcTalkRenderer(
     LevelModernRenderer? modernRenderer)
 {
     private const byte DefaultTalkTextColor = 0x60;
+    private bool showPostDissolveCleanBackdrop;
 
     private NpcTalkScreenBuffers buffers = new()
     {
@@ -29,11 +30,14 @@ public class LevelNpcTalkRenderer(
         buffers.HasBackdrop = true;
         host.Dissolve.Cancel();
         runtime.PendingAfterDissolve = null;
+        showPostDissolveCleanBackdrop = false;
     }
 
     /// <summary>Advances the active pixel dissolve and invokes any completion callback; returns true while dissolving.</summary>
     public bool StepDissolve(double delta)
     {
+        showPostDissolveCleanBackdrop = false;
+
         if (!host.Dissolve.IsActive)
             return false;
 
@@ -42,6 +46,14 @@ public class LevelNpcTalkRenderer(
             var next = runtime.PendingAfterDissolve;
             runtime.PendingAfterDissolve = null;
             next?.Invoke();
+
+            if (next != null
+                && !host.IsModernUiActive
+                && !host.Dissolve.IsActive
+                && runtime.Menu.Mode == NpcTalkMenuMode.RumorsMenu)
+            {
+                showPostDissolveCleanBackdrop = true;
+            }
         }
 
         return true;
@@ -75,6 +87,18 @@ public class LevelNpcTalkRenderer(
             return;
         }
 
+        if (showPostDissolveCleanBackdrop)
+        {
+            if (buffers.HasBackdrop)
+                buffers.Backdrop.AsSpan().CopyTo(host.Screen.Pixels);
+
+            if (useModern)
+                PresentModernSubscreen(drawCursor: false, isDissolving: false);
+            else host.Presenter.Present(host.Screen);
+
+            return;
+        }
+
         var drawCursor = RenderCurrentModeToFramebuffer(useModern ? false : null);
 
         if (useModern)
@@ -85,6 +109,8 @@ public class LevelNpcTalkRenderer(
     /// <summary>Dissolves the current dialogue UI out to the frozen 3D backdrop, then invokes <paramref name="onComplete"/>.</summary>
     public void StartDissolveOutToBackdrop(Action onComplete, bool keepCursor)
     {
+        handoff.PendingNpcTalkDissolveFromPixels = null;
+
         if (host.IsModernUiActive)
         {
             host.Dissolve.Cancel();
@@ -116,8 +142,15 @@ public class LevelNpcTalkRenderer(
 
         if (dissolveFromCurrentScreen)
         {
+            handoff.PendingNpcTalkDissolveFromPixels = null;
             RenderCurrentModeToFramebuffer(true);
             host.Screen.Pixels.CopyTo(buffers.DissolveFrom);
+        }
+        else if (handoff.PendingNpcTalkDissolveFromPixels is { } preSaved
+            && preSaved.Length == buffers.DissolveFrom.Length)
+        {
+            preSaved.AsSpan().CopyTo(buffers.DissolveFrom);
+            handoff.PendingNpcTalkDissolveFromPixels = null;
         }
         else buffers.Backdrop.AsSpan().CopyTo(buffers.DissolveFrom);
 
@@ -215,7 +248,7 @@ public class LevelNpcTalkRenderer(
                 return true;
             case NpcTalkMenuMode.WhereIsSpecific:
                 runtime.Hits.LastListLayout = host.Ui.DrawListWindow(
-                    host.Screen, ArenaListKind.NewPopList, runtime.SpecificList.Title,
+                    host.Screen, ArenaListKind.NpcWhereIs, null,
                     runtime.SpecificList.Labels,
                     runtime.Menu.ListScroll, runtime.Menu.ListSelected, runtime.Menu.CursorPos);
                 return true;

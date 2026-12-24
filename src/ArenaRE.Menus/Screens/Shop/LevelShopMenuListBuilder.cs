@@ -31,6 +31,12 @@ public class LevelShopMenuListBuilder(
 
             case ShopMenuPage.GuildSteal:
                 return (shopMenus.MagesBuyPotionsAndMagic.Title, shopMenus.MagesBuyPotionsAndMagic.Entries);
+
+            case ShopMenuPage.TavernRumorType:
+            {
+                var rumorMenus = content.Catalog.Tables.Domains.UiScreens.NpcTalk.Menus;
+                return (rumorMenus.RumorMenuTitle, rumorMenus.RumorMenuEntries);
+            }
         }
 
         return BuildRootMenu(shopMenus);

@@ -102,7 +102,9 @@ public class LevelShopRenderModelBuilder(
 
         ref readonly var yn = ref runtime.Submodals.YesNo;
         var isRepairStrip = yn.Purpose is ShopYesNoPurpose.RepairNewOrOld or ShopYesNoPurpose.ConfirmRepairQuote;
-        var isMenuScrnStrip = yn.Purpose is ShopYesNoPurpose.ConfirmTempleHeal or ShopYesNoPurpose.ConfirmGuildIdentify || isRepairStrip;
+        var isMenuScrnStrip = yn.Purpose is ShopYesNoPurpose.ConfirmTempleHeal
+            or ShopYesNoPurpose.ConfirmGuildIdentify
+            or ShopYesNoPurpose.ConfirmTavernSneak || isRepairStrip;
         var stripImage = isMenuScrnStrip ? (yn.Purpose == ShopYesNoPurpose.RepairNewOrOld ? "NEWOLD.IMG" : "YESNO.IMG") : null;
         var body = yn.Purpose == ShopYesNoPurpose.ConfirmGuildIdentify
             ? TextFormattingRules.CollapseTextSpaces(TextFormattingRules.ReplaceNewlinesWithSpaces(yn.Body))
@@ -156,6 +158,8 @@ public class LevelShopRenderModelBuilder(
             spellmaker,
             runtime.Data.InputBuffer.ToString(),
             sm.NameDrawnAtEditY,
+            sm.EditingName && sm.NameCursorVisible,
+            sm.ClearConfirmTextColor == 0 ? (byte)0xA0 : sm.ClearConfirmTextColor,
             sm.SubOverlay,
             picker,
             activeForm,

@@ -38,6 +38,9 @@ public class WorldTravelMapRenderer(
     /// <summary>Renders the selected province map, settlement icons, buttons, markers, and hovered location label.</summary>
     public void RenderProvinceMap(bool drawDestinationBlink) => provinceRenderer.RenderProvinceMap(drawDestinationBlink);
 
+    /// <summary>Renders the overland traveling backdrop and current horse animation frame.</summary>
+    public void RenderTravelingFrame() => overlays.RenderTravelingFrame();
+
     /// <summary>Updates outdoor sky and street-lamp entries on a hotkey travel tail palette using post-travel clock time.</summary>
     public void ApplyOutdoorTailPalette(in TravelHotkeyTailFrame tail)
     {

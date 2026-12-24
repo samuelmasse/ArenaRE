@@ -96,6 +96,7 @@ public class LevelShopSpellmakerFormController(
             () =>
             {
                 ref var sm = ref runtime.Submodals.SpellmakerEditor;
+                sm.ClearConfirmTextColor = 0xA0;
                 spellmaker.EvaluateSlotEffectCost(sm.FormSlotIndex);
                 spellmaker.UpdateElementRequirement();
                 sm.NameDrawnAtEditY = false;

@@ -26,6 +26,14 @@ public class LevelShopContextLoader(
     /// <summary>Executes classic shop-entry quest talks, turn-ins, and deferred tavern profile rolling after the entry hold.</summary>
     public void BeginEntryQuestTalkIfPending()
     {
+        if (TryHandleMainQuestInShop())
+            return;
+
+        RunEntrySideQuestTalks();
+    }
+
+    private void RunEntrySideQuestTalks()
+    {
         ref readonly var id = ref runtime.Data.BuildingIdentity;
 
         if ((session.State.Flags.GameFlags & QuestRules.GameFlagDisableTalkQuests) != 0
@@ -53,6 +61,40 @@ public class LevelShopContextLoader(
 
         remainingEntryTalkPasses = id.ShopKind == ArenaShopKind.Tavern ? 2 : 1;
         ContinueEntryQuestTalkOrFinishProfileRoll();
+    }
+
+    private bool TryHandleMainQuestInShop()
+    {
+        ref readonly var id = ref runtime.Data.BuildingIdentity;
+
+        if (id.ShopKind is not (ArenaShopKind.MagesGuild or ArenaShopKind.Temple))
+            return false;
+
+        var geo = session.Geography;
+        ref readonly var profile = ref runtime.Data.BuildingProfile;
+        var templeName = id.ShopKind == ArenaShopKind.Temple ? profile.BuildingTitle : null;
+
+        if (!quests.MainQuest.IsAtMainQuestContact(
+                geo.Location.ProvinceIndex, geo.Location.LocationName, id.BuildingKind, templeName))
+        {
+            return false;
+        }
+
+        var contactRes = quests.MainQuest.HandleMainQuestPersonMet(
+            id.BuildingKind, session.ActiveCityData, out var updatedCityData);
+
+        if (updatedCityData != null)
+            session.SetActiveCityData(updatedCityData);
+
+        if (!contactRes.TextId.HasValue || contactRes.RequiresYesNo)
+            return false;
+
+        var ctx = textContexts.BuildMainQuestContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName, contactRes.Stage);
+        ctx.World.CityRulerSeed = geo.Place.LocationNameSeed != 0 ? geo.Place.LocationNameSeed : geo.Location.LocationSeed;
+        var expanded = session.TextEngine.GetRandomExpandedText(contactRes.TextId.Value, session.Rng, ctx);
+        var wrapped = TextFormattingRules.WrapDosText(expanded, TextFormattingRules.DefaultWrapWidth);
+        transitions.DissolveMessageBoxIn(wrapped, QuestRules.DefaultQuestTextColor, false, RunEntrySideQuestTalks);
+        return true;
     }
 
     /// <summary>Processes any remaining queued shop-entry quest talk pass before rolling the tavern profile.</summary>

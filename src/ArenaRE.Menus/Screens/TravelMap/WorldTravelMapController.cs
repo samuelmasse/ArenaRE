@@ -45,6 +45,9 @@ public class WorldTravelMapController(
     public void HoverWorldProvince(int provinceIndex) =>
         runtime.View.HoveredProvince = provinceIndex is >= 0 and <= 8 ? provinceIndex : -1;
 
+    /// <summary>Hit-tests a classic 320x200 province map point against the bottom buttons (1 Travel, 2 Exit, 3 Find).</summary>
+    public int HitTestProvinceButton(Vec2i classicPt) => travelAssets.HitTestProvinceButton(classicPt);
+
     /// <summary>Hit-tests a classic 320x200 province map point against visible locations (-1 if none).</summary>
     public int HitTestProvinceLocation(Vec2i classicPt)
     {
@@ -81,7 +84,9 @@ public class WorldTravelMapController(
                 destinations.StartTravelSequence();
                 break;
             case TravelPhase.ArrivalNotice:
-                transitions.EnterDestinationLevel();
+                if (runtime.PendingArrivalAfterExpiry.HasValue)
+                    transitions.DismissTravelExpiryNotice();
+                else transitions.EnterDestinationLevel();
                 break;
             case TravelPhase.DungeonSplash:
                 transitions.ExitDungeonSplashToLevel();
@@ -288,6 +293,12 @@ public class WorldTravelMapController(
             && !controls.MenuAdvance.WasPressed
             && !controls.MenuCancel.WasPressed)
             return;
+
+        if (runtime.PendingArrivalAfterExpiry.HasValue)
+        {
+            transitions.DismissTravelExpiryNotice();
+            return;
+        }
 
         transitions.EnterDestinationLevel();
     }

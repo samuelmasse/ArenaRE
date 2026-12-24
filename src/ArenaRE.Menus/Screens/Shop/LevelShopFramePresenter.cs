@@ -114,18 +114,21 @@ public class LevelShopFramePresenter(
         var cleanModel = modelBuilder.BuildRenderModel();
         renderer.RenderCleanBackdrop(in cleanModel, runtime.Flags.LingeringHaggleButtonsImg);
 
+        var drawCursor = !cleanModel.Chrome.HideCursor
+            && runtime.Data.Nav.ActiveMenuPage != ShopMenuPage.TavernRumorType;
+
         if (useModern)
         {
             PresentModernSubscreen(
                 LevelShopBackdropRenderer.MenuScreenTopY,
                 menuHost.CursorPosition,
-                !cleanModel.Chrome.HideCursor,
+                drawCursor,
                 true,
                 false);
             return;
         }
 
-        if (!cleanModel.Chrome.HideCursor)
+        if (drawCursor)
             menuHost.Ui.DrawCursor(framebuffer, menuHost.CursorPosition);
 
         menuHost.Presenter.Present(framebuffer, runtime.Transitions.Fade);

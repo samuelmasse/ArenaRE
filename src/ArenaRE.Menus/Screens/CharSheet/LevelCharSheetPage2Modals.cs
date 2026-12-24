@@ -111,7 +111,7 @@ public class LevelCharSheetPage2Modals(
     }
 
     /// <summary>Inspects the right-clicked equipment, quest, or spell row, or returns to Page 1 if outside the list.</summary>
-    public void HandleRightClick(CharSheetRuntime runtime)
+    public void HandleRightClick(CharSheetRuntime runtime, Action renderWithCursor, Action renderSpecialNoCursor)
     {
         if (!AppMenuHost.ContainsInclusive(CharSheetLayout.P2ListRect, runtime.CursorPos))
         {
@@ -125,7 +125,7 @@ public class LevelCharSheetPage2Modals(
         if (clickedRow < 0)
             return;
 
-        InspectRightClickedRow(runtime, clickedRow);
+        InspectRightClickedRow(runtime, clickedRow, renderWithCursor, renderSpecialNoCursor);
     }
 
     /// <summary>Toggles between equipment and spellbook list views on Page 2, showing a refusal box for non-casters.</summary>
@@ -252,7 +252,8 @@ public class LevelCharSheetPage2Modals(
         runtime.CursorPos = effectiveCursor;
     }
 
-    private void InspectRightClickedRow(CharSheetRuntime runtime, int clickedRow)
+    private void InspectRightClickedRow(
+        CharSheetRuntime runtime, int clickedRow, Action renderWithCursor, Action renderSpecialNoCursor)
     {
         var changedSelection = clickedRow != runtime.Page.SelectedRow;
         runtime.Page.SelectedRow = clickedRow;
@@ -270,8 +271,15 @@ public class LevelCharSheetPage2Modals(
 
         if (isSpecialPopup)
         {
-            runtime.Modal.ModalMessage = desc;
-            runtime.Modal.ModalTextColor = 0;
+            spellbook.StartModalDissolveIn(
+                renderWithCursor,
+                () =>
+                {
+                    runtime.Modal.ModalMessage = desc;
+                    runtime.Modal.ModalTextColor = CharSheetLayout.SheetTextBright;
+                    runtime.Modal.ModalIsSpecialItemPopup = true;
+                },
+                renderSpecialNoCursor);
             return;
         }
 

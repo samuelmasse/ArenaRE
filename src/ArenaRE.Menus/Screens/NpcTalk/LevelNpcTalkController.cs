@@ -42,7 +42,24 @@ public class LevelNpcTalkController(
             NpcTile = new(tileX, tileY),
             FlatKind = -1,
         };
-        InitializeFlagsAndMenu();
+        var hasGenRumor = hasEnt && (npcActor.PaletteSeed & 0x0008) != 0;
+        var hasGreeted = hasEnt && (npcActor.Flags & LevelEntFlags.Greeted) != 0;
+        InitializeFlagsAndMenu(hasGenRumor, hasEnt, hasGreeted);
+    }
+
+    /// <summary>Configures dialogue against a stationary indoor/city patron flat.</summary>
+    public void ConfigureFlatPerson(Vec2i tile, int flatKind)
+    {
+        var seed = (ushort)(((tile.X * 131) ^ (tile.Y * 37) ^ ((flatKind + 1) * 17) ^ 0x1357) & 0x7FFF);
+        runtime.Identity = new()
+        {
+            NpcActor = default,
+            NpcSeed = seed == 0 ? (ushort)1 : seed,
+            NpcRaceIndex = Math.Clamp(session.Geography.Location.ProvinceIndex, 0, 7),
+            NpcTile = tile,
+            FlatKind = flatKind,
+        };
+        InitializeFlagsAndMenu(false, false, false);
     }
 
     /// <summary>Configures dialogue from explicit NPC identity parameters.</summary>
@@ -58,7 +75,7 @@ public class LevelNpcTalkController(
             NpcTile = dialogue.CurrentPlayerTile,
             FlatKind = -1,
         };
-        InitializeFlagsAndMenu();
+        InitializeFlagsAndMenu(true, true, false);
     }
 
     /// <summary>Prepares the backdrop, saved RNG seed, and optional armed-pilfering immediate pickpocket on state load.</summary>
@@ -82,9 +99,12 @@ public class LevelNpcTalkController(
 
         if (isPilferingArmed)
         {
-            var pp = dialogue.TryPickpocket(in runtime.Identity);
             disarmLockpick();
-            renderer.ShowTextReply(pp.Message, true, false);
+            var pp = dialogue.TryPickpocket(in runtime.Identity);
+
+            if (pp.Succeeded)
+                renderer.ShowTextReply(pp.Message, true, false);
+            else CloseDialogueToLevel();
         }
         else if (runtime.Identity.FlatKind >= 0 && (session.State.Flags.GameFlags & GameFlagTalkDisabled) != 0)
         {
@@ -121,6 +141,7 @@ public class LevelNpcTalkController(
     {
         if (runtime.Menu.Mode == NpcTalkMenuMode.WhereIsSpecific)
         {
+            if (!host.IsModernUiActive) { CloseDialogueToLevel(); return; }
             runtime.Menu.Mode = NpcTalkMenuMode.WhereIsCategory;
             runtime.Menu.ListScroll = 0;
             runtime.Menu.ListSelected = 0;
@@ -129,13 +150,14 @@ public class LevelNpcTalkController(
 
         if (runtime.Menu.Mode == NpcTalkMenuMode.WhereIsCategory)
         {
-            ContinueTalkMenu();
+            if (!host.IsModernUiActive) CloseDialogueToLevel();
+            else ContinueTalkMenu();
             return;
         }
 
         if (runtime.Menu.Mode == NpcTalkMenuMode.RumorsMenu)
         {
-            renderer.StartDissolveOutToBackdrop(ContinueTalkMenu, true);
+            renderer.StartDissolveOutToBackdrop(host.IsModernUiActive ? ContinueTalkMenu : CloseDialogueToLevel, true);
             return;
         }
 
@@ -161,17 +183,10 @@ public class LevelNpcTalkController(
     public void UpdateWhereIsCategoryList()
     {
         var labels = dialogue.GetWhereIsCategoryLabels(in runtime.Flags);
-
-        if (labels.Length <= 0)
-        {
-            ContinueTalkMenu();
-            return;
-        }
+        if (labels.Length <= 0) { ContinueTalkMenu(); return; }
 
         var picked = NpcTalkInputHelper.UpdateScrollableList(host, ref runtime.Menu, runtime.Hits.LastListLayout, labels.Length);
-
-        if (picked < 0)
-            return;
+        if (picked < 0) return;
 
         var category = (NpcWhereIsCategory)picked;
 
@@ -183,12 +198,11 @@ public class LevelNpcTalkController(
                 return;
             }
 
-            var bldgKind = category switch
-            {
-                NpcWhereIsCategory.SpecificInn => WorldGeography.BuildingKindTavern,
-                NpcWhereIsCategory.SpecificTemple => WorldGeography.BuildingKindTemple,
-                _ => WorldGeography.BuildingKindEquipmentStore,
-            };
+            var bldgKind = category == NpcWhereIsCategory.SpecificInn
+                ? WorldGeography.BuildingKindTavern
+                : category == NpcWhereIsCategory.SpecificTemple
+                    ? WorldGeography.BuildingKindTemple
+                    : WorldGeography.BuildingKindEquipmentStore;
 
             if (OpenSpecificBuildingPicker(bldgKind, labels[picked]))
                 return;
@@ -202,17 +216,10 @@ public class LevelNpcTalkController(
     public void UpdateWhereIsSpecificList()
     {
         var list = runtime.SpecificList;
-
-        if (list.Labels.Count <= 0)
-        {
-            ContinueTalkMenu();
-            return;
-        }
+        if (list.Labels.Count <= 0) { ContinueTalkMenu(); return; }
 
         var picked = NpcTalkInputHelper.UpdateScrollableList(host, ref runtime.Menu, runtime.Hits.LastListLayout, list.Labels.Count);
-
-        if (picked < 0)
-            return;
+        if (picked < 0) return;
 
         var chosen = list.ResolveChoice(picked);
         var res = directions.TellWayToSquare(in runtime.Identity, chosen.Tile.X, chosen.Tile.Y, chosen.GeneratedName);
@@ -225,9 +232,7 @@ public class LevelNpcTalkController(
         var opts = renderer.GetRumorMenuOptions();
         var chosen = NpcTalkInputHelper.ReadStackedMenuSelection(
             host, ref runtime.Menu, runtime.Hits.LastMenuRects, opts.Length, [Keys.G, Keys.W]);
-
-        if (chosen < 0)
-            return;
+        if (chosen < 0) return;
 
         var category = chosen == 0 ? NpcRumorCategory.General : NpcRumorCategory.Work;
         renderer.StartDissolveOutToBackdrop(() =>
@@ -237,12 +242,13 @@ public class LevelNpcTalkController(
         }, true);
     }
 
-    private void InitializeFlagsAndMenu()
+    private void InitializeFlagsAndMenu(bool hasGeneralRumor, bool hasWorkRumor, bool hasGreeted)
     {
         runtime.Flags = new()
         {
-            HasGeneralRumor = true,
-            HasWorkRumor = true,
+            HasGeneralRumor = hasGeneralRumor,
+            HasWorkRumor = hasWorkRumor,
+            HasGreeted = hasGreeted,
             SavedRngSeed = session.Rng.Seed,
             NpcDisplayName = string.Empty,
         };
@@ -260,25 +266,20 @@ public class LevelNpcTalkController(
     /// <summary>Executes top-level talk option <paramref name="idx"/> directly.</summary>
     public void ExecuteMainMenuOption(int idx)
     {
-        if (idx == 3)
-        {
-            CloseDialogueToLevel();
-            return;
-        }
-
+        if (idx == 3) { CloseDialogueToLevel(); return; }
         switch (idx)
         {
             case 0:
                 var reply = dialogue.TalkGreeting(ref runtime.Identity, ref runtime.Flags);
+                if (runtime.Identity.NpcActor.IsAlive && runtime.Flags.HasGreeted)
+                    runtime.Identity.NpcActor.Flags |= LevelEntFlags.Greeted;
                 renderer.ShowTextReply(reply, false, false);
                 break;
-
             case 1:
                 runtime.Menu.Mode = NpcTalkMenuMode.WhereIsCategory;
                 runtime.Menu.ListScroll = 0;
                 runtime.Menu.ListSelected = 0;
                 break;
-
             case 2:
                 dialogue.SeedRumorsFromPitTicks();
                 runtime.Menu.Mode = NpcTalkMenuMode.RumorsMenu;
@@ -300,6 +301,10 @@ public class LevelNpcTalkController(
     public void CloseDialogueToLevel()
     {
         dialogue.EndDialogue(runtime.Flags.SavedRngSeed);
+
+        if (!host.IsModernUiActive)
+            lifecycle.Handoff.HoldCursorUntilNextTickOnResume = true;
+
         lifecycle.ResumeCurrentLevel();
     }
 
@@ -309,10 +314,7 @@ public class LevelNpcTalkController(
         var list = runtime.SpecificList;
         list.Clear();
         var matches = directions.CollectBuildingsOfKind(buildingKind);
-
-        if (matches.Count == 0)
-            return false;
-
+        if (matches.Count == 0) return false;
         list.Populate(matches, title);
         runtime.Menu.Mode = NpcTalkMenuMode.WhereIsSpecific;
         runtime.Menu.ListScroll = 0;

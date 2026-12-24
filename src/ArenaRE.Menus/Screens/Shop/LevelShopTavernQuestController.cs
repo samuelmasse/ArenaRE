@@ -8,26 +8,87 @@ public class LevelShopTavernQuestController(
     WorldCityQuestDirectory cityQuestDirectory,
     WorldShopQuestBundle quests,
     WorldShopTextContexts textContexts,
+    LevelPlayerMotor motor,
     LevelShopRuntime runtime,
     LevelShopContextLoader contextLoader,
     LevelShopHaggleController haggleController)
 {
-    /// <summary>Resolves artifact informant dialogue, new artifact rumors, or general Tamriel tavern rumors.</summary>
-    public void RunRumorsOrInformant()
+    /// <summary>Seeds the rumor RNG from PIT ticks and opens the stacked General/Work Rumor Type submenu.</summary>
+    public void OpenRumorTypeMenu()
     {
-        if (TryHandleArtifactInformant())
-            return;
+        session.Rng.Seed = (ushort)(session.Clock.PitTicks & 0xFFFFu);
+        runtime.Data.Nav.ActiveMenuPage = ShopMenuPage.TavernRumorType;
+        runtime.Data.Nav.StatusMessage = string.Empty;
+    }
 
-        if (TryOfferArtifactRumor())
-            return;
+    /// <summary>Resolves a General or Work rumor selection from the Tavern Rumor Type submenu.</summary>
+    public void RunTavernRumorChoice(bool isWork)
+    {
+        runtime.Data.Nav.ActiveMenuPage = ShopMenuPage.Root;
+        var clockLo = (ushort)(session.Clock.TotalMinutes & 0xFFFFu);
+        var playerX = (ushort)(motor.Position.X & 0xFFFF);
+        var hashByte = (byte)((ushort)(clockLo + playerX) >> 3);
 
+        if (!isWork)
+        {
+            ShowGeneralTavernRumor(hashByte);
+            return;
+        }
+
+        ShowWorkTavernRumor();
+    }
+
+    private void ShowGeneralTavernRumor(byte hashByte)
+    {
         ref readonly var id = ref runtime.Data.BuildingIdentity;
         ref readonly var profile = ref runtime.Data.BuildingProfile;
+        var ctx = textContexts.BuildShopContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName, null);
+
+        if ((BitOperations.PopCount(hashByte) & 1) != 0)
+        {
+            ShowTavernRumorBox(0x009F, ctx, QuestRules.DefaultQuestTextColor);
+            return;
+        }
+
+        ShowTavernRumorBox(0x00B9, ctx, QuestRules.DefaultQuestTextColor);
+    }
+
+    private void ShowWorkTavernRumor()
+    {
+        ref readonly var id = ref runtime.Data.BuildingIdentity;
+        ref readonly var profile = ref runtime.Data.BuildingProfile;
+        var errands = session.Quests.Slots.TavernErrands;
+
+        for (var i = 0; i < errands.Length; i++)
+        {
+            if (errands[i].Header.Kind == QuestKind.Offered)
+            {
+                var ctx = textContexts.BuildErrandContext(
+                    id.ShopKind,
+                    profile.BuildingTitle,
+                    profile.MerchantName,
+                    in errands[i]);
+                var textId = 0x00C5 + Math.Clamp((int)errands[i].Header.Stage, 0, 7);
+                ShowTavernRumorBox(textId, ctx, QuestRules.DefaultQuestTextColor);
+                return;
+            }
+        }
+
         var generalCtx = textContexts.BuildShopContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName, null);
-        runtime.Data.Nav.StatusMessage = textContexts.ExpandTemplateOrFallback(
-            0x00B9,
-            generalCtx,
-            $"{profile.MerchantName} leans in: 'Travelers along the roads speak of strange omens across Tamriel.'");
+        ShowTavernRumorBox(0x00C4, generalCtx, QuestRules.DefaultQuestTextColor);
+    }
+
+    private void ShowTavernRumorBox(int textId, TextExpansionContext ctx, byte textColor)
+    {
+        if (content.IsLoaded && !session.TextEngine.IsLoaded)
+            session.TextEngine.Load();
+
+        var suffix = session.TextEngine.SelectTemplateLetter();
+        var expanded = session.TextEngine.IsLoaded
+            ? session.TextEngine.GetExpandedText(textId, ctx, session.Rng, suffix != '\0' ? suffix : null)
+            : string.Empty;
+        var wrapped = TextFormattingRules.WrapDosText(expanded, 60);
+        contextLoader.Transitions.DissolveMessageBoxIn(wrapped, textColor, false);
     }
 
     /// <summary>Handles active quest turn-ins or generates a new tavern errand offer.</summary>
@@ -217,32 +278,22 @@ public class LevelShopTavernQuestController(
         quests.SideQuests.Errands.DeclineTavernErrand(slotIdx, out var refusalTextId);
         var refusalBody = textContexts.ExpandWrappedTemplateOrFallback(refusalTextId, refusalCtx, "You decline the errand.");
         contextLoader.Transitions.DissolveMessageBoxIn(
-            refusalBody,
-            QuestRules.DefaultQuestTextColor,
-            false,
-            contextLoader.ContinueEntryQuestTalkOrFinishProfileRoll);
+            refusalBody, QuestRules.DefaultQuestTextColor, false, contextLoader.ContinueEntryQuestTalkOrFinishProfileRoll);
     }
 
     private void StartInformantHaggle(
-        in InformantTalkResult infRes,
-        byte personality,
-        byte artStep,
-        in ShopBuildingIdentityState id,
-        in ShopBuildingProfileState profile)
+        in InformantTalkResult infRes, byte personality, byte artStep,
+        in ShopBuildingIdentityState id, in ShopBuildingProfileState profile)
     {
         var ctx = textContexts.BuildArtifactContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName);
         runtime.Data.HaggleModal.InformantDungeonName = ResolveInformantMapDungeonName(ctx);
         haggleController.BeginHaggle(
-            ShopHagglePurpose.TavernInformant,
-            0,
-            1,
+            ShopHagglePurpose.TavernInformant, 0, 1,
             new(
-                (HaggleMode)infRes.Haggle.Mode,
-                infRes.Price,
+                (HaggleMode)infRes.Haggle.Mode, infRes.Price,
                 new(infRes.Haggle.Quality, infRes.Haggle.Mood, personality, 0, WorldGeography.BuildingKindTavern),
                 new(profile.MerchantName, "Artifact Map", 0, null, artStep, ctx),
-                false,
-                true),
+                false, true),
             "Artifact Informant");
     }
 
@@ -280,41 +331,5 @@ public class LevelShopTavernQuestController(
         ref readonly var profile = ref runtime.Data.BuildingProfile;
         var ctx = textContexts.BuildArtifactContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName);
         textContexts.AppendExpandedLogbookEntry(MainQuestCatalog.InformantRevealLogTextId, ctx);
-    }
-
-    private bool TryOfferArtifactRumor()
-    {
-        if (!content.IsLoaded)
-            return false;
-
-        var geo = session.Geography;
-        ref readonly var id = ref runtime.Data.BuildingIdentity;
-        ref readonly var profile = ref runtime.Data.BuildingProfile;
-        var dir = geo.BuildCityBuildingDirectory();
-        var tavernRecords = dir.Taverns.Count > 0 ? dir.Taverns.ToArray() : [id.ShopSeed];
-        var classes = content.Catalog.Characters.Classes;
-        var classDef = classes[Math.Clamp(session.Player.Identity.ClassIndex, 0, classes.Count - 1)];
-
-        if (!quests.Artifacts.TryOfferArtifactQuest(
-            geo.Location.ProvinceIndex,
-            session.Clock.TotalMinutes,
-            tavernRecords,
-            classDef))
-        {
-            return false;
-        }
-
-        ref readonly var art = ref session.Quests.ArtifactQuest;
-        var ctx = textContexts.BuildArtifactContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName);
-        ctx.Place.TavernName = null;
-        ctx.Place.TargetPlace = new((int)(art.TavernSeed & 0xFFu), (int)((art.TavernSeed >> 8) & 0xFFu));
-        ctx.Place.PlaceSourceMode = 0;
-        ctx.World.DefaultPlaceWords = art.TavernWords;
-        var artRumorId = 0x00CC + art.Step;
-        runtime.Data.Nav.StatusMessage = textContexts.ExpandTemplateOrFallback(
-            artRumorId,
-            ctx,
-            "A hushed patron whispers rumors of a legendary artifact hidden within this province...");
-        return true;
     }
 }

@@ -31,6 +31,10 @@ public class LevelShopBuildingInitializer(
 
         var hasBuildingRec = (uint)id.BuildingIndex < (uint)geo.CityBuildings.Count;
         var buildingRec = hasBuildingRec ? geo.CityBuildings[id.BuildingIndex] : default;
+
+        if (!hasBuildingRec)
+            hasBuildingRec = TryFindFallbackCityBuilding(geo, id.BuildingKind, out buildingRec);
+
         ResolveBuildingSeeds(geo, hasBuildingRec, in buildingRec, ref id);
 
         profile.BuildingTitle = ResolveBuildingTitle(in id);
@@ -206,5 +210,20 @@ public class LevelShopBuildingInitializer(
                 : $"Palace of {geo.Location.LocationName}",
             _ => "Service",
         };
+    }
+
+    private static bool TryFindFallbackCityBuilding(WorldGeography geo, int buildingKind, out CityBuildingInfo buildingRec)
+    {
+        for (var i = 0; i < geo.CityBuildings.Count; i++)
+        {
+            if (geo.CityBuildings[i].BuildingKind == buildingKind)
+            {
+                buildingRec = geo.CityBuildings[i];
+                return true;
+            }
+        }
+
+        buildingRec = default;
+        return false;
     }
 }

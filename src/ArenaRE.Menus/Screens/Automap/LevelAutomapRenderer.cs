@@ -40,7 +40,7 @@ public class LevelAutomapRenderer(
         DrawAutomapPasses(screen, in runtime.Viewport);
         DrawAutomapNotesAndEditor(screen, runtime);
 
-        if (!runtime.Fade.IsFadingIn && !host.Overlay.IsModernUiOwningScreen)
+        if (!runtime.Fade.IsFadingIn && !runtime.NoteEdit.EditingNote && !host.Overlay.IsModernUiOwningScreen)
         {
             var drawCursor = runtime.Fade.IsFadingOut
                 ? runtime.Cursor.FadeOutCursorPos
@@ -181,23 +181,58 @@ public class LevelAutomapRenderer(
             if (!TryResolveVisibleNotePos(note, vp.MapLeft, vp.MapTop, mapRight, mapBottom, out var drawPos))
                 continue;
 
-            screen.DrawText(noteFont, note.Text, drawPos, AutomapColorClassifier.NoteDrawColor);
+            screen.DrawTextLinearWrap(noteFont, note.Text, drawPos, AutomapColorClassifier.NoteDrawColor);
         }
 
         if (!edit.EditingNote)
             return;
 
         var editPos = edit.EditScreenPos;
-        screen.DrawText(noteFont, edit.DraftNote, editPos, AutomapColorClassifier.NoteEditColor);
+        screen.DrawTextLinearWrap(noteFont, edit.DraftNote, editPos, AutomapColorClassifier.NoteEditColor);
 
-        if (((int)(runtime.Cursor.CaretTimer / (CaretBlinkPeriodSeconds * 0.5)) & 1) == 0)
+        var showCaret = host.IsModernUiActive
+            ? (((int)(runtime.Cursor.CaretTimer / (CaretBlinkPeriodSeconds * 0.5)) & 1) == 0)
+            : runtime.Cursor.CaretVisible;
+
+        if (!showCaret)
+            return;
+
+        var clampedCaret = Math.Clamp(edit.EditCaret, 0, edit.DraftNote.Length);
+        var prefixW = noteFont.MeasureText(edit.DraftNote.AsSpan(0, clampedCaret));
+        var caretX = editPos.X + prefixW;
+
+        if (host.IsModernUiActive)
         {
-            var clampedCaret = Math.Clamp(edit.EditCaret, 0, edit.DraftNote.Length);
-            var prefixW = noteFont.MeasureText(edit.DraftNote.AsSpan(0, clampedCaret));
-            var caretX = Math.Clamp(editPos.X + prefixW, 0, ClassicFramebuffer.Width - 2);
-            screen.FillRect(
-                new(new(caretX, editPos.Y), new(caretX + 2, editPos.Y + Math.Max(5, noteFont.Height))),
-                AutomapColorClassifier.NoteEditColor);
+            if (caretX >= 0 && caretX <= ClassicFramebuffer.Width - 2)
+            {
+                screen.FillRect(
+                    new(new(caretX, editPos.Y), new(caretX + 2, editPos.Y + Math.Max(5, noteFont.Height))),
+                    AutomapColorClassifier.NoteEditColor);
+            }
+
+            return;
+        }
+
+        var caretW = noteFont.SpaceWidth;
+        var caretH = Math.Max(1, noteFont.Height - 1);
+        var pixels = screen.Pixels;
+
+        for (var row = 0; row < caretH; row++)
+        {
+            var py = editPos.Y + row;
+
+            if ((uint)py >= ClassicFramebuffer.Height)
+                continue;
+
+            var rowBase = py * ClassicFramebuffer.Width;
+
+            for (var col = 0; col < caretW; col++)
+            {
+                var px = caretX + col;
+
+                if ((uint)px < ClassicFramebuffer.Width)
+                    pixels[rowBase + px] ^= AutomapColorClassifier.NoteEditColor;
+            }
         }
     }
 

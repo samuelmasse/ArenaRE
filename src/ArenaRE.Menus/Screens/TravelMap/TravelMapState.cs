@@ -71,6 +71,9 @@ public class TravelMapState(
     /// <summary>Highlights hovered province <paramref name="provinceIndex"/> on the Tamriel world map.</summary>
     public void ModernHoverWorldProvince(int provinceIndex) => controller.HoverWorldProvince(provinceIndex);
 
+    /// <summary>Hit-tests a classic 320x200 province map coordinate against the bottom buttons (1 Travel, 2 Exit, 3 Find).</summary>
+    public int ModernHitTestProvinceButton(Vec2i classicPt) => controller.HitTestProvinceButton(classicPt);
+
     /// <summary>Hit-tests a classic 320x200 province map coordinate against visible locations (-1 if none).</summary>
     public int ModernHitTestProvinceLocation(Vec2i classicPt) => controller.HitTestProvinceLocation(classicPt);
 

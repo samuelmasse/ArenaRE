@@ -59,6 +59,14 @@ public class LevelShopGuildController(
                 break;
             case "Spells":
             case "Buy Spells":
+                if (!transitions.IsModernUiActive
+                    && runtime.Data.Nav.ActiveMenuPage == ShopMenuPage.GuildBuy
+                    && (stock.GuildStock == null || stock.GuildStock.Items.Count == 0))
+                {
+                    runtime.OpenList(ShopListPurpose.GuildBuyMagicItems);
+                    break;
+                }
+
                 OpenGuildSpellList();
                 break;
             case "Magic items":
@@ -161,13 +169,26 @@ public class LevelShopGuildController(
     {
         var guildStock = runtime.Data.Stock.GuildStock;
 
+        if (!transitions.IsModernUiActive
+            && index == 0xFF
+            && (guildStock == null || guildStock.Items.Count == 0))
+        {
+            BeginBuyMagicItemHaggle(index, "Mark of Wizard's fire", 0u);
+            return;
+        }
+
         if (guildStock == null || (uint)index >= (uint)guildStock.Items.Count)
             return;
 
         var entry = guildStock.Items[index];
+        var itemName = ItemNamingRules.GetDisplayName(entry.Item, content.Catalog.Tables);
+        BeginBuyMagicItemHaggle(index, itemName, entry.AskingPrice);
+    }
+
+    private void BeginBuyMagicItemHaggle(int index, string itemName, uint askingPrice)
+    {
         ref readonly var id = ref runtime.Data.BuildingIdentity;
         ref readonly var profile = ref runtime.Data.BuildingProfile;
-        var itemName = ItemNamingRules.GetDisplayName(entry.Item, content.Catalog.Tables);
         var ctx = textContexts.BuildShopContext(id.ShopKind, profile.BuildingTitle, profile.MerchantName, itemName);
         var personality = session.Player.Attributes.Attrs256[(int)PlayerAttribute.Personality];
         haggleController.BeginHaggle(
@@ -176,7 +197,7 @@ public class LevelShopGuildController(
             1,
             new(
                 HaggleMode.BuyGuild,
-                entry.AskingPrice,
+                askingPrice,
                 new(
                     profile.ShopProfile.ShopQuality,
                     profile.ShopProfile.PriceFactor,
@@ -288,45 +309,34 @@ public class LevelShopGuildController(
         runtime.Data.Nav.StatusMessage = string.Empty;
 
         if (guildStock != null && guildStock.Items.Count > 0)
-        {
             runtime.Data.Nav.ActiveMenuPage = ShopMenuPage.GuildSteal;
-            return;
-        }
-
-        ExecuteGuildSteal(false);
+        else ExecuteGuildSteal(false);
     }
 
     private void ExecuteGuildSteal(bool stealMagicItems)
     {
         var guildStock = runtime.Data.Stock.GuildStock;
+        if (guildStock == null) return;
 
-        if (guildStock == null)
-            return;
-
-        var succeeded = shops.Guild.TryStealGuildItem(guildStock, stealMagicItems, out var steal);
-
+        var succeeded = shops.Guild.TryStealGuildItemDeferredWitness(guildStock, stealMagicItems, out var steal);
         if (steal.Lockpick.Succeeded)
         {
             var invFullMsg = content.Catalog.Tables.Domains.WorldDomain.Quests.Assets.InventoryFullMessage;
-
-            if (!succeeded && !stealMagicItems)
-            {
-                transitions.DissolveMessageBoxIn(invFullMsg, 0x60, false);
-                return;
-            }
-
-            var itemName = steal.StolenItem is { } si
-                ? ItemNamingRules.GetDisplayName(si, content.Catalog.Tables)
-                : string.Empty;
+            if (!succeeded && !stealMagicItems) { transitions.DissolveMessageBoxIn(invFullMsg, 0x60, false); return; }
+            var itemName = steal.StolenItem is { } si ? ItemNamingRules.GetDisplayName(si, content.Catalog.Tables) : string.Empty;
             var stolenMsg = ShopUi.Messages.StolenItemFormat.Replace("%s", itemName, StringComparison.Ordinal);
             Action? onDismiss = !succeeded ? () => transitions.DissolveMessageBoxIn(invFullMsg, 0x60, false) : null;
             transitions.DissolveMessageBoxIn(stolenMsg, 0x60, false, onDismiss);
             return;
         }
 
-        Action? failDismiss = steal.Lockpick.GuardsAlerted
-            ? () => crimeHandler.TriggerCrimeGuardsAndClose(string.Empty)
-            : null;
-        transitions.DissolveMessageBoxIn(ShopUi.Messages.StealFailedMessage, 0x60, false, failDismiss);
+        transitions.DissolveMessageBoxIn(
+            ShopUi.Messages.StealFailedMessage, 0x60, false, HandleFailedGuildStealWitness, useFontA: true);
+    }
+
+    private void HandleFailedGuildStealWitness()
+    {
+        if (shops.Rolls.RollShopWitnessCheck(ShopContextSeedRules.ClassicStealMessageBoxWitnessBias, true))
+            crimeHandler.TriggerCrimeGuardsAndClose(string.Empty);
     }
 }

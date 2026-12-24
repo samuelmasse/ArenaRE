@@ -39,7 +39,15 @@ public class LevelShopCivicDispatcher(
 
             case "Rumors":
             case "Rumors / Informant":
-                tavernQuests.RunRumorsOrInformant();
+                tavernQuests.OpenRumorTypeMenu();
+                break;
+
+            case "General":
+                tavernQuests.RunTavernRumorChoice(isWork: false);
+                break;
+
+            case "Work":
+                tavernQuests.RunTavernRumorChoice(isWork: true);
                 break;
 
             case "Ask for Work":

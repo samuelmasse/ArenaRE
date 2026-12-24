@@ -69,8 +69,8 @@ public class LevelShopSpellmakerPickerController(
     {
         if (menuHost.Controls.MenuCancel.WasPressed || (menuHost.CanAcceptRawClick && menuHost.Mouse.IsSecondaryPressed()))
         {
-            spellmakerTransitions.StartSpellmakerActionMenuDissolveOut(
-                () => runtime.Submodals.SpellmakerEditor.SubOverlay = SpellmakerSubOverlayKind.None);
+            runtime.Submodals.SpellmakerEditor.SubOverlay = SpellmakerSubOverlayKind.None;
+            runtime.Submodals.SpellmakerEditor.ClearConfirmTextColor = 0xD5;
             return;
         }
 

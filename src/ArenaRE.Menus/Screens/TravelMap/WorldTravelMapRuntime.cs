@@ -7,6 +7,8 @@ public class WorldTravelMapRuntime
     private readonly ClassicPaletteFade fade = new();
     private readonly List<int> searchListIndices = [];
     private readonly List<string> searchListLabels = [];
+    private readonly Queue<TravelExpiryNotice> pendingExpiryNotices = [];
+    private TravelArrivalResult? pendingArrivalAfterExpiry;
     private TravelMapViewState view;
     private TravelDestinationState destination;
     private TravelModalState modal;
@@ -21,6 +23,16 @@ public class WorldTravelMapRuntime
 
     /// <summary>Gets the visible province location display labels populating the search picker.</summary>
     public List<string> SearchListLabels => searchListLabels;
+
+    /// <summary>Gets queued daily quest expiration notices displayed over the traveling screen.</summary>
+    public Queue<TravelExpiryNotice> PendingExpiryNotices => pendingExpiryNotices;
+
+    /// <summary>Gets or sets the deferred arrival result waiting for overland quest expiration notices to finish.</summary>
+    public TravelArrivalResult? PendingArrivalAfterExpiry
+    {
+        get => pendingArrivalAfterExpiry;
+        set => pendingArrivalAfterExpiry = value;
+    }
 
     /// <summary>Gets a reference to the active phase, province, hover, blink, and cursor state.</summary>
     public ref TravelMapViewState View => ref view;
@@ -43,6 +55,8 @@ public class WorldTravelMapRuntime
         var allowIndoor = view.AllowIndoorOverride;
         searchListIndices.Clear();
         searchListLabels.Clear();
+        pendingExpiryNotices.Clear();
+        pendingArrivalAfterExpiry = null;
         fade.Reset();
         view = new()
         {

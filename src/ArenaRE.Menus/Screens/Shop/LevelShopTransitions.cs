@@ -13,6 +13,9 @@ public class LevelShopTransitions(
 {
     private bool showPostDissolveCleanBackdrop;
 
+    /// <summary>Gets whether Modern UI is active on the menu host.</summary>
+    public bool IsModernUiActive => menuHost.IsModernUiActive;
+
     /// <summary>Builds the current immutable <see cref="ShopRenderModel"/> snapshot for Modern UI binding.</summary>
     public ShopRenderModel BuildModernRenderModel() => modelBuilder.BuildRenderModel();
 

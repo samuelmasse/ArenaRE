@@ -79,6 +79,7 @@ public class WorldTravelDestinationController(
             return;
 
         var destKind = WorldTravelLocationRules.ClassifyLocationKind(locationIndex);
+        var previousDestination = runtime.Destination;
         runtime.Destination = new()
         {
             Chosen = true,
@@ -101,7 +102,7 @@ public class WorldTravelDestinationController(
 
         var summary = formatter.BuildJourneySummaryText(
             prov.Name, loc.Name, destKind, runtime.Destination.Province, runtime.Destination.Route);
-        transitions.StartJourneySummaryDissolve(dissolveFromHoveredIdx, summary);
+        transitions.StartJourneySummaryDissolve(dissolveFromHoveredIdx, in previousDestination, summary);
     }
 
     /// <summary>Checks destination selection, death, and unwell status before initiating overland travel.</summary>

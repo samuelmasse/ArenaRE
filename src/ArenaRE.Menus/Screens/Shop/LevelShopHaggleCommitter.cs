@@ -195,6 +195,12 @@ public class LevelShopHaggleCommitter(
             case ShopHagglePurpose.GuildBuySpell when (uint)modal.TargetIndex < (uint)stock.GuildSpells.Count:
                 CommitGuildSpellPurchase(stock, stock.GuildSpells[modal.TargetIndex], price);
                 break;
+            case ShopHagglePurpose.GuildBuyMagicItem when !transitions.IsModernUiActive
+                && modal.TargetIndex == 0xFF
+                && (stock.GuildStock == null || stock.GuildStock.Items.Count == 0):
+                runtime.Data.Nav.StatusMessage = string.Empty;
+                runtime.Data.Nav.ActiveMenuPage = ShopMenuPage.Root;
+                break;
             case ShopHagglePurpose.GuildBuyMagicItem when stock.GuildStock != null
                 && (uint)modal.TargetIndex < (uint)stock.GuildStock.Items.Count:
                 CommitGuildMagicItemPurchase(stock.GuildStock, modal.TargetIndex, price);

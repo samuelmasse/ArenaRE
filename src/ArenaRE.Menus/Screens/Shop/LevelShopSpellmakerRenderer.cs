@@ -106,6 +106,9 @@ public class LevelShopSpellmakerRenderer(
         if (!string.IsNullOrEmpty(sm.SpellNameInput))
             framebuffer.DrawText(font, sm.SpellNameInput, new(69, sm.NameDrawnAtEditY ? 48 : 47), 0xA0);
 
+        if (sm.ShowNameCaret)
+            DrawSpellNameXorCaret(framebuffer, font, sm.SpellNameInput);
+
         framebuffer.DrawText(font, FormatElementName(sm.Engine, draft.Element), new(244, 48), 0xA0);
         framebuffer.DrawText(font, FormatTargetName(sm.Engine, draft.TargetType), new(50, 59), 0xA0);
         framebuffer.DrawText(font, spCost.ToString(), new(260, 59), 0xA0);
@@ -146,8 +149,8 @@ public class LevelShopSpellmakerRenderer(
                 when sm.Picker.SubMenuOptions != null:
             {
                 var isClearConfirm = sm.SubOverlay == SpellmakerSubOverlayKind.ClearConfirmMenu;
-                var titleColor = isClearConfirm ? (byte)0xA0 : (byte)0xD6;
-                var itemColor = isClearConfirm ? (byte)0xA0 : (byte)0xD8;
+                var titleColor = isClearConfirm ? sm.ClearConfirmTextColor : (byte)0xD6;
+                var itemColor = isClearConfirm ? sm.ClearConfirmTextColor : (byte)0xD8;
                 hits.MenuRects = ui.DrawStackedMenu(
                     framebuffer, ui.SpellPartsTiles ?? ui.MarbleTiles, ui.ArenaFont ?? font,
                     sm.Picker.SubMenuTitle ?? string.Empty, sm.Picker.SubMenuOptions,
@@ -167,6 +170,32 @@ public class LevelShopSpellmakerRenderer(
                     framebuffer, ui.SpellPartsTiles ?? ui.MarbleTiles, ui.ArenaFont, sm.MessageBoxText,
                     0xD6, 5, true, true, 0, 0, 0, ClassicFramebuffer.Height);
                 break;
+        }
+    }
+
+    private static void DrawSpellNameXorCaret(ClassicFramebuffer framebuffer, ArenaFont font, string name)
+    {
+        var caretX = 69 + (string.IsNullOrEmpty(name) ? 0 : font.MeasureText(name));
+        var caretW = font.SpaceWidth;
+        var caretH = Math.Max(1, font.Height - 1);
+        var pixels = framebuffer.Pixels;
+
+        for (var row = 0; row < caretH; row++)
+        {
+            var py = 48 + row;
+
+            if ((uint)py >= ClassicFramebuffer.Height)
+                continue;
+
+            var rowBase = py * ClassicFramebuffer.Width;
+
+            for (var col = 0; col < caretW; col++)
+            {
+                var px = caretX + col;
+
+                if ((uint)px < ClassicFramebuffer.Width)
+                    pixels[rowBase + px] ^= 0xA0;
+            }
         }
     }
 

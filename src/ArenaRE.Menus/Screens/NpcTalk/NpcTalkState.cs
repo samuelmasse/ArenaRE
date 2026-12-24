@@ -116,6 +116,9 @@ public class NpcTalkState(
     /// <summary>Configures dialogue against a live <see cref="LevelEntKind.Townsfolk"/> Ent in the active level.</summary>
     public void Configure(EntMutIdx npcActor) => controller.Configure(npcActor);
 
+    /// <summary>Configures dialogue against a stationary indoor/city patron flat sprite.</summary>
+    public void ConfigureFlatPerson(Vec2i tile, int flatKind) => controller.ConfigureFlatPerson(tile, flatKind);
+
     /// <summary>Configures dialogue from explicit NPC identity parameters.</summary>
     public void Configure(ushort npcSeed, bool isFemale, int raceIndex, int classIndex) =>
         controller.Configure(npcSeed, isFemale, raceIndex, classIndex);

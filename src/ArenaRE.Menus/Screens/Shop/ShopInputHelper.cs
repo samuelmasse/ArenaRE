@@ -51,6 +51,43 @@ public static class ShopInputHelper
         return chosen;
     }
 
+    /// <summary>Polls classic empty-list Enter or two-click confirmation for the classic guild stock quirk.</summary>
+    public static bool PollEmptyListBugConfirm(
+        AppMenuHost menuHost, in ArenaListWindowLayout layout, Vec2i cursorPos, ref int selected)
+    {
+        if (menuHost.Controls.MenuConfirm.WasPressed)
+            return true;
+
+        if (!menuHost.CanAcceptRawClick
+            || !menuHost.Mouse.IsMainPressed()
+            || !AppMenuHost.ContainsInclusive(layout.LinesRect, cursorPos))
+            return false;
+
+        var clicked = ComputeEmptyListWrappedIndex(layout.LinesRect.Min.Y, Math.Max(1, layout.RowHeight), cursorPos.Y);
+
+        if (clicked == selected)
+            return true;
+
+        selected = clicked;
+        return false;
+    }
+
+    private static int ComputeEmptyListWrappedIndex(int minY, int rowHeight, int mouseY)
+    {
+        var ax = (ushort)minY;
+        ushort dx = 0;
+
+        for (var i = 0; i < 65535; i++)
+        {
+            ax = (ushort)(ax + rowHeight);
+
+            if (mouseY > ax)
+                dx++;
+        }
+
+        return dx;
+    }
+
     /// <summary>Polls classic popup list scrolling and two-click / Enter selection, returning the confirmed row or -1.</summary>
     public static int PollListWindowSelection(
         AppMenuHost menuHost,
@@ -106,12 +143,19 @@ public static class ShopInputHelper
     }
 
     /// <summary>Polls printable ASCII spell name characters into <paramref name="inputBuffer"/> and updates the draft.</summary>
-    public static void PollSpellNameTextEntry(RootKeyboard keyboard, StringBuilder inputBuffer, WorldSpellmaker spellmaker)
+    public static bool PollSpellNameTextEntry(RootKeyboard keyboard, StringBuilder inputBuffer, WorldSpellmaker spellmaker)
     {
-        if (keyboard.IsKeyPressedRepeated(Keys.Backspace) && inputBuffer.Length > 0)
+        var hadKey = false;
+
+        if (keyboard.IsKeyPressedRepeated(Keys.Backspace))
         {
-            inputBuffer.Length--;
-            spellmaker.SetSpellName(inputBuffer.ToString());
+            hadKey = true;
+
+            if (inputBuffer.Length > 0)
+            {
+                inputBuffer.Length--;
+                spellmaker.SetSpellName(inputBuffer.ToString());
+            }
         }
 
         if (keyboard.Text.Count > 0)
@@ -120,16 +164,22 @@ public static class ShopInputHelper
             {
                 var rune = keyboard.Text[i];
 
-                if (rune.Value is >= 32 and <= 126 && inputBuffer.Length < SpellmakerDraft.MaxSpellNameLength)
-                    inputBuffer.Append((char)rune.Value);
+                if (rune.Value is >= 32 and <= 126)
+                {
+                    hadKey = true;
+
+                    if (inputBuffer.Length < SpellmakerDraft.MaxSpellNameLength)
+                        inputBuffer.Append((char)rune.Value);
+                }
             }
 
             spellmaker.SetSpellName(inputBuffer.ToString());
-            return;
+            return hadKey;
         }
 
-        AppendFallbackAsciiKeyPresses(keyboard, inputBuffer);
+        hadKey |= AppendFallbackAsciiKeyPresses(keyboard, inputBuffer);
         spellmaker.SetSpellName(inputBuffer.ToString());
+        return hadKey;
     }
 
     private static void ApplyListKeyboardNavigation(
@@ -235,27 +285,43 @@ public static class ShopInputHelper
         return false;
     }
 
-    private static void AppendFallbackAsciiKeyPresses(RootKeyboard keyboard, StringBuilder inputBuffer)
+    private static bool AppendFallbackAsciiKeyPresses(RootKeyboard keyboard, StringBuilder inputBuffer)
     {
+        var hadKey = false;
+
         for (var c = 0; c < 26; c++)
         {
-            if (keyboard.IsKeyPressed(Keys.A + c) && inputBuffer.Length < SpellmakerDraft.MaxSpellNameLength)
+            if (keyboard.IsKeyPressed(Keys.A + c))
             {
-                var shift = keyboard.IsKeyDown(Keys.LeftShift) || keyboard.IsKeyDown(Keys.RightShift);
-                inputBuffer.Append((char)((shift ? 'A' : 'a') + c));
+                hadKey = true;
+
+                if (inputBuffer.Length < SpellmakerDraft.MaxSpellNameLength)
+                {
+                    var shift = keyboard.IsKeyDown(Keys.LeftShift) || keyboard.IsKeyDown(Keys.RightShift);
+                    inputBuffer.Append((char)((shift ? 'A' : 'a') + c));
+                }
             }
         }
 
         for (var d = 0; d < 10; d++)
         {
-            if ((keyboard.IsKeyPressed(Keys.D0 + d) || keyboard.IsKeyPressed(Keys.Keypad0 + d))
-                && inputBuffer.Length < SpellmakerDraft.MaxSpellNameLength)
+            if (keyboard.IsKeyPressed(Keys.D0 + d) || keyboard.IsKeyPressed(Keys.Keypad0 + d))
             {
-                inputBuffer.Append((char)('0' + d));
+                hadKey = true;
+
+                if (inputBuffer.Length < SpellmakerDraft.MaxSpellNameLength)
+                    inputBuffer.Append((char)('0' + d));
             }
         }
 
-        if (keyboard.IsKeyPressed(Keys.Space) && inputBuffer.Length < SpellmakerDraft.MaxSpellNameLength)
-            inputBuffer.Append(' ');
+        if (keyboard.IsKeyPressed(Keys.Space))
+        {
+            hadKey = true;
+
+            if (inputBuffer.Length < SpellmakerDraft.MaxSpellNameLength)
+                inputBuffer.Append(' ');
+        }
+
+        return hadKey;
     }
 }

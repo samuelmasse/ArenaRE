@@ -26,4 +26,13 @@ public struct ShopSpellmakerEditorState
 
     /// <summary>Whether the spell name should draw at <c>y=48</c> (post-edit offset) instead of <c>y=47</c>.</summary>
     public bool NameDrawnAtEditY;
+
+    /// <summary>Classic 8-poll blink counter for inline spell-name editing.</summary>
+    public int NameBlinkCounter;
+
+    /// <summary>Whether the XOR block caret is visible during inline spell-name editing.</summary>
+    public bool NameCursorVisible;
+
+    /// <summary>Last active DOS text color carried into the Clear confirmation menu (<c>0xA0</c> or <c>0xD5</c>).</summary>
+    public byte ClearConfirmTextColor;
 }

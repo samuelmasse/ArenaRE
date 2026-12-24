@@ -67,6 +67,8 @@ public class LevelAutomapNoteController(
         };
         runtime.Cursor.EditMaxChars = Math.Max(12, AutomapRules.ComputeNoteEditMaxChars(clickX, ClassicFramebuffer.Width));
         runtime.Cursor.CaretTimer = 0.0;
+        runtime.Cursor.CaretBlinkCounter = 1;
+        runtime.Cursor.CaretVisible = false;
     }
 
     /// <summary>Begins inline editing for an existing note at <paramref name="hitIndex"/>.</summary>
@@ -87,6 +89,8 @@ public class LevelAutomapNoteController(
         };
         runtime.Cursor.EditMaxChars = Math.Max(16, AutomapRules.ComputeNoteEditMaxChars(screenPt.X, ClassicFramebuffer.Width));
         runtime.Cursor.CaretTimer = 0.0;
+        runtime.Cursor.CaretBlinkCounter = 1;
+        runtime.Cursor.CaretVisible = false;
     }
 
     /// <summary>Processes inline keyboard note editing, clear on Escape, and commit on Enter or right-click.</summary>
@@ -98,11 +102,17 @@ public class LevelAutomapNoteController(
             return;
         }
 
+        runtime.Cursor.CaretBlinkCounter = (runtime.Cursor.CaretBlinkCounter + 1) & 0xFFFF;
+
+        if ((runtime.Cursor.CaretBlinkCounter & 7) == 0)
+            runtime.Cursor.CaretVisible = !runtime.Cursor.CaretVisible;
+
         if (host.Keyboard.IsKeyPressed(Keys.Escape))
         {
             runtime.NoteEdit.DraftNote = string.Empty;
             runtime.NoteEdit.EditCaret = 0;
             runtime.Cursor.CaretTimer = 0.0;
+            runtime.Cursor.CaretVisible = false;
             return;
         }
 
@@ -131,30 +141,105 @@ public class LevelAutomapNoteController(
         var kb = host.Keyboard;
         ApplyCaretNavigation(ref edit, ref runtime.Cursor.CaretTimer);
 
-        if (kb.IsKeyPressedRepeated(Keys.Backspace) && edit.EditCaret > 0)
+        if (kb.IsKeyPressedRepeated(Keys.Backspace))
         {
-            edit.DraftNote = edit.DraftNote.Remove(edit.EditCaret - 1, 1);
-            edit.EditCaret--;
-            runtime.Cursor.CaretTimer = 0.0;
-        }
-
-        if (kb.IsKeyPressedRepeated(Keys.Delete) && edit.EditCaret < edit.DraftNote.Length)
-        {
-            edit.DraftNote = edit.DraftNote.Remove(edit.EditCaret, 1);
-            runtime.Cursor.CaretTimer = 0.0;
-        }
-
-        for (var i = 0; i < kb.Text.Count; i++)
-        {
-            var rune = kb.Text[i];
-
-            if (rune.Value is >= 32 and <= 126 && edit.DraftNote.Length < runtime.Cursor.EditMaxChars)
+            if (edit.EditCaret > 0)
             {
-                edit.DraftNote = edit.DraftNote.Insert(edit.EditCaret, ((char)rune.Value).ToString());
-                edit.EditCaret++;
-                runtime.Cursor.CaretTimer = 0.0;
+                edit.DraftNote = edit.DraftNote.Remove(edit.EditCaret - 1, 1);
+                edit.EditCaret--;
+            }
+
+            runtime.Cursor.CaretTimer = 0.0;
+            runtime.Cursor.CaretVisible = false;
+        }
+
+        if (kb.IsKeyPressedRepeated(Keys.Delete))
+        {
+            if (edit.EditCaret < edit.DraftNote.Length)
+                edit.DraftNote = edit.DraftNote.Remove(edit.EditCaret, 1);
+
+            runtime.Cursor.CaretTimer = 0.0;
+            runtime.Cursor.CaretVisible = false;
+        }
+
+        if (kb.Text.Count > 0)
+        {
+            for (var i = 0; i < kb.Text.Count; i++)
+            {
+                var rune = kb.Text[i];
+
+                if (rune.Value is >= 32 and <= 126)
+                {
+                    if (edit.DraftNote.Length < runtime.Cursor.EditMaxChars)
+                    {
+                        edit.DraftNote = edit.DraftNote.Insert(edit.EditCaret, ((char)rune.Value).ToString());
+                        edit.EditCaret++;
+                    }
+
+                    runtime.Cursor.CaretTimer = 0.0;
+                    runtime.Cursor.CaretVisible = false;
+                }
+            }
+
+            return;
+        }
+
+        if (ApplyFallbackNoteKeyPresses(kb, ref edit, runtime.Cursor.EditMaxChars, ref runtime.Cursor.CaretTimer))
+            runtime.Cursor.CaretVisible = false;
+    }
+
+    private static bool ApplyFallbackNoteKeyPresses(
+        RootKeyboard kb, ref AutomapNoteEditState edit, int maxChars, ref double caretTimer)
+    {
+        var hadKey = false;
+        var shift = kb.IsKeyDown(Keys.LeftShift) || kb.IsKeyDown(Keys.RightShift);
+
+        for (var c = 0; c < 26; c++)
+        {
+            if (kb.IsKeyPressed(Keys.A + c))
+            {
+                hadKey = true;
+
+                if (edit.DraftNote.Length < maxChars)
+                {
+                    edit.DraftNote = edit.DraftNote.Insert(edit.EditCaret, ((char)((shift ? 'A' : 'a') + c)).ToString());
+                    edit.EditCaret++;
+                }
+
+                caretTimer = 0.0;
             }
         }
+
+        for (var d = 0; d < 10; d++)
+        {
+            if (kb.IsKeyPressed(Keys.D0 + d) || kb.IsKeyPressed(Keys.Keypad0 + d))
+            {
+                hadKey = true;
+
+                if (edit.DraftNote.Length < maxChars)
+                {
+                    edit.DraftNote = edit.DraftNote.Insert(edit.EditCaret, ((char)('0' + d)).ToString());
+                    edit.EditCaret++;
+                }
+
+                caretTimer = 0.0;
+            }
+        }
+
+        if (kb.IsKeyPressed(Keys.Space))
+        {
+            hadKey = true;
+
+            if (edit.DraftNote.Length < maxChars)
+            {
+                edit.DraftNote = edit.DraftNote.Insert(edit.EditCaret, " ");
+                edit.EditCaret++;
+            }
+
+            caretTimer = 0.0;
+        }
+
+        return hadKey;
     }
 
     private void ApplyCaretNavigation(ref AutomapNoteEditState edit, ref double caretTimer)

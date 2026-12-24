@@ -161,6 +161,16 @@ public class LevelShopModalController(
         }
 
         var (_, _, items) = menuListBuilder.BuildActiveListData();
+
+        if (items.Count == 0
+            && !menuHost.IsModernUiActive
+            && nav.ActiveListPurpose == ShopListPurpose.GuildBuyMagicItems
+            && ShopInputHelper.PollEmptyListBugConfirm(menuHost, in renderer.Hits.ListLayout, nav.CursorPos, ref nav.ListSelected))
+        {
+            trade.TryExecuteListSelection(nav.ActiveListPurpose, 0xFF);
+            return;
+        }
+
         var chosen = ShopInputHelper.PollListWindowSelection(
             menuHost,
             in renderer.Hits.ListLayout,

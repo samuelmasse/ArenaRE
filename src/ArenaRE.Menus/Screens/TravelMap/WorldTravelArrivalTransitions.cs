@@ -35,6 +35,7 @@ public class WorldTravelArrivalTransitions(
     {
         runtime.Transition.TotalJourneyDays = arrival.TotalJourneyDays;
         runtime.Transition.TravelAnimFrame = arrival.FinalAnimFrame;
+        runtime.View.Phase = TravelPhase.Traveling;
         runtime.ClearChosenDestination();
         runtime.Transition.HoldBlackVram = false;
 
