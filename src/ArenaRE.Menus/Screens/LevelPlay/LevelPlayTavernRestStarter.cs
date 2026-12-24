@@ -7,6 +7,7 @@ public class LevelPlayTavernRestStarter(
     LevelPlaySimulationHub sim,
     LevelPlayRuntime runtime,
     LevelPlayRenderHelper renderHelper,
+    LevelPlayMessageBoxController messageBox,
     LevelPlayTransitionController transitions)
 {
     /// <summary>Steps tavern-room rest hours and launches a Ria dream vision or bedroom fade-out.</summary>
@@ -16,9 +17,21 @@ public class LevelPlayTavernRestStarter(
 
         for (var h = 0; h < maxHours; h++)
         {
-            var res = sim.ClockAndRest.StepRestHour(legality.IsTavernRoom, legality.RoomTier, legality.IsIllegalCityRest, h > 0);
+            string? ambushText = null;
+            var res = sim.ClockAndRest.StepRestHour(
+                legality.IsTavernRoom,
+                legality.RoomTier,
+                legality.IsIllegalCityRest,
+                h > 0,
+                enc =>
+                {
+                    sim.Ai.StartQuestEncounter(enc.Count, enc.CreatureType, enc.Level);
 
-            if (HandleTavernRestInterruption(in res, restedHours))
+                    if (enc.IsQuestAmbush)
+                        ambushText = LevelQuestAmbushText.ExpandAndWrap(session.Content, session, in enc);
+                });
+
+            if (HandleTavernRestInterruption(in res, ambushText))
                 return;
 
             restedHours += res.HoursRested;
@@ -31,6 +44,7 @@ public class LevelPlayTavernRestStarter(
 
         if (dream.Triggered)
         {
+            sim.ClockAndRest.PlaceDreamSpawn();
             BeginTavernDreamVision(new(restedHours, 0, RestOutcomeFlags.None, null, dream, null), restedHours, isCountdown);
             return;
         }
@@ -87,7 +101,7 @@ public class LevelPlayTavernRestStarter(
             ClassicPaletteFade.FastFadeRetraces);
     }
 
-    private bool HandleTavernRestInterruption(in RestHoursResult res, int restedHours)
+    private bool HandleTavernRestInterruption(in RestHoursResult res, string? ambushText)
     {
         if (res.InterruptedByGuard)
         {
@@ -103,11 +117,19 @@ public class LevelPlayTavernRestStarter(
             runtime.Core.Selection.Modal = ActivePlayModal.None;
             FlushNonFieldRestCampExit();
 
-            if (res.Encounter is { } enc)
-                sim.Ai.StartQuestEncounter(enc.Count, enc.CreatureType, enc.Level);
-            else sim.Ai.TryRollRestAmbush();
+            if (runtime.Core.CursorFrame.HasRenderedWorldFrame)
+                runtime.Buffers.WorldHudNoCursorPixels.AsSpan().CopyTo(renderHelper.MenuHost.Screen.Pixels);
 
-            sim.Motor.ShowMessage($"Ambush! Your rest is interrupted after {restedHours} hours!", 70);
+            var isQuestAmbush = res.Encounter is { IsQuestAmbush: true };
+            var text = (isQuestAmbush
+                ? ambushText
+                : (string.IsNullOrEmpty(res.Message) ? "Your rest has been interrupted!" : res.Message)) ?? string.Empty;
+            var color = isQuestAmbush
+                ? QuestRules.DefaultQuestTextColor
+                : (byte)0x60;
+            messageBox.OpenMessageBox(
+                text,
+                new(color, LevelClassicHudRenderer.HudTopY, 5, CompleteTavernAmbushDismiss, isQuestAmbush, PlayMessageFont.Arena, null, false));
             return true;
         }
 
@@ -184,6 +206,8 @@ public class LevelPlayTavernRestStarter(
                 session.Player.Hud.HudPortraitDirty = true;
                 renderHelper.RenderHub.HudRenderer.DrawHudPanelAndBars(framebuffer);
                 renderHelper.RenderHub.SkyRenderer.ResetWeatherDrops();
+                var camTile = new Vec2i(sim.Motor.CameraPosition.X >> 7, sim.Motor.CameraPosition.Y >> 7);
+                renderHelper.RenderHub.HudRenderer.DrawEffectMessage(framebuffer, camTile);
                 ref readonly var mc = ref runtime.Modal.ModalCursor;
 
                 if (mc.CampRestOpenCursorPos.Y < LevelClassicHudRenderer.HudTopY)
@@ -198,6 +222,28 @@ public class LevelPlayTavernRestStarter(
                 if (!renderHelper.MenuHost.IsModernUiActive)
                     runtime.Core.ModernHold.HoldOpaqueVramUntilNextTick = true;
             });
+    }
+
+    private void CompleteTavernAmbushDismiss()
+    {
+        session.Player.Hud.HudPortraitDirty = true;
+
+        if (renderHelper.MenuHost.IsModernUiActive)
+            return;
+
+        var fb = renderHelper.MenuHost.Screen;
+        var bufs = runtime.Buffers;
+        var clearRect = new Box2i(new(0, 0), new(ClassicFramebuffer.Width, LevelClassicHudRenderer.HudTopY));
+        fb.FillRect(clearRect, 0);
+        bufs.DrawPage.FillRect(clearRect, 0);
+        renderHelper.RenderHub.HudRenderer.DrawHudPanelAndBars(fb);
+        renderHelper.RenderHudOverlaysPreservingWeapon(
+            fb, renderHelper.RenderHub.Input.CursorPosition, true, -1, HudRenderOptions.OverlaysOnly);
+        LevelPlayWorldLookup.ClearRow146(fb);
+        fb.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
+        runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
+        runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
+        runtime.Core.ModernHold.HoldBlankViewportWithOverlaysUntilNextTick = true;
     }
 
     private void FlushNonFieldRestCampExit()

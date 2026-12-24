@@ -52,7 +52,7 @@ public class LevelPlayUiActionController(
                 sim.Doors.ArmPilfering();
                 break;
             case LevelUiAction.CampRest:
-                camp.HandleCampAction();
+                camp.HandleCampAction(fromHudBar);
                 break;
             case LevelUiAction.AttackSwing:
                 sim.Combat.TriggerPlayerAttack(renderHelper.RenderHub.Input.LastSwingSector);

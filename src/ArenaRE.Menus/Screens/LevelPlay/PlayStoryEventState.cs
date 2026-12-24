@@ -12,6 +12,9 @@ public struct PlayStoryEventState
     /// <summary>Deferred Jagar ambush encounter table row (<c>-1</c> when none).</summary>
     public int PendingJagarEncounterTableRow;
 
+    /// <summary>Whether the pre-physics viewport cursor was suppressed when the Jagar warning began.</summary>
+    public bool PendingJagarSuppressViewportCursor;
+
     /// <summary>Whether a victory ending fade-out is queued for post-tick handling.</summary>
     public bool PendingVictoryEnding;
 

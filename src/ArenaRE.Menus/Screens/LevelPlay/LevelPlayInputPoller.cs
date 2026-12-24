@@ -61,6 +61,7 @@ public class LevelPlayInputPoller(
         latched.PendingInteractWasMouse = false;
         latched.PendingUiActionLatched = LevelUiAction.None;
         latched.PendingUiActionFromHudBar = false;
+        latched.PendingRightReleaseCancel = false;
         latched.PendingActorClickPos = null;
         var prevUntilNextBit = runtime.Core.CursorFrame.SuppressCursorUntilNextTick ? (byte)1 : (byte)0;
         runtime.Core.CursorSave.PrevTickCursorSuppressMask =
@@ -105,6 +106,9 @@ public class LevelPlayInputPoller(
             latched.PendingInteractWasMouse = input.LastInteractWasMouseClick;
             latched.PendingInteractCursor = input.ViewportCursorPosition;
         }
+
+        if (renderHelper.RenderHub.Input.LastUiActionWasRightRelease)
+            latched.PendingRightReleaseCancel = true;
 
         if (action != LevelUiAction.None && action != LevelUiAction.AttackSwing)
         {

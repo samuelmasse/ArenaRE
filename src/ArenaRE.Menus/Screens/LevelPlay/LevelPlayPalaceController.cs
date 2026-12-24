@@ -21,7 +21,9 @@ public class LevelPlayPalaceController(
             : WorldGeography.BuildingKindTemple;
         var buildingTitle = buildingKind == WorldGeography.BuildingKindTemple ? ResolveActiveTempleName() : null;
 
-        if (!mainQuest.IsAtMainQuestContact(geo.Location.ProvinceIndex, geo.Location.LocationName, buildingKind, buildingTitle))
+        ref readonly var mq = ref session.Quests.MainQuest;
+        if (!mainQuest.IsAtMainQuestContact(geo.Location.ProvinceIndex, geo.Location.LocationName, buildingKind, buildingTitle)
+            || (mq.ClueDungeonUnlocked && mq.Spoken && mq.Accepted))
             return false;
 
         runtime.Modal.PalaceQuestState.Reset();
@@ -158,6 +160,9 @@ public class LevelPlayPalaceController(
                 : contactRes.LogTextId is { } palaceLogId
                     ? () => AppendLogEntry(palaceLogId, ctx)
                     : null;
+            if (openPendingShopOnDismiss)
+                runtime.Modal.DissolveFlags.ModalPresentShakenOnDismiss = false;
+
             messageBox.OpenMessageBox(
                 wrapped,
                 new(0x60, LevelClassicHudRenderer.HudTopY, 5, onDismiss, true, PlayMessageFont.Arena, null, false));
@@ -206,6 +211,8 @@ public class LevelPlayPalaceController(
 
         if (!isLastPage)
         {
+            runtime.Modal.DissolveFlags.ModalDrawHudOnDismiss = false;
+            runtime.Modal.DissolveFlags.ModalPresentShakenOnDismiss = false;
             messageBox.OpenMessageBox(
                 pageText,
                 new(0x60, LevelClassicHudRenderer.HudTopY, 5, ShowMainQuestAudiencePage, true, PlayMessageFont.Teeny, null, false));
@@ -259,7 +266,7 @@ public class LevelPlayPalaceController(
         var wrapped = TextFormattingRules.WrapDosText(expanded, TextFormattingRules.DefaultWrapWidth);
         ref var df = ref runtime.Modal.DissolveFlags;
         df.ModalHasPreSavedVram = false;
-        df.ModalDrawHudOnDismiss = true;
+        df.ModalDrawHudOnDismiss = runtime.Modal.StoryState.MainQuestPrompt.PendingPostShopKind == ArenaShopKind.None;
         Action onDismiss = () =>
         {
             if (!TryOpenPendingPostMainQuestShop(openCursorPos))
@@ -279,7 +286,6 @@ public class LevelPlayPalaceController(
             return false;
 
         prompt.PendingPostShopKind = ArenaShopKind.None;
-        LevelPlayWorldLookup.ClearRow146(renderHelper.MenuHost.Screen);
         LevelPlayWorldLookup.ClearRow146(runtime.Buffers.WorldHudNoCursorPixels);
         lifecycle.Handoff.PendingShopEntryHoldPixels = null;
 
@@ -312,9 +318,7 @@ public class LevelPlayPalaceController(
         if (renderHelper.MenuHost.IsModernUiActive
             || runtime.Core.CursorFrame.LastTickSuppressViewportCursor
             || openCursorPos.Y >= LevelClassicHudRenderer.HudTopY)
-        {
             return;
-        }
 
         var framebuffer = renderHelper.MenuHost.Screen;
         render.HudRenderer.DrawCursorOverlay(framebuffer, openCursorPos, openCursorRegion);

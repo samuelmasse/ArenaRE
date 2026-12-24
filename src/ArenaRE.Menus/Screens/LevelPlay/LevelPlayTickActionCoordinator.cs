@@ -21,6 +21,9 @@ public class LevelPlayTickActionCoordinator(
     /// <summary>Dispatches a level transition request.</summary>
     public void HandleLevelTransition(LevelTransitionRequest req) => transitions.HandleLevelTransition(req);
 
+    /// <summary>Fades directly into the defeat ending sequence when the player dies mid-tick.</summary>
+    public void FadeToDeathEnding() => transitions.FadeToEnding(false, ClassicPaletteFade.DefaultFadeInSteps, 0);
+
     /// <summary>Processes a physics-phase viewport click or Modern interact.</summary>
     public bool HandlePhysicsPhaseViewportClick(Vec2i clickPos, bool fromModernInteract) =>
         viewportClick.HandlePhysicsPhaseViewportClick(clickPos, fromModernInteract);

@@ -80,6 +80,9 @@ public class LevelPlayModalDispatcher(
             case ActivePlayModal.CampHoursPrompt:
                 camp.UpdateCampHoursPromptModal();
                 break;
+            case ActivePlayModal.CampRoomHoursConfirm:
+                camp.UpdateCampRoomHoursConfirmModal();
+                break;
             case ActivePlayModal.LootWindow:
                 pickerModal.UpdateLootModal();
                 break;
@@ -133,10 +136,15 @@ public class LevelPlayModalDispatcher(
         var framebuffer = renderHelper.MenuHost.Screen;
         var bufs = runtime.Buffers;
         var viewShake = renderHelper.ResolvePresentViewShake();
+        var applyDeferredFog = runtime.Core.CursorSave.PendingPostSubscreenFogOverlay;
+        runtime.Core.CursorSave.PendingPostSubscreenFogOverlay = false;
+        var applyFog = applyDeferredFog && render.Renderer3D.DeferFogOverlayToPostPhysics && render.LightEngine.IsFogOverlayActive;
 
         if (viewShake != 0)
         {
             renderHelper.ModalRenderer.StatusRenderer.DrawStatusDetail(bufs.DrawPage);
+            if (applyFog)
+                render.LightEngine.ApplyFogOverlay(bufs.DrawPage, LevelClassic3DRenderer.ViewportHeight - 1);
             render.HudRenderer.RenderHud(
                 bufs.DrawPage,
                 render.Input.CursorPosition,
@@ -148,6 +156,8 @@ public class LevelPlayModalDispatcher(
         }
         else
         {
+            if (applyFog)
+                render.LightEngine.ApplyFogOverlay(framebuffer, LevelClassic3DRenderer.ViewportHeight - 1);
             render.HudRenderer.RenderHud(
                 framebuffer,
                 render.Input.CursorPosition,
@@ -157,6 +167,7 @@ public class LevelPlayModalDispatcher(
             LevelPlayWorldLookup.ClearRow146(framebuffer);
         }
 
+        renderHelper.StepHudMessageTimer();
         renderHelper.StepEffectMessageTimer();
 
         if (renderHelper.MenuHost.RenderSettings.IsModern && !renderHelper.MenuHost.IsModernUiActive)

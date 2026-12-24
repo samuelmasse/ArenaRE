@@ -20,6 +20,7 @@ public class LevelPlayFieldRestStarter(
         renderHelper.RenderHub.HudRenderer.FreezePortraitRecovery = true;
         runtime.Modal.RestState.ActiveFieldRestInterruptRequested = false;
         runtime.Core.CursorFrame.BarCursorShown = false;
+        runtime.Core.CursorSave.LastTickStatusBarsOverBarCursor = false;
         runtime.Core.Selection.Modal = ActivePlayModal.None;
         runtime.Core.Timing.FrameAccumulatorSeconds = 0.0;
 
@@ -28,7 +29,10 @@ public class LevelPlayFieldRestStarter(
         bufs.WorldHudNoCursorPixels.AsSpan().CopyTo(bufs.ModalDissolveFromPixels);
         var bannerHoursBefore = sim.ClockAndRest.ActiveRestHours;
         var ambushText = StepInitialFieldRestSlices(isCountdown, openedFromHudBar);
-        sim.Motor.Physics.SetFlag(PlayerPhysicsFlags.LevitateActive, sim.Motor.IsLevitating);
+
+        if (openedFromHudBar)
+            sim.Motor.SetLevitateActive(sim.Motor.IsLevitating);
+
         SyncInitialRestSkyPalette(framebuffer, bufs.DrawPage);
         bufs.WorldHudNoCursorPixels.AsSpan().CopyTo(framebuffer.Pixels);
 
@@ -42,8 +46,27 @@ public class LevelPlayFieldRestStarter(
     }
 
     /// <summary>Steps message timers and flushes any pending PIT tick when exiting camp without field rest.</summary>
-    public void FlushNonFieldRestCampExit()
+    public void FlushNonFieldRestCampExit() => FlushNonFieldRestCampExit(true);
+
+    /// <summary>Steps message timers and flushes any pending PIT tick, optionally redrawing live 3D exit overlays.</summary>
+    public void FlushNonFieldRestCampExit(bool drawExitOverlays)
     {
+        if (drawExitOverlays && !renderHelper.MenuHost.IsModernUiActive
+            && !runtime.Core.ModernHold.HoldBlankViewportWithOverlaysUntilNextTick)
+        {
+            var framebuffer = renderHelper.MenuHost.Screen;
+            var render = renderHelper.RenderHub;
+
+            if (runtime.Core.CursorFrame.HasRenderedWorldFrame)
+                runtime.Buffers.WorldHudNoCursorPixels.AsSpan().CopyTo(framebuffer.Pixels);
+
+            renderHelper.RenderHudOverlaysPreservingWeapon(
+                framebuffer, render.Input.CursorPosition, true, -1, HudRenderOptions.OverlaysOnly);
+            LevelPlayWorldLookup.ClearRow146(framebuffer);
+            framebuffer.Pixels.CopyTo(runtime.Buffers.WorldHudNoCursorPixels);
+            runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
+        }
+
         sim.Motor.Messages.StepTimers(new(sim.Motor.CameraPosition.X >> 7, sim.Motor.CameraPosition.Y >> 7));
         FlushPendingCampPitTick();
     }
@@ -78,7 +101,7 @@ public class LevelPlayFieldRestStarter(
     {
         var lowHpRedraw = session.Player.Vitals.Hp <= session.Player.Vitals.MaxHp / 10;
 
-        if (session.Player.Hud.HudPortraitDirtySerial != dirtyBefore || lowHpRedraw)
+        if (session.Player.Hud.HudPortraitDirty || session.Player.Hud.HudPortraitDirtySerial != dirtyBefore || lowHpRedraw)
         {
             runtime.Core.CursorSave.ActiveClipBottom = ClassicFramebuffer.Height;
             renderHelper.RenderHub.HudRenderer.DrawHudPanelAndBars(framebuffer);
@@ -103,6 +126,7 @@ public class LevelPlayFieldRestStarter(
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
         runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
         runtime.Core.CursorFrame.BarCursorShown = false;
+        runtime.Core.CursorSave.LastTickStatusBarsOverBarCursor = false;
         sim.Simulation.StepDeferredClockMinuteTick();
         FlushPendingCampPitTick();
     }
@@ -114,17 +138,23 @@ public class LevelPlayFieldRestStarter(
         Vec2i camTile)
     {
         var hud = renderHelper.RenderHub.HudRenderer;
-        hud.DrawHeldKeys(drawPage);
-        hud.DrawPartyFaces(drawPage);
 
         if (openedFromHudBar)
         {
+            if (sim.Motor.IsWeaponDrawn)
+                hud.DrawFirstPersonWeaponReadOnly(drawPage);
+
+            hud.DrawHeldKeys(drawPage);
+            hud.DrawPartyFaces(drawPage);
             hud.DrawRestBanner(drawPage, startBanner);
+            hud.DrawLevelText(drawPage);
             hud.DrawHudMessage(drawPage);
             hud.DrawEffectMessage(drawPage, camTile);
         }
         else
         {
+            hud.DrawHeldKeys(drawPage);
+            hud.DrawPartyFaces(drawPage);
             hud.DrawHudMessage(drawPage);
             hud.DrawEffectMessage(drawPage, camTile);
             hud.DrawRestBanner(drawPage, startBanner);
@@ -146,18 +176,25 @@ public class LevelPlayFieldRestStarter(
 
         var startBanner = sim.ClockAndRest.FormatActiveRestBanner(isCountdown, bannerHours);
         runtime.Modal.RestState.ActiveRestBannerText = startBanner;
-        renderHelper.RenderHub.HudRenderer.DrawHeldKeys(bufs.DrawPage);
-        renderHelper.RenderHub.HudRenderer.DrawPartyFaces(bufs.DrawPage);
+        var hud = renderHelper.RenderHub.HudRenderer;
 
         if (openedFromHudBar)
         {
-            renderHelper.RenderHub.HudRenderer.DrawRestBanner(bufs.DrawPage, startBanner);
-            renderHelper.RenderHub.HudRenderer.DrawHudMessage(bufs.DrawPage);
+            if (sim.Motor.IsWeaponDrawn)
+                hud.DrawFirstPersonWeaponReadOnly(bufs.DrawPage);
+
+            hud.DrawHeldKeys(bufs.DrawPage);
+            hud.DrawPartyFaces(bufs.DrawPage);
+            hud.DrawRestBanner(bufs.DrawPage, startBanner);
+            hud.DrawLevelText(bufs.DrawPage);
+            hud.DrawHudMessage(bufs.DrawPage);
         }
         else
         {
-            renderHelper.RenderHub.HudRenderer.DrawHudMessage(bufs.DrawPage);
-            renderHelper.RenderHub.HudRenderer.DrawRestBanner(bufs.DrawPage, startBanner);
+            hud.DrawHeldKeys(bufs.DrawPage);
+            hud.DrawPartyFaces(bufs.DrawPage);
+            hud.DrawHudMessage(bufs.DrawPage);
+            hud.DrawRestBanner(bufs.DrawPage, startBanner);
         }
 
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, renderHelper.ResolvePresentViewShake());

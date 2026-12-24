@@ -41,4 +41,7 @@ public enum ActivePlayModal
 
     /// <summary>Stacked Yes/No Main Quest audience prompt.</summary>
     MainQuestPrompt = 12,
+
+    /// <summary>Stacked Yes/No confirmation when requested tavern rest hours exceed remaining room hours.</summary>
+    CampRoomHoursConfirm = 13,
 }

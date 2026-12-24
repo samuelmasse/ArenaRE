@@ -82,6 +82,9 @@ public class LevelPlayOptionsSaveController(
         if (keyboard.IsKeyPressed(Keys.N)
             || (clicked && AppMenuHost.ContainsInclusive(LevelPlayModalLayout.OptNewRect, cursor)))
         {
+            if (!menuHost.IsModernUiActive)
+                ResumeFromOptionsPanel();
+
             transitions.FadeToTitleMenu();
             return;
         }
@@ -105,7 +108,7 @@ public class LevelPlayOptionsSaveController(
         if (keyboard.IsKeyPressed(Keys.Q)
             || (clicked && AppMenuHost.ContainsInclusive(LevelPlayModalLayout.OptQuitRect, cursor)))
         {
-            renderHelper.OpenModal(ActivePlayModal.QuitConfirm);
+            OpenQuitConfirmModal(cursor);
             return;
         }
 
@@ -136,8 +139,73 @@ public class LevelPlayOptionsSaveController(
             || rightClicked
             || (clicked && rects.Length >= 2 && AppMenuHost.ContainsInclusive(rects[1], cursor)))
         {
-            renderHelper.OpenModal(ActivePlayModal.Options);
+            var cancelCursor = cursor;
+
+            if (!menuHost.IsModernUiActive && rects.Length >= 2)
+            {
+                cancelCursor = ClassicUiBoxHelper.ClampOrWarpMenuCursor(
+                    cursor, runtime.Modal.ModalCursor.QuitConfirmOpenCursorPos, rects[0], rects[^1]);
+
+                if (cancelCursor != cursor)
+                    renderHelper.RenderHub.Input.SetPendingCursorOverride(cancelCursor, cursor);
+            }
+
+            TransitionOptionsSubmodal(ActivePlayModal.QuitConfirm, ActivePlayModal.Options, cancelCursor);
         }
+    }
+
+    private void OpenQuitConfirmModal(Vec2i cursor)
+    {
+        renderHelper.Session.State.Flags.PendingUnconsumedKeyInBuffer = false;
+        renderHelper.RenderHub.Input.ResetTransientState();
+        runtime.Modal.ModalCursor.QuitConfirmOpenCursorPos = cursor;
+        runtime.Core.Selection.Modal = ActivePlayModal.QuitConfirm;
+        renderHelper.MenuHost.Dissolve.Cancel();
+    }
+
+    private void TransitionOptionsSubmodal(ActivePlayModal fromModal, ActivePlayModal toModal, Vec2i cursor)
+    {
+        var menuHost = renderHelper.MenuHost;
+        renderHelper.Session.State.Flags.PendingUnconsumedKeyInBuffer = false;
+        renderHelper.RenderHub.Input.ResetTransientState();
+        runtime.Core.Selection.Modal = toModal;
+        var skipDissolve = menuHost.IsModernUiActive
+            || (renderHelper.Session.State.Flags.PendingFlags & 0x0002) != 0;
+
+        if (skipDissolve)
+        {
+            menuHost.Dissolve.Cancel();
+            return;
+        }
+
+        var framebuffer = menuHost.Screen;
+        var bufs = runtime.Buffers;
+        var mb = runtime.ModalBuffers;
+        RenderOptionsSubmodalSnapshot(framebuffer, fromModal, cursor, true);
+        framebuffer.Pixels.CopyTo(bufs.ModalDissolveFromPixels);
+        RenderOptionsSubmodalSnapshot(framebuffer, toModal, cursor, false);
+        framebuffer.Pixels.CopyTo(mb.ModalBoxPixels);
+        runtime.Modal.DissolveFlags.ModalDissolvingOut = false;
+        runtime.Core.CursorSave.AwaitingModalMouseRelease = menuHost.Mouse.IsMainDown() || menuHost.Mouse.IsSecondaryDown();
+        menuHost.Dissolve.Start(bufs.ModalDissolveFromPixels, mb.ModalBoxPixels);
+    }
+
+    private void RenderOptionsSubmodalSnapshot(
+        ClassicFramebuffer framebuffer,
+        ActivePlayModal modal,
+        Vec2i cursor,
+        bool drawCursor)
+    {
+        if (runtime.Core.CursorFrame.HasRenderedWorldFrame)
+            runtime.Buffers.WorldHudNoCursorPixels.AsSpan().CopyTo(framebuffer.Pixels);
+
+        var openCursor = modal == ActivePlayModal.QuitConfirm
+            ? runtime.Modal.ModalCursor.QuitConfirmOpenCursorPos
+            : cursor;
+        var ctx = new PlayModalRenderContext(
+            modal, -1, 0, 0, cursor, renderHelper.RenderHub.Renderer3D.PendingDetailRings, drawCursor, null);
+        var edit = new PlayModalEditContext(null, null, runtime.ModalBuffers.CampHoursEdit, null, openCursor);
+        renderHelper.ModalRenderer.Render(in ctx, in edit);
     }
 
     private void UpdateOptionsSlidersAndAudio(bool clicked, bool held, Vec2i cursor)
@@ -156,7 +224,7 @@ public class LevelPlayOptionsSaveController(
                 ((cursor.X - 203) / 5) + LevelClassic3DRenderer.MinDetailRings,
                 LevelClassic3DRenderer.MinDetailRings,
                 LevelClassic3DRenderer.MaxDetailRings);
-            renderHelper.RenderHub.Renderer3D.DetailRings = rings;
+            renderHelper.RenderHub.Renderer3D.PendingDetailRings = rings;
             audio.SetDetailLevel(renderHelper.ComputeAudioDetailLevelPercent());
         }
     }
@@ -176,7 +244,7 @@ public class LevelPlayOptionsSaveController(
             0,
             0,
             mc.ModalOpenCursorPos,
-            render.Renderer3D.DetailRings,
+            render.Renderer3D.PendingDetailRings,
             false,
             null);
         var edit = new PlayModalEditContext(null, null, runtime.ModalBuffers.CampHoursEdit, null, mc.ModalOpenCursorPos);
@@ -186,8 +254,10 @@ public class LevelPlayOptionsSaveController(
             mc.ModalOpenCursorPos,
             true,
             mc.ModalOpenCursorRegion,
-            HudRenderOptions.OverlaysOnly);
+            HudRenderOptions.OverlaysOnly with { DrawHudMessage = false });
+        renderHelper.StepHudMessageTimer();
         LevelPlayWorldLookup.ClearRow146(framebuffer);
+        render.Renderer3D.CommitPendingDetailRings();
 
         if (!runtime.Core.CursorFrame.LastTickSuppressViewportCursor
             && mc.ModalOpenCursorPos.Y < LevelClassicHudRenderer.HudTopY)
@@ -216,12 +286,18 @@ public class LevelPlayOptionsSaveController(
             0,
             0,
             cursor,
-            renderHelper.RenderHub.Renderer3D.DetailRings,
+            renderHelper.RenderHub.Renderer3D.PendingDetailRings,
             false,
             null);
         var edit = new PlayModalEditContext(null, null, runtime.ModalBuffers.CampHoursEdit, null, cursor);
         renderHelper.ModalRenderer.Render(in ctx, in edit);
         transitions.SetLoadSaveBannerFullScreen(runtime.Core.CursorSave.ActiveClipBottom >= ClassicFramebuffer.Height);
+        ref readonly var mc = ref runtime.Modal.ModalCursor;
+        var resumeCursor = !runtime.Core.CursorFrame.LastTickSuppressViewportCursor
+            && mc.ModalOpenCursorPos.Y < LevelClassicHudRenderer.HudTopY
+            ? (mc.ModalOpenCursorPos, mc.ModalOpenCursorRegion)
+            : ((Vec2i Pos, int Region)?)null;
+        transitions.SetLoadSaveResumeCursor(resumeCursor);
         runtime.Core.Selection.Modal = ActivePlayModal.None;
     }
 

@@ -11,7 +11,10 @@ public class LevelPlayCampController(
     LevelPlayTavernRestStarter tavernRestStarter)
 {
     /// <summary>Evaluates camp legality and opens either the Camp Options menu or a legality refusal message box.</summary>
-    public void HandleCampAction()
+    public void HandleCampAction() => HandleCampAction(false);
+
+    /// <summary>Evaluates camp legality and opens either the Camp Options menu or a legality refusal message box.</summary>
+    public void HandleCampAction(bool fromHudBar)
     {
         RefreshCampLegality();
         var legality = runtime.Modal.RestState.ActiveCampLegality!.Value;
@@ -21,10 +24,11 @@ public class LevelPlayCampController(
             var openCursorPos = renderHelper.RenderHub.Input.CursorPosition;
             var openCursorRegion = renderHelper.RenderHub.Input.ActiveCursorRegion;
             var reason = string.IsNullOrWhiteSpace(legality.BlockReason) ? "You can't camp here." : legality.BlockReason;
+            var clipBottom = fromHudBar ? LevelClassicHudRenderer.HudTopY : runtime.Core.CursorSave.ActiveClipBottom;
             messageBox.OpenMessageBox(
                 reason,
                 PlayMessageBoxOptions.FontA(
-                    runtime.Core.CursorSave.ActiveClipBottom,
+                    clipBottom,
                     () =>
                     {
                         sim.Motor.Messages.StepTimers(new(sim.Motor.CameraPosition.X >> 7, sim.Motor.CameraPosition.Y >> 7));
@@ -82,7 +86,9 @@ public class LevelPlayCampController(
         {
             messageBox.DissolveCampMenuOut(() =>
             {
-                runtime.ModalBuffers.CampHoursEdit.Reset(string.Empty, newMaxLength: 3, newDigitsOnly: true, newEscExits: true);
+                sim.Ai.ClearAllActorsForRest();
+                runtime.ModalBuffers.CampHoursEdit.Reset(string.Empty, newMaxLength: 3, newDigitsOnly: false, newEscExits: false);
+                runtime.ModalBuffers.CampHoursEdit.SeedCarriedBlinkCounter(1);
                 renderHelper.OpenModal(ActivePlayModal.CampHoursPrompt);
             });
             return;
@@ -146,6 +152,76 @@ public class LevelPlayCampController(
         ExecuteRestHours(hours, isCountdown: true);
     }
 
+    /// <summary>Polls the tavern room remaining-hours Yes/No confirmation modal.</summary>
+    public void UpdateCampRoomHoursConfirmModal()
+    {
+        var host = renderHelper.MenuHost;
+        var controls = host.Controls;
+        var keyboard = host.Keyboard;
+        var mouse = host.Mouse;
+        var canClick = host.CanAcceptRawClick;
+        var rects = renderHelper.ModalRenderer.Hits.CampRects;
+        var cursor = renderHelper.RenderHub.Input.CursorPosition;
+        var clicked = canClick && mouse.IsMainPressed();
+
+        if (keyboard.IsKeyPressed(Keys.Y)
+            || keyboard.IsKeyPressed(Keys.D1)
+            || controls.MenuConfirm.WasPressed
+            || (clicked && rects.Length >= 1 && AppMenuHost.ContainsInclusive(rects[0], cursor)))
+        {
+            var offer = runtime.Modal.RestState.PendingRoomConfirmHours;
+            var legality = runtime.Modal.RestState.PendingRoomConfirmLegality;
+            messageBox.DissolveCampMenuOut(() => tavernRestStarter.ExecuteTavernRoomRest(offer, true, legality));
+            return;
+        }
+
+        if (keyboard.IsKeyPressed(Keys.N)
+            || keyboard.IsKeyPressed(Keys.D2)
+            || controls.MenuCancel.WasPressed
+            || (canClick && mouse.IsSecondaryPressed())
+            || (clicked && rects.Length >= 2 && AppMenuHost.ContainsInclusive(rects[1], cursor)))
+        {
+            messageBox.DissolveCampMenuOut(DeclineCampRoomHoursConfirm);
+        }
+    }
+
+    private void DeclineCampRoomHoursConfirm()
+    {
+        if (!renderHelper.MenuHost.IsModernUiActive)
+        {
+            var framebuffer = renderHelper.MenuHost.Screen;
+            var render = renderHelper.RenderHub;
+            var viewBytes = (LevelClassicHudRenderer.HudTopY - 1) * ClassicFramebuffer.Width;
+            runtime.Buffers.DrawPage.Pixels[..viewBytes].Clear();
+            framebuffer.Pixels[..viewBytes].Clear();
+            runtime.Core.CursorSave.ActiveClipBottom = ClassicFramebuffer.Height;
+            render.HudRenderer.DrawHudPanelAndBars(framebuffer);
+            render.SkyRenderer.ResetWeatherDrops();
+            renderHelper.RenderHudOverlaysPreservingWeapon(
+                framebuffer, render.Input.CursorPosition, true, -1, HudRenderOptions.OverlaysOnly);
+            LevelPlayWorldLookup.ClearRow146(framebuffer);
+            framebuffer.Pixels.CopyTo(runtime.Buffers.WorldHudNoCursorPixels);
+            runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
+            runtime.Core.ModernHold.HoldBlankViewportWithOverlaysUntilNextTick = true;
+        }
+
+        fieldRestStarter.FlushNonFieldRestCampExit();
+    }
+
+    /// <summary>Resolves the tavern room remaining-hours confirmation from Modern UI.</summary>
+    public void ModernResolveRoomHoursConfirm(bool accept)
+    {
+        runtime.Core.Selection.Modal = ActivePlayModal.None;
+
+        if (accept)
+        {
+            var offer = runtime.Modal.RestState.PendingRoomConfirmHours;
+            var legality = runtime.Modal.RestState.PendingRoomConfirmLegality;
+            tavernRestStarter.ExecuteTavernRoomRest(offer, true, legality);
+        }
+        else fieldRestStarter.FlushNonFieldRestCampExit();
+    }
+
     private void RefreshCampLegality()
     {
         var legality = sim.ClockAndRest.EvaluateRestLegality();
@@ -162,24 +238,20 @@ public class LevelPlayCampController(
 
         if (!legality.CanRest && !legality.IsIllegalCityRest)
         {
-            fieldRestStarter.FlushNonFieldRestCampExit();
-            messageBox.OpenMessageBox(legality.BlockReason, PlayMessageBoxOptions.FontA(LevelClassicHudRenderer.HudTopY, null));
+            OpenCampMessageBox(legality.BlockReason, PlayMessageBoxOptions.FontA(LevelClassicHudRenderer.HudTopY, null));
             return;
         }
-
         if (legality.IsIllegalCityRest)
         {
             ExecuteRestHours(1, isCountdown: false);
             return;
         }
-
         var neededHours = sim.ClockAndRest.ComputeHoursToFullRecovery(legality.IsTavernRoom, legality.RoomTier);
 
         if (neededHours <= 0)
         {
-            fieldRestStarter.FlushNonFieldRestCampExit();
             var noNeed = renderHelper.Content.Catalog.Tables.Domains.UiScreens.PlayUi.Hud.RestNoNeedMessage;
-            messageBox.OpenMessageBox(noNeed, PlayMessageBoxOptions.FontA(LevelClassicHudRenderer.HudTopY, null));
+            OpenCampMessageBox(noNeed, PlayMessageBoxOptions.FontA(LevelClassicHudRenderer.HudTopY, null));
             return;
         }
 
@@ -196,8 +268,7 @@ public class LevelPlayCampController(
         if (!legality.CanRest && !legality.IsIllegalCityRest)
         {
             runtime.Core.Selection.Modal = ActivePlayModal.None;
-            fieldRestStarter.FlushNonFieldRestCampExit();
-            messageBox.OpenMessageBox(legality.BlockReason, PlayMessageBoxOptions.FontA(LevelClassicHudRenderer.HudTopY, null));
+            OpenCampMessageBox(legality.BlockReason, PlayMessageBoxOptions.FontA(LevelClassicHudRenderer.HudTopY, null));
             return;
         }
 
@@ -216,7 +287,49 @@ public class LevelPlayCampController(
             return;
         }
 
+        if (isCountdown && !TryConfirmTavernRoomCountdownHours(maxHours, legality))
+            return;
+
         tavernRestStarter.ExecuteTavernRoomRest(maxHours, isCountdown, legality);
+    }
+
+    private bool TryConfirmTavernRoomCountdownHours(int requestedHours, RestLegalityResult legality)
+    {
+        var restMsgs = renderHelper.Content.Catalog.Tables.Domains.LevelSim.RestAndVision.RestMessages;
+
+        if (!sim.ClockAndRest.TryLoadActiveRentedRoom(out var room, out var availHours) || availHours <= 0)
+        {
+            runtime.Core.Selection.Modal = ActivePlayModal.None;
+            OpenCampMessageBox(restMsgs.RoomExpired, PlayMessageBoxOptions.Standard(LevelClassicHudRenderer.HudTopY, null));
+            return false;
+        }
+
+        sim.ClockAndRest.TryReadPaidRoomHours(room, out var paidHours);
+
+        if (requestedHours <= availHours && requestedHours <= paidHours)
+            return true;
+
+        var offer = requestedHours > availHours ? Math.Min(availHours, (int)paidHours) : (int)paidHours;
+        var fmt = string.IsNullOrEmpty(restMsgs.RoomOnlyHoursFormat)
+            ? "You only have %u remaining hours.\rRest this long?"
+            : restMsgs.RoomOnlyHoursFormat;
+        ref var restState = ref runtime.Modal.RestState;
+        restState.PendingRoomConfirmHours = offer;
+        var offerText = offer.ToString(CultureInfo.InvariantCulture);
+        restState.PendingRoomConfirmPrompt = fmt
+            .Replace("%d", offerText, StringComparison.Ordinal)
+            .Replace("%u", offerText, StringComparison.Ordinal);
+        restState.PendingRoomConfirmLegality = legality;
+        renderHelper.OpenModal(ActivePlayModal.CampRoomHoursConfirm);
+        return false;
+    }
+
+    private void OpenCampMessageBox(string text, PlayMessageBoxOptions options)
+    {
+        fieldRestStarter.FlushNonFieldRestCampExit(false);
+        runtime.Modal.DissolveFlags.ModalDrawHudOnDismiss = true;
+        runtime.Modal.DissolveFlags.ModalSuppressCursorOnDismiss = true;
+        messageBox.OpenMessageBox(text, options);
     }
 
     private void RestorePreCampRefusalViewportCursor(Vec2i openCursorPos, int openCursorRegion)

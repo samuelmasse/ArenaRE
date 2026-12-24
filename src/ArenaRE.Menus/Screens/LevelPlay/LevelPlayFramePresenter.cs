@@ -159,6 +159,7 @@ public class LevelPlayFramePresenter(
 
         render.HudRenderer.DrawPartyFaces(bufs.DrawPage);
         LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
+        render.Renderer3D.CommitPendingDetailRings();
 
         if (deferredShake != 0 && runtime.Core.LoadFlags.HasPreviewOnlyFrame)
             framebuffer.Pixels[..(LevelClassic3DRenderer.ViewportHeight * ClassicFramebuffer.Width)].Clear();
@@ -226,6 +227,8 @@ public class LevelPlayFramePresenter(
         if (!willOpenTownWelcome && !willOpenQuestSense && !willOpenHoliday)
             LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
 
+        renderHelper.RenderHub.Renderer3D.CommitPendingDetailRings();
+
         var hadRenderedWorldFrame = runtime.Core.CursorFrame.HasRenderedWorldFrame
             && !runtime.Core.LoadFlags.HasPreviewOnlyFrame;
         var isFirstTickQuestDissolve = willOpenQuestSense && (!hadRenderedWorldFrame || sim.Ai.FrameCounter <= 1);
@@ -269,6 +272,7 @@ public class LevelPlayFramePresenter(
             && !renderHelper.MenuHost.Dissolve.IsActive)
         {
             renderHelper.RenderHub.HudRenderer.DrawPartyFaces(framebuffer);
+            LevelPlayWorldLookup.ClearRow146(framebuffer);
             framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         }
 
@@ -303,7 +307,7 @@ public class LevelPlayFramePresenter(
         mc.PendingRiddlePrePhysicsTile = prePhysicsTile;
         mc.ActiveRiddle = pendingRiddle.Value;
         runtime.ModalBuffers.RiddleEdit.Reset(
-            string.Empty, newMaxLength: LevelPlayModalBuffers.MaxRiddleInputLength, newDigitsOnly: false, newEscExits: true);
+            string.Empty, newMaxLength: LevelPlayModalBuffers.MaxRiddleInputLength, newDigitsOnly: false, newEscExits: false);
         runtime.ModalBuffers.RiddleEdit.SeedCarriedBlinkCounter(render.Renderer3D.LastSpriteDstHeight);
         renderHelper.OpenModal(ActivePlayModal.RiddlePrompt);
         audioController.DrainLevelSounds();

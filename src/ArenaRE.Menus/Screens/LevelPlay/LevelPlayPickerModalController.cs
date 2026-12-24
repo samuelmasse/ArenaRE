@@ -12,6 +12,11 @@ public class LevelPlayPickerModalController(
     LevelPlayPickerReturnPresenter pickerReturn,
     LevelPlayListSelectionPoller listPoller)
 {
+    private bool pendingClassicCancelRelease;
+
+    /// <summary>Gets whether a classic modal cancel key or right-click is currently held awaiting release.</summary>
+    public bool IsWaitingCancelRelease => pendingClassicCancelRelease;
+
     /// <summary>Gets the active floor/corpse loot pile when <see cref="ActivePlayModal.LootWindow"/> is open.</summary>
     public LootPileData? ModernGetActiveLootPile() => lootInteraction.TryGetActiveLootPile();
 
@@ -77,6 +82,12 @@ public class LevelPlayPickerModalController(
     {
         var outcome = sim.Magic.TryUseInventoryItem(inventorySlot);
         runtime.Core.Selection.Modal = ActivePlayModal.None;
+        if (outcome == MagicUseItemOutcome.AlreadyUsedToday)
+        {
+            pickerReturn.PresentCharmAlreadyUsedBox(false);
+            return;
+        }
+
         pickerReturn.FlushPendingPickerClockTick();
 
         if (outcome == MagicUseItemOutcome.OghmaUsed)
@@ -86,6 +97,7 @@ public class LevelPlayPickerModalController(
     /// <summary>Closes the active picker or loot modal back to live gameplay.</summary>
     public void ModernClose()
     {
+        pendingClassicCancelRelease = false;
         runtime.Core.Selection.Modal = ActivePlayModal.None;
         pickerReturn.FlushPendingPickerClockTick();
     }
@@ -97,13 +109,14 @@ public class LevelPlayPickerModalController(
 
         if (pile == null || pile.IsEmpty)
         {
+            pendingClassicCancelRelease = false;
             runtime.Core.Selection.Modal = ActivePlayModal.None;
             return;
         }
 
         var menuHost = renderHelper.MenuHost;
 
-        if (menuHost.Controls.MenuCancel.WasPressed || (menuHost.CanAcceptRawClick && menuHost.Mouse.IsSecondaryPressed()))
+        if (PollClassicCancelRelease(menuHost))
         {
             runtime.Core.Selection.Modal = ActivePlayModal.None;
             pickerReturn.RestorePreLootModalFrame();
@@ -111,8 +124,11 @@ public class LevelPlayPickerModalController(
             return;
         }
 
+        if (pendingClassicCancelRelease)
+            return;
+
         var rowCount = (pile.Gold > 0 ? 1 : 0) + pile.Items.Count;
-        var chosen = listPoller.PollListSelection(rowCount, requireDoubleClick: false);
+        var chosen = listPoller.PollListSelection(rowCount, requireDoubleClick: !menuHost.IsModernUiActive);
 
         if (chosen >= 0)
         {
@@ -123,6 +139,11 @@ public class LevelPlayPickerModalController(
                 pickerReturn.RestorePreLootModalFrame();
                 pickerReturn.FlushPendingPickerClockTick();
             }
+            else
+            {
+                runtime.Core.Selection.ListScroll = 0;
+                runtime.Core.Selection.ListSelected = 0;
+            }
         }
     }
 
@@ -132,10 +153,9 @@ public class LevelPlayPickerModalController(
         var known = session.Player.Pack.KnownSpellIds;
         var menuHost = renderHelper.MenuHost;
 
-        if (menuHost.Controls.MenuCancel.WasPressed
-            || (menuHost.CanAcceptRawClick && menuHost.Mouse.IsSecondaryPressed())
-            || known.Count == 0)
+        if (known.Count == 0 || PollClassicCancelRelease(menuHost))
         {
+            pendingClassicCancelRelease = false;
             var openedFromHudBar = runtime.Core.Selection.PendingPickerFromHudBar;
             runtime.Core.Selection.Modal = ActivePlayModal.None;
             runtime.Core.Selection.PendingPickerFromHudBar = false;
@@ -143,6 +163,9 @@ public class LevelPlayPickerModalController(
             pickerReturn.FinishPickerCancelFrame(openedFromHudBar);
             return;
         }
+
+        if (pendingClassicCancelRelease)
+            return;
 
         var chosen = listPoller.PollListSelection(known.Count, requireDoubleClick: true);
 
@@ -164,7 +187,7 @@ public class LevelPlayPickerModalController(
     {
         var menuHost = renderHelper.MenuHost;
 
-        if (menuHost.Controls.MenuCancel.WasPressed || (menuHost.CanAcceptRawClick && menuHost.Mouse.IsSecondaryPressed()))
+        if (PollClassicCancelRelease(menuHost))
         {
             var cancelFromHudBar = runtime.Core.Selection.PendingPickerFromHudBar;
             runtime.Core.Selection.Modal = ActivePlayModal.None;
@@ -173,6 +196,9 @@ public class LevelPlayPickerModalController(
             return;
         }
 
+        if (pendingClassicCancelRelease)
+            return;
+
         var slots = CollectUsableInventorySlots();
         var chosen = listPoller.PollListSelection(slots.Count, requireDoubleClick: true);
 
@@ -180,6 +206,42 @@ public class LevelPlayPickerModalController(
             return;
 
         CommitSelectedUseItem(slots[chosen]);
+    }
+
+    private bool PollClassicCancelRelease(AppMenuHost menuHost)
+    {
+        var cancelPressed = menuHost.Controls.MenuCancel.WasPressed
+            || (menuHost.CanAcceptRawClick && menuHost.Mouse.IsSecondaryPressed());
+
+        if (menuHost.IsModernUiActive)
+        {
+            pendingClassicCancelRelease = false;
+            return cancelPressed;
+        }
+
+        var cancelHeld = menuHost.Controls.MenuCancel.IsDown
+            || (menuHost.Keyboard?.IsKeyDown(Keys.Escape) ?? false)
+            || menuHost.Mouse.IsSecondaryDown();
+
+        if (pendingClassicCancelRelease)
+        {
+            if (cancelHeld)
+                return false;
+
+            pendingClassicCancelRelease = false;
+            return true;
+        }
+
+        if (!cancelPressed)
+            return false;
+
+        if (cancelHeld)
+        {
+            pendingClassicCancelRelease = true;
+            return false;
+        }
+
+        return true;
     }
 
     private List<int> CollectUsableInventorySlots()
@@ -209,6 +271,12 @@ public class LevelPlayPickerModalController(
 
         var outcome = sim.Magic.TryUseInventoryItem(inventorySlot);
         runtime.Core.Selection.Modal = ActivePlayModal.None;
+
+        if (outcome == MagicUseItemOutcome.AlreadyUsedToday)
+        {
+            pickerReturn.PresentCharmAlreadyUsedBox(openedFromHudBar);
+            return;
+        }
 
         if (openedFromHudBar)
         {

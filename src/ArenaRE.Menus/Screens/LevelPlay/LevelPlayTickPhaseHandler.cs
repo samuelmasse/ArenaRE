@@ -44,7 +44,11 @@ public class LevelPlayTickPhaseHandler(
         if (!string.IsNullOrEmpty(wrapped))
         {
             df.ModalDrawHudOnDismiss = true;
-            Action onDismiss = () => session.Clock.AdvancePitTicks(LevelSimulation.PitTicksPerGameFrame);
+            Action onDismiss = () =>
+            {
+                sim.Motor.Messages.StepHudMessageTimer();
+                session.Clock.AdvancePitTicks(LevelSimulation.PitTicksPerGameFrame);
+            };
             messageBox.OpenMessageBox(
                 wrapped, new(0x60, LevelClassicHudRenderer.HudTopY, 5, onDismiss, true, PlayMessageFont.Arena, null, false));
             presenter.FinishTickTail(advancePit: false, updateMusic: true, checkPostTick: false);
@@ -81,8 +85,13 @@ public class LevelPlayTickPhaseHandler(
         {
             renderHelper.RenderHub.ModernRenderer?.CommitPresentedSnapshot();
 
-            if (deferClockMinuteTick && !sim.Doors.HasPendingTransition)
-                sim.Simulation.StepDeferredClockMinuteTick();
+            if (!sim.Doors.HasPendingTransition)
+            {
+                sim.Simulation.StepGuardAlertsAndCountdown();
+
+                if (deferClockMinuteTick)
+                    sim.Simulation.StepDeferredClockMinuteTick();
+            }
 
             presenter.FinishTickTail(advancePit: !sim.Doors.HasPendingTransition, updateMusic: true, checkPostTick: true);
             return true;
@@ -204,6 +213,7 @@ public class LevelPlayTickPhaseHandler(
         }
         else df.ModalHasPreSavedVram = false;
 
+        sim.Simulation.StepGuardAlertsAndCountdown();
         renderHelper.RenderHub.HudRenderer.DrawPreMenuOverlays(bufs.DrawPage, !uiActionFromHudBar, true);
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, renderHelper.ResolvePresentViewShake());
         renderHelper.RenderHub.ModernRenderer?.CommitPresentedSnapshot();

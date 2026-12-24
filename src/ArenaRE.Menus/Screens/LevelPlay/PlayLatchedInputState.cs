@@ -24,6 +24,9 @@ public struct PlayLatchedInputState
     /// <summary>Whether the latched UI action came from a HUD bar click rather than a hotkey.</summary>
     public bool PendingUiActionFromHudBar;
 
+    /// <summary>Whether a HUD-bar right-mouse release should cancel armed spells and pilfering.</summary>
+    public bool PendingRightReleaseCancel;
+
     /// <summary>Deferred actor, corpse, key, or flat click queued for the next render frame.</summary>
     public Vec2i? PendingActorClickPos;
 }

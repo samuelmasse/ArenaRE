@@ -95,17 +95,13 @@ public class LevelPlayViewportClickController(
         if (sim.Magic.OpenSpellPower != 0)
         {
             if (TryPickWallOrDoor(r3d, clickPos, out var hit) && hit.Kind == Classic3DPickKind.Door)
-                return sim.Magic.TryApplyOpenSpellAt(hit.Tile.X, hit.Tile.Y);
-
-            return false;
+                sim.Magic.TryApplyOpenSpellAt(hit.Tile.X, hit.Tile.Y);
         }
 
         if (sim.Magic.LockSpellLevel != 0)
         {
             if (TryPickWallOrDoor(r3d, clickPos, out var hit) && hit.Kind == Classic3DPickKind.Door)
                 sim.Magic.TryApplyLockSpellAt(hit.Tile.X, hit.Tile.Y);
-
-            return false;
         }
 
         return false;

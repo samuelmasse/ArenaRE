@@ -45,6 +45,7 @@ public class LevelPlayRiddleController(
                 renderHelper.RenderHub.Input.CursorPosition);
         }
 
+        renderHelper.ModalRenderer.MeasureRiddleCaretSpan(edit, out var preKeyCaretX, out var preKeyCaretW);
         var res = edit.PollKeyboard(keyboard);
 
         if (res == ClassicLineEditResult.Cancelled)
@@ -54,7 +55,21 @@ public class LevelPlayRiddleController(
         }
 
         if (res == ClassicLineEditResult.Submitted)
+        {
             SubmitRiddleAnswer(ref mc, edit);
+            return;
+        }
+
+        if (!renderHelper.MenuHost.IsModernUiActive)
+        {
+            renderHelper.ModalRenderer.ApplyRiddleOverflowToBacking(
+                mc.ActiveRiddle.Value,
+                edit,
+                preKeyCaretX,
+                preKeyCaretW,
+                runtime.Buffers.WorldHudNoCursorPixels,
+                runtime.Buffers.DrawPage);
+        }
     }
 
     private void CancelRiddle(ref PlayModalCursorState mc, ClassicLineEdit edit)
@@ -76,17 +91,13 @@ public class LevelPlayRiddleController(
         var render = renderHelper.RenderHub;
         var bufs = runtime.Buffers;
         var framebuffer = renderHelper.MenuHost.Screen;
-        renderHelper.ModalRenderer.DrawRiddleAnswerText(bufs.DrawPage, riddle, answer);
 
         if (mc.ModalOpenCursorRegion >= 0)
             render.Input.RestoreCursorRegion(mc.ModalOpenCursorRegion);
 
-        render.HudRenderer.RenderHud(
-            bufs.DrawPage,
-            render.Input.CursorPosition,
-            true,
-            render.Input.ActiveCursorRegion,
-            HudRenderOptions.OverlaysAtTile(prePhysicsTile));
+        renderHelper.ModalRenderer.DrawRiddleAnswerText(bufs.DrawPage, riddle, answer);
+        render.HudRenderer.DrawPostMenuOverlays(bufs.DrawPage, prePhysicsTile, true, true);
+        render.HudRenderer.DrawHudMessage(bufs.DrawPage);
         sim.Doors.SubmitRiddleAnswer(riddle, answer);
         LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
         sim.Motor.Messages.StepTimers(prePhysicsTile);
@@ -95,6 +106,7 @@ public class LevelPlayRiddleController(
         render.ModernRenderer?.CommitPresentedSnapshot();
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
+        runtime.Core.CursorFrame.BarCursorShown = false;
 
         if (render.Input.CursorPosition.Y < LevelClassicHudRenderer.HudTopY)
             render.HudRenderer.DrawCursorOverlay(framebuffer, render.Input.CursorPosition, render.Input.ActiveCursorRegion);

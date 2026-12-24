@@ -12,6 +12,9 @@ public struct PlayModalCursorState
     /// <summary>Cursor position captured when opening the Camp Rest menu.</summary>
     public Vec2i CampRestOpenCursorPos;
 
+    /// <summary>Cursor position captured when opening the Quit Confirmation menu.</summary>
+    public Vec2i QuitConfirmOpenCursorPos;
+
     /// <summary>Cursor region captured when opening the Camp Rest menu.</summary>
     public int CampRestOpenCursorRegion;
 

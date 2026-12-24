@@ -177,13 +177,6 @@ public class LevelPlaySpriteClickController(
             if (tileDist > TalkMaxTileDist)
                 return false;
 
-            if (sim.Doors.IsPilferingArmed)
-            {
-                sim.Doors.DisarmLockpick();
-                sim.Ai.TryPickpocketTownsfolk(ent);
-                return true;
-            }
-
             transitions.OpenNpcTalk(ent);
             return true;
         }
@@ -217,6 +210,25 @@ public class LevelPlaySpriteClickController(
 
         if (staffPickup.TryInteractStaffQuestFlat(hit.Tile.X, hit.Tile.Y, hit.FlatIndex))
             return true;
+
+        if (sim.Grid.Meta.AreaKind != ArenaAreaKind.Wilderness
+            && sim.Grid.Meta.Inf is { ItemFlats.Count: > 0 } inf)
+        {
+            var tileDist = LevelPlayWorldLookup.ComputeOctagonalDistance(
+                hit.Tile.X - sim.Motor.TileX, hit.Tile.Y - sim.Motor.TileY);
+
+            if (tileDist <= TalkMaxTileDist)
+            {
+                for (var kind = 0; kind < LevelNpcTalkRules.PeopleFlatCount; kind++)
+                {
+                    if (inf.ItemFlats.TryGetValue(16 + kind, out var flatIdx) && flatIdx == hit.FlatIndex)
+                    {
+                        transitions.OpenNpcTalkFlat(hit.Tile, kind);
+                        return true;
+                    }
+                }
+            }
+        }
 
         return sim.Doors.TryInteractFlatAt(hit.Tile.X, hit.Tile.Y, hit.FlatIndex);
     }

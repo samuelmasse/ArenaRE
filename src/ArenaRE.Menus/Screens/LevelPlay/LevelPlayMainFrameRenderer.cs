@@ -15,16 +15,19 @@ public class LevelPlayMainFrameRenderer(
     public PlayModalRenderContext BuildModalRenderContext(bool drawCursor)
     {
         ref readonly var sel = ref runtime.Core.Selection;
-        var promptText = sel.Modal == ActivePlayModal.MainQuestPrompt
-            ? runtime.Modal.StoryState.MainQuestPrompt.ActivePromptText
-            : null;
+        var promptText = sel.Modal switch
+        {
+            ActivePlayModal.MainQuestPrompt => runtime.Modal.StoryState.MainQuestPrompt.ActivePromptText,
+            ActivePlayModal.CampRoomHoursConfirm => runtime.Modal.RestState.PendingRoomConfirmPrompt,
+            _ => null,
+        };
         return new(
             sel.Modal,
             sel.ActiveLootIndex,
             sel.ListScroll,
             sel.ListSelected,
             render.Input.CursorPosition,
-            render.Renderer3D.DetailRings,
+            render.Renderer3D.PendingDetailRings,
             drawCursor,
             promptText);
     }
@@ -40,7 +43,7 @@ public class LevelPlayMainFrameRenderer(
             modal == ActivePlayModal.RiddlePrompt ? mb.RiddleEdit : null,
             modal == ActivePlayModal.CampHoursPrompt ? mb.CampHoursEdit : null,
             mc.ActiveMessageBox,
-            mc.ModalOpenCursorPos,
+            modal == ActivePlayModal.QuitConfirm ? mc.QuitConfirmOpenCursorPos : mc.ModalOpenCursorPos,
             runtime.Modal.PalaceQuestState.IsPromptActive);
     }
 
@@ -63,7 +66,7 @@ public class LevelPlayMainFrameRenderer(
 
         if (runtime.Core.Selection.Modal != ActivePlayModal.None)
         {
-            RenderModalFrame(framebuffer, bufs, drawCursor: true);
+            RenderModalFrame(framebuffer, bufs, drawCursor: !bufs.Fade.IsFadingOut);
             DrawClassicRenderNoticeIfActive(framebuffer);
             menuHost.Presenter.Present(framebuffer, bufs.Fade);
             return;

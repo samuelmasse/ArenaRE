@@ -18,11 +18,17 @@ public class LevelPlayRenderHelper(
     /// <summary>Gets the shared classic menu host and framebuffer owner.</summary>
     public AppMenuHost MenuHost => menuHost;
 
+    /// <summary>Gets the active world session bound to this level.</summary>
+    public WorldSession Session => session;
+
     /// <summary>Gets the level render, lighting, sky, and input hub.</summary>
     public LevelPlayRenderHub RenderHub => render;
 
     /// <summary>Gets the gameplay modal overlay renderer.</summary>
     public LevelPlayModalRenderer ModalRenderer => modalRenderer;
+
+    /// <summary>Advances the classic HUD status-message countdown timer by one tick.</summary>
+    public void StepHudMessageTimer() => sim.Motor.Messages.StepHudMessageTimer();
 
     /// <summary>Advances the classic HUD effect-message countdown timer by one tick.</summary>
     public void StepEffectMessageTimer() => sim.Motor.Messages.StepEffectMessageTimer();
@@ -44,10 +50,10 @@ public class LevelPlayRenderHelper(
     }
 
     /// <summary>Begins the 3-retrace split-DAC VGA palette upload prior to frame 0 presentation.</summary>
-    public void StartSplitPaletteUpload(bool clearFullScreen) => StartSplitPaletteUpload(clearFullScreen, null);
+    public void StartSplitPaletteUpload(bool clearFullScreen) => StartSplitPaletteUpload(clearFullScreen, false, null);
 
     /// <summary>Begins the 3-retrace split-DAC VGA palette upload with an optional completion callback.</summary>
-    public void StartSplitPaletteUpload(bool clearFullScreen, Action? onUploadComplete)
+    public void StartSplitPaletteUpload(bool clearFullScreen, bool preserveExistingHud, Action? onUploadComplete)
     {
         runtime.Core.Timing.FrameAccumulatorSeconds = 0.0;
         var framebuffer = menuHost.Screen;
@@ -67,16 +73,21 @@ public class LevelPlayRenderHelper(
         if (menuHost.Assets.WorldPalette != null)
             framebuffer.SetPalette(menuHost.Assets.WorldPalette);
 
-        framebuffer.Clear(0);
+        if (preserveExistingHud)
+            framebuffer.Pixels[..(LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width)].Clear();
+        else
+        {
+            framebuffer.Clear(0);
 
-        if (!clearFullScreen)
-            render.HudRenderer.DrawHudPanelAndBars(framebuffer);
+            if (!clearFullScreen)
+                render.HudRenderer.DrawHudPanelAndBars(framebuffer);
+        }
 
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
         runtime.Core.LoadFlags.HasPreviewOnlyFrame = false;
 
-        Action finishUpload = () => FinishSplitPaletteUpload(framebuffer, bufs, onUploadComplete);
+        Action finishUpload = () => FinishSplitPaletteUpload(framebuffer, bufs, preserveExistingHud, onUploadComplete);
 
         if (sim.Grid.Meta.AreaKind == ArenaAreaKind.Wilderness && !clearFullScreen)
         {
@@ -112,14 +123,15 @@ public class LevelPlayRenderHelper(
         render.HudRenderer.ExplicitDosWeaponFrame = weaponFrame;
     }
 
-    /// <summary>Computes the classic audio detail percentage from the live 3D raycaster detail ring count.</summary>
+    /// <summary>Computes the classic audio detail percentage from the Options detail ring count.</summary>
     public int ComputeAudioDetailLevelPercent() =>
-        Math.Clamp((render.Renderer3D.DetailRings - LevelClassic3DRenderer.MinDetailRings) * 5, 10, 100);
+        Math.Clamp((render.Renderer3D.PendingDetailRings - LevelClassic3DRenderer.MinDetailRings) * 5, 10, 100);
 
     /// <summary>Captures cursor region, clears transient input, and begins a classic palette fade-out.</summary>
     public void FadeTo(Action transition, int steps, int leadHoldRetraces)
     {
         runtime.Core.CursorSave.SavedFadeCursorRegion = render.Input.ActiveCursorRegion;
+        runtime.Core.CursorSave.SavedFadeCursorPos = render.Input.CursorPosition;
         render.Input.ResetTransientState();
         var fade = runtime.Buffers.Fade;
 
@@ -144,6 +156,7 @@ public class LevelPlayRenderHelper(
     /// <summary>Opens a gameplay modal overlay and records the cursor pose for later restoration.</summary>
     public void OpenModal(ActivePlayModal modal)
     {
+        session.State.Flags.PendingUnconsumedKeyInBuffer = false;
         ref var mc = ref runtime.Modal.ModalCursor;
         mc.ModalOpenCursorPos = render.Input.CursorPosition;
         mc.ModalOpenCursorRegion = render.Input.ActiveCursorRegion;
@@ -202,8 +215,15 @@ public class LevelPlayRenderHelper(
     /// <summary>Presents the active dissolve, gameplay modal, or live 3D + HUD + software cursor frame.</summary>
     public void RenderMainFrame() => mainFrameRenderer.RenderMainFrame();
 
-    private void FinishSplitPaletteUpload(ClassicFramebuffer framebuffer, LevelPlayBuffers bufs, Action? onUploadComplete)
+    private void FinishSplitPaletteUpload(
+        ClassicFramebuffer framebuffer,
+        LevelPlayBuffers bufs,
+        bool preserveExistingHud,
+        Action? onUploadComplete)
     {
+        if (preserveExistingHud)
+            session.Player.Hud.HudPortraitDirty = true;
+
         framebuffer.SetPaletteRgb6(bufs.DrawPage.PaletteRgb6);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = false;
         runtime.Core.LoadFlags.HasPreviewOnlyFrame = false;

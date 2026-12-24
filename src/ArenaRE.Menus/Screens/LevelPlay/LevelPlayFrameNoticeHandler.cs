@@ -90,15 +90,8 @@ public class LevelPlayFrameNoticeHandler(
         runtime.Modal.DissolveFlags.ModalHasPreSavedVram = true;
         messageBox.OpenMessageBox(
             wrapped,
-            new(
-                QuestRules.DefaultQuestTextColor,
-                LevelClassicHudRenderer.HudTopY,
-                5,
-                CompleteHolidayDismiss,
-                true,
-                PlayMessageFont.Arena,
-                null,
-                false));
+            new(QuestRules.DefaultQuestTextColor, LevelClassicHudRenderer.HudTopY, 5,
+                CompleteHolidayDismiss, true, PlayMessageFont.Arena, null, false));
         audioController.DrainLevelSounds();
         return true;
     }
@@ -135,11 +128,28 @@ public class LevelPlayFrameNoticeHandler(
         if (string.IsNullOrEmpty(welcomeText))
             return false;
 
+        if (!renderHelper.MenuHost.IsModernUiActive
+            && (renderHelper.MenuHost.Mouse.IsMainDown() || renderHelper.MenuHost.Mouse.IsSecondaryDown()))
+        {
+            DismissHeldMouseTownWelcome(welcomeText);
+            return true;
+        }
+
         messageBox.OpenMessageBox(
             welcomeText,
             new(0x60, LevelClassicHudRenderer.HudTopY, 5, CompleteTownWelcomeDismiss, false, PlayMessageFont.Arena, null, true));
         audioController.DrainLevelSounds();
         return true;
+    }
+
+    private void DismissHeldMouseTownWelcome(string welcomeText)
+    {
+        var ui = renderHelper.MenuHost.Ui;
+        var framebuffer = renderHelper.MenuHost.Screen;
+        ui.DrawMessageBox(
+            framebuffer, ui.MarbleTiles, ui.ArenaFont, welcomeText, 0x60, 5,
+            true, true, 0, 0, 0, LevelClassicHudRenderer.HudTopY, false);
+        CompleteTownWelcomeDismiss();
     }
 
     private void CompleteTownWelcomeDismiss()
@@ -149,7 +159,7 @@ public class LevelPlayFrameNoticeHandler(
         runtime.Core.CursorSave.ActiveClipBottom = ClassicFramebuffer.Height;
         render.HudRenderer.DrawHudPanelAndBars(framebuffer);
         render.SkyRenderer.ResetWeatherDrops();
-        renderHelper.RenderHudOverlaysPreservingWeapon(
+        renderHelper.RenderHudOverlaysWithoutWeapon(
             framebuffer, render.Input.CursorPosition, true, render.Input.ActiveCursorRegion, HudRenderOptions.OverlaysOnly);
         LevelPlayWorldLookup.ClearRow146(framebuffer);
         framebuffer.Pixels.CopyTo(runtime.Buffers.WorldHudNoCursorPixels);
@@ -169,15 +179,8 @@ public class LevelPlayFrameNoticeHandler(
 
         messageBox.OpenMessageBox(
             ambushMessage,
-            new(
-                QuestRules.DefaultQuestTextColor,
-                LevelClassicHudRenderer.HudTopY,
-                5,
-                CompleteQuestModalDismiss,
-                true,
-                PlayMessageFont.Arena,
-                null,
-                false));
+            new(QuestRules.DefaultQuestTextColor, LevelClassicHudRenderer.HudTopY, 5,
+                CompleteQuestModalDismiss, true, PlayMessageFont.Arena, null, false));
         audioController.DrainLevelSounds();
         return true;
     }

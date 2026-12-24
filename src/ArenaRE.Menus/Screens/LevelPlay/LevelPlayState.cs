@@ -65,6 +65,9 @@ public class LevelPlayState(
     /// <summary>Gets whether the most recent gameplay tick suppressed the software viewport cursor.</summary>
     public bool LastTickSuppressViewportCursor => runtime.Core.CursorFrame.LastTickSuppressViewportCursor;
 
+    /// <summary>Gets whether the player died before <c>present_screen</c> on the current tick.</summary>
+    public bool DiedBeforePresent => runtime.Core.Timing.DiedBeforePresent;
+
     /// <summary>Gets or sets whether the next <see cref="Load"/> skips area-arrival music.</summary>
     public bool SkipAreaArrivalMusicOnNextLoad
     {

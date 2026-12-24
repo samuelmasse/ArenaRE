@@ -51,13 +51,141 @@ public class LevelPlayRiddleModalRenderer(AppMenuHost menuHost)
         var promptY = lastLineY + LineStep;
         var text = edit.Text;
 
+        if (!menuHost.IsModernUiActive)
+            DrawClassicRiddleEditLine(framebuffer, font, edit, text, promptY);
+        else
+        {
+            if (text.Length > 0)
+                framebuffer.DrawText(font, text, new(EditX, promptY), TextColor);
+
+            if (edit.IsCursorVisible)
+                DrawXorBlockCaret(framebuffer, font, edit, text, promptY);
+        }
+
+        textRect = new(new(EditX, promptY), new(EditX + EditWidth, promptY + EditHeight));
+    }
+
+    /// <summary>Computes the current caret screen X and pixel width before polling a riddle key edit.</summary>
+    public void MeasureCaretSpan(ClassicLineEdit edit, out int caretX, out int caretWidth)
+    {
+        caretX = EditX;
+        caretWidth = 0;
+        var font = ResolveFont();
+
+        if (font == null)
+            return;
+
+        var text = edit.Text;
+        var caretIdx = Math.Clamp(edit.CursorIndex, 0, text.Length);
+        caretX = EditX + edit.MeasurePrefixWidth(font, caretIdx);
+        var chUnder = caretIdx < text.Length ? text[caretIdx] : '\0';
+        caretWidth = chUnder > ' ' ? font.GetGlyphWidth(chUnder) : font.SpaceWidth;
+    }
+
+    /// <summary>Persists classic riddle XOR caret blinks and text glyphs that overflow past the saved edit box onto backing buffers.</summary>
+    public void ApplyRiddleOverflowToBacking(
+        RiddlePromptState riddle,
+        ClassicLineEdit edit,
+        int preKeyCaretX,
+        int preKeyCaretWidth,
+        byte[] worldHudNoCursor,
+        ClassicFramebuffer drawPage)
+    {
+        var font = ResolveFont();
+
+        if (font == null)
+            return;
+
+        var promptY = ComputeLastQuestionLineY(font, riddle) + LineStep;
+        var overflowX = EditX + EditWidth;
+
+        if (edit.LastPollToggledBlink && preKeyCaretWidth > 0 && preKeyCaretX + preKeyCaretWidth > overflowX)
+        {
+            XorCaretRangeClipped(worldHudNoCursor, preKeyCaretX, preKeyCaretWidth, promptY, font.Height, overflowX);
+            XorCaretRangeClipped(drawPage.Pixels, preKeyCaretX, preKeyCaretWidth, promptY, font.Height, overflowX);
+        }
+
+        if (edit.LastPollHadKey && edit.Text.Length > 0)
+            DrawOverflowTextToBacking(font, edit.Text, promptY, overflowX, worldHudNoCursor, drawPage.Pixels);
+    }
+
+    private static void DrawClassicRiddleEditLine(
+        ClassicFramebuffer framebuffer, ArenaFont font, ClassicLineEdit edit, string text, int promptY)
+    {
+        var overflowX = EditX + EditWidth;
+        var stripW = ClassicFramebuffer.Width - overflowX;
+        var stripH = Math.Min(Math.Max(font.Height, EditHeight), ClassicFramebuffer.Height - promptY);
+        Span<byte> savedOverflow = stripW > 0 && stripH > 0 ? stackalloc byte[stripW * stripH] : [];
+
+        for (var r = 0; r < stripH; r++)
+        {
+            var off = (promptY + r) * ClassicFramebuffer.Width + overflowX;
+            framebuffer.Pixels.Slice(off, stripW).CopyTo(savedOverflow.Slice(r * stripW, stripW));
+        }
+
         if (text.Length > 0)
             framebuffer.DrawText(font, text, new(EditX, promptY), TextColor);
 
         if (edit.IsCursorVisible)
             DrawXorBlockCaret(framebuffer, font, edit, text, promptY);
 
-        textRect = new(new(EditX, promptY), new(EditX + EditWidth, promptY + EditHeight));
+        for (var r = 0; r < stripH; r++)
+        {
+            var off = (promptY + r) * ClassicFramebuffer.Width + overflowX;
+            savedOverflow.Slice(r * stripW, stripW).CopyTo(framebuffer.Pixels.Slice(off, stripW));
+        }
+    }
+
+    private void DrawOverflowTextToBacking(
+        ArenaFont font, string text, int promptY, int overflowX, byte[] worldHudNoCursor, Span<byte> drawPagePixels)
+    {
+        var stripW = ClassicFramebuffer.Width - overflowX;
+        var stripH = Math.Min(font.Height, ClassicFramebuffer.Height - promptY);
+
+        if (stripW <= 0 || stripH <= 0)
+            return;
+
+        var scratch = menuHost.Screen;
+
+        for (var r = 0; r < stripH; r++)
+        {
+            var rowOff = (promptY + r) * ClassicFramebuffer.Width;
+            worldHudNoCursor.AsSpan(rowOff, ClassicFramebuffer.Width).CopyTo(scratch.Pixels.Slice(rowOff, ClassicFramebuffer.Width));
+        }
+
+        scratch.DrawText(font, text, new(EditX, promptY), TextColor);
+
+        for (var r = 0; r < stripH; r++)
+        {
+            var off = (promptY + r) * ClassicFramebuffer.Width + overflowX;
+            var src = scratch.Pixels.Slice(off, stripW);
+            src.CopyTo(worldHudNoCursor.AsSpan(off, stripW));
+            src.CopyTo(drawPagePixels.Slice(off, stripW));
+        }
+    }
+
+    private static void XorCaretRangeClipped(
+        Span<byte> pixels, int caretX, int caretW, int promptY, int fontHeight, int minX)
+    {
+        var caretH = Math.Max(1, fontHeight - 1);
+
+        for (var row = 0; row < caretH; row++)
+        {
+            var py = promptY + row;
+
+            if ((uint)py >= ClassicFramebuffer.Height)
+                continue;
+
+            var rowBase = py * ClassicFramebuffer.Width;
+
+            for (var col = 0; col < caretW; col++)
+            {
+                var px = caretX + col;
+
+                if (px >= minX && px < ClassicFramebuffer.Width)
+                    pixels[rowBase + px] ^= TextColor;
+            }
+        }
     }
 
     private ArenaFont? ResolveFont() => menuHost.Ui.ArenaFont ?? menuHost.Ui.TeenyFont ?? menuHost.Ui.FontA;

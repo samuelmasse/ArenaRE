@@ -34,6 +34,21 @@ public class LevelPlayModalRenderer(
     public void DrawRiddleAnswerText(ClassicFramebuffer target, RiddlePromptState riddle, string answer) =>
         riddleRenderer.DrawRiddleAnswerText(target, riddle, answer);
 
+    /// <summary>Measures the current riddle caret span before polling a keyboard frame.</summary>
+    public void MeasureRiddleCaretSpan(ClassicLineEdit edit, out int caretX, out int caretWidth) =>
+        riddleRenderer.MeasureCaretSpan(edit, out caretX, out caretWidth);
+
+    /// <summary>Applies classic riddle overflow XOR blinks and text glyphs to backing buffers.</summary>
+    public void ApplyRiddleOverflowToBacking(
+        RiddlePromptState riddle,
+        ClassicLineEdit edit,
+        int preKeyCaretX,
+        int preKeyCaretWidth,
+        byte[] worldHudNoCursor,
+        ClassicFramebuffer drawPage) =>
+        riddleRenderer.ApplyRiddleOverflowToBacking(
+            riddle, edit, preKeyCaretX, preKeyCaretWidth, worldHudNoCursor, drawPage);
+
     /// <summary>Renders the active gameplay modal overlay and optional classic mouse cursor.</summary>
     public void Render(in PlayModalRenderContext ctx, in PlayModalEditContext edit)
     {
@@ -55,6 +70,26 @@ public class LevelPlayModalRenderer(
                 edit.ModalOpenCursorPos,
                 hits.MainQuestYesNoRects[0],
                 hits.MainQuestYesNoRects[^1]);
+        }
+        else if (ctx.Modal is ActivePlayModal.CampRest or ActivePlayModal.CampRoomHoursConfirm
+            && !menuHost.IsModernUiActive
+            && hits.CampRects.Length >= 2)
+        {
+            drawCursorPos = ClassicUiBoxHelper.ClampOrWarpMenuCursor(
+                ctx.CursorPos,
+                edit.ModalOpenCursorPos,
+                hits.CampRects[0],
+                hits.CampRects[^1]);
+        }
+        else if (ctx.Modal == ActivePlayModal.QuitConfirm
+            && !menuHost.IsModernUiActive
+            && hits.QuitConfirmRects.Length >= 2)
+        {
+            drawCursorPos = ClassicUiBoxHelper.ClampOrWarpMenuCursor(
+                ctx.CursorPos,
+                edit.ModalOpenCursorPos,
+                hits.QuitConfirmRects[0],
+                hits.QuitConfirmRects[^1]);
         }
 
         if (ctx.DrawCursor && !hideCursor)
@@ -79,6 +114,9 @@ public class LevelPlayModalRenderer(
                 break;
             case ActivePlayModal.CampHoursPrompt:
                 DrawCampHoursPrompt(edit.CampHoursEdit);
+                break;
+            case ActivePlayModal.CampRoomHoursConfirm:
+                DrawCampRoomHoursConfirmModal(ctx.CursorPos, ctx.PromptText);
                 break;
             case ActivePlayModal.StatusDetail:
                 statusRenderer.DrawStatusDetail();
@@ -121,18 +159,19 @@ public class LevelPlayModalRenderer(
     private void DrawQuitConfirm(int detailRings, Vec2i cursorPos)
     {
         DrawOptionsPanel(detailRings);
+        var confirm = content.Catalog.Tables.Domains.UiScreens.CharCreation;
         var ui = menuHost.Ui;
         hits.QuitConfirmRects = ui.DrawStackedMenu(
             menuHost.Screen,
             ui.MarbleTiles,
-            ui.ArenaFont ?? ui.FontA,
-            "Exit to DOS? (Y/N)",
-            ["Yes", "No"],
+            ui.FontA,
+            confirm.GenderAndConfirm.ConfirmTitle,
+            confirm.Menus.Confirm.Options,
             cursorPos,
-            0xFD,
-            0xFC,
-            6,
-            LevelClassicHudRenderer.HudTopY);
+            0xC0,
+            0xC0,
+            5,
+            ClassicFramebuffer.Height);
     }
 
     private void DrawCampRestModal(Vec2i cursorPos)
@@ -150,6 +189,24 @@ public class LevelPlayModalRenderer(
             0xC0,
             5,
             ClassicFramebuffer.Height);
+    }
+
+    private void DrawCampRoomHoursConfirmModal(Vec2i cursorPos, string? promptText)
+    {
+        var modals = content.Catalog.Tables.Domains.UiScreens.PlayUi.Modals;
+        var ui = menuHost.Ui;
+        hits.CampRects = ui.DrawStackedMenu(
+            menuHost.Screen,
+            ui.MarbleTiles,
+            ui.FontA,
+            promptText ?? string.Empty,
+            ResolveYesNoPromptOptions(true, modals),
+            cursorPos,
+            0x60,
+            0xC0,
+            5,
+            ClassicFramebuffer.Height,
+            leftAlignTitle: true);
     }
 
     private void DrawMainQuestPromptModal(Vec2i cursorPos, string? promptText, bool useQuestOfferStyle)
@@ -214,7 +271,32 @@ public class LevelPlayModalRenderer(
         if (!string.IsNullOrEmpty(typed))
             menuHost.Screen.DrawText(font, typed, new(0xFC, 0x44), 0x60);
 
+        if (edit is { IsCursorVisible: true })
+            DrawCampHoursCaret(font, edit, typed);
+
         hits.LineEditTextRect = new(new(0xFC, 0x44), new(0xFC + 20, 0x44 + 9));
+    }
+
+    private void DrawCampHoursCaret(ArenaFont font, ClassicLineEdit edit, string typed)
+    {
+        var caretIdx = Math.Clamp(edit.CursorIndex, 0, typed.Length);
+        var caretX = 0xFC + edit.MeasurePrefixWidth(font, caretIdx);
+        var chUnder = caretIdx < typed.Length ? typed[caretIdx] : '\0';
+        var caretW = chUnder > ' ' ? font.GetGlyphWidth(chUnder) : font.SpaceWidth;
+        var caretH = Math.Max(1, font.Height - 1);
+        var pixels = menuHost.Screen.Pixels;
+
+        for (var row = 0; row < caretH; row++)
+        {
+            var py = 0x44 + row;
+            if ((uint)py >= ClassicFramebuffer.Height) continue;
+            var rowBase = py * ClassicFramebuffer.Width;
+            for (var col = 0; col < caretW; col++)
+            {
+                var px = caretX + col;
+                if ((uint)px < ClassicFramebuffer.Width) pixels[rowBase + px] ^= 0x60;
+            }
+        }
     }
 
     private void DrawDeathScreen()

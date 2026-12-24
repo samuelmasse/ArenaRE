@@ -21,13 +21,17 @@ public class LevelPlayLootInteraction(
     {
         var corpseName = LevelPlayWorldLookup.ResolveCreatureDisplayName(content, ent.CreatureTypeId);
         sim.Motor.ShowMessage($"You see a {corpseName}...", 15);
+
+        if (TryCollectCorpseTriggerMark(ent))
+            return true;
+
         var pile = ent.LootBagIndex >= 0 ? loot.LootRegistry.TryGet(ent.LootBagIndex) : null;
 
         if (pile == null || !pile.IsCorpse || pile.IsEmpty)
         {
             messageBox.OpenMessageBox(
                 loot.LootRegistry.FormatCorpseEmptyMessage(corpseName),
-                PlayMessageBoxOptions.Standard(ClassicFramebuffer.Height, null));
+                PlayMessageBoxOptions.Standard(runtime.Core.CursorSave.ActiveClipBottom, null));
             return true;
         }
 
@@ -38,14 +42,32 @@ public class LevelPlayLootInteraction(
         if (itemLabels.Count > 0 && !pile.IsEmpty)
         {
             if (!string.IsNullOrEmpty(statusMsg))
+            {
+                if (!renderHelper.MenuHost.IsModernUiActive)
+                {
+                    runtime.Modal.DissolveFlags.ModalDrawHudOnDismiss = false;
+                    messageBox.OpenMessageBox(
+                        statusMsg,
+                        PlayMessageBoxOptions.Standard(
+                            runtime.Core.CursorSave.ActiveClipBottom,
+                            () =>
+                            {
+                                runtime.Core.Selection.ActiveLootIndex = ent.LootBagIndex;
+                                renderHelper.OpenModal(ActivePlayModal.LootWindow);
+                            }));
+                    return true;
+                }
+
                 sim.Motor.ShowMessage(statusMsg, 55);
+            }
 
             runtime.Core.Selection.ActiveLootIndex = ent.LootBagIndex;
             renderHelper.OpenModal(ActivePlayModal.LootWindow);
         }
         else if (!string.IsNullOrEmpty(statusMsg))
         {
-            messageBox.OpenMessageBox(statusMsg, PlayMessageBoxOptions.Standard(ClassicFramebuffer.Height, null));
+            messageBox.OpenMessageBox(
+                statusMsg, PlayMessageBoxOptions.Standard(runtime.Core.CursorSave.ActiveClipBottom, null));
         }
 
         return true;
@@ -69,9 +91,9 @@ public class LevelPlayLootInteraction(
         if (artifactChest.TryOpenArtifactQuestChest(ent))
             return true;
 
-        var pile = loot.LootRegistry.TryGet(ent.LootBagIndex);
+        var pile = loot.LootRegistry.TryGetRaw(ent.LootBagIndex);
 
-        if (pile == null || pile.IsEmpty)
+        if (pile == null || (!pile.IsUnrolledMapPile && pile.IsEmpty))
             return false;
 
         if (pile.KeyId > 0)
@@ -83,7 +105,8 @@ public class LevelPlayLootInteraction(
                 var keyMsg = sim.Doors.ConsumePendingModalMessage();
 
                 if (!string.IsNullOrEmpty(keyMsg))
-                    messageBox.OpenMessageBox(keyMsg, PlayMessageBoxOptions.Standard(ClassicFramebuffer.Height, null));
+                    messageBox.OpenMessageBox(
+                        keyMsg, PlayMessageBoxOptions.Standard(runtime.Core.CursorSave.ActiveClipBottom, null));
             }
 
             return true;
@@ -94,6 +117,11 @@ public class LevelPlayLootInteraction(
             sim.Doors.TryUnlockChestAt(ent, pile);
             return true;
         }
+
+        pile = loot.LootRegistry.TryGet(ent.LootBagIndex);
+
+        if (pile == null || pile.IsEmpty)
+            return false;
 
         runtime.Core.Selection.ActiveLootIndex = ent.LootBagIndex;
         renderHelper.OpenModal(ActivePlayModal.LootWindow);
@@ -197,5 +225,37 @@ public class LevelPlayLootInteraction(
         }
 
         return bestCorpse;
+    }
+
+    private bool TryCollectCorpseTriggerMark(EntMutIdx ent)
+    {
+        var origin = ent.ActorSpawnOrigin;
+        var markCode = origin.TriggerMarkItemCode;
+
+        if (markCode == 0)
+            return false;
+
+        var triggerIndex = origin.TriggerMarkIndex;
+        origin.TriggerMarkIndex = -1;
+        origin.TriggerMarkItemCode = 0;
+        ent.ActorSpawnOrigin = origin;
+
+        if (markCode == LevelDoorRules.SpecialTriggerTextCode)
+        {
+            sim.Doors.RelocateCorpseTriggerMark(triggerIndex, new(sim.Motor.TileX, sim.Motor.TileY));
+            return true;
+        }
+
+        var keyMsg = sim.Doors.CollectCorpseKeyMark((byte)markCode);
+
+        if (!string.IsNullOrEmpty(keyMsg))
+        {
+            if (!renderHelper.MenuHost.IsModernUiActive)
+                sim.Motor.Messages.ReplaceActiveMessageText(keyMsg);
+
+            messageBox.OpenMessageBox(keyMsg, PlayMessageBoxOptions.Standard(ClassicFramebuffer.Height, null));
+        }
+
+        return true;
     }
 }

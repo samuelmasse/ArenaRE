@@ -54,25 +54,25 @@ public class LevelPlayResumeTransitionHandler(
 
     /// <summary>Dispatches save-load banner resume, skip-fade resume, slow restore fade-in, or initial split palette upload.</summary>
     public void ApplyInitialScreenTransition(
-        bool skipFadeIn,
-        bool resumeSlowFadeIn,
-        bool skippedSlowRestoreForModern,
-        Action? onUploadComplete)
+        bool skipFadeIn, bool resumeSlowFadeIn, bool skippedSlowRestoreForModern, Action? onUploadComplete)
     {
+        var holdCursorUntilNextTick = handoff.HoldCursorUntilNextTickOnResume;
+        handoff.HoldCursorUntilNextTickOnResume = false;
+
         if (handoff.PendingSaveLoadResumePixels is { } saveLoadBanner)
         {
             if (renderHelper.MenuHost.IsModernUiActive)
                 handoff.PendingSaveLoadResumePixels = null;
             else
             {
-                ApplySaveLoadResumeBanner(saveLoadBanner);
+                ApplySaveLoadResumeBanner(saveLoadBanner, !skipFadeIn);
                 return;
             }
         }
 
         if (skipFadeIn)
         {
-            ApplySkipFadeInResume(skippedSlowRestoreForModern);
+            ApplySkipFadeInResume(skippedSlowRestoreForModern, holdCursorUntilNextTick);
             return;
         }
 
@@ -87,7 +87,11 @@ public class LevelPlayResumeTransitionHandler(
         var clearFullForEntry = runtime.Modal.RestState.PendingTavernRestStepsRemaining > 0
             || (areaKind == ArenaAreaKind.Interior
                 && (flags.PendingEntryBoxTextId >= 0
-                    || session.Geography.Place.BuildingKind is WorldGeography.BuildingKindCrypt or WorldGeography.BuildingKindTower))
+                    || session.Geography.Place.IsBrokenIn
+                    || session.Geography.Place.BuildingKind is WorldGeography.BuildingKindCrypt
+                        or WorldGeography.BuildingKindTower
+                        or WorldGeography.BuildingKindHouse
+                        or WorldGeography.BuildingKindNobleHouse))
             || (areaKind == ArenaAreaKind.Dungeon && (flags.GameFlags & 0x0080) == 0)
             || (areaKind == ArenaAreaKind.StartDungeon
                 && session.Geography.Location.ActiveMifName.Equals("IMPPAL.MIF", StringComparison.OrdinalIgnoreCase))
@@ -95,10 +99,12 @@ public class LevelPlayResumeTransitionHandler(
                 && ((flags.GameFlags & 0x0800) != 0
                     || session.Quests.GameCompleted
                     || !string.IsNullOrEmpty(flags.PendingTownWelcomeText)));
-        renderHelper.StartSplitPaletteUpload(clearFullForEntry, onUploadComplete);
+        var preserveExistingHud = !clearFullForEntry && handoff.PreserveHudPortraitOnNextResume;
+        handoff.PreserveHudPortraitOnNextResume = false;
+        renderHelper.StartSplitPaletteUpload(clearFullForEntry, preserveExistingHud, onUploadComplete);
     }
 
-    private void ApplySaveLoadResumeBanner(byte[] saveLoadBanner)
+    private void ApplySaveLoadResumeBanner(byte[] saveLoadBanner, bool isFreshLoad)
     {
         handoff.PendingSaveLoadResumePixels = null;
         var framebuffer = renderHelper.MenuHost.Screen;
@@ -108,7 +114,7 @@ public class LevelPlayResumeTransitionHandler(
         runtime.Buffers.DrawPage.SetPaletteRgb6(framebuffer.PaletteRgb6);
         saveLoadBanner.AsSpan().CopyTo(framebuffer.Pixels);
 
-        if (sim.Grid.Meta.IsLoadedFromSave)
+        if (isFreshLoad && sim.Grid.Meta.IsLoadedFromSave)
         {
             render.HudRenderer.DrawHudPanelAndBars(framebuffer);
             render.SkyRenderer.ResetWeatherDrops();
@@ -117,6 +123,14 @@ public class LevelPlayResumeTransitionHandler(
         renderHelper.RenderHudOverlaysPreservingWeapon(
             framebuffer, render.Input.CursorPosition, true, -1, HudRenderOptions.OverlaysOnly);
         LevelPlayWorldLookup.ClearRow146(framebuffer);
+        render.Renderer3D.CommitPendingDetailRings();
+
+        if (handoff.PendingSaveLoadResumeCursor is { } savedCursor)
+        {
+            handoff.PendingSaveLoadResumeCursor = null;
+            render.HudRenderer.DrawCursorOverlay(framebuffer, savedCursor.Pos, savedCursor.Region);
+        }
+
         framebuffer.Pixels.CopyTo(runtime.Buffers.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
         runtime.Core.LoadFlags.HasPreviewOnlyFrame = false;
@@ -125,12 +139,10 @@ public class LevelPlayResumeTransitionHandler(
         runtime.Buffers.Fade.Reset();
     }
 
-    private void ApplySkipFadeInResume(bool flushSlowRestoreSideEffects)
+    private void ApplySkipFadeInResume(bool flushSlowRestoreSideEffects, bool holdCursorUntilNextTick)
     {
         runtime.Buffers.Fade.Reset();
-
-        if (flushSlowRestoreSideEffects)
-            FlushModernSubscreenRestoreState();
+        if (flushSlowRestoreSideEffects) FlushModernSubscreenRestoreState();
 
         if (handoff.PendingResumeTopOverlayPixels is { } topOverlay)
         {
@@ -162,12 +174,20 @@ public class LevelPlayResumeTransitionHandler(
 
         if (runtime.Core.CursorSave.SavedFadeCursorRegion >= 0)
             renderHelper.RenderHub.Input.RestoreCursorRegion(runtime.Core.CursorSave.SavedFadeCursorRegion);
+
+        if (holdCursorUntilNextTick && !renderHelper.MenuHost.IsModernUiActive)
+            renderHelper.RenderHub.Input.HoldCursorUntilNextTick(
+                runtime.Core.CursorSave.SavedFadeCursorPos,
+                runtime.Core.CursorSave.SavedFadeCursorRegion,
+                renderHelper.MenuHost.CursorPosition);
     }
 
     private void FlushModernSubscreenRestoreState()
     {
         var render = renderHelper.RenderHub;
-        render.LightEngine.RebuildLightTableAfterSubscreen();
+        var preserveWaterCache = handoff.PreserveWaterCacheOnNextResume;
+        handoff.PreserveWaterCacheOnNextResume = false;
+        render.LightEngine.RebuildLightTableAfterSubscreen(!preserveWaterCache);
         var preservePortrait = handoff.PreserveHudPortraitOnNextResume;
         handoff.PreserveHudPortraitOnNextResume = false;
         render.HudRenderer.FreezePortraitRecovery = false;
@@ -176,17 +196,20 @@ public class LevelPlayResumeTransitionHandler(
             session.Player.Hud.HudPortraitDirty = true;
 
         handoff.SkipHudBarsOnNextResume = false;
+        runtime.Core.CursorSave.PendingPostSubscreenFogOverlay = false;
         runtime.Core.CursorSave.IsLiveLevelUpReturn = false;
         runtime.Core.CursorSave.PendingLiveLevelUpInterfaceRedraw = false;
         runtime.Modal.ModalCursor.ModalOpenCursorRegion = -1;
         RestorePendingPostLevelUpVitals();
-        sim.ClockAndRest.FlushDeferredPostLevelUpFatigue();
+        FlushDeferredPostLevelUpMinuteTail();
     }
 
     private void BeginSlowRestoreFadeIn()
     {
         var render = renderHelper.RenderHub;
-        render.LightEngine.RebuildLightTableAfterSubscreen();
+        var preserveWaterCache = handoff.PreserveWaterCacheOnNextResume;
+        handoff.PreserveWaterCacheOnNextResume = false;
+        render.LightEngine.RebuildLightTableAfterSubscreen(!preserveWaterCache);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
         runtime.Core.LoadFlags.HasPreviewOnlyFrame = false;
         var wasRestPortraitFrozen = render.HudRenderer.IsPortraitFrozenAtLowHp;
@@ -213,23 +236,20 @@ public class LevelPlayResumeTransitionHandler(
         var liveLevelUpInterfaceRedraw = cs.PendingLiveLevelUpInterfaceRedraw;
         cs.PendingLiveLevelUpInterfaceRedraw = false;
         ref var mc = ref runtime.Modal.ModalCursor;
-        var hasDeferredClickCursor = liveLevelUp
-            && mc.ModalOpenCursorRegion >= 0
-            && mc.ModalOpenCursorPos.Y < LevelClassicHudRenderer.HudTopY;
-
-        if (cs.SavedFadeCursorRegion >= 0)
-        {
-            if (!hasDeferredClickCursor)
-                runtime.Core.CursorFrame.SuppressCursorUntilNextTick = false;
-
-            render.Input.RestoreCursorRegion(cs.SavedFadeCursorRegion);
-        }
-
+        var hasDeferredClickCursor = liveLevelUp && mc.ModalOpenCursorRegion >= 0 && mc.ModalOpenCursorPos.Y < LevelClassicHudRenderer.HudTopY;
+        if (cs.SavedFadeCursorRegion >= 0) render.Input.RestoreCursorRegion(cs.SavedFadeCursorRegion);
         runtime.Buffers.WorldHudNoCursorPixels.AsSpan().CopyTo(framebuffer.Pixels);
+        var applyPostSubscreenFog = cs.PendingPostSubscreenFogOverlay;
+        cs.PendingPostSubscreenFogOverlay = false;
+        if (applyPostSubscreenFog && render.Renderer3D.DeferFogOverlayToPostPhysics && render.LightEngine.IsFogOverlayActive)
+        {
+            render.LightEngine.ApplyFogOverlay(framebuffer, LevelClassic3DRenderer.ViewportHeight - 1);
+            framebuffer.Pixels[..(LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width)].CopyTo(runtime.Buffers.DrawPage.Pixels);
+        }
         var skipHudBars = handoff.SkipHudBarsOnNextResume;
         handoff.SkipHudBarsOnNextResume = false;
         RestorePendingPostLevelUpVitals();
-        sim.ClockAndRest.FlushDeferredPostLevelUpFatigue();
+        FlushDeferredPostLevelUpMinuteTail();
         RestoreSubscreenHudAndOverlays(
             framebuffer, preservePortrait, wasRestPortraitFrozen, liveLevelUp,
             liveLevelUpInterfaceRedraw, skipHudBars, hasDeferredClickCursor);
@@ -263,24 +283,26 @@ public class LevelPlayResumeTransitionHandler(
                 framebuffer, render.Input.CursorPosition, true, cs.SavedFadeCursorRegion, HudRenderOptions.OverlaysOnly);
             LevelPlayWorldLookup.ClearRow146(framebuffer);
         }
-        else RestoreNormalSubscreenOverlays(framebuffer, skipHudBars, cs.SavedFadeCursorRegion);
+        else
+        {
+            RestoreNormalSubscreenOverlays(framebuffer, skipHudBars, cs.SavedFadeCursorRegion);
+            sim.Motor.Messages.StepEffectMessageTimer();
+        }
 
         if (hasDeferredClickCursor)
         {
             render.HudRenderer.DrawCursorOverlay(framebuffer, mc.ModalOpenCursorPos, mc.ModalOpenCursorRegion);
             mc.ModalOpenCursorRegion = -1;
         }
+        else if (cs.SavedFadeCursorRegion >= 0)
+            render.HudRenderer.DrawCursorOverlay(framebuffer, cs.SavedFadeCursorPos, cs.SavedFadeCursorRegion);
     }
 
-    private void RestoreNormalSubscreenOverlays(
-        ClassicFramebuffer framebuffer,
-        bool skipHudBars,
-        int savedCursorRegion)
+    private void RestoreNormalSubscreenOverlays(ClassicFramebuffer framebuffer, bool skipHudBars, int savedCursorRegion)
     {
         var render = renderHelper.RenderHub;
         var viewShake = renderHelper.ResolvePresentViewShake();
-
-        if (viewShake != 0 && !skipHudBars)
+        if (viewShake != 0 && (!skipHudBars || render.SkyRenderer.IsHurtShakeActive))
         {
             var bufs = runtime.Buffers;
             renderHelper.RenderHudOverlaysPreservingWeapon(
@@ -290,7 +312,6 @@ public class LevelPlayResumeTransitionHandler(
             LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, viewShake);
             return;
         }
-
         renderHelper.RenderHudOverlaysPreservingWeapon(
             framebuffer, render.Input.CursorPosition, true, savedCursorRegion, HudRenderOptions.OverlaysOnly);
         LevelPlayWorldLookup.ClearRow146(framebuffer);
@@ -310,5 +331,17 @@ public class LevelPlayResumeTransitionHandler(
             handoff.PendingPostLevelUpSpRestore = null;
             session.Player.Vitals.Sp = Math.Clamp(savedSp, 0, session.Player.Vitals.MaxSp);
         }
+    }
+
+    private void FlushDeferredPostLevelUpMinuteTail()
+    {
+        var triggeredEnc = sim.ClockAndRest.FlushDeferredPostLevelUpFatigue(ambush =>
+        {
+            sim.Ai.StartQuestEncounter(ambush.Count, ambush.CreatureType, ambush.Level);
+            sim.ClockAndRest.SetPendingAmbushMessage(LevelQuestAmbushText.ExpandAndWrap(session.Content, session, in ambush));
+        });
+
+        if (triggeredEnc is { IsQuestAmbush: false } enc)
+            sim.Ai.StartQuestEncounter(enc.Count, enc.CreatureType, enc.Level);
     }
 }

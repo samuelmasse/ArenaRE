@@ -8,12 +8,16 @@ public class LevelPlayPostTickController(
     LevelPlaySimulationHub sim,
     LevelPlayRuntime runtime,
     LevelPlayRenderHelper renderHelper,
+    LevelPlayMessageBoxController messageBox,
     LevelPlayTransitionController transitions,
     LevelPlayLevelUpController levelUp)
 {
     /// <summary>Evaluates and dispatches the highest-priority post-tick event after a gameplay tick completes.</summary>
     public void CheckPostTickEvents()
     {
+        if (TryHandlePendingExhaustion())
+            return;
+
         if (TryHandleEndingOrDeath())
             return;
 
@@ -30,6 +34,37 @@ public class LevelPlayPostTickController(
 
         if (req.HasValue)
             transitions.HandleLevelTransition(req.Value);
+    }
+
+    private bool TryHandlePendingExhaustion()
+    {
+        if (!sim.ClockAndRest.TryConsumePendingExhaustion(out var outcome, out var msg) || string.IsNullOrEmpty(msg))
+            return false;
+
+        if (outcome != ExhaustionOutcome.DiedInCombat)
+        {
+            var framebuffer = renderHelper.MenuHost.Screen;
+
+            if (!renderHelper.MenuHost.IsModernUiActive)
+            {
+                framebuffer.Pixels.CopyTo(runtime.Buffers.ModalDissolveFromPixels);
+                runtime.Modal.DissolveFlags.ModalHasPreSavedVram = true;
+            }
+
+            if (runtime.Core.CursorFrame.HasRenderedWorldFrame)
+                runtime.Buffers.WorldHudNoCursorPixels.AsSpan().CopyTo(framebuffer.Pixels);
+
+            framebuffer.FillRect(new(new(0, 0), new(ClassicFramebuffer.Width, LevelClassicHudRenderer.HudTopY)), 0);
+            framebuffer.Pixels.CopyTo(runtime.Buffers.WorldHudNoCursorPixels);
+        }
+
+        var capturedOutcome = outcome;
+        messageBox.OpenMessageBox(
+            msg,
+            PlayMessageBoxOptions.Standard(
+                ClassicFramebuffer.Height,
+                () => sim.ClockAndRest.CompleteDeferredExhaustion(capturedOutcome)));
+        return true;
     }
 
     private bool TryHandleEndingOrDeath()
@@ -136,6 +171,6 @@ public class LevelPlayPostTickController(
             && session.Geography.Place.BuildingKind is not (WorldGeography.BuildingKindCrypt or WorldGeography.BuildingKindTower);
 
         if (inCity || inGuardedInterior)
-            sim.Ai.SpawnCreaturePack(6, 2);
+            sim.Ai.ScheduleGuardArrival(false);
     }
 }

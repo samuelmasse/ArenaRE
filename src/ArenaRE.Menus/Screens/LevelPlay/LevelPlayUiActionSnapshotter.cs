@@ -25,7 +25,7 @@ public class LevelPlayUiActionSnapshotter(
 
         if (isFullScreenSubscreen)
         {
-            CaptureFullScreenSubscreenSnapshot(framebuffer, bufs);
+            CaptureFullScreenSubscreenSnapshot(framebuffer, bufs, uiActionFromHudBar);
             return false;
         }
 
@@ -41,8 +41,24 @@ public class LevelPlayUiActionSnapshotter(
         return true;
     }
 
-    private void CaptureFullScreenSubscreenSnapshot(ClassicFramebuffer framebuffer, LevelPlayBuffers bufs)
+    private void CaptureFullScreenSubscreenSnapshot(
+        ClassicFramebuffer framebuffer, LevelPlayBuffers bufs, bool uiActionFromHudBar)
     {
+        var render = renderHelper.RenderHub;
+        var fogDeferred = render.Renderer3D.DeferFogOverlayToPostPhysics && render.LightEngine.IsFogOverlayActive;
+
+        if (!uiActionFromHudBar && fogDeferred)
+        {
+            render.LightEngine.ApplyFogOverlay(bufs.DrawPage, LevelClassic3DRenderer.ViewportHeight - 1);
+            runtime.Core.CursorSave.PendingPostSubscreenFogOverlay = false;
+        }
+        else runtime.Core.CursorSave.PendingPostSubscreenFogOverlay = uiActionFromHudBar && fogDeferred;
+
+        if (!uiActionFromHudBar)
+            render.HudRenderer.DrawHudMessage(bufs.DrawPage);
+
+        sim.Motor.Messages.StepHudMessageTimer();
+
         bufs.WorldHudNoCursorPixels.AsSpan().CopyTo(bufs.SavedSubscreenRestorePixels);
         var viewBytes = LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width;
         bufs.DrawPage.Pixels[..viewBytes].CopyTo(bufs.SavedSubscreenRestorePixels);
@@ -50,6 +66,8 @@ public class LevelPlayUiActionSnapshotter(
 
         if (!renderHelper.MenuHost.IsModernUiActive && runtime.Core.CursorFrame.HasRenderedWorldFrame)
             framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
+
+        sim.Simulation.StepGuardAlertsAndCountdown();
     }
 
     private void CaptureInlineModalSnapshot(
@@ -60,15 +78,25 @@ public class LevelPlayUiActionSnapshotter(
         Action stepWeaponAnimation)
     {
         var render = renderHelper.RenderHub;
+        var fogDeferred = render.Renderer3D.DeferFogOverlayToPostPhysics && render.LightEngine.IsFogOverlayActive;
 
-        if (render.Renderer3D.DeferFogOverlayToPostPhysics && render.LightEngine.IsFogOverlayActive)
-            render.LightEngine.ApplyFogOverlay(bufs.DrawPage, LevelClassic3DRenderer.ViewportHeight - 1);
+        if (uiAction == LevelUiAction.StatusBox && uiActionFromHudBar)
+            runtime.Core.CursorSave.PendingPostSubscreenFogOverlay = fogDeferred;
+        else
+        {
+            runtime.Core.CursorSave.PendingPostSubscreenFogOverlay = false;
 
-        var deferWeaponForHudBarPicker = uiActionFromHudBar && uiAction is LevelUiAction.UseItem or LevelUiAction.CastSpell;
+            if (fogDeferred)
+                render.LightEngine.ApplyFogOverlay(bufs.DrawPage, LevelClassic3DRenderer.ViewportHeight - 1);
+        }
+
+        var deferWeaponForHudBarPicker = uiActionFromHudBar
+            && uiAction is LevelUiAction.UseItem or LevelUiAction.CastSpell or LevelUiAction.CampRest;
 
         if (!deferWeaponForHudBarPicker)
             stepWeaponAnimation();
 
+        sim.Simulation.StepGuardAlertsAndCountdown();
         render.HudRenderer.DrawPreMenuOverlays(bufs.DrawPage, !uiActionFromHudBar, !deferWeaponForHudBarPicker);
         ref var df = ref runtime.Modal.DissolveFlags;
 

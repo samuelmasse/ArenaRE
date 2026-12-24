@@ -89,6 +89,15 @@ public class LevelPlayTickWorldStepper(
         hud.DrawHudPanelAndBars(renderHelper.MenuHost.Screen);
     }
 
+    /// <summary>Mirrors spell-casting hands scratch-tier bytes before minute-boundary effects run.</summary>
+    public void SyncSpellCastHandsScratchTier()
+    {
+        var hud = renderHelper.RenderHub.HudRenderer;
+
+        if (hud.WillDrawSpellCastHandsThisTick)
+            session.State.Carryover.Render.CaptureCastHandsScratchTier(hud.SpellCastFrame);
+    }
+
     /// <summary>Runs post-render player/world physics with interior level-up suppression and in-place stair handling.</summary>
     public void StepPostRenderPhysics(
         LevelControlInput continuousMovement,
@@ -111,8 +120,9 @@ public class LevelPlayTickWorldStepper(
             session.Player.Status.PendingLevelCheck = false;
         }
 
+        var deferGuardCountdown = !isFieldResting && runtime.Modal.RestState.PendingTavernRestStepsRemaining <= 0;
         sim.Motor.SetInPlaceFloorChangeHandler(TryPerformInPlaceFloorChangeWithHold);
-        sim.Simulation.StepPostRender(tickMovement, false, isFieldResting || deferClockForPicker);
+        sim.Simulation.StepPostRender(tickMovement, false, isFieldResting || deferClockForPicker, deferGuardCountdown);
         sim.Motor.SetInPlaceFloorChangeHandler(null);
 
         if (suppressInteriorLevelUp)
@@ -144,7 +154,6 @@ public class LevelPlayTickWorldStepper(
     public void StepWeaponAnimationFrame()
     {
         var render = renderHelper.RenderHub;
-        var (mdx, mdy) = render.Input.ConsumeRawMouseDelta();
         ref var timing = ref runtime.Core.Timing;
         SyncWeaponClassBeforeStep(render, ref timing);
 
@@ -157,6 +166,7 @@ public class LevelPlayTickWorldStepper(
         var preStepWeapon = session.Player.Pack.GetEquippedWeapon();
         var preStepWeaponType = preStepWeapon.IsOccupied ? preStepWeapon.ResolveBaseType() : -1;
         var skipWeaponFrame = render.HudRenderer.WillDrawSpellCastHandsThisTick || sim.Magic.HasPendingCast;
+        var (mdx, mdy) = ReadWeaponMouseDelta(render, skipWeaponFrame, timing.DosWeaponFrame);
         var drawnWepFrame = skipWeaponFrame
             ? -1
             : sim.Combat.StepDosWeaponFrame(
@@ -174,12 +184,37 @@ public class LevelPlayTickWorldStepper(
             : null;
     }
 
+    private (int Dx, int Dy) ReadWeaponMouseDelta(LevelPlayRenderHub render, bool skipWeaponFrame, int dosWeaponFrame)
+    {
+        var weaponClass = LevelCombatInventoryRules.ComputeWeaponClass(session.Player.Pack.Inventory);
+        var consumesDelta = !skipWeaponFrame
+            && !sim.Motor.IsInBoat
+            && !sim.Motor.IsInWater
+            && weaponClass != LevelCombatRules.WeaponClassBow
+            && sim.Motor.IsWeaponDrawn
+            && dosWeaponFrame is < LevelClassicHudRenderer.WeaponFrameDrawStart
+                or >= LevelClassicHudRenderer.WeaponFrameReady;
+
+        if (consumesDelta)
+            return render.Input.ConsumeRawMouseDelta();
+
+        render.Input.ClearViewCenterCursorHold();
+        return (0, 0);
+    }
+
     private void SyncWeaponClassBeforeStep(LevelPlayRenderHub render, ref PlayFrameTimingState timing)
     {
-        if (timing.WeaponClassNeedsReloadAfterCast && render.HudRenderer.SpellCastAnimTicks == 0)
+        if (timing.WeaponClassNeedsReloadAfterCast
+            && render.HudRenderer.SpellCastAnimTicks == 0
+            && !sim.Magic.HasPendingCast)
         {
             timing.WeaponClassNeedsReloadAfterCast = false;
             timing.DosWeaponFrame = 0;
+            var reloadedClass = LevelCombatInventoryRules.ComputeWeaponClass(session.Player.Pack.Inventory);
+            timing.LastLoadedWeaponType = reloadedClass;
+
+            if (render.Textures.TryReadWeaponClassRawBytes(reloadedClass, out var raw))
+                session.State.Carryover.Render.WriteHandsEmsBank(raw);
         }
 
         if (!render.HudRenderer.WillDrawSpellCastHandsThisTick && !sim.Motor.IsInBoat)
@@ -190,6 +225,9 @@ public class LevelPlayTickWorldStepper(
             {
                 timing.LastLoadedWeaponType = weaponClass;
                 timing.DosWeaponFrame = 0;
+
+                if (render.Textures.TryReadWeaponClassRawBytes(weaponClass, out var raw))
+                    session.State.Carryover.Render.WriteHandsEmsBank(raw);
             }
         }
     }

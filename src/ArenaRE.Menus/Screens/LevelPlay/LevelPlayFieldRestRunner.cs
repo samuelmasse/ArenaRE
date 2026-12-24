@@ -100,7 +100,7 @@ public class LevelPlayFieldRestRunner(
             outcomes.SyncSkyAndDrawPagePalette();
             PresentFieldRestBannerFrame(framebuffer, bufs, bannerText, hudDirtyInSlice);
         }
-        else PrepareDeferredFinalRestFrame(bufs, bannerText);
+        else PrepareDeferredFinalRestFrame(framebuffer, bufs, bannerText);
 
         died = outcomes.FinishFieldRestSliceOutcome(res, isCountdown, framebuffer);
         return true;
@@ -142,6 +142,7 @@ public class LevelPlayFieldRestRunner(
         var bufs = runtime.Buffers;
 
         runtime.ModalBuffers.PreTickVramPixels.AsSpan().CopyTo(bufs.ModalDissolveFromPixels);
+        LevelHudPanelRenderer.CopyStatusBarColumns(framebuffer.Pixels, bufs.ModalDissolveFromPixels);
         ref var df = ref runtime.Modal.DissolveFlags;
         df.ModalHasPreSavedVram = true;
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, renderHelper.ResolvePresentViewShake());
@@ -162,7 +163,7 @@ public class LevelPlayFieldRestRunner(
     private void CompleteEnemiesInterruptedDismiss(ClassicFramebuffer framebuffer, LevelPlayBuffers bufs)
     {
         runtime.Core.CursorSave.ActiveClipBottom = ClassicFramebuffer.Height;
-        sim.Motor.Messages.StepEffectMessageTimer();
+        sim.Motor.Messages.StepLevelAndEffectTimers(new(sim.Motor.CameraPosition.X >> 7, sim.Motor.CameraPosition.Y >> 7));
         outcomes.ApplyDeferredFogOverlayIfActive(bufs.DrawPage);
         renderHelper.RenderHub.HudRenderer.DrawHudPanelAndBars(framebuffer);
         renderHelper.RenderHub.SkyRenderer.ResetWeatherDrops();
@@ -249,7 +250,7 @@ public class LevelPlayFieldRestRunner(
             return outcomes.FinishFieldRestSliceOutcome(res, isCountdown, framebuffer);
         }
 
-        PrepareDeferredFinalRestFrame(bufs, bannerText);
+        PrepareDeferredFinalRestFrame(framebuffer, bufs, bannerText);
         return outcomes.FinishFieldRestSliceOutcome(res, isCountdown, framebuffer);
     }
 
@@ -284,8 +285,10 @@ public class LevelPlayFieldRestRunner(
         return res;
     }
 
-    private void PrepareDeferredFinalRestFrame(LevelPlayBuffers bufs, string bannerText)
+    private void PrepareDeferredFinalRestFrame(ClassicFramebuffer framebuffer, LevelPlayBuffers bufs, string bannerText)
     {
+        var hudStart = LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width;
+        framebuffer.Pixels[hudStart..].CopyTo(bufs.WorldHudNoCursorPixels.AsSpan(hudStart));
         runtime.Modal.RestState.ActiveRestBannerText = bannerText;
         renderHelper.RenderHub.HudRenderer.DrawRestBanner(bufs.DrawPage, bannerText);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
@@ -320,7 +323,9 @@ public class LevelPlayFieldRestRunner(
         if (hudDirtyInSlice)
         {
             runtime.Core.CursorSave.ActiveClipBottom = ClassicFramebuffer.Height;
+            renderHelper.RenderHub.HudRenderer.FreezePortraitRecovery = false;
             renderHelper.RenderHub.HudRenderer.DrawHudPanelAndBars(framebuffer);
+            renderHelper.RenderHub.HudRenderer.FreezePortraitRecovery = sim.ClockAndRest.IsResting;
             renderHelper.RenderHub.SkyRenderer.ResetWeatherDrops();
         }
 

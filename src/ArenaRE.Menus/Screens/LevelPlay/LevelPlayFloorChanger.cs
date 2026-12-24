@@ -35,13 +35,13 @@ public class LevelPlayFloorChanger(
         session.State.Flags.UiFlags =
             (ushort)(session.State.Flags.UiFlags & ~LevelPlayFramePresenter.UiFlagQuestNoticeShown);
 
-        if (!render.MifLoader.ReloadFloorInPlace(targetFloor, out var previousInf))
+        if (!render.MifLoader.ReloadFloorInPlace(targetFloor))
             return false;
 
         automap.LoadCurrentLevel();
 
         render.Textures.Load();
-        render.LightEngine.InitializeForLevel(menuHost.Screen, previousInf);
+        render.LightEngine.InitializeForLevel(menuHost.Screen, usePreScannedStaticLights: true);
 
         if (!sim.Grid.Meta.HasFog)
             render.LightEngine.ResetLightTableClear(menuHost.Screen);

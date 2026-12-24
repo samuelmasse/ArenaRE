@@ -62,6 +62,7 @@ public class LevelPlayFrameRunner(
 
     private void StepSingleDosGameFrame(LevelControlInput continuousMovement)
     {
+        runtime.Core.Timing.DiedBeforePresent = false;
         var latched = inputPoller.ConsumeLatchedTickInputs();
         renderHelper.MenuHost.Screen.Pixels.CopyTo(runtime.ModalBuffers.PreTickVramPixels);
         var tickStartHudDirtySerial = worldStepper.CurrentHudPortraitDirtySerial;
@@ -85,9 +86,11 @@ public class LevelPlayFrameRunner(
         int tickStartHudDirtySerial)
     {
         var preRenderHurt = worldStepper.CapturePreRenderHurt();
+        var prePhysicsWalkAccel = sim.Motor.Physics.WalkAccel;
         var pre = StepPrePhaseRenderAndPhysics(continuousMovement, latched, ref tickStartHudDirtySerial);
         var mid = RunMidTickPhases(
-            latched, pre.IsFieldResting, pre.DeferClockForInteract, pre.DeferClockForPicker, preRenderHurt);
+            latched, pre.IsFieldResting, pre.DeferClockForInteract, pre.DeferClockForPicker,
+            prePhysicsWalkAccel, preRenderHurt);
 
         if (mid.TickEndedEarly)
             return;
@@ -133,6 +136,10 @@ public class LevelPlayFrameRunner(
             && noPendingIntro
             && latched.PendingUiActionLatched is LevelUiAction.CastSpell or LevelUiAction.UseItem;
         worldStepper.StepPostRenderOutdoorLight();
+
+        if (!isFieldResting && !deferClockForPicker && !deferClockForInteract)
+            worldStepper.SyncSpellCastHandsScratchTier();
+
         worldStepper.StepPostRenderPhysics(
             continuousMovement, isFieldResting, deferClockForPicker || deferClockForInteract,
             latched.PendingJumpLatched, latched.PendingRunningJumpLatched);
@@ -147,12 +154,13 @@ public class LevelPlayFrameRunner(
             bool isFieldResting,
             bool deferClockForInteract,
             bool deferClockForPicker,
+            int prePhysicsWalkAccel,
             (byte TableKind, int FlashStep, short ViewBob) preRenderHurt)
     {
         if (TryHandleEarlyTransitionOrPendingRest(isFieldResting, latched.PendingUiActionLatched, deferClockForPicker, preRenderHurt))
         {
-            if (!isFieldResting && (deferClockForPicker || deferClockForInteract))
-                sim.Simulation.StepDeferredClockMinuteTick();
+            if (!isFieldResting && !renderHelper.Session.Player.IsDead && (deferClockForPicker || deferClockForInteract))
+                StepDeferredClockWithCastHands();
 
             return (true, false, false, false);
         }
@@ -166,7 +174,7 @@ public class LevelPlayFrameRunner(
         }
 
         if (deferClockForInteract)
-            sim.Simulation.StepDeferredClockMinuteTick();
+            StepDeferredClockWithCastHands();
 
         var deferKeyboardWeaponToggle = latched.PendingUiActionLatched == LevelUiAction.ToggleWeapon
             && !latched.PendingUiActionFromHudBar;
@@ -176,19 +184,35 @@ public class LevelPlayFrameRunner(
             ? LevelUiAction.None
             : latched.PendingUiActionLatched;
 
-        if (TryDispatchUiActionWithDeferredClick(latched, preWeaponUiAction, deferClockForPicker, out var drewPreMenuOverlays))
+        if (latched.PendingRightReleaseCancel)
+        {
+            sim.Magic.CancelArmedSpell();
+            sim.Doors.DisarmLockpick();
+        }
+
+        if (TryDispatchUiActionWithDeferredClick(
+            latched, preWeaponUiAction, deferClockForPicker, prePhysicsWalkAccel, out var drewPreMenuOverlays))
+        {
             return (true, false, false, false);
+        }
 
         if (deferClockForPicker)
-            sim.Simulation.StepDeferredClockMinuteTick();
+            StepDeferredClockWithCastHands();
 
         return (false, deferKeyboardWeaponToggle, deferKeyboardPilfer, drewPreMenuOverlays);
+    }
+
+    private void StepDeferredClockWithCastHands()
+    {
+        worldStepper.SyncSpellCastHandsScratchTier();
+        sim.Simulation.StepDeferredClockMinuteTick();
     }
 
     private bool TryDispatchUiActionWithDeferredClick(
         PlayLatchedInputState latched,
         LevelUiAction preWeaponUiAction,
         bool deferClockForPicker,
+        int prePhysicsWalkAccel,
         out bool drewPreMenuOverlays)
     {
         if (!phaseHandler.TryHandleUiActionPhase(
@@ -196,6 +220,13 @@ public class LevelPlayFrameRunner(
             worldStepper.StepWeaponAnimationFrame, out drewPreMenuOverlays))
         {
             return false;
+        }
+
+        if (preWeaponUiAction == LevelUiAction.Automap
+            && latched.PendingUiActionFromHudBar
+            && runtime.Modal.RestState.PendingSubstatePitTick)
+        {
+            sim.Motor.Physics.WalkAccel = prePhysicsWalkAccel;
         }
 
         if (runtime.Core.Selection.Modal == ActivePlayModal.SpellPicker
@@ -218,8 +249,6 @@ public class LevelPlayFrameRunner(
         bool deferKeyboardPilfer,
         bool drewPreMenuOverlays)
     {
-        phaseHandler.TickTownsfolkReturnPhase();
-
         if (!drewPreMenuOverlays)
         {
             var render = renderHelper.RenderHub;
@@ -228,7 +257,10 @@ public class LevelPlayFrameRunner(
                 render.LightEngine.ApplyFogOverlay(runtime.Buffers.DrawPage, LevelClassic3DRenderer.ViewportHeight - 1);
 
             worldStepper.StepWeaponAnimationFrame();
+            sim.Simulation.StepGuardAlertsAndCountdown();
         }
+
+        phaseHandler.TickTownsfolkReturnPhase();
 
         if (deferKeyboardWeaponToggle && !sim.Motor.IsInBoat)
         {
@@ -272,6 +304,9 @@ public class LevelPlayFrameRunner(
             return true;
         }
 
+        if (renderHelper.Session.Player.IsDead)
+            return HandleEarlyDeathBeforePresent(preRenderHurt);
+
         if (runtime.Modal.RestState.PendingTavernRestStepsRemaining > 0)
         {
             tickActions.StepPendingTavernRestTick();
@@ -289,6 +324,18 @@ public class LevelPlayFrameRunner(
         }
 
         tickActions.StepActiveFieldRestFrame();
+        return true;
+    }
+
+    private bool HandleEarlyDeathBeforePresent((byte TableKind, int FlashStep, short ViewBob) preRenderHurt)
+    {
+        var hudStart = LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width;
+        renderHelper.MenuHost.Screen.Pixels.Slice(hudStart).CopyTo(runtime.Buffers.WorldHudNoCursorPixels.AsSpan(hudStart));
+        worldStepper.RestorePreRenderHurt(preRenderHurt);
+        presenter.FinishTickTail(advancePit: false, updateMusic: true, checkPostTick: false);
+        runtime.Core.Timing.DiedBeforePresent = true;
+        if (renderHelper.MenuHost.IsModernUiActive) renderHelper.OpenModal(ActivePlayModal.DeathScreen);
+        else tickActions.FadeToDeathEnding();
         return true;
     }
 }

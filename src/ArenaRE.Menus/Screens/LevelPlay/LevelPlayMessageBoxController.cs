@@ -29,6 +29,7 @@ public class LevelPlayMessageBoxController(
         }
 
         ref var df = ref runtime.Modal.DissolveFlags;
+        renderHelper.Session.State.Flags.PendingUnconsumedKeyInBuffer = false;
         df.ModalSavedCursorRegion = render.Input.ActiveCursorRegion;
         var usePreSavedVram = df.ModalHasPreSavedVram;
         df.ModalHasPreSavedVram = false;
@@ -47,7 +48,11 @@ public class LevelPlayMessageBoxController(
         df.ModalDissolvingOut = false;
         runtime.Core.CursorSave.AwaitingModalMouseRelease = menuHost.Mouse.IsMainDown() || menuHost.Mouse.IsSecondaryDown();
 
-        if (options.Instant || menuHost.IsModernUiActive)
+        var skipDissolve = options.Instant
+            || menuHost.IsModernUiActive
+            || (renderHelper.Session.State.Flags.PendingFlags & 0x0002) != 0;
+
+        if (skipDissolve)
         {
             menuHost.Dissolve.Cancel();
             mb.ModalBoxPixels.AsSpan().CopyTo(framebuffer.Pixels);
@@ -72,7 +77,7 @@ public class LevelPlayMessageBoxController(
     /// <summary>Dissolves the currently rendered camp or main-quest stacked menu out to the clean 3D backdrop.</summary>
     public void DissolveCampMenuOut(Action? afterDissolve)
     {
-        if (menuHost.IsModernUiActive)
+        if (menuHost.IsModernUiActive || (renderHelper.Session.State.Flags.PendingFlags & 0x0002) != 0)
         {
             menuHost.Dissolve.Cancel();
             runtime.Modal.DissolveFlags.ModalDissolvingOut = false;
@@ -162,20 +167,21 @@ public class LevelPlayMessageBoxController(
             && (mouse.IsMainPressed() || mouse.IsSecondaryPressed());
 
         var anyKeyDismiss = HasAnyNonModifierKeyPressed(menuHost.Keyboard);
+        var keyDismiss = anyKeyDismiss
+            || controls.MenuCancel.WasPressed
+            || controls.MenuAdvance.WasPressed
+            || controls.MenuConfirm.WasPressed;
 
-        if (!anyKeyDismiss
-            && !controls.MenuCancel.WasPressed
-            && !controls.MenuAdvance.WasPressed
-            && !controls.MenuConfirm.WasPressed
-            && !mouseDismiss)
-        {
+        if (!keyDismiss && !mouseDismiss)
             return;
-        }
+
+        renderHelper.Session.State.Flags.PendingUnconsumedKeyInBuffer = keyDismiss && !mouseDismiss;
 
         ref var mc = ref runtime.Modal.ModalCursor;
         var mb = runtime.ModalBuffers;
 
-        if (mc.ActiveMessageBox is { Instant: true })
+        if (mc.ActiveMessageBox is { Instant: true }
+            || (renderHelper.Session.State.Flags.PendingFlags & 0x0002) != 0)
         {
             DismissInstantMessageBox();
             return;
@@ -232,11 +238,10 @@ public class LevelPlayMessageBoxController(
         runtime.Core.Timing.FrameAccumulatorSeconds = 0.0;
         runtime.Core.CursorSave.AwaitingModalMouseRelease = menuHost.Mouse.IsMainDown() || menuHost.Mouse.IsSecondaryDown();
 
-        if (presentShaken)
-            RestoreShakenAfterDismiss(framebuffer, bufs, savedRegion);
+        var preservedShakenRow146 = presentShaken && RestoreShakenAfterDismiss(framebuffer, bufs, savedRegion);
 
         if (drawHud)
-            RedrawHudAfterDissolveOut(framebuffer, bufs, savedRegion);
+            RedrawHudAfterDissolveOut(framebuffer, bufs, savedRegion, preservedShakenRow146);
 
         if (suppressCursor)
             runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
@@ -249,37 +254,41 @@ public class LevelPlayMessageBoxController(
         onDismiss?.Invoke();
     }
 
-    private void RedrawHudAfterDissolveOut(ClassicFramebuffer framebuffer, LevelPlayBuffers bufs, int savedRegion)
+    private void RedrawHudAfterDissolveOut(
+        ClassicFramebuffer framebuffer, LevelPlayBuffers bufs, int savedRegion, bool preserveShakenRow146)
     {
         var backdropBlank = !menuHost.IsModernUiActive
             && bufs.ModalBackdropPixels.AsSpan(0, LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width)
                 .IndexOfAnyExcept((byte)0) < 0;
+        var viewShake = !backdropBlank && !preserveShakenRow146 ? renderHelper.ResolvePresentViewShake() : 0;
+        var target = viewShake != 0 ? bufs.DrawPage : framebuffer;
         renderHelper.RenderHudOverlaysPreservingWeapon(
-            framebuffer, render.Input.CursorPosition, true, savedRegion, HudRenderOptions.OverlaysOnly);
-        LevelPlayWorldLookup.ClearRow146(framebuffer);
+            target, render.Input.CursorPosition, true, savedRegion, HudRenderOptions.OverlaysOnly);
+        if (!preserveShakenRow146) LevelPlayWorldLookup.ClearRow146(target);
+        if (viewShake != 0) LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, viewShake);
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
-
-        if (backdropBlank)
-            runtime.Core.ModernHold.HoldBlankViewportWithOverlaysUntilNextTick = true;
+        if (backdropBlank) runtime.Core.ModernHold.HoldBlankViewportWithOverlaysUntilNextTick = true;
     }
 
-    private void RestoreShakenAfterDismiss(ClassicFramebuffer framebuffer, LevelPlayBuffers bufs, int savedRegion)
+    private bool RestoreShakenAfterDismiss(ClassicFramebuffer framebuffer, LevelPlayBuffers bufs, int savedRegion)
     {
         render.HudRenderer.DrawEffectMessage(bufs.DrawPage, null);
         render.HudRenderer.DrawEffectMessage(framebuffer, null);
         LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
-        LevelPlayWorldLookup.ClearRow146(framebuffer);
-        framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         var deferredShake = renderHelper.ResolvePresentViewShake();
 
         if (deferredShake == 0)
-            return;
+        {
+            LevelPlayWorldLookup.ClearRow146(framebuffer);
+            framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
+            return false;
+        }
 
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, deferredShake);
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
 
         if (render.Input.CursorPosition.Y >= LevelClassicHudRenderer.HudTopY)
-            return;
+            return true;
 
         var cursorRegion = savedRegion >= 0 ? savedRegion : render.Input.ActiveCursorRegion;
         render.HudRenderer.DrawCursorOverlay(bufs.DrawPage, render.Input.CursorPosition, cursorRegion);
@@ -290,6 +299,7 @@ public class LevelPlayMessageBoxController(
         cf.HasShakenViewportCursorFrame = true;
         cf.LastShakenCursorPos = render.Input.CursorPosition;
         cf.LastShakenCursorRegion = cursorRegion;
+        return true;
     }
 
     private void DismissInstantMessageBox()

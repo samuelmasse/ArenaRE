@@ -26,4 +26,13 @@ public struct PlayRestTransitionState
 
     /// <summary>Active centered rest-progress banner text (<c>FontA</c>, y=20) for Modern overlay compositing.</summary>
     public string? ActiveRestBannerText;
+
+    /// <summary>Approved tavern room hours offered by <see cref="ActivePlayModal.CampRoomHoursConfirm"/>.</summary>
+    public int PendingRoomConfirmHours;
+
+    /// <summary>Formatted Yes/No prompt text for <see cref="ActivePlayModal.CampRoomHoursConfirm"/>.</summary>
+    public string? PendingRoomConfirmPrompt;
+
+    /// <summary>Cached rest legality for <see cref="ActivePlayModal.CampRoomHoursConfirm"/>.</summary>
+    public RestLegalityResult PendingRoomConfirmLegality;
 }

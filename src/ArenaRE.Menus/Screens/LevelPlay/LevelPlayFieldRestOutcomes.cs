@@ -42,12 +42,12 @@ public class LevelPlayFieldRestOutcomes(
     }
 
     /// <summary>Applies the deferred outdoor fog overlay to <paramref name="drawPage"/> when active.</summary>
-    public void ApplyDeferredFogOverlayIfActive(ClassicFramebuffer drawPage)
+    public bool ApplyDeferredFogOverlayIfActive(ClassicFramebuffer drawPage)
     {
         var render = renderHelper.RenderHub;
-
-        if (render.Renderer3D.DeferFogOverlayToPostPhysics && render.LightEngine.IsFogOverlayActive)
-            render.LightEngine.ApplyFogOverlay(drawPage, LevelClassic3DRenderer.ViewportHeight - 1);
+        return render.Renderer3D.DeferFogOverlayToPostPhysics
+            && render.LightEngine.IsFogOverlayActive
+            && render.LightEngine.ApplyFogOverlay(drawPage, LevelClassic3DRenderer.ViewportHeight - 1);
     }
 
     /// <summary>Presents a quest-ambush message box that interrupted a live field-rest slice.</summary>
@@ -130,9 +130,9 @@ public class LevelPlayFieldRestOutcomes(
         var hudStart = LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width;
         framebuffer.Pixels[hudStart..].CopyTo(bufs.WorldHudNoCursorPixels.AsSpan(hudStart));
         bufs.DrawPage.SetPaletteRgb6(framebuffer.PaletteRgb6);
-        bufs.WorldHudNoCursorPixels.AsSpan().CopyTo(bufs.SavedJagarCleanBackdropPixels);
         bufs.WorldHudNoCursorPixels.AsSpan().CopyTo(framebuffer.Pixels);
-        DrawRestWeaponIfDrawn(bufs.DrawPage);
+        LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, shake);
+        framebuffer.Pixels.CopyTo(bufs.SavedJagarCleanBackdropPixels);
         renderHelper.RenderHub.HudRenderer.DrawHeldKeys(bufs.DrawPage);
         renderHelper.RenderHub.HudRenderer.DrawPartyFaces(bufs.DrawPage);
         renderHelper.RenderHub.HudRenderer.DrawRestBanner(bufs.DrawPage, bannerText);
@@ -141,13 +141,14 @@ public class LevelPlayFieldRestOutcomes(
         savedVga.AsSpan().CopyTo(framebuffer.Pixels);
         runtime.Core.CursorSave.HasSavedSubscreenRestore = true;
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
+        var suppressViewportCursor = runtime.Core.CursorFrame.LastTickSuppressViewportCursor;
         RestorePreviousTickCursorSuppression();
-
         ref var story = ref runtime.Modal.StoryState;
         story.PendingAfterDreamWakeMessage =
             renderHelper.Content.Catalog.Tables.Domains.LevelSim.RestAndVision.RestMessages.EnemiesInterrupted;
         story.PendingAfterJagarWarningRestore = true;
         story.PendingJagarEncounterTableRow = jagarTableRow;
+        story.PendingJagarSuppressViewportCursor = suppressViewportCursor;
 
         var warningIdx = Math.Max(0, jagarTextId - VisionCatalog.FirstJagarWarningTemplateId);
         var jagarReq = VisionRequest.CreateJagarWarning(warningIdx);
@@ -175,7 +176,6 @@ public class LevelPlayFieldRestOutcomes(
         if (res.Dream.FirstDreamTextId <= 0)
         {
             bufs.WorldHudNoCursorPixels.AsSpan().CopyTo(bufs.SavedSubscreenRestorePixels);
-            LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
             var viewportBytes = LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width;
             bufs.DrawPage.Pixels[..viewportBytes].CopyTo(bufs.SavedSubscreenRestorePixels.AsSpan(0, viewportBytes));
             runtime.Core.CursorSave.HasSavedSubscreenRestore = true;
@@ -203,6 +203,7 @@ public class LevelPlayFieldRestOutcomes(
 
     private void ScheduleFieldRestCompletionModal(bool isCountdown)
     {
+        var finalTickSuppressViewportCursor = runtime.Core.CursorFrame.LastTickSuppressViewportCursor;
         RestorePreviousTickCursorSuppression();
         var framebuffer = renderHelper.MenuHost.Screen;
         var input = renderHelper.RenderHub.Input;
@@ -216,15 +217,16 @@ public class LevelPlayFieldRestOutcomes(
         var restMsgs = renderHelper.Content.Catalog.Tables.Domains.LevelSim.RestAndVision.RestMessages;
         var doneMsg = isCountdown ? restMsgs.Done : restMsgs.Rested;
         runtime.Core.CursorSave.SavedFadeCursorRegion = input.ActiveCursorRegion;
+        runtime.Core.CursorSave.SavedFadeCursorPos = input.CursorPosition;
 
         if (renderHelper.MenuHost.IsModernUiActive || !isCountdown)
-            OpenFieldRestCompletionModal(doneMsg);
-        else runtime.Buffers.Fade.StartFullHold(10, () => OpenFieldRestCompletionModal(doneMsg));
+            OpenFieldRestCompletionModal(doneMsg, finalTickSuppressViewportCursor);
+        else runtime.Buffers.Fade.StartFullHold(10, () => OpenFieldRestCompletionModal(doneMsg, finalTickSuppressViewportCursor));
 
         DrainAndUpdateAudio();
     }
 
-    private void OpenFieldRestCompletionModal(string doneMsg)
+    private void OpenFieldRestCompletionModal(string doneMsg, bool suppressViewportCursorOnDismiss)
     {
         var framebuffer = renderHelper.MenuHost.Screen;
         var bufs = runtime.Buffers;
@@ -245,20 +247,45 @@ public class LevelPlayFieldRestOutcomes(
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         var modalClipBottom = runtime.Core.CursorSave.ActiveClipBottom;
         df.ModalDrawHudOnDismiss = false;
-        messageBox.OpenMessageBox(doneMsg, PlayMessageBoxOptions.FontA(modalClipBottom, CompleteFieldRestDismiss));
+        messageBox.OpenMessageBox(
+            doneMsg,
+            PlayMessageBoxOptions.FontA(
+                modalClipBottom,
+                () => CompleteFieldRestDismiss(false, suppressViewportCursorOnDismiss)));
     }
 
-    private void CompleteFieldRestDismiss()
+    /// <summary>Opens the wake-up completion box after a Jagar warning vision finished the final rest hour.</summary>
+    public void OpenJagarCompletedWakeModal(string doneMsg)
+    {
+        var framebuffer = renderHelper.MenuHost.Screen;
+        var bufs = runtime.Buffers;
+        runtime.Core.ModernHold.HoldOpaqueVramUntilNextTick = false;
+        bufs.Fade.Reset();
+        framebuffer.Pixels.CopyTo(bufs.ModalDissolveFromPixels);
+        ref var df = ref runtime.Modal.DissolveFlags;
+        df.ModalHasPreSavedVram = true;
+        framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
+        df.ModalDrawHudOnDismiss = false;
+        var suppressViewportCursor = runtime.Modal.StoryState.PendingJagarSuppressViewportCursor;
+        runtime.Modal.StoryState.PendingJagarSuppressViewportCursor = false;
+        var modalClipBottom = runtime.Core.CursorSave.ActiveClipBottom;
+        messageBox.OpenMessageBox(
+            doneMsg,
+            PlayMessageBoxOptions.FontA(
+                modalClipBottom,
+                () => CompleteFieldRestDismiss(true, suppressViewportCursor)));
+    }
+
+    private void CompleteFieldRestDismiss(bool fromJagarVision, bool suppressViewportCursorOnDismiss)
     {
         runtime.Modal.RestState.ActiveRestBannerText = null;
         runtime.Core.CursorSave.ActiveClipBottom = ClassicFramebuffer.Height;
-
         if (!sim.Doors.HasPendingTransition)
             sim.Ai.TickTownsfolkReturn(false);
-
         SyncSkyAndDrawPagePalette();
-        ApplyDeferredFogOverlayIfActive(runtime.Buffers.DrawPage);
-
+        if (ApplyDeferredFogOverlayIfActive(runtime.Buffers.DrawPage))
+            LevelClassic3DRenderer.PresentViewWithShake(
+                runtime.Buffers.DrawPage, renderHelper.MenuHost.Screen, renderHelper.ResolvePresentViewShake());
         if (session.Clock.HasElapsedMinute
             && sim.ClockAndRest.RunLevelUpCheck(out var levelsGained, out _, out _, deferBonusRoll: true))
         {
@@ -266,11 +293,10 @@ public class LevelPlayFieldRestOutcomes(
             levelUp.OpenLevelUpNoticeModal(0, true, true, levelsGained);
             return;
         }
-
-        RestoreHudAfterFieldRestDismiss();
+        RestoreHudAfterFieldRestDismiss(fromJagarVision, suppressViewportCursorOnDismiss);
     }
 
-    private void RestoreHudAfterFieldRestDismiss()
+    private void RestoreHudAfterFieldRestDismiss(bool fromJagarVision, bool suppressViewportCursorOnDismiss)
     {
         var hud = renderHelper.RenderHub.HudRenderer;
         var framebuffer = renderHelper.MenuHost.Screen;
@@ -283,9 +309,9 @@ public class LevelPlayFieldRestOutcomes(
             runtime.Core.CursorSave.SavedFadeCursorRegion, HudRenderOptions.OverlaysOnly);
         LevelPlayWorldLookup.ClearRow146(framebuffer);
         framebuffer.Pixels.CopyTo(runtime.Buffers.WorldHudNoCursorPixels);
-        runtime.Core.CursorFrame.LastTickSuppressViewportCursor = sim.Motor.IsFalling || sim.Motor.IsJumping;
+        runtime.Core.CursorFrame.LastTickSuppressViewportCursor = suppressViewportCursorOnDismiss;
         var camTile = new Vec2i(sim.Motor.CameraPosition.X >> 7, sim.Motor.CameraPosition.Y >> 7);
-        sim.Motor.Messages.StepLevelAndEffectTimers(camTile);
+        sim.Motor.Messages.StepTimers(camTile);
         var hadElapsedMinute = session.Clock.HasElapsedMinute;
         sim.Simulation.StepDeferredClockMinuteTick();
 
@@ -295,7 +321,9 @@ public class LevelPlayFieldRestOutcomes(
             framebuffer.Pixels.CopyTo(runtime.Buffers.WorldHudNoCursorPixels);
         }
 
-        session.Clock.AdvancePitTicks(LevelSimulation.PitTicksPerGameFrame);
+        if (fromJagarVision)
+            session.Clock.AdvanceBiosTicks(LevelSimulation.PitTicksPerGameFrame);
+        else session.Clock.AdvancePitTicks(LevelSimulation.PitTicksPerGameFrame);
     }
 
     private void RestorePreviousTickCursorSuppression()

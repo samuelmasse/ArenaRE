@@ -9,7 +9,8 @@ public class LevelPlayVisionReturnHandler(
     LevelPlayRuntime runtime,
     LevelPlayRenderHelper renderHelper,
     LevelPlayMessageBoxController messageBox,
-    LevelPlayAudioController audioController)
+    LevelPlayAudioController audioController,
+    LevelPlayFieldRestOutcomes restOutcomes)
 {
     /// <summary>Gets whether a dream or ambush vision return is queued to own the current level load.</summary>
     public bool HasPendingVisionReturn =>
@@ -65,12 +66,23 @@ public class LevelPlayVisionReturnHandler(
         renderHelper.RenderHub.LightEngine.RebuildLightTableAfterSubscreen(false);
 
         session.Clock.ResetPitTicksOnly();
-        sim.Simulation.StepDeferredClockMinuteTick();
-        sim.ClockAndRest.EndRest();
-        sim.Ai.StepTick(0);
-        sim.Magic.UpdateProjectiles();
-        audioController.UpdateDynamicMusic();
+        sim.ClockAndRest.CompleteDeferredJagarRestSlice(out var restCompleted, out var isCountdownDone);
 
+        if (!restCompleted)
+        {
+            sim.Simulation.StepDeferredClockMinuteTick();
+            sim.ClockAndRest.EndRest();
+            sim.Ai.StepTick(0);
+            sim.Magic.UpdateProjectiles();
+        }
+
+        audioController.UpdateDynamicMusic();
+        RestoreJagarBackdropAndFade(restCompleted, isCountdownDone, dreamWakeMsg);
+        log.Info($"Returned from Jagar warning vision in '{session.Geography.Location.LocationName}'.");
+    }
+
+    private void RestoreJagarBackdropAndFade(bool restCompleted, bool isCountdownDone, string dreamWakeMsg)
+    {
         var framebuffer = renderHelper.MenuHost.Screen;
         var bufs = runtime.Buffers;
         runtime.Core.CursorSave.HasSavedSubscreenRestore = false;
@@ -82,21 +94,30 @@ public class LevelPlayVisionReturnHandler(
             runtime.Core.ModernHold.HoldOpaqueVramUntilNextTick = true;
 
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
+        runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;
         framebuffer.SetPaletteRgb6(bufs.DrawPage.PaletteRgb6);
+
+        var restMsgs = renderHelper.Content.Catalog.Tables.Domains.LevelSim.RestAndVision.RestMessages;
+        var doneMsg = isCountdownDone ? restMsgs.Done : restMsgs.Rested;
+        Action openModal = restCompleted
+            ? () => restOutcomes.OpenJagarCompletedWakeModal(doneMsg)
+            : () => OpenJagarEnemiesModal(dreamWakeMsg);
 
         if (renderHelper.MenuHost.IsModernUiActive)
         {
-            OpenJagarEnemiesModal(dreamWakeMsg);
-        }
-        else
-        {
-            bufs.Fade.StartFadeIn(
-                ClassicPaletteFade.DefaultFadeInSteps,
-                ClassicPaletteFade.FastFadeRetraces,
-                onComplete: () => OpenJagarEnemiesModal(dreamWakeMsg));
+            openModal();
+            return;
         }
 
-        log.Info($"Returned from Jagar warning vision in '{session.Geography.Location.LocationName}'.");
+        bufs.Fade.StartFadeIn(
+            ClassicPaletteFade.DefaultFadeInSteps,
+            ClassicPaletteFade.FastFadeRetraces,
+            onComplete: () =>
+            {
+                if (restCompleted && isCountdownDone)
+                    bufs.Fade.StartFullHold(10, openModal);
+                else openModal();
+            });
     }
 
     private void OpenJagarEnemiesModal(string dreamWakeMsg)
@@ -116,6 +137,7 @@ public class LevelPlayVisionReturnHandler(
                 () =>
                 {
                     runtime.Core.CursorSave.ActiveClipBottom = ClassicFramebuffer.Height;
+                    runtime.Core.CursorFrame.LastTickSuppressViewportCursor = suppressCursorOnDismiss;
 
                     if (!suppressCursorOnDismiss)
                         runtime.Core.CursorFrame.SuppressCursorUntilNextTick = false;
@@ -140,7 +162,10 @@ public class LevelPlayVisionReturnHandler(
         sim.Motor.Messages.StepHudMessageTimer();
         render.HudRenderer.DrawEffectMessage(framebuffer, camTile);
         sim.Motor.Messages.StepEffectMessageTimer();
-        render.HudRenderer.DrawCursorOverlay(framebuffer, render.Input.CursorPosition, render.Input.ActiveCursorRegion);
+        var suppressViewportCursor = runtime.Modal.StoryState.PendingJagarSuppressViewportCursor;
+        runtime.Modal.StoryState.PendingJagarSuppressViewportCursor = false;
+        if (!suppressViewportCursor)
+            render.HudRenderer.DrawCursorOverlay(framebuffer, render.Input.CursorPosition, render.Input.ActiveCursorRegion);
         LevelPlayWorldLookup.ClearRow146(framebuffer);
         render.HudRenderer.DrawStatusBars(framebuffer);
         framebuffer.Pixels.CopyTo(bufs.ModalDissolveFromPixels);
@@ -153,7 +178,7 @@ public class LevelPlayVisionReturnHandler(
         bufs.SavedJagarCleanBackdropPixels.AsSpan().CopyTo(framebuffer.Pixels);
         render.HudRenderer.DrawStatusBars(framebuffer);
         var r3d = render.Renderer3D;
-        bufs.DrawPage.SetPaletteRgb6(framebuffer.PaletteRgb6);
+        restOutcomes.SyncSkyAndDrawPagePalette();
         r3d.DosFrameCounter = Math.Max(0, sim.Ai.FrameCounter - 1);
         r3d.SuppressLiveCreatures = true;
         render.ModernRenderer?.CapturePreDrawEntSnapshots();
@@ -162,7 +187,6 @@ public class LevelPlayVisionReturnHandler(
         render.ModernRenderer?.CapturePreTickSnapshot();
         var suppressCursorOnDismiss = sim.Motor.IsFalling || sim.Motor.IsJumping;
         sim.Motor.UpdateVerticalPhysics();
-
         if (r3d.DeferFogOverlayToPostPhysics && render.LightEngine.IsFogOverlayActive)
             render.LightEngine.ApplyFogOverlay(bufs.DrawPage, LevelClassic3DRenderer.ViewportHeight - 1);
 
@@ -214,16 +238,22 @@ public class LevelPlayVisionReturnHandler(
 
     private void BeginDreamWakeReturn(string dreamWakeMsg)
     {
+        var hasSavedRestore = runtime.Core.CursorSave.HasSavedSubscreenRestore;
+        runtime.Core.CursorSave.HasSavedSubscreenRestore = false;
+
         var renderCarry = session.State.Carryover.Render;
         renderCarry.WaterBackdropCached = false;
         renderCarry.WaterFrame0OverflowOverlay = null;
-        renderCarry.CachedWaterShadeRow = 0;
+        var skyLight = renderHelper.RenderHub.LightEngine.SkyLightLevel;
+        renderCarry.CachedWaterShadeRow = hasSavedRestore
+            && sim.Grid.Meta.IsOutdoorSky
+            && skyLight != LevelLightConstants.FullDayLightLevel
+            ? skyLight >> 8
+            : 0;
 
         var framebuffer = renderHelper.MenuHost.Screen;
         var bufs = runtime.Buffers;
         var render = renderHelper.RenderHub;
-        var hasSavedRestore = runtime.Core.CursorSave.HasSavedSubscreenRestore;
-        runtime.Core.CursorSave.HasSavedSubscreenRestore = false;
 
         if (hasSavedRestore)
             bufs.SavedSubscreenRestorePixels.AsSpan().CopyTo(framebuffer.Pixels);
@@ -234,6 +264,7 @@ public class LevelPlayVisionReturnHandler(
         var savedLampG = framebuffer.PaletteRgb6[lampOff + 1];
         var savedLampB = framebuffer.PaletteRgb6[lampOff + 2];
 
+        render.LightEngine.ApplyDreamReturnSkyStep(framebuffer);
         render.SkyRenderer.UpdateSkyColors(framebuffer);
         render.SkyRenderer.UpdateOutdoorLight(framebuffer);
         framebuffer.SetPaletteEntryRgb6(LevelSkyConstants.StreetLampPaletteIndex, savedLampR, savedLampG, savedLampB);
@@ -286,25 +317,18 @@ public class LevelPlayVisionReturnHandler(
         if (!sim.Doors.HasPendingTransition)
             sim.Ai.TickTownsfolkReturn(false);
 
+        restOutcomes.SyncSkyAndDrawPagePalette();
         sim.Simulation.StepDeferredClockMinuteTick();
-
         if (render.Renderer3D.DeferFogOverlayToPostPhysics && render.LightEngine.IsFogOverlayActive)
             render.LightEngine.ApplyFogOverlay(runtime.Buffers.DrawPage, LevelClassic3DRenderer.ViewportHeight - 1);
-
         var viewportBlank = !renderHelper.MenuHost.IsModernUiActive
             && framebuffer.Pixels[..(LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width)].IndexOfAnyExcept((byte)0) < 0;
-
         if (viewportBlank)
             runtime.Core.ModernHold.HoldBlankViewportWithOverlaysUntilNextTick = true;
-
         render.HudRenderer.DrawHudPanelAndBars(framebuffer);
         render.SkyRenderer.ResetWeatherDrops();
         renderHelper.RenderHudOverlaysPreservingWeapon(
-            framebuffer,
-            render.Input.CursorPosition,
-            true,
-            -1,
-            HudRenderOptions.OverlaysOnly);
+            framebuffer, render.Input.CursorPosition, true, -1, HudRenderOptions.OverlaysOnly);
         LevelPlayWorldLookup.ClearRow146(framebuffer);
         framebuffer.Pixels.CopyTo(runtime.Buffers.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;

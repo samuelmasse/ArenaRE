@@ -18,7 +18,7 @@ public class LevelPlayTavernRestRunner(
 
         var framebuffer = renderHelper.MenuHost.Screen;
         var bufs = runtime.Buffers;
-        PresentTavernRestBedroomFrame(framebuffer, bufs);
+        PresentTavernRestBedroomFrame(framebuffer, bufs, rest.PendingTavernRestStepsRemaining > 0);
 
         if (rest.PendingTavernRestStepsRemaining > 0)
         {
@@ -33,13 +33,19 @@ public class LevelPlayTavernRestRunner(
         OpenTavernRestWakeModal(framebuffer);
     }
 
-    private void PresentTavernRestBedroomFrame(ClassicFramebuffer framebuffer, LevelPlayBuffers bufs)
+    private void PresentTavernRestBedroomFrame(ClassicFramebuffer framebuffer, LevelPlayBuffers bufs, bool drawPreWakeOverlays)
     {
-        if (sim.Motor.IsWeaponDrawn)
+        if (drawPreWakeOverlays && sim.Motor.IsWeaponDrawn)
             renderHelper.RenderHub.HudRenderer.DrawFirstPersonWeaponReadOnly(bufs.DrawPage);
 
         renderHelper.RenderHub.HudRenderer.DrawHeldKeys(bufs.DrawPage);
         renderHelper.RenderHub.HudRenderer.DrawPartyFaces(bufs.DrawPage);
+        var camTile = new Vec2i(sim.Motor.CameraPosition.X >> 7, sim.Motor.CameraPosition.Y >> 7);
+
+        if (drawPreWakeOverlays)
+            renderHelper.RenderHub.HudRenderer.DrawEffectMessage(bufs.DrawPage, camTile);
+
+        sim.Motor.Messages.StepEffectMessageTimer();
         LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
         LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, renderHelper.ResolvePresentViewShake());
         renderHelper.RenderHub.ModernRenderer?.CommitPresentedSnapshot();
@@ -55,7 +61,7 @@ public class LevelPlayTavernRestRunner(
         rest.PendingTavernRestHours = 0;
         sim.Simulation.StepDeferredClockMinuteTick();
         sim.ClockAndRest.EndRest();
-        var banner = restedHours == 1 ? "1 hour passed..." : $"{restedHours} hours passed...";
+        var banner = sim.ClockAndRest.FormatActiveRestBanner(false, restedHours);
         rest.ActiveRestBannerText = banner;
         var restMsgs = renderHelper.Content.Catalog.Tables.Domains.LevelSim.RestAndVision.RestMessages;
         var roomExpiredNotFull = !isCountdown && !sim.ClockAndRest.IsRestFullyRecovered();

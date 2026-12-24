@@ -117,6 +117,7 @@ public class LevelPlayAreaTransitionHelper(
         CaptureStaleColumnListActors();
         var input = renderHelper.RenderHub.Input;
         runtime.Core.CursorSave.SavedFadeCursorRegion = input.ActiveCursorRegion;
+        runtime.Core.CursorSave.SavedFadeCursorPos = input.CursorPosition;
         input.ResetTransientState();
 
         if (!renderHelper.MenuHost.IsModernUiActive)
@@ -212,6 +213,7 @@ public class LevelPlayAreaTransitionHelper(
         }
 
         runtime.Core.CursorSave.SavedFadeCursorRegion = renderHelper.RenderHub.Input.ActiveCursorRegion;
+        runtime.Core.CursorSave.SavedFadeCursorPos = renderHelper.RenderHub.Input.CursorPosition;
         renderHelper.RenderHub.Input.ResetTransientState();
         runtime.Buffers.Fade.StartFullHold(
             ClassicPaletteFade.FastFadeRetraces,

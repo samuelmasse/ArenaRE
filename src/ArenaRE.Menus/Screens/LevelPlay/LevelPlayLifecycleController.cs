@@ -59,7 +59,22 @@ public class LevelPlayLifecycleController(
         var input = renderHelper.RenderHub.Input;
 
         if (input.ActiveCursorRegion >= 0)
+        {
             runtime.Core.CursorSave.SavedFadeCursorRegion = input.ActiveCursorRegion;
+            runtime.Core.CursorSave.SavedFadeCursorPos = input.CursorPosition;
+        }
+
+        var msgs = sim.Motor.Messages;
+        var motorCarry = session.State.Carryover.Motor;
+
+        if (msgs.HudMessageTicks > 0
+            && msgs.HudMessageTicks < PlayerMotorMessages.StickyMessageTicks - 1
+            && !string.IsNullOrEmpty(msgs.HudMessage))
+        {
+            motorCarry.HudMessage = msgs.HudMessage;
+            motorCarry.HudMessageTicks = msgs.HudMessageTicks;
+        }
+        else motorCarry.ClearHudMessage();
 
         sim.Magic.OnTempWallChanged -= HandleTempWallChanged;
         sim.Magic.OnPlayerSpellCast -= HandlePlayerSpellCast;
@@ -100,6 +115,17 @@ public class LevelPlayLifecycleController(
             (ushort)(session.State.Flags.UiFlags & ~LevelPlayFramePresenter.UiFlagQuestNoticeShown);
         session.State.Flags.PendingFlags =
             (ushort)(session.State.Flags.PendingFlags & ~LevelPlayFramePresenter.PendingFlagQuestScene);
+        var motorCarry = session.State.Carryover.Motor;
+
+        if (sim.Grid.Meta.IsLoadedFromSave)
+            motorCarry.ClearHudMessage();
+        else if (sim.Motor.Messages.HudMessageTicks == 0
+            && motorCarry.HudMessageTicks > 0
+            && !string.IsNullOrEmpty(motorCarry.HudMessage))
+        {
+            sim.Motor.Messages.ShowMessage(motorCarry.HudMessage, motorCarry.HudMessageTicks);
+            motorCarry.ClearHudMessage();
+        }
     }
 
     private void FinishLoadBindingsAndLog()
@@ -144,10 +170,25 @@ public class LevelPlayLifecycleController(
             return;
         }
 
-        var hasFullScreenClip = sim.Grid.Meta.AreaKind == ArenaAreaKind.StartDungeon || sim.Grid.Meta.IsLoadedFromSave;
+        var hasFullScreenClip = sim.Grid.Meta.AreaKind == ArenaAreaKind.StartDungeon
+            || sim.Grid.Meta.IsLoadedFromSave
+            || (sim.Grid.Meta.AreaKind == ArenaAreaKind.Interior
+                && session.Geography.Place.BuildingKind is WorldGeography.BuildingKindHouse or WorldGeography.BuildingKindNobleHouse);
         runtime.Core.CursorSave.ActiveClipBottom = hasFullScreenClip
             ? ClassicFramebuffer.Height
             : LevelClassicHudRenderer.HudTopY;
+
+        var preserveIndoorSaveDac = sim.Grid.Meta.IsLoadedFromSave
+            && session.State.Carryover.PreserveClassicInGameLoadQuirks
+            && sim.Grid.Meta.AreaKind is not (ArenaAreaKind.City or ArenaAreaKind.Wilderness);
+        Span<byte> savedSkyDac = stackalloc byte[8 * 3];
+        Span<byte> savedLampDac = stackalloc byte[3];
+
+        if (preserveIndoorSaveDac)
+        {
+            framebuffer.PaletteRgb6.Slice(1 * 3, 8 * 3).CopyTo(savedSkyDac);
+            framebuffer.PaletteRgb6.Slice(0x71 * 3, 3).CopyTo(savedLampDac);
+        }
 
         if (renderHelper.MenuHost.Assets.WorldPalette != null)
             framebuffer.SetPalette(renderHelper.MenuHost.Assets.WorldPalette);
@@ -158,6 +199,16 @@ public class LevelPlayLifecycleController(
                 || sim.Grid.Meta.IsLoadedFromSave;
             renderHelper.RenderHub.SkyRenderer.PrepareAreaSkyOrPalette(framebuffer, initWeatherDrops);
         }
+
+        if (preserveIndoorSaveDac)
+        {
+            for (var idx = 0; idx < 8; idx++)
+                framebuffer.SetPaletteEntryRgb6(1 + idx, savedSkyDac[idx * 3], savedSkyDac[idx * 3 + 1], savedSkyDac[idx * 3 + 2]);
+
+            framebuffer.SetPaletteEntryRgb6(0x71, savedLampDac[0], savedLampDac[1], savedLampDac[2]);
+        }
+
+        session.State.Carryover.PreserveClassicInGameLoadQuirks = false;
 
         bufs.DrawPage.SetPaletteRgb6(framebuffer.PaletteRgb6);
 
@@ -194,6 +245,9 @@ public class LevelPlayLifecycleController(
 
         timing.LastLoadedWeaponType = weaponClass;
         renderHelper.RenderHub.HudRenderer.ExplicitDosWeaponFrame = timing.DosWeaponFrame;
+
+        if (renderHelper.RenderHub.Textures.TryReadWeaponClassRawBytes(weaponClass, out var raw))
+            session.State.Carryover.Render.WriteHandsEmsBank(raw);
     }
 
     private void RestoreSavedSubscreenPixels(bool skipFadeIn, bool resumeSlowFadeIn)
@@ -213,6 +267,7 @@ public class LevelPlayLifecycleController(
 
         if (!(skipFadeIn || resumeSlowFadeIn))
         {
+            cs.PendingPostSubscreenFogOverlay = false;
             cf.HasRenderedWorldFrame = false;
             runtime.Core.LoadFlags.HasPreviewOnlyFrame = false;
         }
@@ -247,6 +302,10 @@ public class LevelPlayLifecycleController(
         ref var timing = ref runtime.Core.Timing;
         timing.DosWeaponFrame = LevelClassicHudRenderer.WeaponFrameDrawStart;
         timing.WeaponClassNeedsReloadAfterCast = true;
+
+        if (renderHelper.RenderHub.Textures.TryReadSpellHandRawBytes(elementIndex, out var raw))
+            session.State.Carryover.Render.WriteHandsEmsBank(raw);
+
         renderHelper.RenderHub.HudRenderer.TriggerSpellCastAnim(elementIndex);
     }
 }

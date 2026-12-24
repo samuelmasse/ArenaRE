@@ -26,4 +26,7 @@ public struct PlayFrameTimingState
 
     /// <summary>Whether the gameplay state has been unloaded during a transition.</summary>
     public bool IsUnloaded;
+
+    /// <summary>Whether the player died before <c>present_screen</c> on the current tick.</summary>
+    public bool DiedBeforePresent;
 }

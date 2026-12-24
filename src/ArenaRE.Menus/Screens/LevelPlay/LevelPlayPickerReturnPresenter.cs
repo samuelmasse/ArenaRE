@@ -85,6 +85,7 @@ public class LevelPlayPickerReturnPresenter(
         FlushPendingPickerClockTick();
         PresentAfterUseItemPickerClose(openedFromHudBar);
         renderHelper.RenderHub.Input.ResetTransientState();
+        renderHelper.RenderHub.Input.LatchHeldHotkeys(renderHelper.MenuHost.Keyboard);
 
         if (!renderHelper.MenuHost.IsModernUiActive && openedFromHudBar)
             renderHelper.RenderHub.Input.LatchHudPickerReturnLeftButton();
@@ -120,6 +121,36 @@ public class LevelPlayPickerReturnPresenter(
         }
 
         CompleteAfterSpellPickerClose(openedFromHudBar, onDeferredActorClick);
+    }
+
+    /// <summary>Displays the blocking once-per-day charm refusal box before finalizing Use Item picker return.</summary>
+    public void PresentCharmAlreadyUsedBox(bool openedFromHudBar)
+    {
+        runtime.Core.CursorFrame.BarCursorShown = false;
+        var msg = renderHelper.Content.Catalog.Tables.Domains.LevelSim.RestAndVision.MagicMessages.CharmUsed;
+        ref var df = ref runtime.Modal.DissolveFlags;
+        df.ModalHasPreSavedVram = false;
+        df.ModalDrawHudOnDismiss = false;
+        df.ModalSuppressCursorOnDismiss = false;
+        df.ModalPresentShakenOnDismiss = false;
+        messageBox.OpenMessageBox(
+            msg,
+            PlayMessageBoxOptions.CastError(() => CompleteAfterUseItemPickerClose(openedFromHudBar)));
+    }
+
+    private void CompleteAfterUseItemPickerClose(bool openedFromHudBar)
+    {
+        if (openedFromHudBar)
+        {
+            runtime.Core.Selection.PendingPickerFromHudBar = false;
+            sim.Motor.SetLevitateActive(sim.Motor.IsLevitating);
+        }
+
+        FlushPendingPickerClockTick();
+        PresentAfterUseItemPickerClose(openedFromHudBar);
+
+        if (openedFromHudBar && !renderHelper.MenuHost.IsModernUiActive)
+            renderHelper.RenderHub.Input.LatchHudPickerReturnLeftButton();
     }
 
     private void CompleteAfterSpellPickerClose(bool openedFromHudBar, Func<Vec2i, bool>? onDeferredActorClick)

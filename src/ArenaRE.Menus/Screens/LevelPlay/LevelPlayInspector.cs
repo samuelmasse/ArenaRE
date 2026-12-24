@@ -111,6 +111,9 @@ public class LevelPlayInspector(
                 or WorldGeography.BuildingKindTemple
                 or WorldGeography.BuildingKindEquipmentStore)
             {
+                if (b.BuildingKind == WorldGeography.BuildingKindEquipmentStore)
+                    session.Geography.Place.LastWayTile = b.Tile;
+
                 return b.GeneratedName;
             }
         }

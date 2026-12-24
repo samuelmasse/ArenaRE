@@ -9,6 +9,9 @@ public struct PlayCursorSaveState
     /// <summary>Cursor region preserved across fade-out and subscreen returns (<c>-1</c> when unset).</summary>
     public int SavedFadeCursorRegion;
 
+    /// <summary>Classic cursor position preserved across fade-out and subscreen returns.</summary>
+    public Vec2i SavedFadeCursorPos;
+
     /// <summary>Whether a clean pre-subscreen framebuffer snapshot is stored in <c>SavedSubscreenRestorePixels</c>.</summary>
     public bool HasSavedSubscreenRestore;
 
@@ -43,5 +46,14 @@ public struct PlayCursorSaveState
         set => PrevTickCursorSuppressMask = value
             ? (byte)(PrevTickCursorSuppressMask | 8)
             : (byte)(PrevTickCursorSuppressMask & ~8);
+    }
+
+    /// <summary>Gets or sets whether resuming from a HUD-bar subscreen applies the deferred outdoor fog pass.</summary>
+    public bool PendingPostSubscreenFogOverlay
+    {
+        readonly get => (PrevTickCursorSuppressMask & 16) != 0;
+        set => PrevTickCursorSuppressMask = value
+            ? (byte)(PrevTickCursorSuppressMask | 16)
+            : (byte)(PrevTickCursorSuppressMask & ~16);
     }
 }
