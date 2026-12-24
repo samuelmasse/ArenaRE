@@ -245,7 +245,7 @@ public class LevelRenderCellBucketer(
 
     private int GetCellEntDrawOrder(in CellEntNode node) => node.Kind switch
     {
-        CellEntKind.StaticFlat => (flats.Ents[node.BagIndex].Flags & LevelEntFlags.EffectFlat) != 0 ? 200 : 0,
+        CellEntKind.StaticFlat => GetStaticFlatDrawOrder(flats.Ents[node.BagIndex]),
         CellEntKind.LootPile => 50,
         CellEntKind.ProjectilePreLaunch => 100 + GetLaunchCasterSlotOrder(projectiles.Ents[node.BagIndex]) * 2 - 1,
         CellEntKind.Actor => GetActorCellDrawOrder(actors.Ents[node.BagIndex]),
@@ -255,6 +255,14 @@ public class LevelRenderCellBucketer(
             : 99),
         _ => 500,
     };
+
+    private static int GetStaticFlatDrawOrder(EntMutIdx ent)
+    {
+        if ((ent.Flags & LevelEntFlags.EffectFlat) == 0)
+            return 0;
+
+        return ent.HasEffectOwnerSlot ? 100 + (ent.EffectOwnerSlot + 1) * 2 + 1 : 200;
+    }
 
     private static int GetLaunchCasterSlotOrder(EntMutIdx proj) =>
         proj.HasLaunchOrigin && proj.LaunchOrigin.CasterSlot >= 0 ? proj.LaunchOrigin.CasterSlot + 1 : 24;

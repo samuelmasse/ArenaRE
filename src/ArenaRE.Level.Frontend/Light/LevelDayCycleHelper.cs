@@ -187,23 +187,10 @@ public static class LevelDayCycleHelper
         renderCarry.WaterFrame0OverflowOverlay = null;
     }
 
-    /// <summary>
-    /// Checks whether <paramref name="targetLevel"/> matches the current sky light level and refreshes stale water cache.
-    /// </summary>
+    /// <summary>Checks whether <paramref name="targetLevel"/> matches the current sky light level.</summary>
     public static bool IsSameSkyLightLevel(
-        ref LevelLightDayCycleState day, int targetLevel, WorldRenderCarryover renderCarry)
-    {
-        if (day.SkyLightLevel != targetLevel)
-            return false;
-
-        if (!renderCarry.WaterBackdropCached)
-        {
-            UpdateWaterRelightCarryover(renderCarry, targetLevel >> 8);
-            day.NeedsWaterRelight = true;
-        }
-
-        return true;
-    }
+        ref LevelLightDayCycleState day, int targetLevel, WorldRenderCarryover renderCarry) =>
+        day.SkyLightLevel == targetLevel;
 
     /// <summary>Applies active fog flags and carryover markers before rebuilding the fog light table.</summary>
     public static void BeginActiveFog(ref LevelLightFogFlagsState fogFlags, WorldRenderCarryover renderCarry)
@@ -222,7 +209,7 @@ public static class LevelDayCycleHelper
         bool hasStepped,
         bool isFogActive)
     {
-        if (renderCarry.StaleFogActiveFromPreviousArea && (!hasStepped || isFogActive))
+        if (renderCarry.StaleFogActiveFromPreviousArea && (!hasStepped || !fogFlags.SuppressSkyGradientForStaleFog))
         {
             fogFlags.SuppressSkyGradientForStaleFog = isOutdoor;
             fogFlags.PreserveDrawPageForStaleFog = isOutdoor && hasStepped;
@@ -231,7 +218,7 @@ public static class LevelDayCycleHelper
                 return false;
 
             renderCarry.StaleFogActiveFromPreviousArea = false;
-            return true;
+            return isFogActive;
         }
 
         fogFlags.SuppressSkyGradientForStaleFog = false;

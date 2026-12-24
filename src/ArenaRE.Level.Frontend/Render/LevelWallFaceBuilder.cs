@@ -102,8 +102,7 @@ public static class LevelWallFaceBuilder
     {
         var doorStyle = (loByte >> 6) & 0x03;
         var doorProgress = (hiByte >> 1) & 0x07;
-        var isActiveDoor = (hiByte & 0x0F) != 0
-            || (doorJustClosed && doorStyle == LevelRasterConstants.DoorStyleSwinging);
+        var isActiveDoor = (hiByte & 0x0F) != 0 || doorJustClosed;
         return new(
             new(col, row, texId, sideDir, sideDir, isActiveDoor ? -1 : sideDir, 0),
             new((short)-ceilH, 0, LevelRasterConstants.TextureDim, 0, 0, true, false),

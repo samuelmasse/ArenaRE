@@ -247,6 +247,7 @@ public class LevelHudFirstPersonRenderer(WorldSession session, LevelPlayerMotor 
         if (asset == null || asset.Frames.Count == 0)
             return;
 
+        session.State.Carryover.Render.CaptureCastHandsScratchTier(frameIndex);
         var frame = asset.Frames[Math.Clamp(frameIndex, 0, asset.Frames.Count - 1)];
         LevelHudPortraitRules.BlitViewportClipped(framebuffer, frame.Pixels, frame.Size, asset.Offset, false);
         var mirrorPos = new Vec2i(LevelClassicHudRenderer.CastHandsMirrorX, asset.Offset.Y);

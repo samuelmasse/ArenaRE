@@ -34,12 +34,27 @@ public class LevelClassic3DRenderer(
         set => state.TexCache.FloorAnimState = value;
     }
 
-    /// <summary>Gets or sets the concentric-ring visibility radius clamped to 6..26.</summary>
+    /// <summary>Gets or sets the active concentric-ring visibility radius clamped to 6..26 (syncing pending reach).</summary>
     public int DetailRings
     {
         get => config.Options.DetailRings;
-        set => config.Options.DetailRings = Math.Clamp(value, MinDetailRings, MaxDetailRings);
+        set
+        {
+            var clamped = Math.Clamp(value, MinDetailRings, MaxDetailRings);
+            config.Options.DetailRings = clamped;
+            config.Options.PendingDetailRings = clamped;
+        }
     }
+
+    /// <summary>Gets or sets the Options slider concentric-ring reach applied on the next end-of-tick commit.</summary>
+    public int PendingDetailRings
+    {
+        get => config.Options.PendingDetailRings;
+        set => config.Options.PendingDetailRings = Math.Clamp(value, MinDetailRings, MaxDetailRings);
+    }
+
+    /// <summary>Commits <see cref="PendingDetailRings"/> into the active 3D <see cref="DetailRings"/>.</summary>
+    public void CommitPendingDetailRings() => config.Options.DetailRings = config.Options.PendingDetailRings;
 
     /// <summary>Gets or sets whether view shake presentation is deferred to the caller after HUD overlays.</summary>
     public bool DeferViewShakeToPresent

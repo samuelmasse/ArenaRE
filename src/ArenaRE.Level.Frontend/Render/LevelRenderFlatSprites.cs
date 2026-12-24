@@ -136,7 +136,11 @@ public class LevelRenderFlatSprites(
                     in projIn, in state.Frame.Pose.Camera, isQuarterDepth,
                     ent.SpellId < 0 ? 0x0400 : 0, false, LevelRasterConstants.DefaultActorHeightScale, out var projRect))
             {
-                DrawProjectedFramedEnt(framebuffer, ent, asset, in spriteFrame, rotZ, in projRect, true, 0);
+                var fullbright = ent.SpellId >= 0 || state.Frame.Light.IsFullDaylight;
+                var shadeRow = EvaluateFlatShade(ent.Position.X, ent.Position.Y, fullbright, false);
+
+                if (shadeRow >= 0)
+                    DrawProjectedFramedEnt(framebuffer, ent, asset, in spriteFrame, rotZ, in projRect, fullbright, shadeRow);
             }
         }
 
@@ -154,10 +158,16 @@ public class LevelRenderFlatSprites(
     {
         var worldX = ent.Position.X;
         var worldZ = ent.Position.Y;
+        var isFloorPlaneFlat = ent.LootPile?.IsFloorPlaneFlat == true;
+
+        if (!isFloorPlaneFlat && IsWallFlatOccludedByNeighbors(worldX >> 7, worldZ >> 7))
+            return;
+
         var (rotX, rotZ) = rasterizer.RotateXZ(
             state.Frame.Pose.Heading, (short)(worldX - state.Frame.Pose.CamX), (short)(worldZ - state.Frame.Pose.CamZ));
 
-        if (rotZ <= LevelRasterConstants.SpriteMinDepth)
+        if (rotZ <= LevelRasterConstants.SpriteMinDepth
+            || (Math.Abs(rotX) >= LevelRenderConstants.FlatWideCullX && rotZ < LevelRenderConstants.FlatWideCullZ))
             return;
 
         var asset = textures.GetFlatSprite(ent.FlatIndex) ?? textures.GetCorpseFlatSprite();
@@ -183,7 +193,7 @@ public class LevelRenderFlatSprites(
             return;
 
         var isPacked = !asset.IsPackedDfa && asset.BitsPerPixel != 8;
-        var stackSlot = ent.LootPile?.IsFloorPlaneFlat == true
+        var stackSlot = isFloorPlaneFlat
             ? SpriteScalerStackSlot.FloorPlaneFlat
             : SpriteScalerStackSlot.WallPlaneFlat;
         var blit = new SpriteBlitParams(

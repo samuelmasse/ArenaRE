@@ -257,10 +257,6 @@ public static class ClassicUiTextFormatter
             if (ch is '\r' or '\n')
             {
                 CommitLine(sb, ref segments, lines, activeColor, ch == '\r');
-
-                if (ch == '\r' && i + 1 < page.Length && page[i + 1] == '\n')
-                    i++;
-
                 continue;
             }
 

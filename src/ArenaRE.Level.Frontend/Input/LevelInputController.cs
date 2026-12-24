@@ -70,6 +70,9 @@ public class LevelInputController(
     /// <summary>Gets whether the latest UI action originated from a click on the HUD bar.</summary>
     public bool LastUiActionWasHudBarClick => actions.LastUiActionWasHudBarClick;
 
+    /// <summary>Gets whether the latest HUD-bar click was a right-mouse-button release.</summary>
+    public bool LastUiActionWasRightRelease => actions.LastUiActionWasRightRelease;
+
     /// <summary>Converts a horizontal viewport cursor X coordinate into classic-compatible bow/spell aim space.</summary>
     public int ResolveAimCursorX(int viewportCursorX)
     {
@@ -83,6 +86,9 @@ public class LevelInputController(
     /// <summary>Injects synthetic raw mouse mickeys for deterministic right-drag swings.</summary>
     public void InjectMouseDelta(int dx, int dy) =>
         latch.RawDelta = new(latch.RawDelta.X + dx, latch.RawDelta.Y + dy);
+
+    /// <summary>Clears any active view-center cursor hold without discarding accumulated melee mouse delta.</summary>
+    public void ClearViewCenterCursorHold() => actions.Overrides.ViewCenterCursorHold = null;
 
     /// <summary>Consumes and returns accumulated classic mouse delta since the last weapon-frame step.</summary>
     public (int Dx, int Dy) ConsumeRawMouseDelta()
@@ -103,6 +109,16 @@ public class LevelInputController(
         actions.Overrides.ViewCenterCursorHold = null;
     }
 
+    /// <summary>Holds a saved classic cursor pose across zero-time frames until the next 3D tick or pointer move.</summary>
+    public void HoldCursorUntilNextTick(Vec2i savedPos, int savedRegion, Vec2i rawExitPos)
+    {
+        var raw = renderSettings is { IsModern: true, IsModernUiActive: false }
+            ? rawExitPos : new Vec2i(Math.Clamp(rawExitPos.X, 0, 307), rawExitPos.Y);
+        actions.Overrides.ViewCenterCursorHold = (savedPos, savedRegion, raw, false);
+        pointer.CursorPos = pointer.PrevCursorForDelta = savedPos;
+        pointer.ActiveCursorRegion = savedRegion;
+    }
+
     /// <summary>Restores the active viewport cursor region after a blocking in-frame modal closes.</summary>
     public void RestoreCursorRegion(int region) => pointer.ActiveCursorRegion = region;
 
@@ -118,10 +134,7 @@ public class LevelInputController(
             latch.PrevRightDown = true;
     }
 
-    /// <summary>
-    /// Latches a held left button after a HUD-bar picker closes so motor release checks see it without firing
-    /// a synthetic HUD or viewport interact click on the next world tick.
-    /// </summary>
+    /// <summary>Latches a held left button after a HUD-bar picker closes without triggering a synthetic click.</summary>
     public void LatchHudPickerReturnLeftButton()
     {
         latch.PrevLeftDown = true;
@@ -135,12 +148,13 @@ public class LevelInputController(
     public void SetPendingCursorOverrideToCurrentRaw(Vec2i overridePos) =>
         SetPendingCursorOverride(overridePos, AppVulkanPresenter.MapWindowToClassic(mouse.Position, canvas.Size));
 
-    /// <summary>
-    /// Temporarily overrides classic cursor coordinates until the raw pointer moves away from
-    /// <paramref name="rawPosAtOverride"/>.
-    /// </summary>
+    /// <summary>Overrides classic cursor coordinates until the raw pointer leaves <paramref name="rawPosAtOverride"/>.</summary>
     public void SetPendingCursorOverride(Vec2i overridePos, Vec2i rawPosAtOverride) =>
         LevelInputPointerHelper.SetPendingCursorOverride(ref pointer, ref actions, overridePos, rawPosAtOverride);
+
+    /// <summary>Latches currently held physical hotkeys so modal-cancel keys do not re-trigger on return to 3D.</summary>
+    public void LatchHeldHotkeys(RootKeyboard? keyboard) =>
+        LevelInputHotkeys.LatchHeldHotkeys(controls, keyboard, ref actions.HotkeyLatchedMask);
 
     /// <summary>Resets transient mouse drag and button latch state when opening a modal or leaving the level.</summary>
     public void ResetTransientState()
@@ -165,9 +179,7 @@ public class LevelInputController(
         bool allowWorldInput, bool allowViewportCursor, bool blockMouseClicks) =>
         Poll(allowWorldInput, allowViewportCursor, blockMouseClicks, null);
 
-    /// <summary>
-    /// Polls classic viewport movement, weapon swings, HUD bar clicks, and hotkeys using optional physical keyboard state.
-    /// </summary>
+    /// <summary>Polls classic viewport movement, weapon swings, HUD bar clicks, and hotkeys using optional keyboard state.</summary>
     public (LevelControlInput Movement, LevelUiAction Action) Poll(
         bool allowWorldInput, bool allowViewportCursor, bool blockMouseClicks, RootKeyboard? keyboard) =>
         Poll(allowWorldInput, allowViewportCursor, blockMouseClicks, keyboard, true);
@@ -177,7 +189,10 @@ public class LevelInputController(
         bool allowWorldInput, bool allowViewportCursor, bool blockMouseClicks, RootKeyboard? keyboard, bool willStepTick)
     {
         UpdateCursorAndDelta(allowWorldInput, allowViewportCursor, willStepTick);
-        LevelInputHotkeys.ReleaseUnheldHotkeys(controls, keyboard, ref actions.HotkeyLatchedMask);
+
+        if (willStepTick && (allowWorldInput || allowViewportCursor))
+            LevelInputHotkeys.ReleaseUnheldHotkeys(controls, keyboard, ref actions.HotkeyLatchedMask);
+
         var leftDown = !blockMouseClicks && mouse.IsMainDown();
         var rightDown = !blockMouseClicks && mouse.IsSecondaryDown();
         var (leftReleased, heldLatchMode) = LevelInputPointerHelper.StepLeftButtonLatch(
@@ -189,7 +204,7 @@ public class LevelInputController(
         latch.LeftReleased = leftReleased;
 
         if (!allowWorldInput)
-            return PollBlockedWorldInput(allowViewportCursor, keyboard, leftDown);
+            return PollBlockedWorldInput(allowViewportCursor, keyboard, leftDown, willStepTick);
 
         if (rightPressed)
         {
@@ -205,12 +220,12 @@ public class LevelInputController(
         if (swingTriggered)
             latch.RightDraggedAsSwing = true;
 
-        var action = PollHotkeysAndMouse(keyboard, leftReleased && heldLatchMode == 0, rightReleased, swingTriggered);
+        var action = PollHotkeysAndMouse(keyboard, leftReleased && heldLatchMode < 2, rightReleased, swingTriggered, willStepTick);
         return (movement, action);
     }
 
     private (LevelControlInput Movement, LevelUiAction Action) PollBlockedWorldInput(
-        bool allowViewportCursor, RootKeyboard? keyboard, bool leftDown)
+        bool allowViewportCursor, RootKeyboard? keyboard, bool leftDown, bool willStepTick)
     {
         ClearRightDrag();
 
@@ -224,7 +239,8 @@ public class LevelInputController(
         var isCoasting = !keyMoveActive && LevelInputPointerHelper.TryApplyCoastingMovement(
             in pointer, in actions, IsModernWidescreenActive, motor.Physics.WalkAccel, ref forward, ref strafe);
         actions.LastUiActionWasHudBarClick = false;
-        var restHotkey = LevelInputHotkeys.PollHotkeys(controls, keyboard, ref actions.HotkeyLatchedMask);
+        actions.LastUiActionWasRightRelease = false;
+        var restHotkey = LevelInputHotkeys.PollHotkeys(controls, keyboard, ref actions.HotkeyLatchedMask, willStepTick);
         return (new(new(forward, strafe, turn, -1, false, false, false, false, isCoasting), false), restHotkey);
     }
 
@@ -238,6 +254,9 @@ public class LevelInputController(
         var rawPos = useModernMap
             ? mapped.ClassicPos
             : AppVulkanPresenter.MapWindowToClassic(mouse.Position, canvas.Size);
+
+        if (!useModernMap)
+            rawPos = new(Math.Clamp(rawPos.X, 0, 307), rawPos.Y);
         var secondaryHeldForDelta = latch.HasPrevCursor && latch.PrevRightDown && mouse.IsSecondaryDown();
         LevelInputPointerHelper.UpdateCursorAndDelta(
             ref pointer, ref latch, ref actions, rawPos, mapped, useModernMap,
@@ -294,38 +313,27 @@ public class LevelInputController(
         var keyMoveActive = false;
         var contextActive = controls.GameplayContext.IsActive;
         var moveForward = LevelInputHotkeys.ReadAxisWithPriority(controls.MoveForward, contextActive, keyboard, true);
-
-        if (moveForward != 0f)
-        {
-            forward += moveForward;
-            keyMoveActive = true;
-        }
-
+        if (moveForward != 0f) { forward += moveForward; keyMoveActive = true; }
         var turnVal = LevelInputHotkeys.ReadAxisWithPriority(controls.Turn, contextActive, keyboard, false);
-
         if (turnVal != 0f)
         {
-            if (ctrlHeld)
-                strafe += turnVal;
+            if (ctrlHeld) strafe += turnVal;
             else turn += turnVal;
-
             keyMoveActive = true;
         }
-
         return keyMoveActive;
     }
 
-    private LevelUiAction PollHotkeysAndMouse(RootKeyboard? keyboard, bool leftReleased, bool rightReleased, bool swingTriggered)
+    private LevelUiAction PollHotkeysAndMouse(
+        RootKeyboard? keyboard, bool leftReleased, bool rightReleased, bool swingTriggered, bool willStepTick)
     {
         actions.LastUiActionWasHudBarClick = false;
-        var hotkey = LevelInputHotkeys.PollHotkeys(controls, keyboard, ref actions.HotkeyLatchedMask);
-
-        if (hotkey != LevelUiAction.None)
-            return hotkey;
-
-        if (swingTriggered)
-            return LevelUiAction.AttackSwing;
-
+        actions.LastUiActionWasRightRelease = false;
+        var hotkey = LevelInputHotkeys.PollHotkeys(controls, keyboard, ref actions.HotkeyLatchedMask, willStepTick);
+        if (hotkey == LevelUiAction.CastSpell && rightReleased && renderSettings is not { IsModernUiActive: true })
+            return LevelUiAction.RecastLastSpell;
+        if (hotkey != LevelUiAction.None) return hotkey;
+        if (swingTriggered) return LevelUiAction.AttackSwing;
         return LevelInputPointerHelper.PollMouseUiAction(
             ref pointer, in latch, ref actions, ViewportCursorPosition,
             IsModernWidescreenActive, motor.IsWeaponDrawn, leftReleased, rightReleased);

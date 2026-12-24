@@ -19,7 +19,7 @@ public class LevelOutdoorDayCycle(
     private bool IsWilderness => grid.Meta.AreaKind == ArenaAreaKind.Wilderness;
 
     /// <summary>Initializes lighting tables, fog flags, static level lights, and outdoor day/night state.</summary>
-    public void InitializeForLevel(ClassicFramebuffer? fb, InfDescriptor? flatLightInfOverride)
+    public void InitializeForLevel(ClassicFramebuffer? fb, bool usePreScannedStaticLights)
     {
         tables.EnsureTablesInitialized();
         sources.ClearDynamicLights();
@@ -37,9 +37,9 @@ public class LevelOutdoorDayCycle(
             tables.RestoreLightTable(LevelLightConstants.FogFillColorValue, true);
         else tables.ResetLightTableClear(fb, true);
 
-        if (grid.Meta.IsLoadedFromSave)
+        if (grid.Meta.IsLoadedFromSave || usePreScannedStaticLights)
             sources.LoadStaticLightsOnly();
-        else sources.RebuildFlatLights(flatLightInfOverride);
+        else sources.RebuildFlatLights();
 
         if (IsOutdoor)
             UpdateOutdoorLight(fb);
@@ -73,6 +73,13 @@ public class LevelOutdoorDayCycle(
             out var savedMapFlags, session.State.Carryover.Render, session.Geography.Weather);
         session.State.Save.Meta.SavedMapFlags = savedMapFlags;
         sources.SyncPlayerLightSlot();
+    }
+
+    /// <summary>Resets the cached sky window and uploads the current solar palette slots after a rest dream vision.</summary>
+    public void ApplyDreamReturnSkyStep(ClassicFramebuffer? fb)
+    {
+        state.DayCycle.SkyPaletteWindow = 0xFFFF;
+        UpdateSkyStep(fb);
     }
 
     /// <summary>Updates the sliding 8-entry outdoor sky palette window and half-day sky dither pattern.</summary>
@@ -113,12 +120,13 @@ public class LevelOutdoorDayCycle(
         state.DayCycle.IsNightSwitchActive = true;
         state.DayCycle.IsDaySwitchActive = false;
         session.State.Flags.GameFlags = (ushort)((session.State.Flags.GameFlags | GameFlagNightActive) & ~GameFlagDayActive);
-        sources.RebuildFlatLights(null);
+        sources.RebuildFlatLights();
 
         if (!IsWilderness)
             LevelStreetLampSwitcher.IgniteCityStreetLamps(grid, ref state.Lists);
 
         state.Range.NearLightCoarseKey = LevelLightState.InvalidKey;
+        motor.ResetWalkAcceleration();
     }
 
     /// <summary>Updates outdoor per-frame 24-hour lighting for the active sky clock.</summary>

@@ -5,8 +5,8 @@ public static class LevelSpriteTranslucentBlit
 {
     public const int FullFloorPlaneWords = 128 * 128;
 
-    private const ushort FloorPlaneSegmentBias = 0xE000;
-    private const int FloorFromLightTableDelta = 0x9020;
+    internal const ushort FloorPlaneSegmentBias = 0xE000;
+    internal const int FloorFromLightTableDelta = 0x9020;
 
     /// <summary>Rasterizes all clipped rows of a translucent scaled billboard sprite.</summary>
     public static void DrawRows(

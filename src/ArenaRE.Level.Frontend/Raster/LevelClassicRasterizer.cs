@@ -35,13 +35,13 @@ public class LevelClassicRasterizer(
         state.Viewport.ClipTop = Math.Clamp(top, 0, ClassicFramebuffer.Height - 1);
         state.Viewport.ClipRight = Math.Clamp(right, state.Viewport.ClipLeft, ClassicFramebuffer.Width - 1);
         state.Viewport.ClipBottom = Math.Clamp(bottom, state.Viewport.ClipTop, ClassicFramebuffer.Height - 1);
-        state.Spans.LastScalerStackPackedBpp = true;
-        state.Spans.LastMapFlatScalerStackPackedBpp = true;
     }
 
-    /// <summary>Retained for compatibility; wall and cap spans do not overwrite the sprite scaler slot.</summary>
+    /// <summary>Marks the uninitialized sprite scaler stack slots as nonzero after fresh encounter graphics load.</summary>
     public void NotifyScalerStackClobbered()
     {
+        state.Spans.LastScalerStackPackedBpp = true;
+        state.Spans.LastMapFlatScalerStackPackedBpp = true;
     }
 
     /// <summary>Records whether active indoor map planes have been relocated by a full-screen subscreen.</summary>

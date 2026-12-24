@@ -71,6 +71,9 @@ public class LevelClassicHudRenderer(
     /// <summary>Gets the active elemental spell-casting hand index (0..4).</summary>
     public int SpellCastElement => state.SpellHands.SpellCastElement;
 
+    /// <summary>Gets the upcoming frame index for the active dual spell-casting hand overlay.</summary>
+    public int SpellCastFrame => state.SpellHands.SpellCastFrame;
+
     /// <summary>Gets whether field rest is actively holding the portrait backdrop on the LowHp frame.</summary>
     public bool IsPortraitFrozenAtLowHp =>
         state.Display.FreezePortraitRecovery && state.Display.LastDrawnPortraitStatus == HudPortraitStatus.LowHp;
@@ -289,9 +292,10 @@ public class LevelClassicHudRenderer(
         banners.DrawSpellCounters(target);
 
         if (drawHudMessage)
+        {
             banners.DrawHudMessage(target);
-
-        banners.DrawLevelText(target);
+            banners.DrawLevelText(target);
+        }
     }
 
     /// <summary>Draws post-menu HUD viewport overlays (party faces, compass, and optional bottom status effect message).</summary>

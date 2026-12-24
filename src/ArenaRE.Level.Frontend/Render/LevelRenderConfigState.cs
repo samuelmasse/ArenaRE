@@ -19,6 +19,7 @@ public class LevelRenderConfigState
         Options = new()
         {
             DetailRings = LevelRenderConstants.DefaultDetailRings,
+            PendingDetailRings = LevelRenderConstants.DefaultDetailRings,
             SpriteHeightScale = LevelRenderConstants.DefaultActorHeightScale,
             DosFrameCounter = -1,
         };

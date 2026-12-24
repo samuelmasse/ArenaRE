@@ -234,6 +234,14 @@ public class LevelTextureBank(
     /// <summary>Gets or loads the first-person spell-casting hand animation asset.</summary>
     public LevelSpriteAsset? GetSpellHandAsset(int elementIndex) => weapons.GetSpellHandAsset(elementIndex);
 
+    /// <summary>Reads the raw archive bytes for first-person weapon class <paramref name="weaponClass"/>.</summary>
+    public bool TryReadWeaponClassRawBytes(int weaponClass, out byte[] raw) =>
+        weapons.TryReadWeaponClassRawBytes(weaponClass, out raw);
+
+    /// <summary>Reads the raw archive bytes for spell-casting hand animation <paramref name="elementIndex"/>.</summary>
+    public bool TryReadSpellHandRawBytes(int elementIndex, out byte[] raw) =>
+        weapons.TryReadSpellHandRawBytes(elementIndex, out raw);
+
     /// <summary>Gets or loads the first-person boat prow foreground overlay.</summary>
     public ImgGraphic? GetBoatProwImage() => weapons.GetBoatProwImage();
 

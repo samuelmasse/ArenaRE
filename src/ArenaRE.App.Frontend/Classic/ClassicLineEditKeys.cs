@@ -13,13 +13,8 @@ public static class ClassicLineEditKeys
             if (edit.EscExits)
                 return ClassicLineEditResult.Cancelled;
 
-            if (edit.Length > 0)
-            {
-                edit.Clear();
-                return ClassicLineEditResult.Changed;
-            }
-
-            return ClassicLineEditResult.Cancelled;
+            edit.ClearKeepBlink();
+            return ClassicLineEditResult.Changed;
         }
 
         if (keyboard.IsKeyPressed(Keys.Enter) || keyboard.IsKeyPressed(Keys.KeypadEnter))
@@ -69,9 +64,6 @@ public static class ClassicLineEditKeys
 
     private static bool PollKeyInputFallback(ClassicLineEdit edit, RootKeyboard keyboard)
     {
-        if (edit.Length >= edit.MaxLength)
-            return false;
-
         var changed = false;
 
         for (var d = 0; d < 10; d++)

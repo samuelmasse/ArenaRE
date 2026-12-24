@@ -75,11 +75,11 @@ public class LevelLightSourcePool(
     }
 
     /// <summary>Rebuilds the static level light list from static lights and light-emitting flats across floor and wall planes.</summary>
-    public void RebuildFlatLights(InfDescriptor? flatLightInfOverride)
+    public void RebuildFlatLights()
     {
         LoadStaticLightsOnly();
 
-        var flats = (flatLightInfOverride ?? grid.Meta.Inf)?.Flats;
+        var flats = grid.Meta.Inf?.Flats;
 
         if (flats != null && flats.Count > 0)
             ScanFlatLights(flats);

@@ -8,6 +8,8 @@ public class ClassicLineEdit
     private int cursorIndex;
     private int blinkCounter;
     private bool cursorVisible = true;
+    private bool lastPollToggledBlink;
+    private bool lastPollHadKey;
     private bool digitsOnly;
     private bool escExits;
 
@@ -16,6 +18,12 @@ public class ClassicLineEdit
 
     /// <summary>Gets whether the XOR block cursor is visible on the current blink phase.</summary>
     public bool IsCursorVisible => cursorVisible;
+
+    /// <summary>Gets whether the most recent blink poll toggled the XOR cursor phase.</summary>
+    public bool LastPollToggledBlink => lastPollToggledBlink;
+
+    /// <summary>Gets whether the most recent keyboard poll consumed a key and redrew the edit line.</summary>
+    public bool LastPollHadKey => lastPollHadKey;
 
     /// <summary>Gets or sets the maximum number of characters allowed in the buffer.</summary>
     public int MaxLength
@@ -133,19 +141,39 @@ public class ClassicLineEdit
         cursorVisible = true;
     }
 
+    /// <summary>Clears all text and resets the caret to 0 while preserving the classic blink phase counter.</summary>
+    public void ClearKeepBlink()
+    {
+        buffer.Clear();
+        cursorIndex = 0;
+        cursorVisible = false;
+        lastPollHadKey = true;
+    }
+
+    /// <summary>Marks that the current poll consumed a key and redrew the edit field with the caret hidden.</summary>
+    public void MarkKeyRedraw()
+    {
+        cursorVisible = false;
+        lastPollHadKey = true;
+    }
+
     /// <summary>Seeds the blink counter from a carried-over scratch value with the XOR caret initially hidden.</summary>
     public void SeedCarriedBlinkCounter(int initialCounter)
     {
         blinkCounter = (initialCounter - 1) & 0xFFFF;
         cursorVisible = false;
+        lastPollToggledBlink = false;
+        lastPollHadKey = false;
     }
 
     /// <summary>Advances the cursor blink phase counter by one tick.</summary>
     public void StepBlink()
     {
         blinkCounter = (blinkCounter + 1) & 0xFFFF;
+        lastPollToggledBlink = (blinkCounter & 7) == 0;
+        lastPollHadKey = false;
 
-        if ((blinkCounter & 7) == 0)
+        if (lastPollToggledBlink)
             cursorVisible = !cursorVisible;
     }
 
@@ -159,12 +187,16 @@ public class ClassicLineEdit
             return false;
 
         if (buffer.Length >= maxLength)
+        {
+            cursorVisible = false;
+            lastPollHadKey = true;
             return false;
+        }
 
         buffer.Insert(cursorIndex, ch);
         cursorIndex++;
-        blinkCounter = 0;
-        cursorVisible = true;
+        cursorVisible = false;
+        lastPollHadKey = true;
         return true;
     }
 
@@ -182,25 +214,27 @@ public class ClassicLineEdit
     /// <summary>Deletes the character immediately before <see cref="CursorIndex"/>.</summary>
     public bool Backspace()
     {
+        cursorVisible = false;
+        lastPollHadKey = true;
+
         if (cursorIndex <= 0)
             return false;
 
         cursorIndex--;
         buffer.Remove(cursorIndex, 1);
-        blinkCounter = 0;
-        cursorVisible = true;
         return true;
     }
 
     /// <summary>Deletes the character at <see cref="CursorIndex"/>.</summary>
     public bool Delete()
     {
+        cursorVisible = false;
+        lastPollHadKey = true;
+
         if (cursorIndex >= buffer.Length)
             return false;
 
         buffer.Remove(cursorIndex, 1);
-        blinkCounter = 0;
-        cursorVisible = true;
         return true;
     }
 

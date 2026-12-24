@@ -6,6 +6,7 @@ public struct LevelInputActionState
     public bool ShiftHeld;
     public bool LastInteractWasMouseClick;
     public bool LastUiActionWasHudBarClick;
+    public bool LastUiActionWasRightRelease;
     public int LastSwingSector;
     public uint HotkeyLatchedMask;
     public LevelInputWidescreenState Widescreen;

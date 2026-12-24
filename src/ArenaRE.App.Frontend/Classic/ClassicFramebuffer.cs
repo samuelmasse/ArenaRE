@@ -5,10 +5,8 @@ public class ClassicFramebuffer
 {
     /// <summary>Classic framebuffer width in pixels.</summary>
     public const int Width = 320;
-
     /// <summary>Classic framebuffer height in pixels.</summary>
     public const int Height = 200;
-
     /// <summary>Total pixel count (320 * 200 = 64,000).</summary>
     public const int PixelCount = Width * Height;
 
@@ -18,10 +16,8 @@ public class ClassicFramebuffer
 
     /// <summary>Gets the writable 320x200 indexed pixel span.</summary>
     public Span<byte> Pixels => pixels;
-
     /// <summary>Gets the current 768-byte 6-bit VGA DAC palette (values 0..63).</summary>
     public ReadOnlySpan<byte> PaletteRgb6 => paletteRgb6;
-
     /// <summary>Gets the expanded 1024-byte RGBA8 palette ready for GPU upload.</summary>
     public ReadOnlySpan<byte> PaletteRgba8 => paletteRgba8;
 
@@ -62,9 +58,9 @@ public class ClassicFramebuffer
         paletteRgb6[src + 1] = g;
         paletteRgb6[src + 2] = b;
         var dst = index * 4;
-        paletteRgba8[dst] = (byte)((r << 2) | (r >> 4));
-        paletteRgba8[dst + 1] = (byte)((g << 2) | (g >> 4));
-        paletteRgba8[dst + 2] = (byte)((b << 2) | (b >> 4));
+        paletteRgba8[dst] = ArenaPalette.Expand6To8(r);
+        paletteRgba8[dst + 1] = ArenaPalette.Expand6To8(g);
+        paletteRgba8[dst + 2] = ArenaPalette.Expand6To8(b);
         paletteRgba8[dst + 3] = 255;
     }
 
@@ -174,7 +170,14 @@ public class ClassicFramebuffer
     }
 
     /// <summary>Draws a clipped single-line ASCII string using an Arena bitmap <paramref name="font"/>.</summary>
-    public void DrawText(ArenaFont font, ReadOnlySpan<char> text, Vec2i position, byte color)
+    public void DrawText(ArenaFont font, ReadOnlySpan<char> text, Vec2i position, byte color) =>
+        DrawTextCore(font, text, position, color, wrapLinearVram: false);
+
+    /// <summary>Draws a single-line ASCII string with linear Mode 13h VRAM wrapping past the right edge.</summary>
+    public void DrawTextLinearWrap(ArenaFont font, ReadOnlySpan<char> text, Vec2i position, byte color) =>
+        DrawTextCore(font, text, position, color, wrapLinearVram: true);
+
+    private void DrawTextCore(ArenaFont font, ReadOnlySpan<char> text, Vec2i position, byte color, bool wrapLinearVram)
     {
         var cursorX = position.X;
 
@@ -193,7 +196,7 @@ public class ClassicFramebuffer
             if (glyphW <= 0)
                 continue;
 
-            DrawGlyph(font, ch, glyphW, cursorX, position.Y, color);
+            DrawGlyph(font, ch, glyphW, cursorX, position.Y, color, wrapLinearVram);
             cursorX += glyphW;
         }
     }
@@ -299,7 +302,7 @@ public class ClassicFramebuffer
             pixels.AsSpan(y * Width + minX, spanW).Fill(color);
     }
 
-    private void DrawGlyph(ArenaFont font, char ch, int glyphW, int x, int y, byte color)
+    private void DrawGlyph(ArenaFont font, char ch, int glyphW, int x, int y, byte color, bool wrapLinearVram)
     {
         for (var row = 0; row < font.Height; row++)
         {
@@ -316,11 +319,13 @@ public class ClassicFramebuffer
                 if ((mask & 0x8000) != 0)
                 {
                     var px = x + col;
-
-                    if ((uint)px < Width)
-                        pixels[rowBase + px] = color;
+                    if (wrapLinearVram)
+                    {
+                        var off = rowBase + px;
+                        if ((uint)off < PixelCount) pixels[off] = color;
+                    }
+                    else if ((uint)px < Width) pixels[rowBase + px] = color;
                 }
-
                 mask <<= 1;
             }
         }

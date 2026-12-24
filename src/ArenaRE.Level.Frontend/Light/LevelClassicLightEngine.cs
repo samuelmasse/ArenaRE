@@ -142,14 +142,14 @@ public class LevelClassicLightEngine(
         LevelLightMath.ShadeAndDither(lightLevel, maxRow, out rowA, out rowB, out dither);
 
     /// <summary>Initializes lighting for the loaded level without updating a framebuffer palette.</summary>
-    public void InitializeForLevel() => dayCycle.InitializeForLevel(null, null);
+    public void InitializeForLevel() => dayCycle.InitializeForLevel(null, false);
 
     /// <summary>Initializes lighting for the loaded level and updates <paramref name="fb"/>'s palette.</summary>
-    public void InitializeForLevel(ClassicFramebuffer? fb) => dayCycle.InitializeForLevel(fb, null);
+    public void InitializeForLevel(ClassicFramebuffer? fb) => dayCycle.InitializeForLevel(fb, false);
 
-    /// <summary>Initializes lighting for the loaded level with an explicit flat-light INF override.</summary>
-    public void InitializeForLevel(ClassicFramebuffer? fb, InfDescriptor? flatLightInfOverride) =>
-        dayCycle.InitializeForLevel(fb, flatLightInfOverride);
+    /// <summary>Initializes lighting for the loaded level, optionally using pre-scanned static lights.</summary>
+    public void InitializeForLevel(ClassicFramebuffer? fb, bool usePreScannedStaticLights) =>
+        dayCycle.InitializeForLevel(fb, usePreScannedStaticLights);
 
     /// <summary>Advances per-frame lighting state without updating a framebuffer palette.</summary>
     public void UpdateFrame() => dayCycle.UpdateFrame(null);
@@ -214,7 +214,7 @@ public class LevelClassicLightEngine(
     public void RestoreLevelLightsPacked(ReadOnlySpan<ushort> packed) => sources.RestoreLevelLightsPacked(packed);
 
     /// <summary>Rebuilds static level lights from level annotations and flats.</summary>
-    public void RebuildFlatLights() => sources.RebuildFlatLights(null);
+    public void RebuildFlatLights() => sources.RebuildFlatLights();
 
     /// <summary>Rebuilds the near-light spatial cache.</summary>
     public void RebuildNearLights(bool force) => sources.RebuildNearLights(force);
@@ -248,6 +248,9 @@ public class LevelClassicLightEngine(
     /// <summary>Restores clear light-table dark rows and optionally invalidates water caches on returning from a subscreen.</summary>
     public void RebuildLightTableAfterSubscreen(bool invalidateWaterCache) =>
         tables.RebuildLightTableAfterSubscreen(invalidateWaterCache);
+
+    /// <summary>Resets the sky palette window and uploads slots 1..8 after a rest dream vision (including indoors).</summary>
+    public void ApplyDreamReturnSkyStep(ClassicFramebuffer? fb) => dayCycle.ApplyDreamReturnSkyStep(fb);
 
     /// <summary>Updates outdoor per-frame 24-hour lighting for the active sky clock.</summary>
     public void UpdateOutdoorLight(ClassicFramebuffer? fb) => dayCycle.UpdateOutdoorLight(fb);

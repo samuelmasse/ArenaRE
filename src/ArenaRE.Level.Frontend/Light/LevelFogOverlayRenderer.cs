@@ -3,6 +3,7 @@ namespace ArenaRE;
 /// <summary>Raycasts the 40x25 outdoor fog noise grid and applies 8x8 bilinear error-diffusion fog shading.</summary>
 [Level]
 public class LevelFogOverlayRenderer(
+    LevelVoxelGrid grid,
     LevelPlayerMotor motor,
     LevelLightState state,
     LevelLightTableLoader tables)
@@ -220,10 +221,32 @@ public class LevelFogOverlayRenderer(
                 var sum = (ushort)(ditherError + shadeValue);
                 ditherError = (byte)(sum & 0xFF);
                 var shadeRow = sum >> 8;
-                pixels[fbOff] = shadeRow <= maxLutRow ? lut[shadeRow * LightTable.Columns + pixels[fbOff]] : (byte)0;
+                pixels[fbOff] = shadeRow <= maxLutRow
+                    ? lut[shadeRow * LightTable.Columns + pixels[fbOff]]
+                    : ResolveOverflowFogPixel(shadeRow, pixels[fbOff]);
                 fbOff++;
                 shadeValue = (ushort)(shadeValue + (ushort)horizStep);
             }
         }
+    }
+
+    private byte ResolveOverflowFogPixel(int shadeRow, byte srcPixel)
+    {
+        if (grid.Meta.AreaKind == ArenaAreaKind.City
+            || tables.RenderCarryover.SubscreenRelocatedPlanes
+            || grid.FloorPlane.Length != LevelSpriteTranslucentBlit.FullFloorPlaneWords)
+        {
+            return 0;
+        }
+
+        var off = (shadeRow << 8) + srcPixel - LevelSpriteTranslucentBlit.FloorFromLightTableDelta;
+
+        if ((uint)off < LevelSpriteTranslucentBlit.FullFloorPlaneWords * 2u)
+        {
+            var word = (ushort)(grid.FloorPlane[off >> 1] + LevelSpriteTranslucentBlit.FloorPlaneSegmentBias);
+            return (byte)((off & 1) != 0 ? (word >> 8) : (word & 0xFF));
+        }
+
+        return 0;
     }
 }

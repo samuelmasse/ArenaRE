@@ -76,14 +76,23 @@ public class LevelHudPanelRenderer(
             return;
         }
 
-        var dst = framebuffer.Pixels;
+        CopyStatusBarColumns(sourcePixels, framebuffer.Pixels);
+    }
+
+    /// <summary>
+    /// Copies only the three vertical HUD status bar columns (HP, Fatigue, SP) between classic pixel buffers.
+    /// </summary>
+    public static void CopyStatusBarColumns(ReadOnlySpan<byte> sourcePixels, Span<byte> destinationPixels)
+    {
+        if (sourcePixels.Length < ClassicFramebuffer.PixelCount || destinationPixels.Length < ClassicFramebuffer.PixelCount)
+            return;
 
         for (var y = 168; y < 194; y++)
         {
             var rowBase = y * ClassicFramebuffer.Width;
-            sourcePixels.Slice(rowBase + 57, 4).CopyTo(dst.Slice(rowBase + 57, 4));
-            sourcePixels.Slice(rowBase + 67, 4).CopyTo(dst.Slice(rowBase + 67, 4));
-            sourcePixels.Slice(rowBase + 77, 4).CopyTo(dst.Slice(rowBase + 77, 4));
+            sourcePixels.Slice(rowBase + 57, 4).CopyTo(destinationPixels.Slice(rowBase + 57, 4));
+            sourcePixels.Slice(rowBase + 67, 4).CopyTo(destinationPixels.Slice(rowBase + 67, 4));
+            sourcePixels.Slice(rowBase + 77, 4).CopyTo(destinationPixels.Slice(rowBase + 77, 4));
         }
     }
 

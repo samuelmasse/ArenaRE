@@ -38,14 +38,24 @@ public static class LevelInputKeyPollHelper
     }
 
     /// <summary>Consumes a rising edge for <paramref name="action"/> tracked at latch bit <paramref name="bit"/>.</summary>
-    public static bool TryConsumeHotkeyEdge(DigitalAction action, RootKeyboard? keyboard, int bit, ref uint latchedMask)
+    public static bool TryConsumeHotkeyEdge(DigitalAction action, RootKeyboard? keyboard, int bit, ref uint latchedMask) =>
+        TryConsumeHotkeyEdge(action, keyboard, bit, ref latchedMask, true);
+
+    /// <summary>
+    /// Consumes a rising edge for <paramref name="action"/> tracked at latch bit <paramref name="bit"/>,
+    /// clearing the latch on release only when <paramref name="allowClearLatch"/> is true.
+    /// </summary>
+    public static bool TryConsumeHotkeyEdge(
+        DigitalAction action, RootKeyboard? keyboard, int bit, ref uint latchedMask, bool allowClearLatch)
     {
         var mask = 1u << bit;
 
         if (!IsActionDown(action, keyboard))
         {
-            latchedMask &= ~mask;
-            return action.WasPressed;
+            if (allowClearLatch)
+                latchedMask &= ~mask;
+
+            return (latchedMask & mask) == 0u && action.WasPressed;
         }
 
         if ((latchedMask & mask) != 0u)
@@ -53,6 +63,13 @@ public static class LevelInputKeyPollHelper
 
         latchedMask |= mask;
         return true;
+    }
+
+    /// <summary>Sets latch bit <paramref name="bit"/> when <paramref name="action"/> is currently held.</summary>
+    public static void LatchIfDown(DigitalAction action, RootKeyboard? keyboard, int bit, ref uint latchedMask)
+    {
+        if (IsActionDown(action, keyboard))
+            latchedMask |= 1u << bit;
     }
 
     /// <summary>Clears latch bit <paramref name="bit"/> when <paramref name="action"/> is no longer held.</summary>

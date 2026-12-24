@@ -143,7 +143,7 @@ public class AppUiToolkit(AppAssetCache assets)
         if (ClassicUiTextFormatter.ContainsFormattingCodes(text))
         {
             return ClassicUiBoxHelper.DrawFormattedMessageBox(
-                fb, tiles, font, text, color, margin, centerX, centerY, posX, posY, minWidth, maxClipHeight);
+                fb, tiles, font, text, color, margin, centerX, centerY, posX, posY, minWidth, maxClipHeight, leftAlignLines);
         }
 
         var lines = ClassicUiTextFormatter.SplitLines(text);

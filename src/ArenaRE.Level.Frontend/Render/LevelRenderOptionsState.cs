@@ -3,8 +3,10 @@ namespace ArenaRE;
 /// <summary>Mutable renderer configuration options and gameplay integration callbacks.</summary>
 public struct LevelRenderOptionsState
 {
-    /// <summary>Concentric-ring visibility reach clamped to 6..26.</summary>
+    /// <summary>Active concentric-ring visibility reach used by 3D rendering, clamped to 6..26.</summary>
     public int DetailRings;
+    /// <summary>Pending concentric-ring reach written by the Options slider and committed at end of tick.</summary>
+    public int PendingDetailRings;
     /// <summary>0.8 fixed-point vertical height scale applied to actor sprites.</summary>
     public int SpriteHeightScale;
     /// <summary>Whether one-shot effect flat animations advance immediately during rendering.</summary>

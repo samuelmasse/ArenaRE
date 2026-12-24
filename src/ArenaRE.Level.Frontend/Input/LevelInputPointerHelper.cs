@@ -216,6 +216,7 @@ public static class LevelInputPointerHelper
                 ? LevelInputHotkeys.PollHudRightClick(viewportCursorPos)
                 : LevelInputHotkeys.PollHudButtonClick(viewportCursorPos);
             actions.LastUiActionWasHudBarClick = hudAction != LevelUiAction.None || !isModernWidescreen;
+            actions.LastUiActionWasRightRelease = rightReleased;
             return hudAction;
         }
 

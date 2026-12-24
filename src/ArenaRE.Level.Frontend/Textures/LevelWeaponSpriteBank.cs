@@ -201,6 +201,40 @@ public class LevelWeaponSpriteBank(
         return cif;
     }
 
+    /// <summary>Reads the raw archive bytes for first-person weapon class <paramref name="weaponClass"/>.</summary>
+    public bool TryReadWeaponClassRawBytes(int weaponClass, out byte[] raw)
+    {
+        raw = [];
+
+        if (!content.IsLoaded)
+            return false;
+
+        var names = content.Catalog.Tables.Domains.Media.Textures.Weapons.HandsNames;
+
+        if (names.Length == 0)
+            return false;
+
+        var assetName = names[Math.Clamp(weaponClass, 0, names.Length - 1)];
+        return !string.IsNullOrEmpty(assetName) && content.Archive.TryReadAllBytes(assetName, out raw);
+    }
+
+    /// <summary>Reads the raw archive bytes for spell-casting hand animation <paramref name="elementIndex"/>.</summary>
+    public bool TryReadSpellHandRawBytes(int elementIndex, out byte[] raw)
+    {
+        raw = [];
+
+        if (!content.IsLoaded)
+            return false;
+
+        var names = content.Catalog.Tables.Magic.ElementHandNames;
+
+        if (names.Length == 0)
+            return false;
+
+        var assetName = names[Math.Clamp(elementIndex, 0, names.Length - 1)];
+        return !string.IsNullOrEmpty(assetName) && content.Archive.TryReadAllBytes(assetName, out raw);
+    }
+
     /// <summary>Gets or loads the first-person boat prow foreground overlay (<c>BOATPROL.IMG</c>).</summary>
     public ImgGraphic? GetBoatProwImage()
     {

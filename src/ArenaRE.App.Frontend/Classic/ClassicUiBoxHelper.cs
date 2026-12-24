@@ -81,7 +81,24 @@ public static class ClassicUiBoxHelper
         int posX,
         int posY,
         int minWidth,
-        int maxClipHeight)
+        int maxClipHeight) =>
+        DrawFormattedMessageBox(fb, tiles, font, text, color, margin, centerX, centerY, posX, posY, minWidth, maxClipHeight, false);
+
+    /// <summary>Measures and draws a formatted 9-slice message box with configurable default line alignment.</summary>
+    public static Box2i DrawFormattedMessageBox(
+        ClassicFramebuffer fb,
+        CifGraphic? tiles,
+        ArenaFont font,
+        string text,
+        byte color,
+        int margin,
+        bool centerX,
+        bool centerY,
+        int posX,
+        int posY,
+        int minWidth,
+        int maxClipHeight,
+        bool leftAlignLines)
     {
         var measured = ClassicUiTextFormatter.MeasureFormattedMessageSize(font, text, 0, 1);
         var tw = tiles != null && tiles.Frames.Count >= 9 ? tiles.Frames[0].Size.X : 8;
@@ -96,7 +113,7 @@ public static class ClassicUiBoxHelper
         var rect = DrawNineSliceBox(fb, tiles, x, y, boxW, boxH);
         var textTop = rect.Min.Y + margin + Math.Max(0, (snappedH - rawH + 1) >> 1);
         var bounds = new Box2i(new(rect.Min.X + margin, textTop), new(rect.Max.X - margin, rect.Max.Y - margin + 1));
-        ClassicUiTextFormatter.DrawFormattedMessageText(fb, font, text, bounds, color, 0, true, 1);
+        ClassicUiTextFormatter.DrawFormattedMessageText(fb, font, text, bounds, color, 0, !leftAlignLines, 1);
         return rect;
     }
 

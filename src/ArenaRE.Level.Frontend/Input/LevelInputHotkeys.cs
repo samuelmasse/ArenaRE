@@ -104,7 +104,15 @@ public static class LevelInputHotkeys
         PollHotkeys(controls, null, ref latchedMask);
 
     /// <summary>Polls classic Arena single-press level hotkeys using optional physical keyboard state for held-across-modal keys.</summary>
-    public static LevelUiAction PollHotkeys(AppControls controls, RootKeyboard? keyboard, ref uint latchedMask)
+    public static LevelUiAction PollHotkeys(AppControls controls, RootKeyboard? keyboard, ref uint latchedMask) =>
+        PollHotkeys(controls, keyboard, ref latchedMask, true);
+
+    /// <summary>
+    /// Polls classic Arena single-press level hotkeys, clearing released hotkey latches only when
+    /// <paramref name="allowClearLatch"/> is true.
+    /// </summary>
+    public static LevelUiAction PollHotkeys(
+        AppControls controls, RootKeyboard? keyboard, ref uint latchedMask, bool allowClearLatch)
     {
         var speedStep = controls.FrameDelay.DigitalStep;
 
@@ -114,37 +122,59 @@ public static class LevelInputHotkeys
         if (speedStep > 0)
             return LevelUiAction.FrameDelayFaster;
 
-        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.ShowCoords, keyboard, 0, ref latchedMask))
+        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.ShowCoords, keyboard, 0, ref latchedMask, allowClearLatch))
             return LevelUiAction.ShowCoords;
 
-        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.CycleHurtMode, keyboard, 1, ref latchedMask))
+        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.CycleHurtMode, keyboard, 1, ref latchedMask, allowClearLatch))
             return LevelUiAction.CycleHurtMode;
 
-        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.ToggleF4Mode, keyboard, 2, ref latchedMask))
+        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.ToggleF4Mode, keyboard, 2, ref latchedMask, allowClearLatch))
             return LevelUiAction.ToggleF4Mode;
 
-        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.OptionsMenu, keyboard, 3, ref latchedMask))
+        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.OptionsMenu, keyboard, 3, ref latchedMask, allowClearLatch))
             return LevelUiAction.OptionsMenu;
 
-        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.ToggleWeapon, keyboard, 4, ref latchedMask))
+        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.ToggleWeapon, keyboard, 4, ref latchedMask, allowClearLatch))
             return LevelUiAction.ToggleWeapon;
 
-        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.RecastLastSpell, keyboard, 5, ref latchedMask))
+        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.RecastLastSpell, keyboard, 5, ref latchedMask, allowClearLatch))
             return LevelUiAction.RecastLastSpell;
 
-        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.CastSpell, keyboard, 6, ref latchedMask))
+        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.CastSpell, keyboard, 6, ref latchedMask, allowClearLatch))
             return LevelUiAction.CastSpell;
 
-        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.Pilfer, keyboard, 7, ref latchedMask))
+        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.Pilfer, keyboard, 7, ref latchedMask, allowClearLatch))
             return LevelUiAction.Pilfer;
 
-        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.StatusBox, keyboard, 8, ref latchedMask))
+        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.StatusBox, keyboard, 8, ref latchedMask, allowClearLatch))
             return LevelUiAction.StatusBox;
 
-        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.UseItem, keyboard, 9, ref latchedMask))
+        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.UseItem, keyboard, 9, ref latchedMask, allowClearLatch))
             return LevelUiAction.UseItem;
 
-        return PollSecondaryHotkeys(controls, keyboard, ref latchedMask);
+        return PollSecondaryHotkeys(controls, keyboard, ref latchedMask, allowClearLatch);
+    }
+
+    /// <summary>Latches hotkey bits for any action whose physical key is currently held down.</summary>
+    public static void LatchHeldHotkeys(AppControls controls, RootKeyboard? keyboard, ref uint latchedMask)
+    {
+        LevelInputKeyPollHelper.LatchIfDown(controls.ShowCoords, keyboard, 0, ref latchedMask);
+        LevelInputKeyPollHelper.LatchIfDown(controls.CycleHurtMode, keyboard, 1, ref latchedMask);
+        LevelInputKeyPollHelper.LatchIfDown(controls.ToggleF4Mode, keyboard, 2, ref latchedMask);
+        LevelInputKeyPollHelper.LatchIfDown(controls.OptionsMenu, keyboard, 3, ref latchedMask);
+        LevelInputKeyPollHelper.LatchIfDown(controls.ToggleWeapon, keyboard, 4, ref latchedMask);
+        LevelInputKeyPollHelper.LatchIfDown(controls.RecastLastSpell, keyboard, 5, ref latchedMask);
+        LevelInputKeyPollHelper.LatchIfDown(controls.CastSpell, keyboard, 6, ref latchedMask);
+        LevelInputKeyPollHelper.LatchIfDown(controls.Pilfer, keyboard, 7, ref latchedMask);
+        LevelInputKeyPollHelper.LatchIfDown(controls.StatusBox, keyboard, 8, ref latchedMask);
+        LevelInputKeyPollHelper.LatchIfDown(controls.UseItem, keyboard, 9, ref latchedMask);
+        LevelInputKeyPollHelper.LatchIfDown(controls.WorldMap, keyboard, 10, ref latchedMask);
+        LevelInputKeyPollHelper.LatchIfDown(controls.Automap, keyboard, 11, ref latchedMask);
+        LevelInputKeyPollHelper.LatchIfDown(controls.CharacterSheet, keyboard, 12, ref latchedMask);
+        LevelInputKeyPollHelper.LatchIfDown(controls.ToggleCompass, keyboard, 13, ref latchedMask);
+        LevelInputKeyPollHelper.LatchIfDown(controls.Logbook, keyboard, 14, ref latchedMask);
+        LevelInputKeyPollHelper.LatchIfDown(controls.CampRest, keyboard, 15, ref latchedMask);
+        LevelInputKeyPollHelper.LatchIfDown(controls.ToggleMusicBackend, keyboard, 16, ref latchedMask);
     }
 
     /// <summary>Clears hotkey latch bits for any action whose physical key is no longer held.</summary>
@@ -229,27 +259,28 @@ public static class LevelInputHotkeys
     public static float ReadAxisWithPriority(AxisAction action, bool contextActive, RootKeyboard? keyboard, bool positiveWins) =>
         LevelInputKeyPollHelper.ReadAxisWithPriority(action, contextActive, keyboard, positiveWins);
 
-    private static LevelUiAction PollSecondaryHotkeys(AppControls controls, RootKeyboard? keyboard, ref uint latchedMask)
+    private static LevelUiAction PollSecondaryHotkeys(
+        AppControls controls, RootKeyboard? keyboard, ref uint latchedMask, bool allowClearLatch)
     {
-        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.WorldMap, keyboard, 10, ref latchedMask))
+        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.WorldMap, keyboard, 10, ref latchedMask, allowClearLatch))
             return LevelUiAction.WorldMap;
 
-        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.Automap, keyboard, 11, ref latchedMask))
+        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.Automap, keyboard, 11, ref latchedMask, allowClearLatch))
             return LevelUiAction.Automap;
 
-        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.CharacterSheet, keyboard, 12, ref latchedMask))
+        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.CharacterSheet, keyboard, 12, ref latchedMask, allowClearLatch))
             return LevelUiAction.CharacterSheet;
 
-        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.ToggleCompass, keyboard, 13, ref latchedMask))
+        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.ToggleCompass, keyboard, 13, ref latchedMask, allowClearLatch))
             return LevelUiAction.ToggleCompass;
 
-        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.Logbook, keyboard, 14, ref latchedMask))
+        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.Logbook, keyboard, 14, ref latchedMask, allowClearLatch))
             return LevelUiAction.Logbook;
 
-        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.CampRest, keyboard, 15, ref latchedMask))
+        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.CampRest, keyboard, 15, ref latchedMask, allowClearLatch))
             return LevelUiAction.CampRest;
 
-        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.ToggleMusicBackend, keyboard, 16, ref latchedMask))
+        if (LevelInputKeyPollHelper.TryConsumeHotkeyEdge(controls.ToggleMusicBackend, keyboard, 16, ref latchedMask, allowClearLatch))
             return LevelUiAction.ToggleMusicBackend;
 
         return LevelUiAction.None;

@@ -47,6 +47,12 @@ public class LevelRenderFrameSync(
     public void SyncImplicitPitTicks()
     {
         rasterizer.SetSubscreenRelocatedPlanes(session.State.Carryover.Render.SubscreenRelocatedPlanes);
+
+        if (session.State.Carryover.Render.ScalerStackClobbered)
+        {
+            session.State.Carryover.Render.ScalerStackClobbered = false;
+            rasterizer.NotifyScalerStackClobbered();
+        }
         var curTicks = session.Clock.PitTicks;
 
         if (state.Sync.LastSyncedPitTicks < 0)
