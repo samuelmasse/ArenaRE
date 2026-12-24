@@ -152,6 +152,9 @@ public class ModernPlayModalsData(
             case ActivePlayModal.MainQuestPrompt:
                 mode.Play.ModalDispatcher.Palace.ModernResolveMainQuestPrompt(primary);
                 break;
+            case ActivePlayModal.CampRoomHoursConfirm:
+                mode.Play.ModalDispatcher.Camp.ModernResolveRoomHoursConfirm(primary);
+                break;
             case ActivePlayModal.DeathScreen:
                 mode.Play.ModalDispatcher.OptionsSave.FadeToDefeatEnding();
                 break;
@@ -269,6 +272,12 @@ public class ModernPlayModalsData(
                 text.PrimaryBtn = mode.IsGamepadActive ? "YES, ACCEPT (A)" : "YES, ACCEPT [Enter]";
                 text.SecondaryBtn = mode.IsGamepadActive ? "DECLINE (B)" : "DECLINE [Esc]";
                 break;
+            case ActivePlayModal.CampRoomHoursConfirm:
+                text.Title = "REST";
+                text.BodyText = ArenaRetroTextHelper.ReflowDosText(play.Runtime.Modal.RestState.PendingRoomConfirmPrompt);
+                text.PrimaryBtn = mode.IsGamepadActive ? "YES (A)" : "YES [Enter]";
+                text.SecondaryBtn = mode.IsGamepadActive ? "NO (B)" : "NO [Esc]";
+                break;
             case ActivePlayModal.DeathScreen:
                 text.Title = "YOU HAVE DIED";
                 text.BodyText = "You have died.";
@@ -326,8 +335,7 @@ public class ModernPlayModalsData(
     private struct ModalModeState
     {
         public LevelPlayState? Play;
-        public ActivePlayModal Modal;
-        public ActivePlayModal LastModal;
+        public ActivePlayModal Modal, LastModal;
         public float NoticeCardWidth;
         public Alignment NoticeAlignment;
         public bool IsGamepadActive;
@@ -335,10 +343,6 @@ public class ModernPlayModalsData(
 
     private struct ModalTextState
     {
-        public string Title;
-        public string BodyText;
-        public string RiddleAnswer;
-        public string PrimaryBtn;
-        public string SecondaryBtn;
+        public string Title, BodyText, RiddleAnswer, PrimaryBtn, SecondaryBtn;
     }
 }

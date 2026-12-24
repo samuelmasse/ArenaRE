@@ -62,11 +62,16 @@ public class TitleMenuState(
         host.Dissolve.Cancel();
         renderer.RenderMenuPixels(runtime.Ui, runtime.Ui.ShowLowDiskWarning, false);
 
+        var skipEntry = actions.ConsumeSkipEntryFadeAndMusic();
+
         if (host.IsModernUiActive)
             runtime.Buffers.Fade.Reset();
+        else if (skipEntry && host.Assets.WorldPalette != null)
+            runtime.Buffers.Fade.StartDirectUpload(host.Assets.WorldPalette.Rgb6, host.Screen.PaletteRgb6);
         else runtime.Buffers.Fade.StartFadeIn(1, ClassicPaletteFade.FastFadeRetraces);
 
-        actions.OnEntered(title.IntroSongName, options.InitialFrameDelay);
+        if (!skipEntry)
+            actions.OnEntered(title.IntroSongName, options.InitialFrameDelay);
     }
 
     /// <inheritdoc />

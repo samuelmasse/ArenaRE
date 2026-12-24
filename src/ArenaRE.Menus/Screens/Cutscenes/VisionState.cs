@@ -17,6 +17,9 @@ public class VisionState(
     /// <summary>Gets whether a vision pre-present hold or exit fade is currently running.</summary>
     public bool IsFading => runtime.Buffers.Fade.IsFading || runtime.Buffers.Fade.IsFadingOut;
 
+    /// <summary>Gets whether a held input cancelled a non-looping pre-movie on entry.</summary>
+    public bool WasPreMovieCancelled => runtime.Buffers.CancelledBackdrop != null;
+
     /// <summary>Gets whether this vision returns to the active 3D level when finished.</summary>
     public bool IsReturnToActiveLevel => runtime.Flags.ReturnToActiveLevel;
 

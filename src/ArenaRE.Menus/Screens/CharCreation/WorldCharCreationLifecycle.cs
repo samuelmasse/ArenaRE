@@ -69,7 +69,8 @@ public class WorldCharCreationLifecycle(
         audio.StopMusic();
         generator.FinalizeCharacter(runtime.Draft, session.Player);
         session.Quests.Slots.SetPlayerFace(session.Player.Identity);
-        session.Clock.SetTotalMinutes(WorldClock.StartingTotalMinutes);
+        var startMinutes = session.State.Flags.GameSetupWeatherRolled ? 0u : WorldClock.StartingTotalMinutes;
+        session.Clock.SetTotalMinutes(startMinutes);
         session.Geography.EnterStartDungeon();
         var raceName = content.Catalog.Characters.Races[session.Player.Identity.RaceIndex].Name;
         var className = content.Catalog.Characters.Classes[session.Player.Identity.ClassIndex].Name;

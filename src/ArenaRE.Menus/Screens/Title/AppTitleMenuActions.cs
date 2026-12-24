@@ -10,6 +10,9 @@ public class AppTitleMenuActions(
     AppAudio audio,
     AppWorldLifecycle lifecycle)
 {
+    /// <summary>Consumes the one-shot skip of title menu fade-in and music restart when returning from Title Load.</summary>
+    public bool ConsumeSkipEntryFadeAndMusic() => lifecycle.ConsumeSkipTitleEntryFadeAndMusic();
+
     /// <summary>Starts title menu background music and logs entry.</summary>
     public void OnEntered(string songName, int initialFrameDelay)
     {

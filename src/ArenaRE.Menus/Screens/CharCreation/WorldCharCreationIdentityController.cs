@@ -130,6 +130,14 @@ public class WorldCharCreationIdentityController(
     {
         if (host.Keyboard.IsKeyPressed(Keys.Escape))
         {
+            if (!host.IsModernUiActive)
+            {
+                runtime.Draft.Identity.Name = string.Empty;
+                runtime.Edit.NameCaret = 0;
+                runtime.Edit.CaretVisible = false;
+                return;
+            }
+
             var backStage = runtime.Flow.CameFromQuiz ? CharCreationStage.ChooseMode : CharCreationStage.SelectClass;
             transitions.TransitionStage(() =>
             {

@@ -44,6 +44,12 @@ public class AppLoadSaveRenderer(AppArenaContent content, AppMenuHost host, AppS
             return;
         }
 
+        if (uiState.ReturnToTitle && buffers.Fade.IsFadingIn)
+        {
+            RenderTitleEntryPaletteUpload(screen, buffers);
+            return;
+        }
+
         RenderSlotsBase(
             buffers, uiState, editState,
             editState.EditingLabel, editState.EditingLabel && editState.CursorBlinkOn, !editState.EditingLabel);
@@ -51,9 +57,24 @@ public class AppLoadSaveRenderer(AppArenaContent content, AppMenuHost host, AppS
         if (!string.IsNullOrEmpty(uiState.NoticeText))
         {
             var color = uiState.SaveRefused ? NoticeTextColor : (byte)0x0F;
+            var clipBottom = uiState.ReturnToTitle ? ClassicFramebuffer.Height : LevelClassicHudRenderer.HudTopY;
             host.Ui.DrawMessageBox(
-                screen, host.Ui.MarbleTiles, host.Ui.ArenaFont, uiState.NoticeText, color, 8, true, true, 0, 0, 140, 143);
+                screen, host.Ui.MarbleTiles, host.Ui.ArenaFont, uiState.NoticeText, color, 5, true, true, 0, 0, 0,
+                clipBottom);
         }
+
+        host.Presenter.Present(screen, buffers.Fade);
+    }
+
+    private void RenderTitleEntryPaletteUpload(ClassicFramebuffer screen, LoadSaveBuffers buffers)
+    {
+        screen.Clear(0);
+        var bg = host.Assets.TryGetImage("LOADSAVE.IMG") ?? host.Assets.TryGetImage("MENU.IMG");
+
+        if (bg?.Palette != null)
+            screen.SetPalette(bg.Palette);
+        else if (host.Assets.WorldPalette != null)
+            screen.SetPalette(host.Assets.WorldPalette);
 
         host.Presenter.Present(screen, buffers.Fade);
     }
@@ -116,6 +137,55 @@ public class AppLoadSaveRenderer(AppArenaContent content, AppMenuHost host, AppS
             bannerClipBottom);
         screen.Pixels.CopyTo(buffers.DissolveToPixels);
 
+        buffers.PendingBannerCompleteAction = onComplete;
+        host.Dissolve.Start(buffers.DissolveFromPixels, buffers.DissolveToPixels);
+    }
+
+    /// <summary>Renders the cursorless load/save slot backdrop for classic in-game cancel handoff.</summary>
+    public byte[] CaptureExitResumePixels(
+        LoadSaveBuffers buffers, in LoadSaveUiState uiState, in LoadSaveEditState editState)
+    {
+        RenderSlotsBase(buffers, uiState, editState, false, false, false);
+        return [.. host.Screen.Pixels];
+    }
+
+    /// <summary>Starts the classic pixel dissolve displaying a load/save notice box over the slot list.</summary>
+    public void StartNoticeDissolveIn(
+        LoadSaveBuffers buffers,
+        in LoadSaveUiState uiState,
+        in LoadSaveEditState editState,
+        string noticeText,
+        bool saveRefused)
+    {
+        var screen = host.Screen;
+        RenderSlotsBase(buffers, uiState, editState, false, false, true);
+        screen.Pixels.CopyTo(buffers.DissolveFromPixels);
+        var color = saveRefused ? NoticeTextColor : (byte)0x0F;
+        var clipBottom = uiState.ReturnToTitle ? ClassicFramebuffer.Height : LevelClassicHudRenderer.HudTopY;
+        host.Ui.DrawMessageBox(
+            screen, host.Ui.MarbleTiles, host.Ui.ArenaFont, noticeText, color, 5, true, true, 0, 0, 0,
+            clipBottom);
+        screen.Pixels.CopyTo(buffers.DissolveToPixels);
+        buffers.PendingBannerCompleteAction = null;
+        host.Dissolve.Start(buffers.DissolveFromPixels, buffers.DissolveToPixels);
+    }
+
+    /// <summary>Starts the classic pixel dissolve dismissing a load/save notice box back to the slot list.</summary>
+    public void StartNoticeDissolveOut(
+        LoadSaveBuffers buffers,
+        in LoadSaveUiState uiState,
+        in LoadSaveEditState editState,
+        Action onComplete)
+    {
+        var screen = host.Screen;
+        RenderSlotsBase(buffers, uiState, editState, false, false, true);
+        screen.Pixels.CopyTo(buffers.DissolveToPixels);
+        var color = uiState.SaveRefused ? NoticeTextColor : (byte)0x0F;
+        var clipBottom = uiState.ReturnToTitle ? ClassicFramebuffer.Height : LevelClassicHudRenderer.HudTopY;
+        host.Ui.DrawMessageBox(
+            screen, host.Ui.MarbleTiles, host.Ui.ArenaFont, uiState.NoticeText ?? string.Empty, color, 5, true, true,
+            0, 0, 0, clipBottom);
+        screen.Pixels.CopyTo(buffers.DissolveFromPixels);
         buffers.PendingBannerCompleteAction = onComplete;
         host.Dissolve.Start(buffers.DissolveFromPixels, buffers.DissolveToPixels);
     }

@@ -41,7 +41,7 @@ public class WorldVisionPlaybackController(
             && req.TextId == VisionCatalog.IntroVisionTemplateId;
         exitController.StartInitialMusic(runtime, req, deferIntroMusicAndSpeech);
 
-        var preMovieCancelled = slideLoader.TryCancelHeldPreMovie(runtime);
+        var preMovieCancelled = slideLoader.TryCancelHeldPreMovie(runtime, session);
         StartNextSegmentImmediate(runtime, preMovieCancelled || deferIntroMusicAndSpeech);
 
         if (runtime.Flags.SegmentIndex < runtime.Segments.Count)

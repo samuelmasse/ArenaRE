@@ -5,12 +5,20 @@ namespace ArenaRE;
 public class AppCutsceneSlideLoader(Log log, AppMenuHost host, AppCutsceneMediaPlayer media)
 {
     /// <summary>Cancels a held non-looping pre-movie on entry and preserves its clipped frame 0 backdrop.</summary>
-    public bool TryCancelHeldPreMovie(VisionRuntime runtime)
+    public bool TryCancelHeldPreMovie(VisionRuntime runtime, WorldSession session)
     {
         var segments = runtime.Segments;
 
-        if (segments.Count <= 1 || segments[0].TextId > 0 || segments[0].LoopMovie || !host.Mouse.IsMainDown())
+        if (segments.Count <= 1 || segments[0].TextId > 0 || segments[0].LoopMovie)
             return false;
+
+        var hasPendingKey = session.State.Flags.PendingUnconsumedKeyInBuffer;
+
+        if (!host.Mouse.IsMainDown() && !hasPendingKey)
+            return false;
+
+        if (hasPendingKey)
+            session.State.Flags.PendingUnconsumedKeyInBuffer = false;
 
         var preMovie = host.Assets.TryLoadMovie(segments[0].MovieName);
 

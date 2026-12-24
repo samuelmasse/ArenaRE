@@ -16,7 +16,8 @@ public static class LoadSaveLabelEditor
             DraftLabel = initial.Length > MaxSlotNameChars ? initial[..MaxSlotNameChars] : initial,
             CaretPos = 0,
             BlinkTimer = 0.0,
-            CursorBlinkOn = true,
+            BlinkCounter = 0xFFFF,
+            CursorBlinkOn = false,
         };
     }
 
@@ -38,40 +39,71 @@ public static class LoadSaveLabelEditor
     /// <summary>Applies navigation, deletion, and printable ASCII character input to <paramref name="edit"/>.</summary>
     public static void ApplyKeyEdits(RootKeyboard keyboard, ref LoadSaveEditState edit)
     {
+        edit.BlinkCounter = (edit.BlinkCounter + 1) & 0xFFFF;
+
+        if ((edit.BlinkCounter & 7) == 0)
+            edit.CursorBlinkOn = !edit.CursorBlinkOn;
+
         var draft = edit.DraftLabel ?? string.Empty;
         var caret = Math.Clamp(edit.CaretPos, 0, draft.Length);
-
-        if (keyboard.IsKeyPressedRepeated(Keys.Left) && caret > 0)
-            caret--;
-        else if (keyboard.IsKeyPressedRepeated(Keys.Right) && caret < draft.Length)
-            caret++;
-        else if (keyboard.IsKeyPressed(Keys.Home))
-            caret = 0;
-        else if (keyboard.IsKeyPressed(Keys.End))
-            caret = draft.Length;
-        else if (keyboard.IsKeyPressedRepeated(Keys.Backspace) && caret > 0)
-        {
-            draft = draft.Remove(caret - 1, 1);
-            caret--;
-        }
-        else if (keyboard.IsKeyPressedRepeated(Keys.Delete) && caret < draft.Length)
-        {
-            draft = draft.Remove(caret, 1);
-        }
+        ApplyNavigationAndDelete(keyboard, ref edit, ref draft, ref caret);
 
         for (var i = 0; i < keyboard.Text.Count; i++)
         {
             var rune = keyboard.Text[i];
 
-            if (rune.Value is >= 32 and <= 126 && draft.Length < MaxSlotNameChars)
+            if (rune.Value is >= 32 and <= 126)
             {
-                draft = draft.Insert(caret, ((char)rune.Value).ToString());
-                caret++;
+                if (draft.Length < MaxSlotNameChars)
+                {
+                    draft = draft.Insert(caret, ((char)rune.Value).ToString());
+                    caret++;
+                }
+
+                edit.CursorBlinkOn = false;
             }
         }
 
         edit.DraftLabel = draft;
         edit.CaretPos = caret;
+    }
+
+    private static void ApplyNavigationAndDelete(
+        RootKeyboard keyboard, ref LoadSaveEditState edit, ref string draft, ref int caret)
+    {
+        if (keyboard.IsKeyPressedRepeated(Keys.Left) && caret > 0)
+        {
+            caret--;
+            edit.BlinkCounter = 0;
+            edit.CursorBlinkOn = true;
+        }
+        else if (keyboard.IsKeyPressedRepeated(Keys.Right) && caret < draft.Length)
+        {
+            caret++;
+            edit.BlinkCounter = 0;
+            edit.CursorBlinkOn = true;
+        }
+        else if (keyboard.IsKeyPressed(Keys.Home))
+        {
+            caret = 0;
+            edit.CursorBlinkOn = false;
+        }
+        else if (keyboard.IsKeyPressed(Keys.End))
+        {
+            caret = draft.Length;
+            edit.CursorBlinkOn = false;
+        }
+        else if (keyboard.IsKeyPressedRepeated(Keys.Backspace) && caret > 0)
+        {
+            draft = draft.Remove(caret - 1, 1);
+            caret--;
+            edit.CursorBlinkOn = false;
+        }
+        else if (keyboard.IsKeyPressedRepeated(Keys.Delete) && caret < draft.Length)
+        {
+            draft = draft.Remove(caret, 1);
+            edit.CursorBlinkOn = false;
+        }
     }
 
     /// <summary>Normalizes the final edited slot label to DOS 47-character bounds.</summary>

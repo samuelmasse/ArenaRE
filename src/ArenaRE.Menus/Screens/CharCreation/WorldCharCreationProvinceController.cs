@@ -257,7 +257,14 @@ public class WorldCharCreationProvinceController(
             if (clicked)
                 runtime.Flow.AwaitingMouseRelease = true;
 
-            transitions.TransitionWithDissolve(() => runtime.Flow.Overlay = CharCreationOverlayKind.None);
+            if (host.IsModernUiActive)
+                transitions.TransitionWithDissolve(() => runtime.Flow.Overlay = CharCreationOverlayKind.None);
+            else
+            {
+                transitions.DissolveOutToBackdrop(
+                    () => transitions.DissolveInFromBackdrop(() => runtime.Flow.Overlay = CharCreationOverlayKind.ProvinceIntro),
+                    true);
+            }
             return;
         }
 

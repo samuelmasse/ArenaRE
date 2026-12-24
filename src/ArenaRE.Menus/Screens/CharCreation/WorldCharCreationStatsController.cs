@@ -265,12 +265,12 @@ public class WorldCharCreationStatsController(
             if (clicked)
                 runtime.Flow.AwaitingMouseRelease = true;
 
-            transitions.TransitionWithDissolve(() =>
+            transitions.DissolveOutToBackdrop(() =>
             {
                 wizardLifecycle.RollStats();
                 runtime.Sheet.SelectedAttr = 0;
                 runtime.Flow.Overlay = CharCreationOverlayKind.None;
-            });
+            }, true);
             return;
         }
 
@@ -289,7 +289,7 @@ public class WorldCharCreationStatsController(
         {
             transitions.DissolveOutToBackdrop(
                 () => transitions.DissolveInFromBackdrop(() => runtime.Flow.Overlay = CharCreationOverlayKind.StatsSpendPointsNotice),
-                false);
+                true);
             return;
         }
 

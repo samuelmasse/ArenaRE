@@ -156,6 +156,13 @@ public class WorldEndingPlaybackController(
             {
                 runtime.Flags.PrePresentStage = 0;
                 runtime.Buffers.Fade.Reset();
+
+                if (session.State.Flags.PendingUnconsumedKeyInBuffer)
+                {
+                    session.State.Flags.PendingUnconsumedKeyInBuffer = false;
+                    runtime.Flags.SlideIndex = 0;
+                }
+
                 AdvanceSlideImmediate(runtime);
             });
         }

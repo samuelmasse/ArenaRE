@@ -117,6 +117,10 @@ public class AppLoadSaveActions(
     {
         if (!session.Ui.ReturnToTitle)
         {
+            handoff.PendingSaveLoadResumePixels = host.IsModernUiActive
+                ? null
+                : renderer.CaptureExitResumePixels(session.Buffers, session.Ui, session.Edit);
+
             if (session.Ui.ReturnAction != null)
                 session.Ui.ReturnAction();
             else lifecycle.ResumeCurrentLevel();
@@ -130,14 +134,20 @@ public class AppLoadSaveActions(
             return;
         }
 
-        session.Buffers.Fade.StartFadeOut(() => CompleteTitleExit(session));
+        lifecycle.SuppressNextTitleEntryFadeAndMusic();
+        CompleteTitleExit(session);
     }
 
     private void ExecuteLoadSlot(LoadSaveSession session, SaveSlotSummary slot)
     {
         if (!slot.HasSaveData)
         {
-            session.Ui.NoticeText = content.Catalog.Tables.Domains.UiScreens.PlayUi.SaveAndLog.MissingSave;
+            var missing = content.Catalog.Tables.Domains.UiScreens.PlayUi.SaveAndLog.MissingSave;
+            session.Ui.NoticeText = missing;
+
+            if (!host.IsModernUiActive)
+                renderer.StartNoticeDissolveIn(session.Buffers, session.Ui, session.Edit, missing, false);
+
             return;
         }
 
@@ -146,6 +156,7 @@ public class AppLoadSaveActions(
         if (host.IsModernUiActive)
         {
             handoff.PendingSaveLoadResumePixels = null;
+            handoff.PreserveClassicInGameLoadQuirks = false;
 
             if (!lifecycle.TryLoadSaveSlot(slot))
                 session.Ui.NoticeText = "Error loading saved game.";
@@ -153,6 +164,7 @@ public class AppLoadSaveActions(
             return;
         }
 
+        handoff.PreserveClassicInGameLoadQuirks = !session.Ui.ReturnToTitle;
         StartClassicLoadTransition(session, slot);
     }
 

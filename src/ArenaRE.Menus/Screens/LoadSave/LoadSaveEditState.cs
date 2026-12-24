@@ -15,6 +15,9 @@ public struct LoadSaveEditState
     /// <summary>Elapsed seconds toward the next caret blink toggle.</summary>
     public double BlinkTimer;
 
+    /// <summary>Classic poll counter driving 8-poll XOR caret blinking during inline label edits.</summary>
+    public int BlinkCounter;
+
     /// <summary>Whether the XOR caret rectangle is currently visible.</summary>
     public bool CursorBlinkOn;
 }

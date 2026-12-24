@@ -102,10 +102,21 @@ public class AppScopeMount(
     }
 
     /// <summary>Creates a fresh world and applies <paramref name="snapshot"/> while preserving RNG and ceiling carryover.</summary>
-    public WorldSession CreateWorldFromSave(int slotIndex, in DosSaveSnapshot snapshot, bool rollTitleWeather)
+    public WorldSession CreateWorldFromSave(int slotIndex, in DosSaveSnapshot snapshot, bool rollTitleWeather) =>
+        CreateWorldFromSave(slotIndex, in snapshot, rollTitleWeather, false);
+
+    /// <summary>Creates a fresh world and applies <paramref name="snapshot"/> with optional classic in-game load carryover.</summary>
+    public WorldSession CreateWorldFromSave(
+        int slotIndex,
+        in DosSaveSnapshot snapshot,
+        bool rollTitleWeather,
+        bool preserveClassicInGameLoadQuirks)
     {
-        uint? preservedRng = runtime.ActiveWorld?.Get<WorldSession>().Rng.Seed;
+        var prevSession = runtime.ActiveWorld?.Get<WorldSession>();
+        uint? preservedRng = prevSession?.Rng.Seed;
         int? previousCeilingHeight = runtime.ActiveLevel?.Get<LevelVoxelGrid>().Meta.CeilingHeight;
+        int? prevSkyDay = prevSession?.Clock.SkyDay;
+        int? prevSkyTime = prevSession?.Clock.SkyTime;
         var world = CreateWorld($"ArenaRE loaded slot {slotIndex:D2}");
         var session = world.Get<WorldSession>();
 
@@ -122,6 +133,10 @@ public class AppScopeMount(
         }
 
         world.Get<WorldSaveReader>().ApplySave(snapshot);
+        session.State.Carryover.PreserveClassicInGameLoadQuirks = preserveClassicInGameLoadQuirks;
+
+        if (preserveClassicInGameLoadQuirks && prevSkyDay.HasValue && prevSkyTime.HasValue)
+            session.Clock.SetSkyClock(prevSkyDay.Value, prevSkyTime.Value);
 
         if (preservedRng.HasValue)
             session.Rng.Seed = preservedRng.Value;

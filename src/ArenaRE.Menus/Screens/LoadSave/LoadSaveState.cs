@@ -98,10 +98,10 @@ public class LoadSaveState(
         edit = new() { DraftLabel = string.Empty, CursorBlinkOn = true };
         host.Dissolve.Cancel();
         buffers.PendingBannerCompleteAction = null;
+        buffers.Fade.Reset();
 
         if (ui.ReturnToTitle && !host.IsModernUiActive)
-            buffers.Fade.StartFadeIn();
-        else buffers.Fade.Reset();
+            buffers.Fade.StartFadeIn(1, ClassicPaletteFade.FastFadeRetraces, buffers.Fade.Reset);
 
         if (ui.Mode == LoadSaveMode.Save && !actions.CanSaveInActiveBuilding())
         {
@@ -125,7 +125,7 @@ public class LoadSaveState(
         if (UpdateDissolveAndTimers(delta, buffers, ref edit))
             return;
 
-        if (buffers.Fade.IsFadingOut || buffers.Fade.IsFullHold || host.IsOverlayCapturingInput)
+        if (buffers.Fade.IsFading || host.IsOverlayCapturingInput)
             return;
 
         if (host.Overlay.IsModernUiOwningScreen)
@@ -204,7 +204,11 @@ public class LoadSaveState(
         var mouseClick = host.CanAcceptRawClick && (host.Mouse.IsMainPressed() || host.Mouse.IsSecondaryPressed());
 
         if (controls.MenuCancel.WasPressed || controls.MenuConfirm.WasPressed || controls.MenuAdvance.WasPressed || mouseClick)
-            ModernDismissNotice();
+        {
+            if (host.IsModernUiActive || ui.SaveRefused)
+                ModernDismissNotice();
+            else renderer.StartNoticeDissolveOut(session.Buffers, ui, session.Edit, ModernDismissNotice);
+        }
 
         return true;
     }

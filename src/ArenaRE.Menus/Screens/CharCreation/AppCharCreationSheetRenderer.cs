@@ -40,7 +40,7 @@ public class AppCharCreationSheetRenderer(
                     host.Ui.Marble2Tiles,
                     host.Ui.ArenaFont,
                     cc.FlowTexts.SpendPointsNotice,
-                    0xFE,
+                    0xFD,
                     5,
                     true,
                     true,

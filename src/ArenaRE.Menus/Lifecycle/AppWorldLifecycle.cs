@@ -93,7 +93,14 @@ public class AppWorldLifecycle(
         if (!mount.HasScopeGraph)
             return;
 
-        mount.CreateWorld("ArenaRE new game world");
+        var session = mount.CreateWorld("ArenaRE new game world").Get<WorldSession>();
+
+        if (ConsumeTitleLoadGameSetup())
+        {
+            session.Geography.RollDailyWeather(session.Rng, 0);
+            session.State.Flags.GameSetupWeatherRolled = true;
+        }
+
         mount.OpenWorldState<CharCreationState>(null);
     }
 
@@ -238,6 +245,10 @@ public class AppWorldLifecycle(
     public virtual void OpenNpcTalk(EntMutIdx npcActor) =>
         mount.OpenLevelState<NpcTalkState>(talk => talk.Configure(npcActor));
 
+    /// <summary>Opens interactive NPC dialogue targeting a stationary indoor/city patron flat.</summary>
+    public virtual void OpenNpcTalkFlat(Vec2i tile, int flatKind) =>
+        mount.OpenLevelState<NpcTalkState>(talk => talk.ConfigureFlatPerson(tile, flatKind));
+
     /// <summary>Opens interactive NPC dialogue configured from an explicit deterministic seed, gender, race, and class.</summary>
     public virtual void OpenNpcTalk(ushort npcSeed, bool isFemale, int raceIndex, int classIndex) =>
         mount.OpenLevelState<NpcTalkState>(talk => talk.Configure(npcSeed, isFemale, raceIndex, classIndex));
@@ -266,7 +277,10 @@ public class AppWorldLifecycle(
             return false;
 
         var savedSnapshot = snapshot.Value;
-        var session = mount.CreateWorldFromSave(summary.SlotIndex, in savedSnapshot, ConsumeTitleLoadGameSetup());
+        var preserveInGameQuirks = handoff.PreserveClassicInGameLoadQuirks;
+        handoff.PreserveClassicInGameLoadQuirks = false;
+        var session = mount.CreateWorldFromSave(
+            summary.SlotIndex, in savedSnapshot, ConsumeTitleLoadGameSetup(), preserveInGameQuirks);
         var name = session.Player.Identity.Name;
         var mif = session.Geography.Location.ActiveMifName;
         log.Info($"Loaded save slot {summary.SlotIndex:D2} ('{summary.Label}'): {name} in {mif}.");
@@ -279,6 +293,19 @@ public class AppWorldLifecycle(
 
     /// <summary>Unloads the active level and <see cref="WorldScope"/> cleanly.</summary>
     public void UnloadWorld() => mount.UnloadWorld();
+
+    private bool skipNextTitleEntryFadeAndMusic;
+
+    /// <summary>Arms a one-shot skip of Title Menu fade-in and intro music restart when returning from Title Load.</summary>
+    public void SuppressNextTitleEntryFadeAndMusic() => skipNextTitleEntryFadeAndMusic = true;
+
+    /// <summary>Consumes the one-shot Title Menu fade-in and music skip flag.</summary>
+    public bool ConsumeSkipTitleEntryFadeAndMusic()
+    {
+        var skip = skipNextTitleEntryFadeAndMusic;
+        skipNextTitleEntryFadeAndMusic = false;
+        return skip;
+    }
 
     /// <summary>Records first-time title-menu load entry so initial world setup weather rolls run once.</summary>
     protected void MarkTitleLoadEntered(bool returnToTitle)
