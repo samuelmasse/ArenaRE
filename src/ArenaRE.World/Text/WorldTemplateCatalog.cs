@@ -12,9 +12,17 @@ public class WorldTemplateCatalog(AppArenaContent content, WorldClock clock, Wor
     private const ushort MaxHolidayDay = 0x0158;
 
     private TemplateDat? templates;
+    private uint templeSeedOverride = TextExpansionContext.NoTempleSeedOverride;
 
     /// <summary>Gets whether TEMPLATE.DAT has been loaded.</summary>
     public bool IsLoaded => templates != null;
+
+    /// <summary>Gets or sets the persistent one-shot temple seed override written by <c>%ds</c> and consumed by <c>%tem</c>.</summary>
+    public uint TempleSeedOverride
+    {
+        get => templeSeedOverride;
+        set => templeSeedOverride = value;
+    }
 
     /// <summary>Loads TEMPLATE.DAT from the active archive.</summary>
     public void Load()

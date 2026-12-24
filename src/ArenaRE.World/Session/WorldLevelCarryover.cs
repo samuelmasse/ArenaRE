@@ -11,6 +11,8 @@ public class WorldLevelCarryover
     private int previousAreaCeilingHeight;
     private byte flatCreatureNumber;
     private byte savedFlatCreatureByte;
+    private bool preserveClassicInGameLoadQuirks;
+    private int dosSlot0CreatureType;
 
     /// <summary>Gets persistent actor animation frame bytes per active actor slot (0..22).</summary>
     public int[] ActorSlotFrames => actorSlotFrames;
@@ -29,4 +31,8 @@ public class WorldLevelCarryover
     public ref byte FlatCreatureNumber => ref flatCreatureNumber;
     /// <summary>Gets a reference to the latched flat creature byte restored when an out-of-range creature despawns.</summary>
     public ref byte SavedFlatCreatureByte => ref savedFlatCreatureByte;
+    /// <summary>Gets a reference to whether classic in-game save-load carryover quirks apply to the pending level load.</summary>
+    public ref bool PreserveClassicInGameLoadQuirks => ref preserveClassicInGameLoadQuirks;
+    /// <summary>Gets a reference to the persistent slot-0 encounter creature type carried across level transitions.</summary>
+    public ref int DosSlot0CreatureType => ref dosSlot0CreatureType;
 }

@@ -16,4 +16,8 @@ public readonly record struct ShopUiMessages(
     string GuildAlreadyIdentified,
     string GuildDetectCostFormat,
     string GuildIdentifiedMessage,
-    string GuildDetectFreeMessage);
+    string GuildDetectFreeMessage,
+    string TavernSneakFailedMessage,
+    string TavernSneakPrompt,
+    string TavernSneakRoomFormat,
+    string TavernFreeRoomMessage);

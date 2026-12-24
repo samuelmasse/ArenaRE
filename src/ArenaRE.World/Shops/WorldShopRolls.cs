@@ -104,6 +104,18 @@ public class WorldShopRolls(
     /// <summary>Evaluates a shop lockpicking or stealing skill roll and witness guard check.</summary>
     public ShopLockpickOutcome RollShopLockpick(byte shopLevel, bool alertGuardsOnWitness)
     {
+        var outcome = RollShopLockpickOnly(shopLevel);
+
+        if (outcome.Succeeded)
+            return outcome;
+
+        var guardsAlerted = RollShopWitnessCheck((byte)outcome.Chance, alertGuardsOnWitness);
+        return outcome with { GuardsAlerted = guardsAlerted };
+    }
+
+    /// <summary>Evaluates only the shop lockpicking or stealing skill roll without rolling the post-message witness check.</summary>
+    public ShopLockpickOutcome RollShopLockpickOnly(byte shopLevel)
+    {
         var denom = (ushort)(shopLevel * 100u);
 
         if (denom == 0)
@@ -133,19 +145,19 @@ public class WorldShopRolls(
 
         var roll = (int)(rng.Next() % 100u);
         var clampedChance = Math.Clamp((int)(short)(ushort)rawChance32, 0, 100);
-        var succeeded = roll <= clampedChance;
-        var guardsAlerted = false;
+        return new(roll <= clampedChance, clampedChance, roll, false);
+    }
 
-        if (!succeeded)
-        {
-            var guardRoll = (int)(rng.Next() % 100u);
-            guardsAlerted = guardRoll < 100 - clampedChance;
+    /// <summary>Evaluates the post-failure shop witness check against <c>100 - effectiveChance</c>.</summary>
+    public bool RollShopWitnessCheck(byte effectiveChance, bool alertGuardsOnWitness)
+    {
+        var guardRoll = (int)(rng.Next() % 100u);
+        var guardsAlerted = guardRoll < 100 - effectiveChance;
 
-            if (guardsAlerted && alertGuardsOnWitness)
-                geography.Place.IsBrokenIn = true;
-        }
+        if (guardsAlerted && alertGuardsOnWitness)
+            geography.Place.IsBrokenIn = true;
 
-        return new(succeeded, clampedChance, roll, guardsAlerted);
+        return guardsAlerted;
     }
 
     /// <summary>Rolls a random index in <c>0..count-1</c> whose minimum level is at most <paramref name="shopLevel"/>.</summary>

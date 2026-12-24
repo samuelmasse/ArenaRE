@@ -31,6 +31,7 @@ public class WorldRenderCarryover
     private LightTableRemapState lightRemap;
     private LightRowCarryoverState lightRow = new() { Limit = 14, Dark = 13, Far = 14 };
     private HurtShakeCarryoverState hurtShake;
+    private bool scalerStackClobbered;
 
     /// <summary>Gets the carried-over unpopulated floor row span endpoints (left U/V, right U/V).</summary>
     public (short LeftU, short LeftV, short RightU, short RightV) UnpopulatedFloorRowSpan => floorRow.UnpopulatedFloorRowSpan;
@@ -81,6 +82,8 @@ public class WorldRenderCarryover
     public ref bool ExitedCityThroughGate => ref floorRow.ExitedCityThroughGate;
     /// <summary>Gets a reference to whether a spell-preview backdrop block remains pinned for the session.</summary>
     public ref bool SpellPreviewPinnedBlock => ref floorRow.SpellPreviewPinnedBlock;
+    /// <summary>Gets a reference to whether fresh encounter graphics loading clobbered the sprite scaler stack slot.</summary>
+    public ref bool ScalerStackClobbered => ref scalerStackClobbered;
 
     /// <summary>Gets the persistent 9-point top ceiling light row buffer preserved across subscreens.</summary>
     public int[] GetLastCeilingTopRowLights() => lightRow.LastCeilingTopRowLights ??= new int[9];
@@ -151,6 +154,18 @@ public class WorldRenderCarryover
 
     /// <summary>Restores the secondary moon sky-page residue from a checkpoint snapshot.</summary>
     public void RestoreMoon2SkyResidue(ReadOnlySpan<byte> bytes) => scratch.RestoreMoon2SkyResidue(bytes);
+
+    /// <summary>Writes raw weapon or spell-hand asset bytes into the carried-over 64 KB hands EMS bank.</summary>
+    public void WriteHandsEmsBank(ReadOnlySpan<byte> assetBytes) => scratch.WriteHandsEmsBank(assetBytes);
+
+    /// <summary>Captures any scratch tier window bytes written during a spell-casting hands frame copy.</summary>
+    public void CaptureCastHandsScratchTier(int frameIndex) => scratch.CaptureCastHandsScratchTier(frameIndex);
+
+    /// <summary>Copies the trimmed non-zero prefix of the carried-over hands EMS bank, or returns null if unused.</summary>
+    public byte[]? SnapshotHandsEmsBank() => scratch.SnapshotHandsEmsBank();
+
+    /// <summary>Restores the carried-over hands EMS bank from a checkpoint snapshot.</summary>
+    public void RestoreHandsEmsBank(ReadOnlySpan<byte> bytes) => scratch.RestoreHandsEmsBank(bytes);
 
     /// <summary>Captures carried-over floor row span endpoints from the outgoing level's wall plane.</summary>
     public void CaptureFloorRowCarryover(ArenaAreaKind areaKind, ReadOnlySpan<ushort> wallPlane, Vec2i mapSize)

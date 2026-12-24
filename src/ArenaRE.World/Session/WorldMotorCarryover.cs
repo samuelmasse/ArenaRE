@@ -12,6 +12,8 @@ public class WorldMotorCarryover
     private bool levitateActive;
     private int lastStepX;
     private int lastStepY;
+    private string? hudMessage;
+    private int hudMessageTicks;
 
     /// <summary>Gets a reference to the persistent 0..15 water-bob cycle index.</summary>
     public ref int WaterBobStep => ref waterBobStep;
@@ -25,4 +27,25 @@ public class WorldMotorCarryover
     public ref int LastStepX => ref lastStepX;
     /// <summary>Gets a reference to the persistent last footstep world Y anchor.</summary>
     public ref int LastStepY => ref lastStepY;
+
+    /// <summary>Gets or sets the top-banner HUD message carried over across area loads.</summary>
+    public string? HudMessage
+    {
+        get => hudMessage;
+        set => hudMessage = value;
+    }
+
+    /// <summary>Gets or sets remaining ticks for <see cref="HudMessage"/>.</summary>
+    public int HudMessageTicks
+    {
+        get => hudMessageTicks;
+        set => hudMessageTicks = value;
+    }
+
+    /// <summary>Clears any carried-over HUD top-banner message.</summary>
+    public void ClearHudMessage()
+    {
+        hudMessage = null;
+        hudMessageTicks = 0;
+    }
 }

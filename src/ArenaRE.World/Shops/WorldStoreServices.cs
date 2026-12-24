@@ -159,9 +159,21 @@ public class WorldStoreServices(
         TryStealStoreItem(stock, false, out result);
 
     /// <summary>Attempts to steal a random weapon or armor piece from an Equipment Store.</summary>
-    public bool TryStealStoreItem(StoreStockCatalog stock, bool fixRemoveStolen, out StealResult result)
+    public bool TryStealStoreItem(StoreStockCatalog stock, bool fixRemoveStolen, out StealResult result) =>
+        TryStealStoreItemCore(stock, fixRemoveStolen, deferWitnessRoll: false, out result);
+
+    /// <summary>
+    /// Attempts to steal a random weapon or armor piece without rolling the post-message witness check on failure.
+    /// </summary>
+    public bool TryStealStoreItemDeferredWitness(StoreStockCatalog stock, bool fixRemoveStolen, out StealResult result) =>
+        TryStealStoreItemCore(stock, fixRemoveStolen, deferWitnessRoll: true, out result);
+
+    private bool TryStealStoreItemCore(
+        StoreStockCatalog stock, bool fixRemoveStolen, bool deferWitnessRoll, out StealResult result)
     {
-        var lockpick = rolls.RollShopLockpick(stock.Profile.ShopLevel, true);
+        var lockpick = deferWitnessRoll
+            ? rolls.RollShopLockpickOnly(stock.Profile.ShopLevel)
+            : rolls.RollShopLockpick(stock.Profile.ShopLevel, true);
 
         if (!lockpick.Succeeded)
         {

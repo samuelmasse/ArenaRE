@@ -3,6 +3,12 @@ namespace ArenaRE;
 /// <summary>Pure deterministic building seed, coordinate, price, and formatting helpers for classic shops.</summary>
 public static class ShopContextSeedRules
 {
+    /// <summary>
+    /// Classic interior witness threshold offset left in the lockpick-chance register after dismissing a failed
+    /// steal or tavern-sneak message box (effective guard alert chance is <c>100 - 0x11 = 83%</c>).
+    /// </summary>
+    public const byte ClassicStealMessageBoxWitnessBias = 0x11;
+
     /// <summary>Maps a UI <see cref="ArenaShopKind"/> to its <see cref="WorldGeography"/> building kind code.</summary>
     public static int MapShopKindToBuildingKind(ArenaShopKind kind) => kind switch
     {

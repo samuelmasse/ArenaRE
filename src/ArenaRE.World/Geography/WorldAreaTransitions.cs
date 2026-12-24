@@ -225,9 +225,14 @@ public class WorldAreaTransitions(AppArenaContent content, WorldSession session)
     /// <summary>Initializes starting game clock, starting dungeon geography, and initial daily weather after the intro vision.</summary>
     public void ApplyIntroVisionCompletion()
     {
-        session.Clock.SetTotalMinutes(WorldClock.StartingTotalMinutes);
         session.Geography.EnterStartDungeon();
-        session.Geography.RollDailyWeather(session.Rng, session.Clock.Month);
+
+        if (!session.State.Flags.GameSetupWeatherRolled)
+        {
+            session.Clock.SetTotalMinutes(WorldClock.StartingTotalMinutes);
+            session.Geography.RollDailyWeather(session.Rng, session.Clock.Month);
+            session.State.Flags.GameSetupWeatherRolled = true;
+        }
     }
 
     private void ResolveHomeSettlement(

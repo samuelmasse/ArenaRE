@@ -79,9 +79,31 @@ public class WorldTavernServices(
         int buildingIndex,
         byte shopLevel,
         bool fixSneakHours,
+        out RoomSneakResult result) =>
+        TrySneakIntoRoomCore(locationKey, buildingIndex, shopLevel, fixSneakHours, deferWitnessRoll: false, out result);
+
+    /// <summary>
+    /// Attempts to sneak into an unoccupied tavern room without rolling the post-message witness check on failure.
+    /// </summary>
+    public bool TrySneakIntoRoomDeferredWitness(
+        uint locationKey,
+        int buildingIndex,
+        byte shopLevel,
+        bool fixSneakHours,
+        out RoomSneakResult result) =>
+        TrySneakIntoRoomCore(locationKey, buildingIndex, shopLevel, fixSneakHours, deferWitnessRoll: true, out result);
+
+    private bool TrySneakIntoRoomCore(
+        uint locationKey,
+        int buildingIndex,
+        byte shopLevel,
+        bool fixSneakHours,
+        bool deferWitnessRoll,
         out RoomSneakResult result)
     {
-        var lockpick = rolls.RollShopLockpick(shopLevel, true);
+        var lockpick = deferWitnessRoll
+            ? rolls.RollShopLockpickOnly(shopLevel)
+            : rolls.RollShopLockpick(shopLevel, true);
 
         if (!lockpick.Succeeded)
         {

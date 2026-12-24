@@ -82,6 +82,7 @@ public class WorldTavernErrands(ArenaRng rng, WorldQuests quests, WorldQuestRoll
         }
 
         rec.Header.Kind = QuestKind.Active;
+        quests.Slots.LastFallbackErrandSlot = slotIndex;
         logTextId = (ushort)((ushort)rec.Header.Stage + QuestRules.TextQuestLogBase + QuestRules.TextErrandLogDelta);
         quests.Slots.SyncSideQuestsView(currentMinutes, cityData);
         return QuestOfferOutcome.Accepted;
@@ -96,6 +97,7 @@ public class WorldTavernErrands(ArenaRng rng, WorldQuests quests, WorldQuestRoll
             return QuestOfferOutcome.Faulted;
 
         quests.Slots.TavernErrands[slotIndex].Header.Kind = QuestKind.Free;
+        quests.Slots.LastFallbackErrandSlot = slotIndex;
         return QuestOfferOutcome.Declined;
     }
 

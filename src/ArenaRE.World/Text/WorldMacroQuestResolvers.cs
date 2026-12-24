@@ -53,6 +53,7 @@ public class WorldMacroQuestResolvers(AppArenaContent content, WorldTemplateCata
             return string.Empty;
 
         ctx.World.TempleSeedOverride = ctx.Quest.Payload.Seed;
+        templates.TempleSeedOverride = ctx.Quest.Payload.Seed;
         var localRng = ArenaRng.FromSeed(ctx.Quest.Payload.Seed);
         var buf = fmt.ToCharArray();
         var cursor = 0;

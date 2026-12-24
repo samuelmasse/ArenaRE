@@ -124,6 +124,7 @@ public class WorldMacroPlaceResolvers(
 
         var nearest = province.Locations[bestIdx];
         ctx.Place.TargetPlace = nearest.Position;
+        geography.Place.LastWayTile = nearest.Position;
         return nearest.Name;
     }
 

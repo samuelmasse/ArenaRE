@@ -11,6 +11,7 @@ public class QuestSlotTables
     private readonly List<QueuedQuestEntry> questQueue = [];
     private PalaceQuestRecord lastCompletedPalaceQuest;
     private ushort lastQuestPlaceDay = ushort.MaxValue;
+    private int lastFallbackErrandSlot = -1;
 
     /// <summary>Gets active radiant sidequests synchronized with Palace and Errand slots.</summary>
     public List<SideQuestEntry> SideQuests => sideQuests;
@@ -35,6 +36,13 @@ public class QuestSlotTables
 
     /// <summary>Gets a mutable reference to the sky-day marker when city quests were last generated (0xFFFF = unset).</summary>
     public ref ushort LastQuestPlaceDay => ref lastQuestPlaceDay;
+
+    /// <summary>Gets or sets the most recently referenced tavern errand slot for fallback text expansion (-1 = unset).</summary>
+    public int LastFallbackErrandSlot
+    {
+        get => lastFallbackErrandSlot;
+        set => lastFallbackErrandSlot = value;
+    }
 
     /// <summary>Initializes empty quest tables with sentinel face slots.</summary>
     public QuestSlotTables() => Reset();
@@ -61,6 +69,7 @@ public class QuestSlotTables
         questQueue.Clear();
         lastCompletedPalaceQuest = default;
         lastQuestPlaceDay = ushort.MaxValue;
+        lastFallbackErrandSlot = -1;
     }
 
     /// <summary>Finds the first free Palace quest slot, or -1 if all 4 slots are occupied.</summary>

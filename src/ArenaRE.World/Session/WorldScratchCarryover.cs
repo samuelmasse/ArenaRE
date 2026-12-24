@@ -10,6 +10,11 @@ public class WorldScratchCarryover
     private byte[]? tierWindow;
     private byte[]? armorWindow;
     private byte[]? skyTextPage;
+    private byte[]? handsEmsBank;
+
+    private const int HandsEmsBankBytes = 0x10000;
+    private const int CastHandsHeaderBytes = 0x014C;
+    private const int CastHandsTierDelta = WorldRenderCarryover.ScratchTierBaseOffset - CastHandsHeaderBytes;
 
     /// <summary>Gets whether the 72-byte shared scratch tier window has been populated in this session.</summary>
     public bool HasTierWindow => tierWindow != null;
@@ -243,5 +248,67 @@ public class WorldScratchCarryover
         var dst = skyTextPage.AsSpan(WorldRenderCarryover.Moon2SkyPageOffset, WorldRenderCarryover.Moon2SkyResidueBytes);
         dst.Clear();
         bytes[..Math.Min(WorldRenderCarryover.Moon2SkyResidueBytes, bytes.Length)].CopyTo(dst);
+    }
+
+    /// <summary>Writes raw weapon or spell-hand asset bytes into the carried-over 64 KB hands EMS bank.</summary>
+    public void WriteHandsEmsBank(ReadOnlySpan<byte> assetBytes)
+    {
+        if (assetBytes.Length == 0)
+            return;
+
+        handsEmsBank ??= new byte[HandsEmsBankBytes];
+        assetBytes[..Math.Min(HandsEmsBankBytes, assetBytes.Length)].CopyTo(handsEmsBank);
+    }
+
+    /// <summary>Captures any scratch tier window bytes written during a spell-casting hands frame copy.</summary>
+    public void CaptureCastHandsScratchTier(int frameIndex)
+    {
+        var bank = handsEmsBank;
+
+        if (bank == null || frameIndex < 0 || 0x0C + frameIndex * 2 + 2 > bank.Length)
+            return;
+
+        var height = BinaryPrimitives.ReadUInt16LittleEndian(bank.AsSpan(2, 2));
+        var rowBytes = BinaryPrimitives.ReadUInt16LittleEndian(bank.AsSpan(4, 2));
+        var frameSize = (ushort)(rowBytes * height);
+        var copyBytes = ((frameSize + 3) >> 2) << 2;
+
+        if (CastHandsHeaderBytes + copyBytes <= WorldRenderCarryover.ScratchTierBaseOffset)
+            return;
+
+        var packedSrcOff = BinaryPrimitives.ReadUInt16LittleEndian(bank.AsSpan(0x0C + frameIndex * 2, 2));
+        var avail = Math.Min(
+            WorldRenderCarryover.ScratchTierWindowBytes,
+            CastHandsHeaderBytes + copyBytes - WorldRenderCarryover.ScratchTierBaseOffset);
+        tierWindow ??= new byte[WorldRenderCarryover.ScratchTierWindowBytes];
+
+        for (var i = 0; i < avail; i++)
+            tierWindow[i] = bank[(packedSrcOff + CastHandsTierDelta + i) & 0xFFFF];
+    }
+
+    /// <summary>Copies the trimmed non-zero prefix of the carried-over hands EMS bank, or returns null if unused.</summary>
+    public byte[]? SnapshotHandsEmsBank()
+    {
+        var bank = handsEmsBank;
+
+        if (bank == null)
+            return null;
+
+        var lastNonZero = bank.AsSpan().LastIndexOfAnyExcept((byte)0);
+        return lastNonZero >= 0 ? bank[..(lastNonZero + 1)] : null;
+    }
+
+    /// <summary>Restores the carried-over hands EMS bank from a checkpoint snapshot.</summary>
+    public void RestoreHandsEmsBank(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length == 0)
+        {
+            handsEmsBank = null;
+            return;
+        }
+
+        handsEmsBank ??= new byte[HandsEmsBankBytes];
+        handsEmsBank.AsSpan().Clear();
+        bytes[..Math.Min(HandsEmsBankBytes, bytes.Length)].CopyTo(handsEmsBank);
     }
 }

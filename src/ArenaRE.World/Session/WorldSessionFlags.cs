@@ -11,6 +11,8 @@ public class WorldSessionFlags
     private int pendingEntryBoxTextId = -1;
     private string? pendingTownWelcomeText;
     private bool charSheetPointsOffered;
+    private bool pendingUnconsumedKeyInBuffer;
+    private bool gameSetupWeatherRolled;
 
     /// <summary>Gets or sets the round-robin next automap archive slot index (0..15).</summary>
     public byte AutomapNextSlot
@@ -33,4 +35,8 @@ public class WorldSessionFlags
     public ref string? PendingTownWelcomeText => ref pendingTownWelcomeText;
     /// <summary>Gets a reference to whether level-up bonus point allocation has already been offered on the character sheet.</summary>
     public ref bool CharSheetPointsOffered => ref charSheetPointsOffered;
+    /// <summary>Gets a reference to whether an unconsumed keyboard keypress remains queued in the classic input ring buffer.</summary>
+    public ref bool PendingUnconsumedKeyInBuffer => ref pendingUnconsumedKeyInBuffer;
+    /// <summary>Gets a reference to whether one-time title-load daily weather setup has already rolled for this session.</summary>
+    public ref bool GameSetupWeatherRolled => ref gameSetupWeatherRolled;
 }

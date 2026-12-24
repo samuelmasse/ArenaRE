@@ -178,9 +178,21 @@ public class WorldGuildServices(
     }
 
     /// <summary>Attempts to steal either a potion or a magic accessory from a Mages Guild.</summary>
-    public bool TryStealGuildItem(GuildStockCatalog stock, bool stealMagicItems, out StealResult result)
+    public bool TryStealGuildItem(GuildStockCatalog stock, bool stealMagicItems, out StealResult result) =>
+        TryStealGuildItemCore(stock, stealMagicItems, deferWitnessRoll: false, out result);
+
+    /// <summary>
+    /// Attempts to steal either a potion or a magic accessory without rolling the post-message witness check on failure.
+    /// </summary>
+    public bool TryStealGuildItemDeferredWitness(GuildStockCatalog stock, bool stealMagicItems, out StealResult result) =>
+        TryStealGuildItemCore(stock, stealMagicItems, deferWitnessRoll: true, out result);
+
+    private bool TryStealGuildItemCore(
+        GuildStockCatalog stock, bool stealMagicItems, bool deferWitnessRoll, out StealResult result)
     {
-        var lockpick = rolls.RollShopLockpick(stock.Profile.ShopLevel, true);
+        var lockpick = deferWitnessRoll
+            ? rolls.RollShopLockpickOnly(stock.Profile.ShopLevel)
+            : rolls.RollShopLockpick(stock.Profile.ShopLevel, true);
 
         if (!lockpick.Succeeded)
         {

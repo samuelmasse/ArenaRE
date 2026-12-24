@@ -20,7 +20,10 @@ public class WorldTempleServices(
     }
 
     /// <summary>Heals the player to full HP at a Temple, refusing when already at full health.</summary>
-    public bool TryHealAtTemple(out TempleHealResult result)
+    public bool TryHealAtTemple(out TempleHealResult result) => TryHealAtTemple(false, out result);
+
+    /// <summary>Charges Temple healing and optionally defers restoring HP until the temple message is dismissed.</summary>
+    public bool TryHealAtTemple(bool deferHpRestore, out TempleHealResult result)
     {
         if (player.Vitals.Hp >= player.Vitals.MaxHp)
         {
@@ -38,7 +41,10 @@ public class WorldTempleServices(
 
         var restored = player.Vitals.MaxHp - player.Vitals.Hp;
         player.Status.Gold -= cost;
-        player.Vitals.Hp = player.Vitals.MaxHp;
+
+        if (!deferHpRestore)
+            player.Vitals.Hp = player.Vitals.MaxHp;
+
         result = new(true, false, cost, restored, string.Empty);
         return true;
     }

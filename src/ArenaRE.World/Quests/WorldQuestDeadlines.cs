@@ -124,19 +124,23 @@ public class WorldQuestDeadlines(AppArenaContent content, ArenaRng rng, WorldQue
         {
             ref var rec = ref errands[i];
 
-            if (rec.Header.Kind != QuestKind.Active || currentMinutes <= rec.Header.DeadlineMinutes)
+            if (rec.Header.Kind == QuestKind.Free || currentMinutes <= rec.Header.DeadlineMinutes)
                 continue;
 
-            var stage = rec.Header.Stage;
-            var textId = isResting
-                ? QuestRules.TextDailyRestExpire
-                : (ushort)(QuestRules.TextDailyStageBase + ((int)stage < offsets.Length ? offsets[(int)stage] : (byte)0));
+            if (rec.Header.Kind == QuestKind.Active)
+            {
+                var stage = rec.Header.Stage;
+                var textId = (int)stage != 2 && isResting
+                    ? QuestRules.TextDailyRestExpire
+                    : (ushort)(QuestRules.TextDailyStageBase + ((int)stage < offsets.Length ? offsets[(int)stage] : (byte)0));
 
-            if (stage == QuestStage.Escort)
-                quests.Slots.FreeQuestItem(rec.Endpoints.ItemId, ref quests.ArtifactQuest, fixQuestItemEnd);
+                if (stage == QuestStage.Escort)
+                    quests.Slots.FreeQuestItem(rec.Endpoints.ItemId, ref quests.ArtifactQuest, fixQuestItemEnd);
+
+                events.Add(new(QuestDeadlineEventKind.TavernErrandExpired, i, stage, textId));
+            }
 
             rec.Header.Flags = 0;
-            events.Add(new(QuestDeadlineEventKind.TavernErrandExpired, i, stage, textId));
         }
 
         quests.Slots.SyncSideQuestsView(currentMinutes, null);

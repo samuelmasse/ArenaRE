@@ -40,8 +40,12 @@ public class ExeUiDialogueTravelExtractor
     private const ushort DgroupGuildPotionQtyPromptFmt = 0x71BF;
     private const ushort DgroupGuildDetectFreeMsg = 0x7210;
     private const ushort DgroupRoomsAvailableTitle = 0x7351;
+    private const ushort DgroupTavernSneakFailedMsg = 0x7361;
+    private const ushort DgroupTavernSneakPromptMsg = 0x7379;
     private const ushort DgroupTavernStayDaysPrompt = 0x739E;
+    private const ushort DgroupTavernSneakRoomFmt = 0x73C6;
     private const ushort DgroupTavernDrinkFinishFmt = 0x74AF;
+    private const ushort DgroupTavernFreeRoomMsg = 0x74FB;
     private const ushort DgroupTempleMenuTitle = 0x7554;
     private const ushort DgroupTempleMenuEntries = 0x756A;
     private const ushort DgroupTempleBlessingMsg = 0x75A3;
@@ -152,7 +156,11 @@ public class ExeUiDialogueTravelExtractor
             image.ReadCString(dg, DgroupGuildAlreadyIdentifiedMsg),
             image.ReadCString(dg, DgroupGuildDetectCostFmt),
             image.ReadCString(dg, DgroupGuildIdentifiedMsg),
-            image.ReadCString(dg, DgroupGuildDetectFreeMsg));
+            image.ReadCString(dg, DgroupGuildDetectFreeMsg),
+            image.ReadCString(dg, DgroupTavernSneakFailedMsg),
+            image.ReadCString(dg, DgroupTavernSneakPromptMsg),
+            image.ReadCString(dg, DgroupTavernSneakRoomFmt),
+            image.ReadCString(dg, DgroupTavernFreeRoomMsg));
         var templeEntries = image.ReadNearPtrStrings(dg, DgroupTempleMenuEntries, 4);
 
         for (var i = 0; i < templeEntries.Length; i++)

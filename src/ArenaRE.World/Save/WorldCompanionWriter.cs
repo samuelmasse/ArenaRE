@@ -82,7 +82,7 @@ public class WorldCompanionWriter(
 
             foreach (var (tile, text) in rec.Notes)
             {
-                var rawX = (ushort)Math.Clamp(tile.X, 1, 0x7FFF);
+                var rawX = (ushort)Math.Clamp(tile.X, 1, ushort.MaxValue);
                 var y = (ushort)Math.Clamp(tile.Y, 0, ushort.MaxValue);
                 notes.Add(new(rawX, y, text));
             }

@@ -50,6 +50,7 @@ public class ExeLevelSimExtractor
     private const ushort DgroupCityTriggerKinds = 0x67EE;
     private const ushort DgroupWildTriggerKinds = 0x67FE;
     private const ushort DgroupQuestPersonLinkText = 0x6E04;
+    private const ushort DgroupTextRoomOnlyHours = 0x7444;
     private const ushort DgroupTextRoomGone = 0x747A;
     private const ushort DgroupTextNoRoom = 0x74DF;
     private const ushort DgroupExhaustCollapseText = 0x7AE0;
@@ -180,6 +181,7 @@ public class ExeLevelSimExtractor
             image.ReadCString(dg, DgroupTextNotHere),
             image.ReadCString(dg, DgroupTextNoRoom),
             image.ReadCString(dg, DgroupTextRoomGone),
+            image.ReadCString(dg, DgroupTextRoomOnlyHours),
             image.ReadCString(dg, DgroupTextRested),
             image.ReadCString(dg, DgroupTextDone));
         var exhaust = new ExhaustMessagesCatalog(

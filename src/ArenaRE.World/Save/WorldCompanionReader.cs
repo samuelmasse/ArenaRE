@@ -51,7 +51,7 @@ public class WorldCompanionReader(WorldPlayer player, WorldSessionState state)
             rec.Seen16384.AsSpan(0, Math.Min(slot.Seen.Length, rec.Seen16384.Length)).CopyTo(slot.Seen);
 
             for (var n = 0; n < rec.Notes.Count; n++)
-                slot.Notes[new(rec.Notes[n].CoordX, rec.Notes[n].Y)] = rec.Notes[n].Text;
+                slot.Notes[new(rec.Notes[n].RawX, rec.Notes[n].Y)] = rec.Notes[n].Text;
 
             records.Add(slot);
         }

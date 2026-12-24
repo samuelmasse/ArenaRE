@@ -7,5 +7,6 @@ public readonly record struct RestMessagesCatalog(
     string NotHere,
     string NoRoom,
     string RoomExpired,
+    string RoomOnlyHoursFormat,
     string Rested,
     string Done);

@@ -257,6 +257,12 @@ public class WorldMacroBuildingResolvers(
         {
             seed = ctx.World.TempleSeedOverride;
             ctx.World.TempleSeedOverride = TextExpansionContext.NoTempleSeedOverride;
+            templates.TempleSeedOverride = TextExpansionContext.NoTempleSeedOverride;
+        }
+        else if (templates.TempleSeedOverride != TextExpansionContext.NoTempleSeedOverride)
+        {
+            seed = templates.TempleSeedOverride;
+            templates.TempleSeedOverride = TextExpansionContext.NoTempleSeedOverride;
         }
 
         var temples = templates.CollectBuildingsOfKind(WorldGeography.BuildingKindTemple);
