@@ -53,7 +53,7 @@ public class LevelLootPileSpawner(
         }
 
         var items = new List<InventoryItem>();
-        pileRoller.RollMapPileContents(itemId, out var gold, items);
+        pileRoller.RollMapPileContents(out var gold, items);
         var title = GetMapItemTitle(itemId);
         var idx = store.SpawnPileEntWithFlat(pos, title, gold, 0, flatIndex, items, placeKind);
         ApplyMapItemRoleFlags(store.Piles[idx], itemId, title);

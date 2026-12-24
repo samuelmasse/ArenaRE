@@ -27,4 +27,5 @@ public enum LevelEntFlags
     EffectFlat = 1 << 19,
     Busy = 1 << 20,
     Mirror = 1 << 21,
+    Greeted = 1 << 22,
 }

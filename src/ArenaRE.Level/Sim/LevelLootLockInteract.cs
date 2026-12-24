@@ -31,6 +31,8 @@ public class LevelLootLockInteract(
             return true;
         }
 
+        _ = locks.RollLockpick(lockLevel);
+
         if (!locks.IsPilferingArmed)
         {
             locks.ShowLockedDoorMessage(lockLevel);
@@ -38,6 +40,13 @@ public class LevelLootLockInteract(
         }
 
         locks.DisarmLockpick();
+
+        if (locks.HasPickFailedAtPlayerTile())
+        {
+            locks.ShowActionFailMessage(15);
+            return false;
+        }
+
         var roll = locks.RollLockpick(lockLevel);
 
         if (roll.Succeeded)
@@ -85,6 +94,26 @@ public class LevelLootLockInteract(
         return false;
     }
 
+    /// <summary>Awards a dungeon key carried on a creature corpse mark and formats its pickup message.</summary>
+    public string CollectCorpseKeyMark(byte keyId)
+    {
+        session.Player.Pack.TryAddKey(keyId);
+        return locks.FormatKeyMessage(keyId, true);
+    }
+
+    /// <summary>Relocates a special (+123) creature mark trigger onto the player's current tile.</summary>
+    public void RelocateCorpseTriggerMark(int triggerIndex, Vec2i playerTile)
+    {
+        var triggers = grid.Annotations.Triggers;
+
+        if ((uint)triggerIndex >= (uint)triggers.Count)
+            return;
+
+        var old = triggers[triggerIndex];
+        triggers[triggerIndex] = new(playerTile.X, playerTile.Y, old.TextIndex, old.SoundIndex);
+        grid.Annotations.FiredTriggers.Remove(playerTile);
+    }
+
     private void FinishUnlockChest(EntMutIdx lootEnt, LootPileData pile, Vec3i chestPos)
     {
         pile.IsLockedChest = false;
@@ -93,6 +122,6 @@ public class LevelLootLockInteract(
             lootEnt.FlatIndex = openChestFlat;
 
         sounds.EnqueueAtPlayer("LOCK.VOC", chestPos, 0.85f);
-        locks.ShowHudMessage("The chest is now unlocked.", 15);
+        locks.ShowChestOpenedMessage(15);
     }
 }

@@ -9,6 +9,7 @@ public class LevelCombatStrikeService(
     LevelPlayerMotor motor,
     LevelSoundQueue sounds,
     LevelCombatState state,
+    LevelAiState aiState,
     LevelCombatEffects effects,
     LevelCombatDamageRoller roller)
 {
@@ -82,7 +83,7 @@ public class LevelCombatStrikeService(
         }
 
         if (LevelCombatMath.CheckCrimeSeen(session.Player.Identity.Level, session.Rng))
-            state.ScheduleGuardAlert();
+            state.ScheduleGuardAlert(true);
 
         sounds.EnqueueSpatial("UHIT.VOC", person.Position, 0.95f, LevelSoundQueue.AutoPriority, 9, 0);
 
@@ -279,6 +280,7 @@ public class LevelCombatStrikeService(
         LevelCombatStrikeRules.ApplyVampiricHeal(session.Player.Pack.Inventory, session.Player.Vitals, wordDamage);
         EvaluateKillCheck(target);
         state.Cooldowns.AttackCooldownTicks = LevelCombatRules.AttackCooldownFrames;
+        aiState.Counters.CalmTimerTicks = LevelCombatRules.AttackCooldownFrames;
         return signedDamage;
     }
 

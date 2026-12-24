@@ -97,11 +97,10 @@ public class LevelFloorReload(
     /// <summary>Reloads a hand-crafted or procedural dungeon floor in-place during stair transitions.</summary>
     public bool ReloadFloorInPlace(
         int targetFloor,
-        out InfDescriptor? previousInf,
         out string loadedName,
         out string loadedInfName)
     {
-        previousInf = grid.Meta.Inf;
+        var previousInf = grid.Meta.Inf;
         loadedName = string.Empty;
         loadedInfName = string.Empty;
 
@@ -121,7 +120,7 @@ public class LevelFloorReload(
         if (useProcedural)
             return ReloadProceduralFloorInPlace(effectiveMifName, targetFloor);
 
-        return ReloadHandCraftedFloorInPlace(effectiveMifName, targetFloor, out loadedInfName);
+        return ReloadHandCraftedFloorInPlace(effectiveMifName, targetFloor, previousInf, out loadedInfName);
     }
 
     /// <summary>Resolves Main Quest dungeon MIF overrides for procedural markers outside the wilderness.</summary>
@@ -189,7 +188,8 @@ public class LevelFloorReload(
         return true;
     }
 
-    private bool ReloadHandCraftedFloorInPlace(string effectiveMifName, int targetFloor, out string infName)
+    private bool ReloadHandCraftedFloorInPlace(
+        string effectiveMifName, int targetFloor, InfDescriptor? previousInf, out string infName)
     {
         infName = string.Empty;
 
@@ -210,6 +210,8 @@ public class LevelFloorReload(
         var inf = TryLoadInf(infName);
 
         ApplyMifFloorToGrid(mif, mifLevel, inf, prevTargets, true);
+        DungeonChunkStitcher.RebuildFlatLights(
+            grid.FloorPlane, grid.WallPlane, mif.GridSize.X, mif.GridSize.Y, previousInf ?? inf, grid.Annotations.StaticLights);
         LoadOrInitLevelStates();
         ClearQuestFlatPlacedFlag();
         session.State.Save.Meta.SavedInfName = infName;

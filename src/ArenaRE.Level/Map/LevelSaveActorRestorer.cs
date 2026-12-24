@@ -12,8 +12,17 @@ public class LevelSaveActorRestorer(
     LevelMagicTimedFlags magicTimedFlags,
     LevelMagicTargetAccess magicTargets)
 {
+    /// <summary>Returns whether a classic in-game outdoor load during daytime respawns street townsfolk over saved slots.</summary>
+    public bool ShouldRespawnDaytimeOutdoorTownsfolk(ArenaAreaKind areaKind) =>
+        session.State.Carryover.PreserveClassicInGameLoadQuirks
+        && areaKind is ArenaAreaKind.City or ArenaAreaKind.Wilderness
+        && session.Clock.SkyTime is >= 0x0100 and <= 0x0300;
+
     /// <summary>Restores all active actor slots from SAVEENGN and active spell timers from the 288-byte timer block.</summary>
-    public void RestoreActorsAndTimers(DosSaveSnapshot snap)
+    public void RestoreActorsAndTimers(DosSaveSnapshot snap) => RestoreActorsAndTimers(snap, false);
+
+    /// <summary>Restores active actor slots and spell timers, optionally skipping saved townsfolk for daytime outdoor respawn.</summary>
+    public void RestoreActorsAndTimers(DosSaveSnapshot snap, bool skipTownsfolkSlots)
     {
         var slots = session.State.Save.Extras.LoadedActorSlots;
         var creatureBlock = snap.Blocks.CreatureRecords;
@@ -22,12 +31,15 @@ public class LevelSaveActorRestorer(
         {
             var peopleCount = 0;
 
-            for (var i = 0; i < DosActorSlotRecord.TownsfolkSlotCount && i < slots.Length; i++)
+            if (!skipTownsfolkSlots)
             {
-                if (slots[i].IsActive)
+                for (var i = 0; i < DosActorSlotRecord.TownsfolkSlotCount && i < slots.Length; i++)
                 {
-                    RestoreTownsfolkSlot(i, slots[i]);
-                    peopleCount++;
+                    if (slots[i].IsActive)
+                    {
+                        RestoreTownsfolkSlot(i, slots[i]);
+                        peopleCount++;
+                    }
                 }
             }
 
@@ -225,7 +237,7 @@ public class LevelSaveActorRestorer(
     private void RegisterRestoredCreatureCounters(int slotIdx, EntMutIdx ent, bool isDead)
     {
         if (slotIdx == DosActorSlotRecord.TownsfolkSlotCount)
-            aiState.Counters.Slots.DosSlot0CreatureType = LevelAiRules.GetEncounterCreatureType(ent);
+            session.State.Carryover.DosSlot0CreatureType = LevelAiRules.GetEncounterCreatureType(ent);
 
         if (!isDead)
         {

@@ -225,10 +225,7 @@ public class LevelMagicItemUsage(
         var day = CharmDayOfYear();
 
         if (day == inv[slotIndex].Metrics.WeightOrStack)
-        {
-            ShowCharmAlreadyUsed();
             return MagicCharmOutcome.AlreadyUsed;
-        }
 
         inv[slotIndex].Metrics.WeightOrStack = day;
         var goldFound = session.Rng.Range(10, 101);
@@ -255,10 +252,7 @@ public class LevelMagicItemUsage(
         var day = CharmDayOfYear();
 
         if (day == inv[slotIndex].Metrics.WeightOrStack)
-        {
-            ShowCharmAlreadyUsed();
             return MagicCharmOutcome.AlreadyUsed;
-        }
 
         inv[slotIndex].Metrics.WeightOrStack = day;
         worldSpells.SetOpenSpellPower(LevelMagicConstants.OpenSpellAlwaysPower);
@@ -305,7 +299,4 @@ public class LevelMagicItemUsage(
 
     private ushort CharmDayOfYear() =>
         (ushort)((session.Clock.TotalMinutes % WorldClock.MinutesPerYear) / WorldClock.MinutesPerDay);
-
-    private void ShowCharmAlreadyUsed() =>
-        motor.ShowMessage(content.Catalog.Tables.Domains.LevelSim.RestAndVision.MagicMessages.CharmUsed, 45);
 }

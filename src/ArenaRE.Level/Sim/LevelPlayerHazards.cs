@@ -17,6 +17,8 @@ public class LevelPlayerHazards(
     {
         state.Physics.SetFlag(PlayerPhysicsFlags.LevitateActive, active);
         session.State.Carryover.Motor.LevitateActive = active;
+        var flags = session.State.Save.Meta.SavedLevelFlags;
+        session.State.Save.Meta.SavedLevelFlags = active ? (ushort)(flags | 0x0001) : (ushort)(flags & ~0x0001);
     }
 
     /// <summary>Resets player placement, levitation carryover, cached speeds, and classic listener position.</summary>

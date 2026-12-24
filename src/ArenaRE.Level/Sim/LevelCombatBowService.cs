@@ -17,8 +17,8 @@ public class LevelCombatBowService(
         if (state.Cooldowns.BowCooldownTicks > 0)
             return;
 
-        var agility = session.Player.Attributes.Attrs256[(int)PlayerAttribute.Agility];
-        state.Cooldowns.BowCooldownTicks = ((0x0100 - agility) >> 4) + 4;
+        var speed = session.Player.Attributes.Attrs256[(int)PlayerAttribute.Speed];
+        state.Cooldowns.BowCooldownTicks = ((0x0100 - speed) >> 4) + 4;
 
         if (projectiles.Count >= LevelCombatRules.MaxActiveProjectiles)
             return;

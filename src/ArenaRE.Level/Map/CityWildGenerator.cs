@@ -70,6 +70,15 @@ public class CityWildGenerator(
     public void RestoreSavedWildernessContext(Vec3i playerPos) =>
         wildStreamer.RestoreSavedWildernessContext(playerPos);
 
+    /// <summary>Respawns daytime outdoor townsfolk after a classic in-game save load.</summary>
+    public void RespawnSavedOutdoorTownsfolk(Vec2i mapSize)
+    {
+        if (descriptor.AreaKind == ArenaAreaKind.City)
+            cityBuilder.SpawnSavedCityTownsfolk(mapSize);
+        else if (descriptor.AreaKind == ArenaAreaKind.Wilderness)
+            wildStreamer.SpawnSavedWildernessTownsfolk();
+    }
+
     /// <summary>Scans the 64x64 wilderness grid for the nearest block matching any ID in <paramref name="targetBlockIds"/>.</summary>
     public WildernessNearestBlockResult FindNearestWildernessBlock(ReadOnlySpan<byte> targetBlockIds) =>
         wildStreamer.FindNearestWildernessBlock(targetBlockIds);

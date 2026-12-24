@@ -62,6 +62,9 @@ public class LevelWildernessStreamer(
         return true;
     }
 
+    /// <summary>Spawns daytime wilderness townsfolk for the player's current inhabited block after an in-game load.</summary>
+    public void SpawnSavedWildernessTownsfolk() => townsfolkSpawner.SpawnWildernessTownsfolk(window);
+
     /// <summary>Rebuilds the 64x64 wilderness block grid and 2x2 sliding window metadata for a loaded wilderness save.</summary>
     public void RestoreSavedWildernessContext(Vec3i playerPos)
     {

@@ -25,7 +25,17 @@ public class LevelSaveRestorer(
         var isOutdoors = IsSavedOutdoors();
 
         grid.Reset(mapSize, descriptor.AreaKind, inf);
+
+        if (session.State.Carryover.PreserveClassicInGameLoadQuirks
+            && session.State.Carryover.PreviousAreaCeilingHeight > 0
+            && (inf == null || inf.Metadata.CeilingTextureId < 0))
+        {
+            grid.Meta.SetCeilingHeight(session.State.Carryover.PreviousAreaCeilingHeight);
+        }
+
         grid.Meta.IsLoadedFromSave = true;
+        grid.Meta.IsProceduralDungeon = descriptor.AreaKind == ArenaAreaKind.Dungeon
+            && DungeonLocationRules.IsProceduralDungeonMarker(candidateMif);
         CopyPlaneSlice(snap.Planes.FloorPlane, grid.FloorPlane);
         CopyPlaneSlice(snap.Planes.WallPlane, grid.WallPlane);
 
@@ -46,7 +56,7 @@ public class LevelSaveRestorer(
         worldRestorer.RestoreAreaContext(inf, mapSize);
         worldRestorer.RestoreFloorPiles(snap);
         entSpawner.SpawnLevelEnts(inf, !hasSavedLights);
-        worldRestorer.FinalizeRestoredEnts(snap, candidateMif);
+        worldRestorer.FinalizeRestoredEnts(snap, candidateMif, mapSize);
         startPlacer.RevealAutomapAtPlayer();
 
         var locks = grid.Annotations.Locks.Count;

@@ -56,14 +56,23 @@ public class LevelRestService(
         bool isTavernRoom,
         int roomTier,
         bool isIllegalCityRest,
-        bool skipInitialRoomCheck)
+        bool skipInitialRoomCheck) =>
+        StepRestHour(isTavernRoom, roomTier, isIllegalCityRest, skipInitialRoomCheck, null);
+
+    /// <summary>Advances resting by one full game hour (60 minutes) with an inline encounter spawn callback.</summary>
+    public RestHoursResult StepRestHour(
+        bool isTavernRoom,
+        int roomTier,
+        bool isIllegalCityRest,
+        bool skipInitialRoomCheck,
+        Action<RolledEncounterInfo>? onEncounterTriggered)
     {
         var restMsgs = content.Catalog.Tables.Domains.LevelSim.RestAndVision.RestMessages;
 
         if (TryBuildPreRestInterruption(isTavernRoom, roomTier, isIllegalCityRest, skipInitialRoomCheck, out var interrupted))
             return interrupted;
 
-        var clockRes = ticker.AdvanceMinutes(WorldClock.MinutesPerHour, 0, null);
+        var clockRes = ticker.AdvanceMinutes(WorldClock.MinutesPerHour, 0, onEncounterTriggered);
 
         if (session.Player.IsDead)
         {
@@ -73,9 +82,15 @@ public class LevelRestService(
 
         if (clockRes.TriggeredEncounter.HasValue)
         {
+            var encHeal = rest.ApplyRestHeal(1, state.RegenKind, GetPlayerClassDef());
+            state.ActiveRestHours++;
+
+            if (isTavernRoom)
+                rooms.UpdateRentedRoomAfterHour();
+
             state.IsResting = false;
             return new(
-                0, 0, RestOutcomeFlags.InterruptedByEncounter, clockRes.TriggeredEncounter, default, restMsgs.EnemiesInterrupted);
+                1, encHeal.HpGained, RestOutcomeFlags.InterruptedByEncounter, clockRes.TriggeredEncounter, default, restMsgs.EnemiesInterrupted);
         }
 
         var healRes = rest.ApplyRestHeal(1, state.RegenKind, GetPlayerClassDef());
@@ -153,9 +168,32 @@ public class LevelRestService(
                 restMsgs.EnemiesInterrupted);
         }
 
+        if (clockRes.TriggeredEncounter is { JagarWarningTextId: > 0 })
+            return default;
+
         if (state.ActiveRestSubStep < LevelClockRules.CampSlicesPerHour)
             return default;
 
+        return FinishCampHourSlice(isCountdownMode);
+    }
+
+    /// <summary>Completes a field-rest 20-minute slice deferred across a Jagar Tharn warning vision.</summary>
+    public RestHoursResult CompleteDeferredJagarRestSlice(out bool restCompleted, out bool isCountdownMode)
+    {
+        isCountdownMode = state.IsCountdownRest;
+        restCompleted = false;
+
+        if (state.ActiveRestSubStep < LevelClockRules.CampSlicesPerHour)
+            return default;
+
+        var res = FinishCampHourSlice(isCountdownMode);
+        restCompleted = !state.IsResting;
+        return res;
+    }
+
+    private RestHoursResult FinishCampHourSlice(bool isCountdownMode)
+    {
+        var restMsgs = content.Catalog.Tables.Domains.LevelSim.RestAndVision.RestMessages;
         state.ActiveRestSubStep = 0;
         var healRes = rest.ApplyRestHeal(1, 0, GetPlayerClassDef());
         state.ActiveRestHours = isCountdownMode ? Math.Max(0, state.ActiveRestHours - 1) : state.ActiveRestHours + 1;

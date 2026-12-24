@@ -12,9 +12,6 @@ public struct AiSlotCounts
     /// <summary>Count of occupied creature actor slots (0..8).</summary>
     public int DosCreaturesActiveCount;
 
-    /// <summary>Creature type ID latched from the first active creature slot.</summary>
-    public int DosSlot0CreatureType;
-
     /// <summary>Count of living non-surrendered creature slots latched at the start of the most recent AI tick.</summary>
     public int LatchedNearCreatureCount;
 }

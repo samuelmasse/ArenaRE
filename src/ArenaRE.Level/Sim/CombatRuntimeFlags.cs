@@ -12,4 +12,6 @@ public enum CombatRuntimeFlags : byte
     PlayerLowHp = 0b0000_0010,
     /// <summary>Blood effect stepping is deferred to the renderer rather than stepped in tick updates.</summary>
     DeferBloodStepping = 0b0000_0100,
+    /// <summary>Whether the pending guard alert was triggered by murdering a townsperson.</summary>
+    PendingGuardAlertIsMurder = 0b0000_1000,
 }

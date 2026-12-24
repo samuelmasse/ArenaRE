@@ -29,7 +29,7 @@ public class LevelAiSlotPool(
     public void SyncActorSlots()
     {
         if (actorSlots.TryGet(LevelAiRules.MaxTownsfolkSlots, out var firstCreature))
-            state.Counters.Slots.DosSlot0CreatureType = LevelAiRules.GetEncounterCreatureType(firstCreature);
+            session.State.Carryover.DosSlot0CreatureType = LevelAiRules.GetEncounterCreatureType(firstCreature);
 
         var list = actors.Ents;
 
@@ -48,7 +48,7 @@ public class LevelAiSlotPool(
         if (ent.HasActorSlot && (uint)ent.ActorSlot < LevelAiRules.MaxActorSlots)
         {
             if (ent.ActorSlot == LevelAiRules.MaxTownsfolkSlots)
-                state.Counters.Slots.DosSlot0CreatureType = LevelAiRules.GetEncounterCreatureType(ent);
+                session.State.Carryover.DosSlot0CreatureType = LevelAiRules.GetEncounterCreatureType(ent);
 
             return;
         }
@@ -61,7 +61,7 @@ public class LevelAiSlotPool(
             ent.ActorSlot = slot;
 
             if (slot == LevelAiRules.MaxTownsfolkSlots)
-                state.Counters.Slots.DosSlot0CreatureType = LevelAiRules.GetEncounterCreatureType(ent);
+                session.State.Carryover.DosSlot0CreatureType = LevelAiRules.GetEncounterCreatureType(ent);
         }
     }
 
@@ -76,8 +76,13 @@ public class LevelAiSlotPool(
         occupancy.HasActiveSquares = true;
         ref var slots = ref state.Counters.Slots;
 
-        if (clearFightOutfitIfFirst && slots.DosCreaturesActiveCount == 0)
-            state.ActiveFightHumanoidOutfit = default;
+        if (slots.DosCreaturesActiveCount == 0)
+        {
+            session.State.Carryover.Render.ScalerStackClobbered = true;
+
+            if (clearFightOutfitIfFirst)
+                state.ActiveFightHumanoidOutfit = default;
+        }
 
         if ((uint)slots.DosCreaturesActiveCount < LevelAiRules.MaxActiveCreatures)
             occupancy.SetActiveSquare(slots.DosCreaturesActiveCount, placedSq);
@@ -108,8 +113,8 @@ public class LevelAiSlotPool(
         SyncActorSlots();
         ref readonly var slots = ref state.Counters.Slots;
 
-        if (slots.DosCreaturesActiveCount > 0 && slots.DosSlot0CreatureType != 0)
-            return slots.DosSlot0CreatureType;
+        if (slots.DosCreaturesActiveCount > 0 && session.State.Carryover.DosSlot0CreatureType != 0)
+            return session.State.Carryover.DosSlot0CreatureType;
 
         for (var slot = LevelAiRules.MaxTownsfolkSlots; slot < LevelAiRules.MaxActorSlots; slot++)
         {

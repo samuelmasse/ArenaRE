@@ -59,40 +59,18 @@ public class LevelLootPileRoller(
     public void RollUnrolledMapPile(LootPileData pile)
     {
         pile.IsUnrolledMapPile = false;
-        RollMapPileContents(pile.MapItemId, out var gold, pile.Items);
+        RollMapPileContents(out var gold, pile.Items);
         pile.Gold = gold;
     }
 
-    /// <summary>Rolls gold and items for a map-placed item flat (<paramref name="mapItemId"/> 2..8).</summary>
-    public void RollMapPileContents(int mapItemId, out int gold, List<InventoryItem> items)
+    /// <summary>Rolls gold and items for a map-placed treasure flat using the active place-kind drop table.</summary>
+    public void RollMapPileContents(out int gold, List<InventoryItem> items)
     {
         var rng = session.Rng;
         var floorLvl = (byte)session.Geography.Place.CurrentFloorLevel;
         var climate = session.Geography.Weather.ClimateCode;
         var placeKind = DeterminePilePlaceKind();
         gold = 0;
-
-        if (mapItemId == 2)
-        {
-            gold = LevelLootRules.PileGoldSmall(climate, rng, out _);
-            var potion = accessoryRoller.RollPotion(rng);
-            potion.IsUnidentified = true;
-            items.Add(potion);
-            return;
-        }
-
-        if (mapItemId == 3)
-        {
-            var goldVal = GeneratePileGold(placeKind, climate, floorLvl, rng, out var goldDropped);
-
-            if (!goldDropped)
-                gold = goldVal;
-
-            if (TryGeneratePilePlainEquipment(placeKind, climate, floorLvl, rng, out var equip))
-                items.Add(equip);
-
-            return;
-        }
 
         var rollsMask = RollPileTreasureKinds(placeKind, rng);
         RollPileContentsFromMask(rollsMask, placeKind, climate, floorLvl, rng, ref gold, items);

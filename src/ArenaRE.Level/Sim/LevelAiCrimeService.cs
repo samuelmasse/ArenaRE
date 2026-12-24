@@ -39,8 +39,12 @@ public class LevelAiCrimeService(
     /// <summary>Schedules delayed city guard arrival after 15 ticks when inside a city or guarded interior.</summary>
     public void ScheduleGuardArrival(bool isMurder)
     {
-        if (pool.HasHostileEnemiesNearby(motor.CameraPosition))
+        if (isMurder
+            ? state.Counters.Slots.DosCreaturesActiveCount > 0
+            : state.Counters.Slots.LatchedNearCreatureCount > 0)
+        {
             return;
+        }
 
         if (grid.Meta.AreaKind != ArenaAreaKind.City)
         {
@@ -55,7 +59,10 @@ public class LevelAiCrimeService(
         }
 
         state.IsCrimeAlertActive = true;
-        pool.CalmEveryone();
+
+        if (!isMurder)
+            pool.CalmEveryone();
+
         state.Counters.PendingGuardDelayTicks = LevelAiRules.GuardDelayTicks;
         state.PendingGuardIsMurder = isMurder;
     }
@@ -116,7 +123,6 @@ public class LevelAiCrimeService(
                 npc.GoldAmount = Math.Max(0, npc.GoldAmount - stolenGold);
 
             message = $"You lift {stolenGold} gold piece{(stolenGold == 1 ? string.Empty : "s")}.";
-            motor.ShowMessage(message, 45);
             return true;
         }
 

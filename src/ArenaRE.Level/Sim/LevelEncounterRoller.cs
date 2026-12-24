@@ -14,27 +14,8 @@ public class LevelEncounterRoller(
     private const ushort AmbushRowStride = 0x0045;
     private const ushort AmbushEntryStride = 3;
 
-    /// <summary>Returns whether any live hostile creature or hostile NPC actor is currently active in the level.</summary>
-    public bool HasHostileEnemiesNearby()
-    {
-        if (aiState.Counters.Slots.LatchedNearCreatureCount > 0)
-            return true;
-
-        var ents = actors.Ents;
-
-        for (var i = 0; i < ents.Length; i++)
-        {
-            var ent = ents[i];
-
-            if (!ent.IsAlive || (ent.Flags & LevelEntFlags.Dead) != 0 || (ent.Flags & LevelEntFlags.Surrendered) != 0)
-                continue;
-
-            if ((ent.Flags & LevelEntFlags.Hostile) != 0 || ent.Kind == LevelEntKind.Creature)
-                return true;
-        }
-
-        return false;
-    }
+    /// <summary>Returns whether any live creature slot was latched as nearby at the start of the active tick (or by an ambush).</summary>
+    public bool HasHostileEnemiesNearby() => aiState.Counters.Slots.LatchedNearCreatureCount > 0;
 
     /// <summary>Returns whether per-minute random encounters may roll in the current area.</summary>
     public bool IsPerMinuteEncounterAllowed()
@@ -142,7 +123,10 @@ public class LevelEncounterRoller(
             ambush = RollAmbushEntry(questsCat, ambushRow, nightFlag);
 
         if (ambush.HasValue)
+        {
             onAmbushTriggered?.Invoke(ambush.Value);
+            aiState.Counters.Slots.LatchedNearCreatureCount = Math.Max(1, aiState.Counters.Slots.LatchedNearCreatureCount);
+        }
 
         session.Quests.Runtime.AmbushCountdown = (byte)session.Rng.Range(
             LevelClockRules.AmbushCountdownMin, LevelClockRules.AmbushCountdownMaxExclusive);
@@ -218,10 +202,12 @@ public class LevelEncounterRoller(
         var creatureLevel = questsCat.Misc.AmbushTable[entryOffset + 2];
 
         var dayExcluded = questsCat.Rolls.DayExcludedCreatures;
+        var activeType = session.State.Carryover.DosSlot0CreatureType;
 
         if ((!nightFlag && LevelEncounterRules.IsCreatureBlockedInDaytime(dayExcluded, creatureType))
             || creatureType == 0
-            || creatureCount == 0)
+            || creatureCount == 0
+            || creatureType == activeType)
         {
             return null;
         }

@@ -44,8 +44,12 @@ public class LevelClockAndRestSystem(
     public int RollDeferredLevelUpBonusPoints(int levelsGained) =>
         ticker.RollDeferredLevelUpBonusPoints(levelsGained);
 
-    /// <summary>Runs any passive minute fatigue drain deferred across a live-3D level-up screen.</summary>
-    public void FlushDeferredPostLevelUpFatigue() => ticker.FlushDeferredPostLevelUpFatigue();
+    /// <summary>Runs any passive minute fatigue, breath, and encounter checks deferred across a live-3D level-up screen.</summary>
+    public RolledEncounterInfo? FlushDeferredPostLevelUpFatigue() => ticker.FlushDeferredPostLevelUpFatigue();
+
+    /// <summary>Runs any passive minute fatigue, breath, and encounter checks deferred across a live-3D level-up screen.</summary>
+    public RolledEncounterInfo? FlushDeferredPostLevelUpFatigue(Action<RolledEncounterInfo>? onAmbushTriggered) =>
+        ticker.FlushDeferredPostLevelUpFatigue(onAmbushTriggered);
 
     /// <summary>Gets whether a deferred or rolled level-up notice is waiting to open at the end of this tick.</summary>
     public bool HasPendingLevelUp => state.PendingDeferredLevelUpCount > 0 || state.PendingLevelUpBonusPoints > 0;
@@ -63,6 +67,19 @@ public class LevelClockAndRestSystem(
         state.PendingAmbushMessage = null;
         return msg;
     }
+
+    /// <summary>Consumes any deferred live-3D exhaustion modal outcome and message.</summary>
+    public bool TryConsumePendingExhaustion(out ExhaustionOutcome outcome, out string? message)
+    {
+        outcome = state.PendingExhaustionOutcome;
+        message = state.PendingExhaustionMessage;
+        state.PendingExhaustionOutcome = ExhaustionOutcome.None;
+        state.PendingExhaustionMessage = null;
+        return outcome != ExhaustionOutcome.None && !string.IsNullOrEmpty(message);
+    }
+
+    /// <summary>Executes the deferred exhaustion recovery or death after its blocking modal closes.</summary>
+    public void CompleteDeferredExhaustion(ExhaustionOutcome outcome) => ticker.CompleteDeferredExhaustion(outcome);
 
     /// <summary>Consumes any pending level-up bonus points rolled during clock ticking.</summary>
     public int ConsumePendingLevelUpBonusPoints()
@@ -93,6 +110,13 @@ public class LevelClockAndRestSystem(
     /// <summary>Locates the active rented tavern room for the current inn if more than 60 minutes remain.</summary>
     public bool TryLoadActiveRentedRoom(out RentedRoomRecord room, out int remainingHours) =>
         rooms.TryLoadActiveRentedRoom(out room, out remainingHours);
+
+    /// <summary>Reads the paid remaining room hours from the active tavern working file (<c>IN*.0x</c>).</summary>
+    public bool TryReadPaidRoomHours(RentedRoomRecord room, out ushort paidHours) =>
+        rooms.TryReadPaidRoomHours(room, out paidHours);
+
+    /// <summary>Clears an expired rented room record and removes its working file.</summary>
+    public void ClearExpiredRentedRoom(RentedRoomRecord room) => rooms.ClearExpiredRentedRoom(room);
 
     /// <summary>Simulates hourly rest recovery to compute hours required for full recovery.</summary>
     public int ComputeHoursToFullRecovery(bool isTavernRoom, int roomTier) =>
@@ -127,6 +151,15 @@ public class LevelClockAndRestSystem(
         bool skipInitialRoomCheck) =>
         restService.StepRestHour(isTavernRoom, roomTier, isIllegalCityRest, skipInitialRoomCheck);
 
+    /// <summary>Advances resting by one full game hour (60 minutes) with an inline encounter spawn callback.</summary>
+    public RestHoursResult StepRestHour(
+        bool isTavernRoom,
+        int roomTier,
+        bool isIllegalCityRest,
+        bool skipInitialRoomCheck,
+        Action<RolledEncounterInfo>? onEncounterTriggered) =>
+        restService.StepRestHour(isTavernRoom, roomTier, isIllegalCityRest, skipInitialRoomCheck, onEncounterTriggered);
+
     /// <summary>Advances one 20-minute field-camping slice.</summary>
     public RestHoursResult StepCamp20MinSlice(bool isCountdownMode) =>
         restService.StepCamp20MinSlice(isCountdownMode, null);
@@ -134,6 +167,10 @@ public class LevelClockAndRestSystem(
     /// <summary>Advances one 20-minute field-camping slice with an immediate encounter callback.</summary>
     public RestHoursResult StepCamp20MinSlice(bool isCountdownMode, Action<RolledEncounterInfo>? onEncounterTriggered) =>
         restService.StepCamp20MinSlice(isCountdownMode, onEncounterTriggered);
+
+    /// <summary>Completes a field-rest 20-minute slice deferred across a Jagar Tharn warning vision.</summary>
+    public RestHoursResult CompleteDeferredJagarRestSlice(out bool restCompleted, out bool isCountdownMode) =>
+        restService.CompleteDeferredJagarRestSlice(out restCompleted, out isCountdownMode);
 
     /// <summary>Ends active resting and clears resting counters.</summary>
     public void EndRest() => restService.EndRest();

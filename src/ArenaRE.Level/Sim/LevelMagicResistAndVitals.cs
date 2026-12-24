@@ -133,21 +133,9 @@ public class LevelMagicResistAndVitals(
         if (!actor.IsAlive || (actor.Flags & LevelEntFlags.Dead) != 0)
             return false;
 
-        var flags = targets.GetStatusFlags(target);
         var hp = targets.GetHp(target);
-        var maxHp = targets.GetMaxHp(target);
 
-        if ((flags & LevelMagicConstants.StatusFlagDrainsMax) != 0)
-        {
-            if (maxHp > 0 && hp > 0)
-            {
-                combat.TryQuestTargetYield(actor);
-                return false;
-            }
-
-            targets.ClearAllEffectsOnTarget(target);
-        }
-        else if (hp > 0)
+        if (hp > 0)
         {
             combat.TryQuestTargetYield(actor);
             return false;
@@ -207,17 +195,7 @@ public class LevelMagicResistAndVitals(
         }
     }
 
-    private void KillCreatureByMagic(EntMutIdx target)
-    {
-        var isResurrectableFirstDeath = (target.Flags & LevelEntFlags.Humanoid) == 0
-            && target.CreatureTypeId is 0x0E or 0x16
-            && target.MaxHp > 0;
-
-        if (!isResurrectableFirstDeath)
-            targets.ClearAllEffectsOnTarget(MagicSpellTarget.ForActor(target));
-
-        combat.KillActorFromMagic(target);
-    }
+    private void KillCreatureByMagic(EntMutIdx target) => combat.KillActorFromMagic(target);
 
     private static short ApplyWillpowerReduction(short amount, ushort willReduction)
     {

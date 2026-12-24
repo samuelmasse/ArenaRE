@@ -23,8 +23,11 @@ public class LevelSimulationPhaseRunner(
         doors.StepPreRender();
     }
 
-    /// <summary>Runs post-render player movement, wilderness window shift, doors, combat, magic, and guard alerts.</summary>
-    public ClockAdvanceResult StepPostRenderCore(LevelControlInput input, bool deferClockMinuteTick)
+    /// <summary>Runs post-render player movement, wilderness window shift, doors, combat, magic, and optional guard alerts.</summary>
+    public ClockAdvanceResult StepPostRenderCore(
+        LevelControlInput input,
+        bool deferClockMinuteTick,
+        bool deferGuardCountdown)
     {
         if (input.InteractPressed)
             doors.TryInteractAhead();
@@ -36,9 +39,18 @@ public class LevelSimulationPhaseRunner(
         doors.StepTick(false);
         combat.StepTick();
         magic.StepTick(clockAdvance.MinutesElapsed, false);
-        ai.TickGuardCountdown();
-        CheckGuardAlerts();
+
+        if (!deferGuardCountdown)
+            StepGuardAlertsAndCountdown();
+
         return clockAdvance;
+    }
+
+    /// <summary>Consumes pending crime alerts and ticks the city guard arrival countdown.</summary>
+    public void StepGuardAlertsAndCountdown()
+    {
+        CheckGuardAlerts();
+        ai.TickGuardCountdown();
     }
 
     /// <summary>Runs one combined real-time simulation step used by headless and automated callers.</summary>
@@ -53,10 +65,10 @@ public class LevelSimulationPhaseRunner(
         doors.StepTick();
         combat.StepTick();
         ai.StepTick(minuteSlice);
-        ai.TickGuardCountdown();
         magic.StepTick(minuteSlice, true);
         cityWild.CheckWildernessWindowShift();
         CheckGuardAlerts();
+        ai.TickGuardCountdown();
     }
 
     /// <summary>Triggers door interaction ahead when <paramref name="interactPressed"/> is set.</summary>
@@ -95,7 +107,11 @@ public class LevelSimulationPhaseRunner(
 
     private void CheckGuardAlerts()
     {
-        if (doors.ConsumePendingGuardAlert() || combat.ConsumePendingGuardAlert() || magic.ConsumePendingGuardAlert())
-            ai.AlertCityGuards();
+        var doorAlert = doors.ConsumePendingGuardAlert();
+        var combatAlert = combat.ConsumePendingGuardAlert(out var isMurder);
+        var magicAlert = magic.ConsumePendingGuardAlert();
+
+        if (doorAlert || combatAlert || magicAlert)
+            ai.ScheduleGuardArrival(combatAlert && isMurder);
     }
 }

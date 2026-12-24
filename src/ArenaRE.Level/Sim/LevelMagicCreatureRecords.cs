@@ -198,7 +198,7 @@ public class LevelMagicCreatureRecords(
     {
         var isProceduralNonZeroFloor = grid.Meta.AreaKind == ArenaAreaKind.Dungeon
             && !isFloorZero
-            && DungeonLocationRules.IsProceduralDungeonMarker(session.Geography.Location.ActiveMifName);
+            && grid.Meta.IsProceduralDungeon;
         var renderCarry = session.State.Carryover.Render;
         var scratchAtBase = !renderCarry.SpellPreviewPinnedBlock
             && ((grid.Meta.AreaKind != ArenaAreaKind.City && !isProceduralNonZeroFloor)

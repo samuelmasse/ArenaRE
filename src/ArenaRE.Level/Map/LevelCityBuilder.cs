@@ -62,6 +62,9 @@ public class LevelCityBuilder(
         return true;
     }
 
+    /// <summary>Spawns daytime street townsfolk around the player inside an active loaded city.</summary>
+    public void SpawnSavedCityTownsfolk(Vec2i mapSize) => townsfolkSpawner.SpawnCityTownsfolk(15, mapSize);
+
     /// <summary>Rebuilds city directory metadata and missing WILD001..004 blocks without advancing session RNG.</summary>
     public void RestoreSavedCityContext(int provinceIndex, int locationId, InfDescriptor? inf, Vec2i mapSize)
     {

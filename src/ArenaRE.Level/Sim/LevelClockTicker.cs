@@ -12,6 +12,7 @@ public class LevelClockTicker(
     LevelActiveEffectStepper effects)
 {
     private int pendingPostLevelUpFatigueMinutes;
+    private int pendingPostLevelUpEncounterChecks;
 
     /// <summary>Advances the world clock one minute at a time for <paramref name="minutes"/> game minutes.</summary>
     public ClockTickResult AdvanceMinutes(uint minutes, int exhaustionDepth, Action<RolledEncounterInfo>? onEncounterTriggered)
@@ -142,14 +143,20 @@ public class LevelClockTicker(
     public int RollDeferredLevelUpBonusPoints(int levelsGained) =>
         PlayerXpRules.RollLevelUpBonusPoints(session.Rng, levelsGained, false);
 
-    /// <summary>Runs any passive minute fatigue drain deferred across a live-3D level-up screen.</summary>
-    public void FlushDeferredPostLevelUpFatigue()
+    /// <summary>Runs any passive minute fatigue, breath, and encounter checks deferred across a live-3D level-up screen.</summary>
+    public RolledEncounterInfo? FlushDeferredPostLevelUpFatigue() => FlushDeferredPostLevelUpFatigue(null);
+
+    /// <summary>Runs any passive minute fatigue, breath, and encounter checks deferred across a live-3D level-up screen.</summary>
+    public RolledEncounterInfo? FlushDeferredPostLevelUpFatigue(Action<RolledEncounterInfo>? onAmbushTriggered)
     {
         if (pendingPostLevelUpFatigueMinutes <= 0)
-            return;
+            return null;
 
         var count = pendingPostLevelUpFatigueMinutes;
+        var encChecks = pendingPostLevelUpEncounterChecks;
         pendingPostLevelUpFatigueMinutes = 0;
+        pendingPostLevelUpEncounterChecks = 0;
+        RolledEncounterInfo? triggeredEnc = null;
 
         for (var i = 0; i < count && !session.Player.IsDead; i++)
         {
@@ -157,14 +164,29 @@ public class LevelClockTicker(
 
             if (outcome != ExhaustionOutcome.None)
                 HandleExhaustionOutcome(outcome, 0);
+
+            effects.StepUnderwaterBreath();
+
+            if (i >= encChecks || session.Player.IsDead || triggeredEnc.HasValue)
+                continue;
+
+            if (encounters.CheckQuestAmbush(onAmbushTriggered, out var ambushEnc))
+                triggeredEnc = ambushEnc;
+            else if (encounters.IsPerMinuteEncounterAllowed() && encounters.CheckRandomEncounter(out var minEnc))
+                triggeredEnc = minEnc;
         }
+
+        return triggeredEnc;
     }
 
     private void ProcessDayChanges(int daySteps)
     {
         for (var d = 0; d < daySteps; d++)
         {
-            LevelClockRules.PruneExpiredDailyQuests(session.Quests.Slots.SideQuests);
+            if (content.IsLoaded)
+                new WorldQuestDeadlines(content, session.Rng, session.Quests).CheckDailyTavernErrands(session.Clock.TotalMinutes, state.IsResting, false);
+            else LevelClockRules.PruneExpiredDailyQuests(session.Quests.Slots.SideQuests);
+
             session.State.Flags.UiFlags = (ushort)(session.State.Flags.UiFlags & ~LevelClockRules.UiFlagHolidayShown);
             session.Geography.RollDailyWeather(session.Rng, session.Clock.Month);
             rest.RepairEquippedEquipmentForKnight();
@@ -207,26 +229,15 @@ public class LevelClockTicker(
                 break;
 
             StepSingleMinute(
-                exhaustionDepth,
-                suppressEncounters,
-                deferLevelUpBonusRoll,
-                tickTimedSpellFlags,
-                onAmbushTriggered,
-                ref leveledUp,
-                ref triggeredEnc,
-                ref statusMsg);
+                exhaustionDepth, suppressEncounters, deferLevelUpBonusRoll, tickTimedSpellFlags,
+                onAmbushTriggered, ref leveledUp, ref triggeredEnc, ref statusMsg);
         }
     }
 
     private void StepSingleMinute(
-        int exhaustionDepth,
-        bool suppressEncounters,
-        bool deferLevelUpBonusRoll,
-        bool tickTimedSpellFlags,
+        int exhaustionDepth, bool suppressEncounters, bool deferLevelUpBonusRoll, bool tickTimedSpellFlags,
         Action<RolledEncounterInfo>? onAmbushTriggered,
-        ref bool leveledUp,
-        ref RolledEncounterInfo? triggeredEnc,
-        ref string? statusMsg)
+        ref bool leveledUp, ref RolledEncounterInfo? triggeredEnc, ref string? statusMsg)
     {
         effects.ApplyCreatureAuras();
 
@@ -252,8 +263,16 @@ public class LevelClockTicker(
             return;
 
         if (leveledUp && deferLevelUpBonusRoll)
+        {
             pendingPostLevelUpFatigueMinutes++;
-        else if (StepMinuteFatigue() is var outcome && outcome != ExhaustionOutcome.None)
+
+            if (!suppressEncounters)
+                pendingPostLevelUpEncounterChecks++;
+
+            return;
+        }
+
+        if (StepMinuteFatigue() is var outcome && outcome != ExhaustionOutcome.None)
             statusMsg = HandleExhaustionOutcome(outcome, exhaustionDepth);
 
         effects.StepUnderwaterBreath();
@@ -279,30 +298,46 @@ public class LevelClockTicker(
         return rest.StepPassiveFatigue(state.IsResting, enemiesNear, inUnsafeWater, extraSwimTicks).Outcome;
     }
 
+    /// <summary>Executes deferred exhaustion recovery or death after its blocking modal closes.</summary>
+    public void CompleteDeferredExhaustion(ExhaustionOutcome outcome)
+    {
+        if (outcome != ExhaustionOutcome.Collapsed)
+            effects.KillPlayer();
+        else ApplyCollapseRecovery(1);
+    }
+
     private string HandleExhaustionOutcome(ExhaustionOutcome outcome, int exhaustionDepth)
     {
         var exhaustMsgs = content.Catalog.Tables.Domains.LevelSim.RestAndVision.ExhaustMessages;
+        var msg = outcome == ExhaustionOutcome.DiedInCombat
+            ? exhaustMsgs.Fight
+            : outcome == ExhaustionOutcome.Drowned ? exhaustMsgs.Drown : exhaustMsgs.Collapse;
 
-        if (outcome == ExhaustionOutcome.DiedInCombat)
+        if (!state.IsResting && exhaustionDepth == 0)
         {
-            effects.KillPlayer();
-            return exhaustMsgs.Fight;
+            state.PendingExhaustionOutcome = outcome;
+            state.PendingExhaustionMessage = msg;
+            return msg;
         }
 
-        if (outcome == ExhaustionOutcome.Drowned)
+        if (outcome != ExhaustionOutcome.Collapsed)
         {
             effects.KillPlayer();
-            return exhaustMsgs.Drown;
+            return msg;
         }
 
-        if (exhaustionDepth >= LevelClockRules.MaxExhaustionDepth)
-            return exhaustMsgs.Collapse;
+        if (exhaustionDepth < LevelClockRules.MaxExhaustionDepth)
+            ApplyCollapseRecovery(exhaustionDepth + 1);
 
+        return msg;
+    }
+
+    private void ApplyCollapseRecovery(int nextDepth)
+    {
         state.RegenKind = 1;
         var classDef = content.IsLoaded ? GetPlayerClassDef() : (ClassDef?)null;
         rest.ApplyRestHeal(1, 1, classDef);
-        AdvanceMinutes(WorldClock.MinutesPerHour, exhaustionDepth + 1, null);
-        return exhaustMsgs.Collapse;
+        AdvanceMinutes(WorldClock.MinutesPerHour, nextDepth, null);
     }
 
     private ClassDef GetPlayerClassDef()

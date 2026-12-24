@@ -22,9 +22,10 @@ public class LevelAiMonsterSpawner(
 
         var spawnCount = Math.Min(count, freeSlots);
         var pendingEnts = new EntMutIdx[spawnCount];
+        var def = ArenaCreatureCatalog.GetCreatureFromExe(content.Catalog.Tables, monsterType);
 
         for (var i = 0; i < spawnCount; i++)
-            pendingEnts[i] = SpawnSingleMonster(monsterType, 0, 0, false);
+            pendingEnts[i] = CreatePendingMonster(monsterType, def, 0, 0);
 
         var spawned = 0;
 
@@ -52,6 +53,7 @@ public class LevelAiMonsterSpawner(
             if (ent.LootBagIndex >= 0 && lootRegistry.TryGet(ent.LootBagIndex) is { } pile)
                 pile.Tile = new(placeX >> 7, placeY >> 7);
 
+            RegisterPlacedMonster(ent, def.Id, placeX, placeY);
             spawned++;
         }
 
@@ -64,19 +66,8 @@ public class LevelAiMonsterSpawner(
     /// <summary>Spawns a single monster Ent with rolled HP, corpse loot, light remap, and active slot registration.</summary>
     public EntMutIdx SpawnSingleMonster(int monsterType, int worldX, int worldY, bool runPlacementSearch)
     {
-        var rng = session.Rng;
-        var tables = content.Catalog.Tables;
-        var def = ArenaCreatureCatalog.GetCreatureFromExe(tables, monsterType);
-        var flyerZ = ArenaCreatureRules.GetCreatureFlyerOffset(tables, monsterType);
-        rng.RollCappedDice(6);
-
-        var minHp = Math.Max(1, def.Combat.MinHp);
-        var maxHp = Math.Max(minHp, def.Combat.MaxHp);
-        var hp = rng.Range(minHp, maxHp + 1);
-        var regen = ArenaCreatureRules.GetMonsterRegenProfile(def.Id);
-        var xpValue = def.Combat.BaseXp + (uint)(hp * def.Combat.XpPerHp);
-        var corpseLootIdx = lootRegistry.CreateCorpseLoot(new(worldX, worldY, 0), def, def.Name, true);
-
+        var def = ArenaCreatureCatalog.GetCreatureFromExe(content.Catalog.Tables, monsterType);
+        var ent = CreatePendingMonster(monsterType, def, worldX, worldY);
         var placedX = worldX;
         var placedY = worldY;
 
@@ -87,15 +78,34 @@ public class LevelAiMonsterSpawner(
             placedY = foundY;
         }
 
+        RegisterPlacedMonster(ent, def.Id, placedX, placedY);
+        return ent;
+    }
+
+    private EntMutIdx CreatePendingMonster(int monsterType, CreatureDef def, int worldX, int worldY)
+    {
+        var rng = session.Rng;
+        var flyerZ = ArenaCreatureRules.GetCreatureFlyerOffset(content.Catalog.Tables, monsterType);
+        rng.RollCappedDice(6);
+
+        var minHp = Math.Max(1, def.Combat.MinHp);
+        var maxHp = Math.Max(minHp, def.Combat.MaxHp);
+        var hp = rng.Range(minHp, maxHp + 1);
+        var regen = ArenaCreatureRules.GetMonsterRegenProfile(def.Id);
+        var xpValue = def.Combat.BaseXp + (uint)(ushort)(hp * def.Combat.XpPerHp);
+        var corpseLootIdx = lootRegistry.CreateCorpseLoot(new(worldX, worldY, 0), def, def.Name, true);
         var ent = AllocateMonsterEnt(def, worldX, worldY, flyerZ, hp, corpseLootIdx, regen.ResurrectableOnDeath, xpValue);
         ApplyMonsterLightRemap(monsterType);
+        return ent;
+    }
+
+    private void RegisterPlacedMonster(EntMutIdx ent, int creatureDefId, int placedX, int placedY)
+    {
         pool.RegisterSpawnedCreature(ent, LevelAiRules.PackTileSquare(placedX, placedY), true);
         placement.InitializeSpawnedCreatureMagic(ent);
 
-        if (def.Id is 0x0E or 0x16 or 0x17)
-            placement.ApplyMonsterRegenerationEffect(ent, def.Id);
-
-        return ent;
+        if (creatureDefId is 0x0E or 0x16 or 0x17)
+            placement.ApplyMonsterRegenerationEffect(ent, creatureDefId);
     }
 
     /// <summary>Clears the source wall flat, repositions <paramref name="spawnedEnt"/>, and attaches flat trigger marks.</summary>

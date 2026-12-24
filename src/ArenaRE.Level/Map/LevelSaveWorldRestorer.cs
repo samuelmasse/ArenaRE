@@ -23,7 +23,11 @@ public class LevelSaveWorldRestorer(
     public void RestoreFloorPiles(DosSaveSnapshot snap) => lootRestorer.RestoreFloorPiles(snap.Blocks.FloorPiles);
 
     /// <summary>Records floor history and restores live actors, corpses, and active spell timers.</summary>
-    public void FinalizeRestoredEnts(DosSaveSnapshot snap, string candidateMif)
+    public void FinalizeRestoredEnts(DosSaveSnapshot snap, string candidateMif) =>
+        FinalizeRestoredEnts(snap, candidateMif, new(LevelVoxelGrid.GridDim, LevelVoxelGrid.GridDim));
+
+    /// <summary>Records floor history, restores live actors/timers, and respawns daytime outdoor townsfolk on in-game load.</summary>
+    public void FinalizeRestoredEnts(DosSaveSnapshot snap, string candidateMif, Vec2i mapSize)
     {
         floorHistory.RecordLoadedFloor(
             descriptor.AreaKind,
@@ -32,6 +36,10 @@ public class LevelSaveWorldRestorer(
             descriptor.LocationId,
             descriptor.Seed,
             descriptor.FloorIndex);
-        actorRestorer.RestoreActorsAndTimers(snap);
+        var respawnDaytimeTownsfolk = actorRestorer.ShouldRespawnDaytimeOutdoorTownsfolk(descriptor.AreaKind);
+        actorRestorer.RestoreActorsAndTimers(snap, respawnDaytimeTownsfolk);
+
+        if (respawnDaytimeTownsfolk)
+            cityWild.RespawnSavedOutdoorTownsfolk(mapSize);
     }
 }

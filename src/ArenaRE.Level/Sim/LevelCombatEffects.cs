@@ -160,6 +160,9 @@ public class LevelCombatEffects(
     /// <summary>Computes the XP awarded for defeating <paramref name="target"/>.</summary>
     public uint ComputeActorXpReward(EntMutIdx target, bool isCreature)
     {
+        if (target.HasActorIdentity && target.ActorIdentity.XpValue > 0)
+            return target.ActorIdentity.XpValue;
+
         if (!isCreature)
         {
             var rawClass = (byte)target.NpcClassId;

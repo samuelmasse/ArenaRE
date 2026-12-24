@@ -23,24 +23,8 @@ public class LevelRestRooms(
         if (encounters.HasHostileEnemiesNearby())
             return new(false, false, 0, false, false, restMsgs.EnemiesNear);
 
-        if ((player.Status.StatusFlags & WorldPlayer.StatusFlagParalyzed) != 0)
-            return new(false, false, 0, false, false, "You cannot rest while paralyzed.");
-
-        if ((player.Status.StatusFlags & WorldPlayer.StatusFlagPoisoned) != 0)
-            return new(false, false, 0, false, false, "You cannot rest while poisoned.");
-
-        if ((player.Status.StatusFlags & WorldPlayer.StatusFlagDiseased) != 0 || player.Status.ActiveDiseaseId >= 0)
-            return new(false, false, 0, false, false, "You cannot rest while diseased.");
-
-        if (motor.IsSwimming
-            || motor.IsInWater
-            || motor.IsFalling
-            || motor.IsJumping
-            || motor.IsClimbing
-            || grid.GetChasmKind(motor.TileX, motor.TileY) >= 2)
-        {
+        if (motor.IsInWater)
             return new(false, false, 0, false, false, restMsgs.NotHere);
-        }
 
         return EvaluateAreaRestLegality(restMsgs);
     }
@@ -81,7 +65,31 @@ public class LevelRestRooms(
         return false;
     }
 
-    /// <summary>Removes an expired rented room record after an hour of resting and returns whether it expired.</summary>
+    /// <summary>Reads the paid remaining room hours from the active tavern working file (<c>IN*.0x</c>).</summary>
+    public bool TryReadPaidRoomHours(RentedRoomRecord room, out ushort paidHours)
+    {
+        var key = $"IN{room.LocationKey}";
+
+        if (session.State.Archive.WorkingFiles.TryGetValue(key, out var raw)
+            && raw.Length >= DosSaveCodec.TavernRoomFileBytes)
+        {
+            paidHours = DosCompanionCodec.ReadTavernRoom(raw).HoursLeft;
+            return true;
+        }
+
+        var remMin = (int)(room.ExpiresAtMinute - session.Clock.TotalMinutes);
+        paidHours = remMin > 0 ? (ushort)((remMin + WorldClock.MinutesPerHour - 1) / WorldClock.MinutesPerHour) : (ushort)0;
+        return false;
+    }
+
+    /// <summary>Clears an expired rented room record and removes its working file.</summary>
+    public void ClearExpiredRentedRoom(RentedRoomRecord room)
+    {
+        session.Player.Pack.RentedRooms.RemoveAll(r => r.LocationKey == room.LocationKey);
+        session.State.Archive.WorkingFiles.Remove($"IN{room.LocationKey}");
+    }
+
+    /// <summary>Decrements paid room hours and removes an expired rented room record after an hour of resting.</summary>
     public bool UpdateRentedRoomAfterHour()
     {
         var rooms = session.Player.Pack.RentedRooms;
@@ -98,6 +106,25 @@ public class LevelRestRooms(
 
             if (!matchesLocation)
                 continue;
+
+            var key = $"IN{r.LocationKey}";
+
+            if (session.State.Archive.WorkingFiles.TryGetValue(key, out var raw)
+                && raw.Length >= DosSaveCodec.TavernRoomFileBytes)
+            {
+                var rec = DosCompanionCodec.ReadTavernRoom(raw);
+                var nextHours = rec.HoursLeft > 0 ? (ushort)(rec.HoursLeft - 1) : (ushort)0;
+
+                if (nextHours == 0)
+                {
+                    session.State.Archive.WorkingFiles.Remove(key);
+                    rooms.RemoveAt(i);
+                    return true;
+                }
+
+                session.State.Archive.WorkingFiles[key] = DosCompanionCodec.WriteTavernRoom(new(nextHours, rec.TimeLimitMinutes));
+                return false;
+            }
 
             if ((int)(r.ExpiresAtMinute - now) <= 0)
             {
@@ -195,7 +222,6 @@ public class LevelRestRooms(
         var restAndVision = content.Catalog.Tables.Domains.LevelSim.RestAndVision;
         var movie = session.Player.Identity.Level == 1 ? restAndVision.VisionFirstMovie : restAndVision.VisionDefaultMovie;
         var song = content.Catalog.Tables.Domains.Media.Audio.SequenceSongs.Vision;
-        PlaceDreamSpawn();
         return new(true, firstId, dreamId, movie, song);
     }
 

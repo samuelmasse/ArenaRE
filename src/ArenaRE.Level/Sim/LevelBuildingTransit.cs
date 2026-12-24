@@ -50,7 +50,7 @@ public class LevelBuildingTransit(
             var closedMsg = content.IsLoaded ? content.Catalog.Tables.Domains.LevelSim.Doors.LockMessages.PalaceClosed : string.Empty;
 
             if (closedMsg.Length > 0)
-                motor.ShowMessage(closedMsg, 60);
+                locks.SetPendingModalMessage(closedMsg);
 
             return BuildingEntryOutcome.PalaceClosedMessage;
         }
@@ -121,7 +121,7 @@ public class LevelBuildingTransit(
         var busyMsg = content.Catalog.Tables.Domains.LevelSim.Doors.LockMessages.EmperorBusy;
 
         if (busyMsg.Length > 0)
-            motor.ShowMessage(busyMsg, 75);
+            locks.SetPendingModalMessage(busyMsg);
     }
 
     /// <summary>Saves wilderness pose and requests entry into a procedural wilderness dungeon.</summary>
@@ -221,7 +221,7 @@ public class LevelBuildingTransit(
     private void BreakInAndEnter(string interiorMif, int buildingKind, int buildingIndex, string musicTrack, Vec2i triggerTile)
     {
         sounds.EnqueueAtPlayer("LOCK.VOC", LevelDoorRules.TileCenter(triggerTile.X, triggerTile.Y), 0.90f);
-        locks.ShowActionSuccessMessage(30);
+        locks.ShowActionSuccessMessage(15);
         EnterInterior(interiorMif, buildingKind, buildingIndex, musicTrack, true, triggerTile);
     }
 

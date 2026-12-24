@@ -65,7 +65,7 @@ public class LevelSaveLootRestorer(
 
         if (key.FloorLevel == currentFloor && grid.InBounds(key.TileX, key.TileY))
         {
-            var flatIdx = ConsumeMapFlatAt(key.TileX, key.TileY);
+            var flatIdx = ConsumeMapFlatAt(key.TileX, key.TileY, out var isFloorPlaneFlat);
             var worldPos = new Vec3i(
                 key.TileX * LevelVoxelGrid.TileUnits + LevelVoxelGrid.TileHalfUnits,
                 key.TileY * LevelVoxelGrid.TileUnits + LevelVoxelGrid.TileHalfUnits,
@@ -74,6 +74,7 @@ public class LevelSaveLootRestorer(
             var pile = lootStore.Piles[idx];
             pile.FloorLevel = key.FloorLevel;
             pile.IsPlayerDropped = isDropped;
+            pile.IsFloorPlaneFlat = isFloorPlaneFlat;
             pile.NameIndex = nameIndex;
             return;
         }
@@ -118,8 +119,9 @@ public class LevelSaveLootRestorer(
         }
     }
 
-    private int ConsumeMapFlatAt(int tx, int ty)
+    private int ConsumeMapFlatAt(int tx, int ty, out bool isFloorPlaneFlat)
     {
+        isFloorPlaneFlat = false;
         var wall = grid.GetWall(tx, ty);
 
         if ((wall >> 12) == 8)
@@ -135,6 +137,7 @@ public class LevelSaveLootRestorer(
         {
             var flatIdx = (floor & 0xFF) - 1;
             grid.SetFloor(tx, ty, (ushort)(floor & 0xFF00));
+            isFloorPlaneFlat = true;
             return flatIdx;
         }
 

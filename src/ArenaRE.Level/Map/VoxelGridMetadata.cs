@@ -9,6 +9,7 @@ public class VoxelGridMetadata
     private const byte FlagOutdoorSky = 0b0000_1000;
     private const byte FlagEffectFlatsQuarterDepth = 0b0001_0000;
     private const byte FlagLoadedFromSave = 0b0010_0000;
+    private const byte FlagProceduralDungeon = 0b0100_0000;
 
     private InfDescriptor? inf;
     private ArenaAreaKind areaKind;
@@ -64,6 +65,13 @@ public class VoxelGridMetadata
         set => flags = value ? (byte)(flags | FlagLoadedFromSave) : (byte)(flags & ~FlagLoadedFromSave);
     }
 
+    /// <summary>Gets or sets whether this level was generated as a procedural dungeon rather than a hand-crafted MIF.</summary>
+    public bool IsProceduralDungeon
+    {
+        get => (flags & FlagProceduralDungeon) != 0;
+        set => flags = value ? (byte)(flags | FlagProceduralDungeon) : (byte)(flags & ~FlagProceduralDungeon);
+    }
+
     /// <summary>Gets or sets the maximum raised-block step-up height in world units (default 48).</summary>
     public int MaxStepHeight
     {
@@ -102,4 +110,6 @@ public class VoxelGridMetadata
     }
 
     internal void SetLastDoorTriggerTile(Vec2i tile) => lastDoorTriggerTile = tile;
+
+    internal void SetCeilingHeight(int value) => ceilingHeight = value;
 }

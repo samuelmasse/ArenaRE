@@ -37,6 +37,13 @@ public class PlayerMotorMessages
         messageTicks = Math.Max(1, ticks);
     }
 
+    /// <summary>Overwrites an active timed HUD message text in place without altering its remaining ticks.</summary>
+    public void ReplaceActiveMessageText(string text)
+    {
+        if (messageTicks > 0)
+            hudMessage = text;
+    }
+
     /// <summary>Clears any prior sticky prompt and re-arms <paramref name="promptText"/> while <paramref name="active"/> is set.</summary>
     public void SyncStickyPrompt(bool active, string promptText)
     {

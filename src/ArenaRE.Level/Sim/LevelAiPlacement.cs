@@ -79,7 +79,8 @@ public class LevelAiPlacement(
         var spread = initialSpread;
         var px = motor.CameraPosition.X;
         var py = motor.CameraPosition.Y;
-        var playerSq = LevelAiRules.PackTileSquare(px, py);
+        var renderedTile = motor.Pose.RenderedPlayerTile;
+        var playerSq = (renderedTile.Y << 7) | renderedTile.X;
 
         while (true)
         {
@@ -167,34 +168,43 @@ public class LevelAiPlacement(
     {
         var tx = flatWorldX >> 7;
         var ty = flatWorldY >> 7;
+        var tile = new Vec2i(tx, ty);
+
+        if (grid.Annotations.FiredTriggers.Contains(tile))
+            return;
+
         var triggers = grid.Annotations.Triggers;
         var inf = grid.Meta.Inf;
+
+        if (inf == null)
+            return;
 
         for (var i = 0; i < triggers.Count; i++)
         {
             var trig = triggers[i];
 
-            if (trig.X != tx || trig.Y != ty || trig.TextIndex <= 0)
+            if (trig.X != tx || trig.Y != ty || trig.TextIndex < 0)
                 continue;
 
-            var itemCode = (ushort)trig.TextIndex;
-
-            if (inf != null && inf.TextEntries.TryGetValue(trig.TextIndex, out var text)
-                && text.Length > 1 && text[0] == '+')
+            if (!inf.RawTextEntries.TryGetValue(trig.TextIndex, out var text)
+                && !inf.TextEntries.TryGetValue(trig.TextIndex, out text))
             {
-                var parsed = 0;
-
-                for (var c = 1; c < text.Length && char.IsAsciiDigit(text[c]); c++)
-                    parsed = parsed * 10 + (text[c] - '0');
-
-                if (parsed > 0)
-                    itemCode = (ushort)parsed;
+                continue;
             }
+
+            if (string.IsNullOrEmpty(text) || text[0] != '+')
+                continue;
+
+            var parsed = LevelDoorRules.ParseSignedPrefixInt(text, 1, out _);
+
+            if (parsed <= 0)
+                continue;
 
             var origin = ent.ActorSpawnOrigin;
             origin.TriggerMarkIndex = i;
-            origin.TriggerMarkItemCode = itemCode;
+            origin.TriggerMarkItemCode = (ushort)parsed;
             ent.ActorSpawnOrigin = origin;
+            grid.Annotations.FiredTriggers.Add(tile);
             break;
         }
     }

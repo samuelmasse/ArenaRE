@@ -156,8 +156,47 @@ public class LevelNpcDialogueService(
         if (CheckWildernessNoIdea(out var wildMsg))
             return new(NpcRumorCategory.Work, 0, wildMsg, false, false, default, LevelNpcTalkRules.InvalidSentinel);
 
-        var noWorkText = ExpandTalkTemplate(TextNoWorkRumor, BuildTextContext(in identity));
-        return new(NpcRumorCategory.Work, TextNoWorkRumor, noWorkText, false, true, default, LevelNpcTalkRules.InvalidSentinel);
+        var errands = session.Quests.Slots.TavernErrands;
+        var bestDist = LevelNpcTalkRules.InvalidSentinel;
+        var bestIdx = -1;
+        var px = motor.Position.X >> 7;
+        var py = motor.Position.Y >> 7;
+
+        for (var i = 0; i < errands.Length; i++)
+        {
+            if (errands[i].Header.Kind != QuestKind.Offered)
+                continue;
+
+            var gx = (int)errands[i].Endpoints.GoalX;
+            var gy = (int)errands[i].Endpoints.GoalY;
+            var dist = LevelNpcTalkRules.SquaresBetweenTiles(px, py, gx, gy);
+
+            if (dist < bestDist)
+            {
+                bestDist = dist;
+                bestIdx = i;
+                session.Geography.Place.LastWayTile = new(gx, gy);
+            }
+        }
+
+        if (bestIdx < 0)
+        {
+            var noWorkText = ExpandTalkTemplate(TextNoWorkRumor, BuildTextContext(in identity));
+            return new(NpcRumorCategory.Work, TextNoWorkRumor, noWorkText, false, true, default, LevelNpcTalkRules.InvalidSentinel);
+        }
+
+        ref readonly var target = ref errands[bestIdx];
+        var stage = (int)target.Header.Stage;
+        var textId = (short)bestDist <= 0x28
+            ? 0x00BF + stage
+            : (short)bestDist <= 0x50 ? 0x00BB + stage : 0x00BA;
+        var ctx = BuildTextContext(in identity);
+        ctx.Npc.SubjectGender = (target.PersonSex & 1) != 0 ? SubjectGender.Female : SubjectGender.Male;
+        ctx.Quest.Header.Flags = target.Header.Flags;
+        ctx.Quest.Payload.GoalTile = new(target.Endpoints.GoalX, target.Endpoints.GoalY);
+        ctx.Quest.Payload.Seed = target.Header.QuestSeed == 0u ? 1u : target.Header.QuestSeed;
+        var workText = ExpandTalkTemplate(textId, ctx);
+        return new(NpcRumorCategory.Work, textId, workText, false, true, ctx.Quest.Payload.GoalTile, bestDist);
     }
 
     /// <summary>Executes a pickpocket attempt against the live NPC Ent or synthetic NPC.</summary>
@@ -256,8 +295,6 @@ public class LevelNpcDialogueService(
             if (bsaText.Length > 0)
                 displayMessage = bsaText;
         }
-        else if (guardsAlerted)
-            ai.AlertCityGuards();
 
         return new(succeeded, stolenGold, guardsAlerted, guardsAlerted, templateId, displayMessage);
     }
@@ -307,9 +344,7 @@ public class LevelNpcDialogueService(
             return false;
         }
 
-        ai.CalmEveryone();
         ai.ScheduleGuardArrival(false);
-        ai.AlertCityGuards();
         return true;
     }
 }

@@ -169,6 +169,13 @@ public class LevelDoorSystem(
     /// <summary>Collects a key from a floor/ledge loot pile at <paramref name="tile"/>.</summary>
     public bool TryCollectKeyPileAt(Vec2i tile) => lootInteract.TryCollectKeyPileAt(tile);
 
+    /// <summary>Awards a dungeon key carried on a creature corpse mark and formats its pickup message.</summary>
+    public string CollectCorpseKeyMark(byte keyId) => lootInteract.CollectCorpseKeyMark(keyId);
+
+    /// <summary>Relocates a special (+123) creature mark trigger onto the player's current tile.</summary>
+    public void RelocateCorpseTriggerMark(int triggerIndex, Vec2i playerTile) =>
+        lootInteract.RelocateCorpseTriggerMark(triggerIndex, playerTile);
+
     /// <summary>Attempts to interact with the tile or interior keeper directly ahead of the player.</summary>
     public bool TryInteractAhead()
     {

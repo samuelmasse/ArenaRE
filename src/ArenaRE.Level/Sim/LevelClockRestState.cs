@@ -15,6 +15,8 @@ public class LevelClockRestState
     private int pendingLevelUpBonusPoints;
     private int pendingDeferredLevelUpCount;
     private string? pendingAmbushMessage;
+    private ExhaustionOutcome pendingExhaustionOutcome;
+    private string? pendingExhaustionMessage;
 
     /// <summary>Gets or sets whether the player is currently resting.</summary>
     public bool IsResting
@@ -77,5 +79,19 @@ public class LevelClockRestState
     {
         get => pendingAmbushMessage;
         set => pendingAmbushMessage = value;
+    }
+
+    /// <summary>Gets or sets a deferred live-3D exhaustion outcome awaiting modal dismissal.</summary>
+    public ExhaustionOutcome PendingExhaustionOutcome
+    {
+        get => pendingExhaustionOutcome;
+        set => pendingExhaustionOutcome = value;
+    }
+
+    /// <summary>Gets or sets the blocking exhaustion message text awaiting modal dismissal.</summary>
+    public string? PendingExhaustionMessage
+    {
+        get => pendingExhaustionMessage;
+        set => pendingExhaustionMessage = value;
     }
 }

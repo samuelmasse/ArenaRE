@@ -134,6 +134,7 @@ public class DungeonGenerator(
 
         var mapSize = new Vec2i(floorResult.Layout.MapWidth, floorResult.Layout.MapHeight);
         grid.Reset(mapSize, ArenaAreaKind.Dungeon, inf);
+        grid.Meta.IsProceduralDungeon = true;
 
         if (inf != null)
             session.State.Carryover.Render.CaptureSkyPageTextResidue(inf.BuildPackedTextBytes());

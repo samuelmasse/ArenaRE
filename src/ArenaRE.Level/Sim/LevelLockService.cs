@@ -6,7 +6,6 @@ public class LevelLockService(
     AppArenaContent content,
     WorldSession session,
     LevelPlayerMotor motor,
-    LevelSoundQueue sounds,
     LevelDoorState doorState)
 {
     private const int LockedMessageTicks = 15;
@@ -26,14 +25,10 @@ public class LevelLockService(
             motor.ShowMessage(msg, PilferStickyMessageTicks);
     }
 
-    /// <summary>Disarms pilfering/lockpicking mode and clears the active HUD banner when pending flags are set.</summary>
+    /// <summary>Disarms pilfering/lockpicking mode and clears the active HUD banner.</summary>
     public void DisarmLockpick()
     {
         var pending = session.State.Flags.PendingFlags;
-
-        if (pending == 0)
-            return;
-
         session.State.Flags.PendingFlags = (ushort)(pending & ~LevelDoorRules.PendingLockpickArmedFlag);
         motor.Messages.ClearHudMessage();
     }
@@ -65,6 +60,21 @@ public class LevelLockService(
 
         if (okMsg.Length > 0)
             motor.ShowMessage(okMsg, ticks);
+    }
+
+    /// <summary>Returns whether the player's current tile is recorded in the failed lockpick list.</summary>
+    public bool HasPickFailedAtPlayerTile() =>
+        session.Player.Pack.HasPickFailedAt(new(motor.TileX, motor.TileY));
+
+    /// <summary>Displays the catalog chest-opened message for <paramref name="ticks"/> ticks.</summary>
+    public void ShowChestOpenedMessage(int ticks)
+    {
+        var msg = content.IsLoaded
+            ? content.Catalog.Tables.Domains.UiScreens.NpcTalk.Messages.ChestOpened
+            : "The chest opens...";
+
+        if (msg.Length > 0)
+            motor.ShowMessage(msg, ticks);
     }
 
     /// <summary>Records a pending key modal message on <see cref="LevelDoorState"/>.</summary>
@@ -134,7 +144,16 @@ public class LevelLockService(
         if (!content.IsLoaded)
             return;
 
-        var lockMsgs = content.Catalog.Tables.Domains.LevelSim.Doors.LockMessages;
+        var doors = content.Catalog.Tables.Domains.LevelSim.Doors;
+
+        if (motor.Messages.HudMessageTicks > 0
+            && string.Equals(motor.Messages.HudMessage, doors.ActionFailText, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var roll = RollLockpick(lockLevel);
+        var lockMsgs = doors.LockMessages;
 
         if (lockLevel >= LevelDoorRules.MagicLockMinLevel)
         {
@@ -144,7 +163,6 @@ public class LevelLockService(
             return;
         }
 
-        var roll = RollLockpick(lockLevel);
         var msgIdx = Math.Clamp((roll.Chance / 5) - 6, 0, lockMsgs.LockedSkillMessages.Length - 1);
         var msg = lockMsgs.LockedSkillMessages[msgIdx];
 
@@ -165,20 +183,8 @@ public class LevelLockService(
             content.Catalog.Tables.Domains.LevelSim.Doors);
     }
 
-    /// <summary>Plays guard call SFX, shows lockpick failure, and arms the pending city guard alert.</summary>
-    public void TriggerGuardAlarm(Vec2i triggerTile)
-    {
-        if (content.IsLoaded)
-        {
-            var guardVoc = content.Catalog.Tables.Domains.LevelSim.CombatAndAi.GuardCallSoundFile;
-
-            if (guardVoc.Length > 0)
-                sounds.Enqueue(guardVoc.ToUpperInvariant(), 0.95f);
-        }
-
-        ShowActionFailMessage(45);
-        pendingGuardAlert = true;
-    }
+    /// <summary>Arms the pending city guard alert after a witnessed break-in.</summary>
+    public void TriggerGuardAlarm(Vec2i triggerTile) => pendingGuardAlert = true;
 
     private byte GetClassLockpickDivisor(int classIndex)
     {

@@ -54,9 +54,9 @@ public class MifLevelLoader(
     }
 
     /// <summary>Reloads a hand-crafted or procedural dungeon floor in-place during stair transitions.</summary>
-    public bool ReloadFloorInPlace(int targetFloor, out InfDescriptor? previousInf)
+    public bool ReloadFloorInPlace(int targetFloor)
     {
-        if (!floorReload.ReloadFloorInPlace(targetFloor, out previousInf, out var loadedName, out var infName))
+        if (!floorReload.ReloadFloorInPlace(targetFloor, out var loadedName, out var infName))
             return false;
 
         if (!string.IsNullOrEmpty(infName))

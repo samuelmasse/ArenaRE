@@ -58,6 +58,9 @@ public class LevelCombatSystem(
     /// <summary>Gets and clears whether a crime or murder triggered a city guard alert.</summary>
     public bool ConsumePendingGuardAlert() => state.ConsumePendingGuardAlert();
 
+    /// <summary>Gets and clears whether a crime or murder triggered a city guard alert and whether it was murder.</summary>
+    public bool ConsumePendingGuardAlert(out bool isMurder) => state.ConsumePendingGuardAlert(out isMurder);
+
     /// <summary>Gets and clears any pending quest target surrender message queued during combat.</summary>
     public string? ConsumePendingSurrenderMessage() => state.ConsumePendingSurrenderMessage();
 

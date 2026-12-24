@@ -55,17 +55,29 @@ public class LevelCombatState
     public ref CombatHitTelemetry Telemetry => ref telemetry;
 
     /// <summary>Schedules a guard alert with the standard call-sound delay.</summary>
-    public void ScheduleGuardAlert()
+    public void ScheduleGuardAlert() => ScheduleGuardAlert(false);
+
+    /// <summary>Schedules a guard alert with the standard call-sound delay, optionally flagged as murder.</summary>
+    public void ScheduleGuardAlert(bool isMurder)
     {
         PendingGuardAlert = true;
+
+        if (isMurder)
+            SetFlag(CombatRuntimeFlags.PendingGuardAlertIsMurder, true);
+
         cooldowns.GuardDelayTicks = LevelCombatRules.GuardDelayTicks;
     }
 
     /// <summary>Gets and clears whether a crime or murder triggered a city guard alert.</summary>
-    public bool ConsumePendingGuardAlert()
+    public bool ConsumePendingGuardAlert() => ConsumePendingGuardAlert(out _);
+
+    /// <summary>Gets and clears whether a crime or murder triggered a city guard alert and whether it was murder.</summary>
+    public bool ConsumePendingGuardAlert(out bool isMurder)
     {
         var alerted = PendingGuardAlert;
+        isMurder = (flags & CombatRuntimeFlags.PendingGuardAlertIsMurder) != 0;
         PendingGuardAlert = false;
+        SetFlag(CombatRuntimeFlags.PendingGuardAlertIsMurder, false);
         return alerted;
     }
 

@@ -48,10 +48,14 @@ public class LevelSimulation(
     public void StepPreRender() => phases.StepPreRender();
 
     /// <summary>Executes post-render physics, doors, combat, magic, atmosphere, extensions, and optional PIT advance.</summary>
-    public void StepPostRender(LevelControlInput input, bool advancePitTick, bool deferClockMinuteTick)
+    public void StepPostRender(
+        LevelControlInput input,
+        bool advancePitTick,
+        bool deferClockMinuteTick,
+        bool deferGuardCountdown)
     {
         tickCounter++;
-        var clockAdvance = phases.StepPostRenderCore(input, deferClockMinuteTick);
+        var clockAdvance = phases.StepPostRenderCore(input, deferClockMinuteTick, deferGuardCountdown);
         atmosphere.StepAnimatedFlats(tickCounter);
         atmosphere.UpdateAreaMusic();
 
@@ -64,6 +68,9 @@ public class LevelSimulation(
         if (advancePitTick)
             session.Clock.AdvancePitTicks(PitTicksPerGameFrame);
     }
+
+    /// <summary>Consumes pending crime alerts and ticks the city guard arrival countdown.</summary>
+    public void StepGuardAlertsAndCountdown() => phases.StepGuardAlertsAndCountdown();
 
     /// <summary>Executes the deferred minute-boundary advance after a field rest tick finishes.</summary>
     public void StepDeferredClockMinuteTick() => phases.StepDeferredClockMinuteTick();

@@ -153,7 +153,7 @@ public class LevelAutomapPersistence(
             if (target.Notes.Count >= AutomapRules.MaxNotes || string.IsNullOrWhiteSpace(text))
                 continue;
 
-            var rawX = (ushort)Math.Clamp(coord.X, 1, 0x7FFF);
+            var rawX = (ushort)Math.Clamp(coord.X, 1, ushort.MaxValue);
             var y = (ushort)Math.Clamp(coord.Y, 0, ushort.MaxValue);
             target.Notes[new(rawX, y)] = text;
         }

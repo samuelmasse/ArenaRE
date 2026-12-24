@@ -167,9 +167,6 @@ public class LevelAiNavigation(
         var pickedX = pickLeft ? leftX : rightX;
         var pickedY = pickLeft ? leftY : rightY;
 
-        if (pickedX == LevelAiRules.NoSidestepSentinel && pickedY == LevelAiRules.NoSidestepSentinel)
-            return (ent.Position.X, ent.Position.Y);
-
         ent.Position = new(pickedX, pickedY, ent.Position.Z);
         return (pickedX, pickedY);
     }
