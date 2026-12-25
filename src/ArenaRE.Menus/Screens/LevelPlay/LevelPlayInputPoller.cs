@@ -67,10 +67,15 @@ public class LevelPlayInputPoller(
         runtime.Core.CursorSave.PrevTickCursorSuppressMask =
             (byte)((runtime.Core.CursorSave.PrevTickCursorSuppressMask & ~1) | prevUntilNextBit);
         runtime.Core.CursorFrame.SuppressCursorUntilNextTick = false;
-        runtime.Core.ModernHold.HoldOpaqueVramUntilNextTick = false;
-        runtime.Core.ModernHold.HoldOpaqueVramDuringModal = false;
-        runtime.Core.ModernHold.HoldModalOverlayUntilNextTick = false;
-        runtime.Core.ModernHold.HoldBlankViewportWithOverlaysUntilNextTick = false;
+        ref var hold = ref runtime.Core.ModernHold;
+        hold.PrevTickHoldMask = (byte)((hold.HoldOpaqueVramUntilNextTick ? 1 : 0)
+            | (hold.HoldModalOverlayUntilNextTick ? 2 : 0));
+        hold.HoldOpaqueVramUntilNextTick = false;
+        hold.HoldOpaqueVramDuringModal = false;
+        hold.HoldModalOverlayUntilNextTick = false;
+        hold.HoldBlankViewportWithOverlaysUntilNextTick = false;
+        hold.SuppressLiveOverlaysDuringModal = false;
+        hold.IsRawDrawPageFadeIn = false;
         return snapshot;
     }
 

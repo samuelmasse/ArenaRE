@@ -144,7 +144,10 @@ public class LevelPlayModalDispatcher(
         {
             renderHelper.ModalRenderer.StatusRenderer.DrawStatusDetail(bufs.DrawPage);
             if (applyFog)
+            {
                 render.LightEngine.ApplyFogOverlay(bufs.DrawPage, LevelClassic3DRenderer.ViewportHeight - 1);
+                render.ModernRenderer?.MarkPresentedFogOverlayApplied();
+            }
             render.HudRenderer.RenderHud(
                 bufs.DrawPage,
                 render.Input.CursorPosition,
@@ -157,7 +160,10 @@ public class LevelPlayModalDispatcher(
         else
         {
             if (applyFog)
+            {
                 render.LightEngine.ApplyFogOverlay(framebuffer, LevelClassic3DRenderer.ViewportHeight - 1);
+                render.ModernRenderer?.MarkPresentedFogOverlayApplied();
+            }
             render.HudRenderer.RenderHud(
                 framebuffer,
                 render.Input.CursorPosition,

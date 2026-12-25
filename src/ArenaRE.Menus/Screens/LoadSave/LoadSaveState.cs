@@ -190,7 +190,9 @@ public class LoadSaveState(
             return true;
         }
 
-        LoadSaveLabelEditor.UpdateBlink(delta, ref edit);
+        if (host.IsModernUiActive)
+            LoadSaveLabelEditor.UpdateBlink(delta, ref edit);
+
         buffers.Fade.Update(delta);
         return false;
     }

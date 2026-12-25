@@ -88,6 +88,8 @@ public class LevelPlayVisionReturnHandler(
         runtime.Core.CursorSave.HasSavedSubscreenRestore = false;
         bufs.SavedSubscreenRestorePixels.AsSpan().CopyTo(framebuffer.Pixels);
         bufs.SavedSubscreenRestorePixels.AsSpan().CopyTo(bufs.WorldHudNoCursorPixels);
+        session.State.Carryover.Render.SubscreenRelocatedPlanes = true;
+        renderHelper.RenderHub.LightEngine.RebuildLightTableAfterSubscreen(false);
         renderHelper.RenderHub.ModernRenderer?.CommitPresentedSnapshot();
 
         if (!renderHelper.MenuHost.IsModernUiActive)
@@ -218,6 +220,8 @@ public class LevelPlayVisionReturnHandler(
 
         bufs.SavedSubscreenRestorePixels.AsSpan().CopyTo(framebuffer.Pixels);
         bufs.SavedSubscreenRestorePixels.AsSpan().CopyTo(bufs.WorldHudNoCursorPixels);
+        session.State.Carryover.Render.SubscreenRelocatedPlanes = true;
+        renderHelper.RenderHub.LightEngine.RebuildLightTableAfterSubscreen(false);
         renderHelper.RenderHub.ModernRenderer?.CommitPresentedSnapshot();
         runtime.Core.ModernHold.HoldOpaqueVramUntilNextTick = true;
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
@@ -242,6 +246,7 @@ public class LevelPlayVisionReturnHandler(
         runtime.Core.CursorSave.HasSavedSubscreenRestore = false;
 
         var renderCarry = session.State.Carryover.Render;
+        renderCarry.SubscreenRelocatedPlanes = true;
         renderCarry.WaterBackdropCached = false;
         renderCarry.WaterFrame0OverflowOverlay = null;
         var skyLight = renderHelper.RenderHub.LightEngine.SkyLightLevel;
@@ -264,6 +269,7 @@ public class LevelPlayVisionReturnHandler(
         var savedLampG = framebuffer.PaletteRgb6[lampOff + 1];
         var savedLampB = framebuffer.PaletteRgb6[lampOff + 2];
 
+        render.LightEngine.RebuildLightTableAfterSubscreen(false);
         render.LightEngine.ApplyDreamReturnSkyStep(framebuffer);
         render.SkyRenderer.UpdateSkyColors(framebuffer);
         render.SkyRenderer.UpdateOutdoorLight(framebuffer);

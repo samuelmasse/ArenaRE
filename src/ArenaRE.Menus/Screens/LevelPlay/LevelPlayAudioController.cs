@@ -79,7 +79,7 @@ public class LevelPlayAudioController(
         if (areaKind is ArenaAreaKind.City or ArenaAreaKind.Wilderness)
             audio.ClearCombatMusicHold();
 
-        if (areaKind == ArenaAreaKind.City && !sim.Motor.IsSwimming && !wasJustLoadedFromSave)
+        if (areaKind == ArenaAreaKind.City && !sim.Motor.IsInWater && !wasJustLoadedFromSave)
         {
             if (!isModern)
             {
@@ -93,11 +93,21 @@ public class LevelPlayAudioController(
             return false;
         }
 
-        if (areaKind is ArenaAreaKind.StartDungeon or ArenaAreaKind.Dungeon or ArenaAreaKind.Interior)
+        if (areaKind == ArenaAreaKind.Interior)
         {
             if (isModern || wasJustLoadedFromSave)
                 UpdateDynamicMusic();
             else audio.StopMusic();
+
+            return false;
+        }
+
+        if (areaKind is ArenaAreaKind.StartDungeon or ArenaAreaKind.Dungeon)
+        {
+            if (isModern)
+                UpdateDynamicMusic();
+            else if (!wasJustLoadedFromSave || !string.IsNullOrEmpty(audio.ActiveSongName))
+                audio.StopMusic();
 
             return false;
         }
@@ -119,16 +129,19 @@ public class LevelPlayAudioController(
         fadeOutPrevious: renderSettings.IsModernUiActive);
 
     /// <summary>Updates the active area XMI track for the current tick.</summary>
-    public void UpdateDynamicMusic()
+    public void UpdateDynamicMusic() => UpdateDynamicMusic(null, null);
+
+    /// <summary>Updates the active area XMI track using optional pre-clock sky time and weather overrides.</summary>
+    public void UpdateDynamicMusic(int? skyTimeOverride, byte? weatherCodeOverride)
     {
         var areaKind = sim.Grid.Meta.AreaKind;
         var isOutdoor = areaKind is ArenaAreaKind.City or ArenaAreaKind.Wilderness;
         audio.ClearCombatMusicHold();
 
-        if (isOutdoor && audio.IsTownArrivalSongActive && !sim.Motor.IsSwimming)
+        if (isOutdoor && audio.IsTownArrivalSongActive && !sim.Motor.IsInWater)
             return;
 
-        var targetTrack = ResolveAreaMusicTrack();
+        var targetTrack = ResolveAreaMusicTrack(skyTimeOverride, weatherCodeOverride);
 
         if (!renderSettings.IsModernUiActive
             && areaKind is ArenaAreaKind.StartDungeon or ArenaAreaKind.Dungeon
@@ -147,7 +160,7 @@ public class LevelPlayAudioController(
         && trackName[7] is >= '1' and <= '5'
         && trackName.EndsWith(".XMI", StringComparison.OrdinalIgnoreCase);
 
-    private string ResolveAreaMusicTrack()
+    private string ResolveAreaMusicTrack(int? skyTimeOverride, byte? weatherCodeOverride)
     {
         var areaKind = sim.Grid.Meta.AreaKind;
 
@@ -158,19 +171,21 @@ public class LevelPlayAudioController(
         }
 
         var geo = session.Geography;
+        var activeWeatherCode = weatherCodeOverride ?? geo.Weather.ActiveWeatherCode;
+        var activeSkyTime = skyTimeOverride ?? session.Clock.SkyTime;
         var ctx = new ArenaMusicContext(
             new ArenaMusicLocation(
                 (int)areaKind,
                 geo.Place.BuildingKind,
                 geo.Location.LocationKind,
                 geo.Place.CurrentFloorLevel,
-                geo.Weather.ActiveWeatherCode,
+                activeWeatherCode,
                 lifecycle.ActiveInteriorMusicTrack),
             new ArenaMusicFlags(
                 false,
-                sim.Motor.IsSwimming,
+                sim.Motor.IsInWater,
                 geo.Place.IsBrokenIn,
-                AppAudio.IsNightSkyTime(session.Clock.SkyTime),
+                AppAudio.IsNightSkyTime(activeSkyTime),
                 AppAudio.IsDesertClimateTerrain(geo.Weather.ClimateCode),
                 false,
                 audio.IsFmDriverActive),

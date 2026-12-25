@@ -26,7 +26,7 @@ public class LevelShopTavernQuestController(
     {
         runtime.Data.Nav.ActiveMenuPage = ShopMenuPage.Root;
         var clockLo = (ushort)(session.Clock.TotalMinutes & 0xFFFFu);
-        var playerX = (ushort)(motor.Position.X & 0xFFFF);
+        var playerX = (ushort)(motor.CameraPosition.X & 0xFFFF);
         var hashByte = (byte)((ushort)(clockLo + playerX) >> 3);
 
         if (!isWork)
@@ -50,6 +50,18 @@ public class LevelShopTavernQuestController(
             return;
         }
 
+        ref var completed = ref session.Quests.Slots.LastCompletedPalaceQuest;
+
+        if (completed.Header.Kind != QuestKind.Free)
+        {
+            var completedCtx = textContexts.BuildPalaceQuestContext(
+                id.ShopKind, profile.BuildingTitle, profile.MerchantName, in completed);
+            var textId = 0x00A1 + Math.Clamp((int)completed.Header.Stage, 0, 7);
+            completed = default;
+            ShowTavernRumorBox(textId, completedCtx, QuestRules.DefaultQuestTextColor);
+            return;
+        }
+
         ShowTavernRumorBox(0x00B9, ctx, QuestRules.DefaultQuestTextColor);
     }
 
@@ -57,18 +69,18 @@ public class LevelShopTavernQuestController(
     {
         ref readonly var id = ref runtime.Data.BuildingIdentity;
         ref readonly var profile = ref runtime.Data.BuildingProfile;
-        var errands = session.Quests.Slots.TavernErrands;
+        var palaceQuests = session.Quests.Slots.PalaceQuests;
 
-        for (var i = 0; i < errands.Length; i++)
+        for (var i = 0; i < palaceQuests.Length; i++)
         {
-            if (errands[i].Header.Kind == QuestKind.Offered)
+            if (palaceQuests[i].Header.Kind == QuestKind.Offered)
             {
-                var ctx = textContexts.BuildErrandContext(
+                var ctx = textContexts.BuildPalaceQuestContext(
                     id.ShopKind,
                     profile.BuildingTitle,
                     profile.MerchantName,
-                    in errands[i]);
-                var textId = 0x00C5 + Math.Clamp((int)errands[i].Header.Stage, 0, 7);
+                    in palaceQuests[i]);
+                var textId = 0x00C5 + Math.Clamp((int)palaceQuests[i].Header.Stage, 0, 7);
                 ShowTavernRumorBox(textId, ctx, QuestRules.DefaultQuestTextColor);
                 return;
             }

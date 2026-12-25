@@ -44,10 +44,11 @@ public class AppLoadSaveActions(
         {
             session.Ui.SaveRefused = true;
             session.Ui.NoticeText = SaveRefusedMessage;
+            handoff.CarriedEditBlink = 0x4087;
             return;
         }
 
-        session.Edit = LoadSaveLabelEditor.Begin(slot.Label);
+        session.Edit = LoadSaveLabelEditor.Begin(slot.Label, handoff.CarriedEditBlink, host.Mouse.IsMainDown());
     }
 
     /// <summary>Processes inline save-label keyboard edits and triggers disk-access commit on Enter.</summary>
@@ -57,13 +58,27 @@ public class AppLoadSaveActions(
         ref var ui = ref session.Ui;
         ref var edit = ref session.Edit;
 
+        if (edit.AwaitingMouseRelease)
+        {
+            if (!host.Mouse.IsMainDown())
+                edit.AwaitingMouseRelease = false;
+
+            return;
+        }
+
         if (host.Keyboard.IsKeyPressed(Keys.Escape) || host.Mouse.IsSecondaryPressed())
         {
+            if ((edit.BlinkCounter & 7) == 0)
+                edit.CursorBlinkOn = !edit.CursorBlinkOn;
+
+            edit.BlinkCounter = (edit.BlinkCounter + 1) & 0xFFFF;
+            handoff.CarriedEditBlink = (ushort)edit.BlinkCounter;
             edit.EditingLabel = false;
             return;
         }
 
         LoadSaveLabelEditor.ApplyKeyEdits(host.Keyboard, ref edit);
+        handoff.CarriedEditBlink = (ushort)edit.BlinkCounter;
 
         if (!host.Keyboard.IsKeyPressed(Keys.Enter))
             return;
@@ -75,6 +90,7 @@ public class AppLoadSaveActions(
         {
             ui.SaveRefused = true;
             ui.NoticeText = SaveRefusedMessage;
+            handoff.CarriedEditBlink = 0x4087;
             return;
         }
 
@@ -82,6 +98,7 @@ public class AppLoadSaveActions(
             CompleteSaveCommit(session, label);
         else
         {
+            handoff.CarriedEditBlink = 0x4087;
             var bannerClipBottom = handoff.UseFullScreenLoadSaveBanner
                 ? ClassicFramebuffer.Height
                 : LevelClassicHudRenderer.HudTopY;

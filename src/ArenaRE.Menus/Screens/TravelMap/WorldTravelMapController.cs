@@ -206,6 +206,7 @@ public class WorldTravelMapController(
             runtime.View.HoveredLocationIdx = exitNearest.LocationIndex;
         }
 
+        runtime.View.BlinkCounter++;
         transitions.CloseProvinceMap();
     }
 

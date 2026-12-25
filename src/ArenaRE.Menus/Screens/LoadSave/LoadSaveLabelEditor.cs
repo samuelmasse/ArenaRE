@@ -7,7 +7,10 @@ public static class LoadSaveLabelEditor
     private const double BlinkHalfPeriodSeconds = 0.35;
 
     /// <summary>Initializes an active label edit session from <paramref name="existingLabel"/>.</summary>
-    public static LoadSaveEditState Begin(string existingLabel)
+    public static LoadSaveEditState Begin(string existingLabel) => Begin(existingLabel, 0, false);
+
+    /// <summary>Initializes an active label edit session with carried classic blink counter and mouse-release gating.</summary>
+    public static LoadSaveEditState Begin(string existingLabel, ushort carriedBlinkCounter, bool awaitingMouseRelease)
     {
         var initial = string.IsNullOrEmpty(existingLabel) ? "EMPTY" : existingLabel;
         return new()
@@ -16,8 +19,9 @@ public static class LoadSaveLabelEditor
             DraftLabel = initial.Length > MaxSlotNameChars ? initial[..MaxSlotNameChars] : initial,
             CaretPos = 0,
             BlinkTimer = 0.0,
-            BlinkCounter = 0xFFFF,
+            BlinkCounter = carriedBlinkCounter,
             CursorBlinkOn = false,
+            AwaitingMouseRelease = awaitingMouseRelease,
         };
     }
 
@@ -39,10 +43,10 @@ public static class LoadSaveLabelEditor
     /// <summary>Applies navigation, deletion, and printable ASCII character input to <paramref name="edit"/>.</summary>
     public static void ApplyKeyEdits(RootKeyboard keyboard, ref LoadSaveEditState edit)
     {
-        edit.BlinkCounter = (edit.BlinkCounter + 1) & 0xFFFF;
-
         if ((edit.BlinkCounter & 7) == 0)
             edit.CursorBlinkOn = !edit.CursorBlinkOn;
+
+        edit.BlinkCounter = (edit.BlinkCounter + 1) & 0xFFFF;
 
         var draft = edit.DraftLabel ?? string.Empty;
         var caret = Math.Clamp(edit.CaretPos, 0, draft.Length);
@@ -71,17 +75,25 @@ public static class LoadSaveLabelEditor
     private static void ApplyNavigationAndDelete(
         RootKeyboard keyboard, ref LoadSaveEditState edit, ref string draft, ref int caret)
     {
-        if (keyboard.IsKeyPressedRepeated(Keys.Left) && caret > 0)
+        if (keyboard.IsKeyPressedRepeated(Keys.Left))
         {
-            caret--;
-            edit.BlinkCounter = 0;
-            edit.CursorBlinkOn = true;
+            if (caret > 0)
+            {
+                caret--;
+                edit.BlinkCounter = 0;
+            }
+
+            edit.CursorBlinkOn = false;
         }
-        else if (keyboard.IsKeyPressedRepeated(Keys.Right) && caret < draft.Length)
+        else if (keyboard.IsKeyPressedRepeated(Keys.Right))
         {
-            caret++;
-            edit.BlinkCounter = 0;
-            edit.CursorBlinkOn = true;
+            if (caret < draft.Length)
+            {
+                caret++;
+                edit.BlinkCounter = 0;
+            }
+
+            edit.CursorBlinkOn = false;
         }
         else if (keyboard.IsKeyPressed(Keys.Home))
         {
@@ -93,15 +105,21 @@ public static class LoadSaveLabelEditor
             caret = draft.Length;
             edit.CursorBlinkOn = false;
         }
-        else if (keyboard.IsKeyPressedRepeated(Keys.Backspace) && caret > 0)
+        else if (keyboard.IsKeyPressedRepeated(Keys.Backspace))
         {
-            draft = draft.Remove(caret - 1, 1);
-            caret--;
+            if (caret > 0)
+            {
+                draft = draft.Remove(caret - 1, 1);
+                caret--;
+            }
+
             edit.CursorBlinkOn = false;
         }
-        else if (keyboard.IsKeyPressedRepeated(Keys.Delete) && caret < draft.Length)
+        else if (keyboard.IsKeyPressedRepeated(Keys.Delete))
         {
-            draft = draft.Remove(caret, 1);
+            if (caret < draft.Length)
+                draft = draft.Remove(caret, 1);
+
             edit.CursorBlinkOn = false;
         }
     }

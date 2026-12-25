@@ -127,6 +127,10 @@ public class LevelPlayTavernRestStarter(
             var color = isQuestAmbush
                 ? QuestRules.DefaultQuestTextColor
                 : (byte)0x60;
+
+            if (!renderHelper.MenuHost.IsModernUiActive)
+                runtime.Core.ModernHold.SuppressLiveOverlaysDuringModal = true;
+
             messageBox.OpenMessageBox(
                 text,
                 new(color, LevelClassicHudRenderer.HudTopY, 5, CompleteTavernAmbushDismiss, isQuestAmbush, PlayMessageFont.Arena, null, false));
@@ -226,6 +230,7 @@ public class LevelPlayTavernRestStarter(
 
     private void CompleteTavernAmbushDismiss()
     {
+        runtime.Core.ModernHold.SuppressLiveOverlaysDuringModal = false;
         session.Player.Hud.HudPortraitDirty = true;
 
         if (renderHelper.MenuHost.IsModernUiActive)
@@ -240,6 +245,14 @@ public class LevelPlayTavernRestStarter(
         renderHelper.RenderHudOverlaysPreservingWeapon(
             fb, renderHelper.RenderHub.Input.CursorPosition, true, -1, HudRenderOptions.OverlaysOnly);
         LevelPlayWorldLookup.ClearRow146(fb);
+        ref readonly var mc = ref runtime.Modal.ModalCursor;
+
+        if (mc.CampRestOpenCursorPos.Y < LevelClassicHudRenderer.HudTopY)
+        {
+            renderHelper.RenderHub.HudRenderer.DrawCursorOverlay(
+                fb, mc.CampRestOpenCursorPos, mc.CampRestOpenCursorRegion);
+        }
+
         fb.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
         runtime.Core.CursorFrame.SuppressCursorUntilNextTick = true;

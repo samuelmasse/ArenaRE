@@ -146,10 +146,12 @@ public class LevelPlayFrameNoticeHandler(
     {
         var ui = renderHelper.MenuHost.Ui;
         var framebuffer = renderHelper.MenuHost.Screen;
+        framebuffer.Pixels.CopyTo(runtime.Buffers.ModalBackdropPixels);
         ui.DrawMessageBox(
             framebuffer, ui.MarbleTiles, ui.ArenaFont, welcomeText, 0x60, 5,
             true, true, 0, 0, 0, LevelClassicHudRenderer.HudTopY, false);
         CompleteTownWelcomeDismiss();
+        runtime.Core.ModernHold.HoldModalOverlayUntilNextTick = true;
     }
 
     private void CompleteTownWelcomeDismiss()
@@ -219,7 +221,6 @@ public class LevelPlayFrameNoticeHandler(
                 null,
                 false));
         audioController.DrainLevelSounds();
-        audioController.UpdateDynamicMusic();
         return true;
     }
 

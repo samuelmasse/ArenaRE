@@ -45,9 +45,16 @@ public class LevelPlayFieldRestOutcomes(
     public bool ApplyDeferredFogOverlayIfActive(ClassicFramebuffer drawPage)
     {
         var render = renderHelper.RenderHub;
-        return render.Renderer3D.DeferFogOverlayToPostPhysics
-            && render.LightEngine.IsFogOverlayActive
-            && render.LightEngine.ApplyFogOverlay(drawPage, LevelClassic3DRenderer.ViewportHeight - 1);
+
+        if (!render.Renderer3D.DeferFogOverlayToPostPhysics
+            || !render.LightEngine.IsFogOverlayActive
+            || !render.LightEngine.ApplyFogOverlay(drawPage, LevelClassic3DRenderer.ViewportHeight - 1))
+        {
+            return false;
+        }
+
+        render.ModernRenderer?.MarkPresentedFogOverlayApplied();
+        return true;
     }
 
     /// <summary>Presents a quest-ambush message box that interrupted a live field-rest slice.</summary>

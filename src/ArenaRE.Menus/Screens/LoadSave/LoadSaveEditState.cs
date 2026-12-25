@@ -20,4 +20,7 @@ public struct LoadSaveEditState
 
     /// <summary>Whether the XOR caret rectangle is currently visible.</summary>
     public bool CursorBlinkOn;
+
+    /// <summary>Whether inline editing is waiting for the triggering mouse click to be released before polling.</summary>
+    public bool AwaitingMouseRelease;
 }

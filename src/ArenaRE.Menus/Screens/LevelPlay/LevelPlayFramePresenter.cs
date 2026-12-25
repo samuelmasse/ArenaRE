@@ -18,6 +18,13 @@ public class LevelPlayFramePresenter(
     /// <summary>UI flag tracking whether the current floor's quest-sense notice has already been shown.</summary>
     public const ushort UiFlagQuestNoticeShown = 0x0400;
 
+    /// <summary>Runs the mid-tick sound drain and area music selection step using pre-clock environment state.</summary>
+    public void RunDosAreaMusicStep(int? skyTimeOverride, byte? weatherCodeOverride)
+    {
+        audioController.DrainLevelSounds();
+        audioController.UpdateDynamicMusic(skyTimeOverride, weatherCodeOverride);
+    }
+
     /// <summary>Drains sounds, optionally advances PIT ticks, updates music, and optionally checks post-tick events.</summary>
     public void FinishTickTail(bool advancePit, bool updateMusic, bool checkPostTick)
     {

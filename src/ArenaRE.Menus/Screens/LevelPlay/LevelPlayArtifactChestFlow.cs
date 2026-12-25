@@ -178,7 +178,7 @@ public class LevelPlayArtifactChestFlow(
         else if (tag <= 0x8C)
         {
             var forcedSub = tag == 0x8C ? SpecialMagicAccessorySubKind : baseType;
-            var roller = new LevelLootAccessoryRoller(content);
+            var roller = new LevelLootAccessoryRoller(content, session);
 
             if (roller.TryRollMagicItem(ArtifactMagicRollLevel, forcedSub, session.Rng, out var rolledMagic, out var created)
                 && created)

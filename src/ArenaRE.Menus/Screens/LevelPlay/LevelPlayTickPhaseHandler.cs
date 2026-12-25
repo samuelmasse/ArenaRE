@@ -33,7 +33,7 @@ public class LevelPlayTickPhaseHandler(
         df.ModalHasPreSavedVram = true;
 
         LevelPlayWorldLookup.ClearRow146(bufs.DrawPage);
-        LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, renderHelper.ResolvePresentViewShake());
+        LevelClassic3DRenderer.PresentViewWithShake(bufs.DrawPage, framebuffer, 0);
         renderHelper.RenderHub.ModernRenderer?.CommitPresentedSnapshot();
         framebuffer.Pixels.CopyTo(bufs.WorldHudNoCursorPixels);
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
@@ -51,7 +51,7 @@ public class LevelPlayTickPhaseHandler(
             };
             messageBox.OpenMessageBox(
                 wrapped, new(0x60, LevelClassicHudRenderer.HudTopY, 5, onDismiss, true, PlayMessageFont.Arena, null, false));
-            presenter.FinishTickTail(advancePit: false, updateMusic: true, checkPostTick: false);
+            presenter.FinishTickTail(advancePit: false, updateMusic: false, checkPostTick: false);
             return true;
         }
 
@@ -93,7 +93,7 @@ public class LevelPlayTickPhaseHandler(
                     sim.Simulation.StepDeferredClockMinuteTick();
             }
 
-            presenter.FinishTickTail(advancePit: !sim.Doors.HasPendingTransition, updateMusic: true, checkPostTick: true);
+            presenter.FinishTickTail(advancePit: !sim.Doors.HasPendingTransition, updateMusic: false, checkPostTick: true);
             return true;
         }
 
@@ -162,6 +162,15 @@ public class LevelPlayTickPhaseHandler(
             return false;
 
         bufs.ModalDissolveFromPixels.AsSpan().CopyTo(framebuffer.Pixels);
+        var hudStart = LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width;
+        framebuffer.Pixels.Slice(hudStart).CopyTo(bufs.WorldHudNoCursorPixels.AsSpan(hudStart));
+        var prevHoldMask = runtime.Core.ModernHold.PrevTickHoldMask;
+
+        if ((prevHoldMask & 2) != 0)
+            runtime.Core.ModernHold.HoldModalOverlayUntilNextTick = true;
+        else if ((prevHoldMask & 1) != 0)
+            runtime.Core.ModernHold.HoldOpaqueVramUntilNextTick = true;
+
         var clickTransition = tickActions.ConsumePendingTransition();
 
         if (!clickTransition.HasValue)
@@ -171,7 +180,7 @@ public class LevelPlayTickPhaseHandler(
         renderCarry.HurtTableKind = preRenderHurt.TableKind;
         renderCarry.HurtFlashStep = preRenderHurt.FlashStep;
         renderCarry.HurtViewBobOffset = preRenderHurt.ViewBob;
-        presenter.FinishTickTail(advancePit: false, updateMusic: true, checkPostTick: false);
+        presenter.FinishTickTail(advancePit: false, updateMusic: false, checkPostTick: false);
         tickActions.HandleLevelTransition(clickTransition.Value);
         return true;
     }

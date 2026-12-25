@@ -256,10 +256,10 @@ public class LevelCharSheetPage2Modals(
         CharSheetRuntime runtime, int clickedRow, Action renderWithCursor, Action renderSpecialNoCursor)
     {
         var changedSelection = clickedRow != runtime.Page.SelectedRow;
-        runtime.Page.SelectedRow = clickedRow;
 
         if (runtime.Page.ShowSpells)
         {
+            runtime.Page.SelectedRow = clickedRow;
             runtime.Modal.ModalMessage = actions.InspectRow(true, clickedRow, runtime.QuestLines);
             return;
         }
@@ -267,7 +267,10 @@ public class LevelCharSheetPage2Modals(
         var desc = actions.InspectEquipmentRow(clickedRow, runtime.QuestLines, out var isPlainColor, out var isSpecialPopup);
 
         if (string.IsNullOrEmpty(desc))
+        {
+            runtime.Page.SelectedRow = clickedRow;
             return;
+        }
 
         if (isSpecialPopup)
         {
@@ -275,6 +278,7 @@ public class LevelCharSheetPage2Modals(
                 renderWithCursor,
                 () =>
                 {
+                    runtime.Page.SelectedRow = clickedRow;
                     runtime.Modal.ModalMessage = desc;
                     runtime.Modal.ModalTextColor = CharSheetLayout.SheetTextBright;
                     runtime.Modal.ModalIsSpecialItemPopup = true;
@@ -282,6 +286,8 @@ public class LevelCharSheetPage2Modals(
                 renderSpecialNoCursor);
             return;
         }
+
+        runtime.Page.SelectedRow = clickedRow;
 
         runtime.PanelLines.Clear();
         var parts = desc.Split('\r');

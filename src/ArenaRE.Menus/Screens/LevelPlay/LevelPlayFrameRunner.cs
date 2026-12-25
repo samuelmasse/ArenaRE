@@ -68,29 +68,32 @@ public class LevelPlayFrameRunner(
         var tickStartHudDirtySerial = worldStepper.CurrentHudPortraitDirtySerial;
         runtime.Core.Timing.LastTickStartHudDirtySerial = tickStartHudDirtySerial;
 
+        sim.Doors.DetailRings = renderHelper.RenderHub.Renderer3D.DetailRings;
         sim.Simulation.StepPreRender();
+        var diedBeforeFrameBody = renderHelper.Session.Player.IsDead;
 
         if (sim.Combat.HasPendingSurrenderMessage
             && presenter.TryOpenPendingSurrenderBox(
-                () => CompleteTickAfterPreRender(continuousMovement, latched, tickStartHudDirtySerial)))
+                () => CompleteTickAfterPreRender(continuousMovement, latched, tickStartHudDirtySerial, diedBeforeFrameBody)))
         {
             return;
         }
 
-        CompleteTickAfterPreRender(continuousMovement, latched, tickStartHudDirtySerial);
+        CompleteTickAfterPreRender(continuousMovement, latched, tickStartHudDirtySerial, diedBeforeFrameBody);
     }
 
     private void CompleteTickAfterPreRender(
         LevelControlInput continuousMovement,
         PlayLatchedInputState latched,
-        int tickStartHudDirtySerial)
+        int tickStartHudDirtySerial,
+        bool diedBeforeFrameBody)
     {
         var preRenderHurt = worldStepper.CapturePreRenderHurt();
         var prePhysicsWalkAccel = sim.Motor.Physics.WalkAccel;
         var pre = StepPrePhaseRenderAndPhysics(continuousMovement, latched, ref tickStartHudDirtySerial);
         var mid = RunMidTickPhases(
             latched, pre.IsFieldResting, pre.DeferClockForInteract, pre.DeferClockForPicker,
-            prePhysicsWalkAccel, preRenderHurt);
+            pre.PreClockSkyTime, pre.PreClockWeatherCode, diedBeforeFrameBody, prePhysicsWalkAccel, preRenderHurt);
 
         if (mid.TickEndedEarly)
             return;
@@ -107,10 +110,11 @@ public class LevelPlayFrameRunner(
     }
 
     private (Vec2i PrePhysicsTile, bool IsFieldResting, bool SuppressViewportCursor, bool SuppressBarCursor,
-        bool DeferClockForInteract, bool DeferClockForPicker) StepPrePhaseRenderAndPhysics(
-        LevelControlInput continuousMovement,
-        PlayLatchedInputState latched,
-        ref int tickStartHudDirtySerial)
+        bool DeferClockForInteract, bool DeferClockForPicker, int PreClockSkyTime, byte PreClockWeatherCode)
+        StepPrePhaseRenderAndPhysics(
+            LevelControlInput continuousMovement,
+            PlayLatchedInputState latched,
+            ref int tickStartHudDirtySerial)
     {
         var prePhysicsTile = worldStepper.RenderDrawPageAndStepStaleActors();
         renderHelper.RenderHub.ModernRenderer?.CapturePreTickSnapshot();
@@ -140,12 +144,14 @@ public class LevelPlayFrameRunner(
         if (!isFieldResting && !deferClockForPicker && !deferClockForInteract)
             worldStepper.SyncSpellCastHandsScratchTier();
 
+        var preClockSkyTime = renderHelper.Session.Clock.SkyTime;
+        var preClockWeatherCode = renderHelper.Session.Geography.Weather.ActiveWeatherCode;
         worldStepper.StepPostRenderPhysics(
             continuousMovement, isFieldResting, deferClockForPicker || deferClockForInteract,
             latched.PendingJumpLatched, latched.PendingRunningJumpLatched);
         renderHelper.RenderHub.Renderer3D.UpdateTempWallsFrame();
         return (prePhysicsTile, isFieldResting, suppressViewportCursor, suppressBarCursor,
-            deferClockForInteract, deferClockForPicker);
+            deferClockForInteract, deferClockForPicker, preClockSkyTime, preClockWeatherCode);
     }
 
     private (bool TickEndedEarly, bool DeferKeyboardWeaponToggle, bool DeferKeyboardPilfer, bool DrewPreMenuOverlays)
@@ -154,16 +160,24 @@ public class LevelPlayFrameRunner(
             bool isFieldResting,
             bool deferClockForInteract,
             bool deferClockForPicker,
+            int preClockSkyTime,
+            byte preClockWeatherCode,
+            bool diedBeforeFrameBody,
             int prePhysicsWalkAccel,
             (byte TableKind, int FlashStep, short ViewBob) preRenderHurt)
     {
-        if (TryHandleEarlyTransitionOrPendingRest(isFieldResting, latched.PendingUiActionLatched, deferClockForPicker, preRenderHurt))
+        if (TryHandleEarlyTransitionOrPendingRest(
+            isFieldResting, latched.PendingUiActionLatched, deferClockForPicker, diedBeforeFrameBody, preRenderHurt))
         {
             if (!isFieldResting && !renderHelper.Session.Player.IsDead && (deferClockForPicker || deferClockForInteract))
                 StepDeferredClockWithCastHands();
 
             return (true, false, false, false);
         }
+
+        if (isFieldResting)
+            presenter.RunDosAreaMusicStep(null, null);
+        else presenter.RunDosAreaMusicStep(preClockSkyTime, preClockWeatherCode);
 
         if (phaseHandler.TryHandlePendingEntryBox()
             || phaseHandler.TryHandlePhysicsInteract(
@@ -285,26 +299,36 @@ public class LevelPlayFrameRunner(
         if (deferKeyboardPilfer)
             sim.Doors.ArmPilfering();
 
-        presenter.FinishTickTail(advancePit: !sim.Doors.HasPendingTransition, updateMusic: true, checkPostTick: true);
+        presenter.FinishTickTail(advancePit: !sim.Doors.HasPendingTransition, updateMusic: false, checkPostTick: true);
     }
 
     private bool TryHandleEarlyTransitionOrPendingRest(
         bool isFieldResting,
         LevelUiAction uiAction,
         bool deferClockForPicker,
+        bool diedBeforeFrameBody,
         (byte TableKind, int FlashStep, short ViewBob) preRenderHurt)
     {
         var earlyTransition = tickActions.ConsumePendingTransition();
 
         if (earlyTransition.HasValue && !worldStepper.TryPerformInPlaceFloorChangeWithHold(earlyTransition.Value.Kind))
         {
+            var hudStart = LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width;
+            renderHelper.MenuHost.Screen.Pixels.Slice(hudStart).CopyTo(runtime.Buffers.WorldHudNoCursorPixels.AsSpan(hudStart));
+            var prevHoldMask = runtime.Core.ModernHold.PrevTickHoldMask;
+
+            if ((prevHoldMask & 2) != 0)
+                runtime.Core.ModernHold.HoldModalOverlayUntilNextTick = true;
+            else if ((prevHoldMask & 1) != 0)
+                runtime.Core.ModernHold.HoldOpaqueVramUntilNextTick = true;
+
             worldStepper.RestorePreRenderHurt(preRenderHurt);
             presenter.FinishTickTail(advancePit: false, updateMusic: true, checkPostTick: false);
             tickActions.HandleLevelTransition(earlyTransition.Value);
             return true;
         }
 
-        if (renderHelper.Session.Player.IsDead)
+        if (diedBeforeFrameBody)
             return HandleEarlyDeathBeforePresent(preRenderHurt);
 
         if (runtime.Modal.RestState.PendingTavernRestStepsRemaining > 0)

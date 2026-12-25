@@ -47,7 +47,9 @@ public class LevelPlayPostTickController(
 
             if (!renderHelper.MenuHost.IsModernUiActive)
             {
-                framebuffer.Pixels.CopyTo(runtime.Buffers.ModalDissolveFromPixels);
+                var hudStart = LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width;
+                runtime.ModalBuffers.PreTickVramPixels.AsSpan(0, hudStart).CopyTo(runtime.Buffers.ModalDissolveFromPixels.AsSpan(0, hudStart));
+                framebuffer.Pixels[hudStart..].CopyTo(runtime.Buffers.ModalDissolveFromPixels.AsSpan(hudStart));
                 runtime.Modal.DissolveFlags.ModalHasPreSavedVram = true;
             }
 
@@ -58,6 +60,7 @@ public class LevelPlayPostTickController(
             framebuffer.Pixels.CopyTo(runtime.Buffers.WorldHudNoCursorPixels);
         }
 
+        runtime.Modal.DissolveFlags.ModalSuppressCursorOnDismiss = true;
         var capturedOutcome = outcome;
         messageBox.OpenMessageBox(
             msg,

@@ -99,6 +99,10 @@ public class LevelPlayTransitionController(
     public void SetLoadSaveResumeCursor((Vec2i Pos, int Region)? cursor) =>
         lifecycle.Handoff.PendingSaveLoadResumeCursor = cursor;
 
+    /// <summary>Carries the session classic inline-edit blink counter into Load/Save subscreens.</summary>
+    public void SyncLoadSaveCarriedEditBlink() =>
+        lifecycle.Handoff.CarriedEditBlink = session.State.Carryover.Render.CarriedEditBlink;
+
     /// <summary>Opens the classic Load Game screen immediately.</summary>
     public void OpenLoadScreen(bool fromTitle)
     {
@@ -279,6 +283,7 @@ public class LevelPlayTransitionController(
     private void FadeToExitBuilding()
     {
         areaTransitions.CaptureStaleColumnListActors();
+        areaTransitions.CaptureCarriedProjectiles();
         renderHelper.FadeTo(lifecycle.ExitInteriorToOutside, ClassicPaletteFade.DefaultFadeInSteps, 0);
     }
 

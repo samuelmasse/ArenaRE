@@ -167,8 +167,16 @@ public class LevelPlayModernPresenter(
         bool isRestingOrBlank,
         bool deferHudBarPickerWeapon)
     {
-        var drawLive = !fade.IsBlackHold && !fade.IsFadingIn && (!isRestingOrBlank || holdBlankWithOverlays);
-        var drawWeapon = !fade.IsFadingIn
+        var suppressForInitialFadeIn = fade.IsFadingIn
+            && (!runtime.Core.CursorFrame.HasRenderedWorldFrame
+                || runtime.Core.LoadFlags.HasPreviewOnlyFrame
+                || runtime.Core.ModernHold.IsRawDrawPageFadeIn);
+        var suppressLiveForModal = runtime.Core.ModernHold.SuppressLiveOverlaysDuringModal && (isModalOpen || isDissolving);
+        var drawLive = !fade.IsBlackHold
+            && !suppressForInitialFadeIn
+            && !suppressLiveForModal
+            && (!isRestingOrBlank || holdBlankWithOverlays);
+        var drawWeapon = !suppressForInitialFadeIn
             && !deferHudBarPickerWeapon
             && ShouldDrawFirstPersonOverlay(isRestingOrBlank && !holdBlankWithOverlays);
         return (drawLive ? ModernOverlayFlags.DrawLiveOverlays : 0)
@@ -181,7 +189,7 @@ public class LevelPlayModernPresenter(
             | (runtime.Modal.DissolveFlags.ModalDissolvingOut ? ModernOverlayFlags.IsDissolvingOut : 0)
             | (blankViewport ? ModernOverlayFlags.BlankViewport : 0)
             | (holdOpaqueVram ? ModernOverlayFlags.PresentOpaqueFramebuffer : 0)
-            | (ShouldHideCompass(modal, isModalOpen, dissolveFromBlack) ? ModernOverlayFlags.HideCompass : 0)
+            | (ShouldHideCompass(modal, isModalOpen, dissolveFromBlack, suppressLiveForModal) ? ModernOverlayFlags.HideCompass : 0)
             | (dissolveFromBlack ? ModernOverlayFlags.DissolveFromBlack : 0);
     }
 
@@ -194,8 +202,10 @@ public class LevelPlayModernPresenter(
             ? runtime.Modal.RestState.ActiveRestBannerText
             : null;
 
-    private bool ShouldHideCompass(ActivePlayModal modal, bool isModalOpen, bool dissolveFromBlack) =>
-        modal is ActivePlayModal.RiddlePrompt or ActivePlayModal.SpellPicker or ActivePlayModal.UseItemPicker
+    private bool ShouldHideCompass(
+        ActivePlayModal modal, bool isModalOpen, bool dissolveFromBlack, bool suppressLiveForModal) =>
+        suppressLiveForModal
+        || modal is ActivePlayModal.RiddlePrompt or ActivePlayModal.SpellPicker or ActivePlayModal.UseItemPicker
             or ActivePlayModal.CampRest or ActivePlayModal.CampHoursPrompt or ActivePlayModal.StatusDetail
         || dissolveFromBlack
         || (isModalOpen && modal == ActivePlayModal.MessageBox && runtime.Modal.DissolveFlags.ModalDrawHudOnDismiss);

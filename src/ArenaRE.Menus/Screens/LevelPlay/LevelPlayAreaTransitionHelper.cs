@@ -34,6 +34,14 @@ public class LevelPlayAreaTransitionHelper(
     public void CaptureStaleColumnListActors() =>
         CaptureStaleActors(loot.ActorBag.Ents, session.State.Carryover.StaleColumnListActors);
 
+    /// <summary>Captures active managed projectiles for classic building-exit carryover, or clears them in Modern UI.</summary>
+    public void CaptureCarriedProjectiles()
+    {
+        if (renderHelper.MenuHost.IsModernUiActive)
+            session.State.Carryover.CarriedProjectiles.Clear();
+        else sim.Magic.CaptureCarriedProjectiles(session.State.Carryover.CarriedProjectiles);
+    }
+
     /// <summary>Captures the classic black-viewport compass/cursor tail frame used when opening Travel Map via hotkey.</summary>
     public TravelHotkeyTailFrame CaptureTravelHotkeyTailFrame()
     {
@@ -138,6 +146,16 @@ public class LevelPlayAreaTransitionHelper(
 
         if (runtime.Core.CursorFrame.HasRenderedWorldFrame)
         {
+            var viewBytes = LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width;
+            var preTickView = runtime.ModalBuffers.PreTickVramPixels.AsSpan(0, viewBytes);
+            var liveView = runtime.Buffers.WorldHudNoCursorPixels.AsSpan(0, viewBytes);
+            var prevHoldMask = runtime.Core.ModernHold.PrevTickHoldMask;
+
+            if ((prevHoldMask & 2) != 0)
+                runtime.Core.ModernHold.HoldModalOverlayUntilNextTick = true;
+            else if ((prevHoldMask & 1) != 0 || !preTickView.SequenceEqual(liveView))
+                runtime.Core.ModernHold.HoldOpaqueVramUntilNextTick = true;
+
             runtime.ModalBuffers.PreTickVramPixels.AsSpan().CopyTo(renderHelper.MenuHost.Screen.Pixels);
             runtime.ModalBuffers.PreTickVramPixels.AsSpan().CopyTo(runtime.Buffers.WorldHudNoCursorPixels);
         }

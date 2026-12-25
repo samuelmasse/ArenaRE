@@ -48,6 +48,7 @@ public class LevelShopTavernServiceController(
         if ((uint)index >= (uint)rooms.Count)
             return;
 
+        session.State.Carryover.RestRegenKind = (byte)index;
         var room = rooms[index];
 
         if (room.IsFreeHoliday)
@@ -114,6 +115,7 @@ public class LevelShopTavernServiceController(
         if ((uint)index >= (uint)drinks.Count)
             return;
 
+        session.State.Carryover.RestRegenKind = (byte)index;
         var drink = drinks[index];
 
         if (shops.Tavern.TryBuyDrink(drinks, index, out var drinkResult))

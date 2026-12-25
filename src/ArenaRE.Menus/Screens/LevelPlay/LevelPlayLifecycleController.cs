@@ -118,13 +118,23 @@ public class LevelPlayLifecycleController(
         var motorCarry = session.State.Carryover.Motor;
 
         if (sim.Grid.Meta.IsLoadedFromSave)
-            motorCarry.ClearHudMessage();
-        else if (sim.Motor.Messages.HudMessageTicks == 0
-            && motorCarry.HudMessageTicks > 0
-            && !string.IsNullOrEmpty(motorCarry.HudMessage))
         {
-            sim.Motor.Messages.ShowMessage(motorCarry.HudMessage, motorCarry.HudMessageTicks);
+            sim.Doors.RebuildActiveDoorsFromGrid();
             motorCarry.ClearHudMessage();
+            session.State.Carryover.CarriedProjectiles.Clear();
+        }
+        else
+        {
+            if (session.State.Carryover.CarriedProjectiles.Count > 0)
+                sim.Magic.RestoreCarriedProjectiles(session.State.Carryover.CarriedProjectiles);
+
+            if (sim.Motor.Messages.HudMessageTicks == 0
+                && motorCarry.HudMessageTicks > 0
+                && !string.IsNullOrEmpty(motorCarry.HudMessage))
+            {
+                sim.Motor.Messages.ShowMessage(motorCarry.HudMessage, motorCarry.HudMessageTicks);
+                motorCarry.ClearHudMessage();
+            }
         }
     }
 
@@ -262,8 +272,11 @@ public class LevelPlayLifecycleController(
             cs.HasSavedSubscreenRestore = false;
             cf.HasRenderedWorldFrame = true;
             runtime.Core.LoadFlags.HasPreviewOnlyFrame = false;
+            runtime.Core.ModernHold.IsRawDrawPageFadeIn = true;
             return;
         }
+
+        runtime.Core.ModernHold.IsRawDrawPageFadeIn = false;
 
         if (!(skipFadeIn || resumeSlowFadeIn))
         {

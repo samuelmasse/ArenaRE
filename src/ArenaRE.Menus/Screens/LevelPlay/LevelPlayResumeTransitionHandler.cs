@@ -107,6 +107,7 @@ public class LevelPlayResumeTransitionHandler(
     private void ApplySaveLoadResumeBanner(byte[] saveLoadBanner, bool isFreshLoad)
     {
         handoff.PendingSaveLoadResumePixels = null;
+        session.State.Carryover.Render.CarriedEditBlink = handoff.CarriedEditBlink;
         var framebuffer = renderHelper.MenuHost.Screen;
         var render = renderHelper.RenderHub;
         render.SkyRenderer.UpdateSkyColors(framebuffer);
@@ -210,6 +211,7 @@ public class LevelPlayResumeTransitionHandler(
         var preserveWaterCache = handoff.PreserveWaterCacheOnNextResume;
         handoff.PreserveWaterCacheOnNextResume = false;
         render.LightEngine.RebuildLightTableAfterSubscreen(!preserveWaterCache);
+        render.ModernRenderer?.CommitPresentedSnapshot();
         runtime.Core.CursorFrame.HasRenderedWorldFrame = true;
         runtime.Core.LoadFlags.HasPreviewOnlyFrame = false;
         var wasRestPortraitFrozen = render.HudRenderer.IsPortraitFrozenAtLowHp;
@@ -221,6 +223,7 @@ public class LevelPlayResumeTransitionHandler(
 
     private void CompleteSlowRestoreFadeIn(bool wasRestPortraitFrozen)
     {
+        runtime.Core.ModernHold.IsRawDrawPageFadeIn = false;
         var render = renderHelper.RenderHub;
         var framebuffer = renderHelper.MenuHost.Screen;
         var preservePortrait = handoff.PreserveHudPortraitOnNextResume;
@@ -244,6 +247,7 @@ public class LevelPlayResumeTransitionHandler(
         if (applyPostSubscreenFog && render.Renderer3D.DeferFogOverlayToPostPhysics && render.LightEngine.IsFogOverlayActive)
         {
             render.LightEngine.ApplyFogOverlay(framebuffer, LevelClassic3DRenderer.ViewportHeight - 1);
+            render.ModernRenderer?.MarkPresentedFogOverlayApplied();
             framebuffer.Pixels[..(LevelClassicHudRenderer.HudTopY * ClassicFramebuffer.Width)].CopyTo(runtime.Buffers.DrawPage.Pixels);
         }
         var skipHudBars = handoff.SkipHudBarsOnNextResume;

@@ -14,6 +14,7 @@ public class AppScreenHandoffState
     private const byte FlagHoldCursorUntilNextTick = 128;
 
     private byte resumeHudFlags;
+    private ushort carriedEditBlink;
     private int? pendingPostLevelUpFatigueRestore;
     private int? pendingPostLevelUpSpRestore;
     private byte[]? pendingResumeTopOverlayPixels;
@@ -23,6 +24,13 @@ public class AppScreenHandoffState
     private byte[]? pendingNpcTalkDissolveFromPixels;
     private TravelMapCursorHandoff? pendingTravelCursorHandoff;
     private TravelHotkeyTailFrame? pendingTravelHotkeyTail;
+
+    /// <summary>Gets or sets the carried classic inline-edit blink counter across subscreens.</summary>
+    public ushort CarriedEditBlink
+    {
+        get => carriedEditBlink;
+        set => carriedEditBlink = value;
+    }
 
     /// <summary>Gets or sets whether the next gameplay resume skips redrawing HUD bars.</summary>
     public bool SkipHudBarsOnNextResume

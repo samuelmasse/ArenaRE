@@ -298,6 +298,7 @@ public class LevelPlayOptionsSaveController(
             ? (mc.ModalOpenCursorPos, mc.ModalOpenCursorRegion)
             : ((Vec2i Pos, int Region)?)null;
         transitions.SetLoadSaveResumeCursor(resumeCursor);
+        transitions.SyncLoadSaveCarriedEditBlink();
         runtime.Core.Selection.Modal = ActivePlayModal.None;
     }
 

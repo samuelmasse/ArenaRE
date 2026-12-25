@@ -103,6 +103,7 @@ public class LevelAutomapNoteController(
         }
 
         runtime.Cursor.CaretBlinkCounter = (runtime.Cursor.CaretBlinkCounter + 1) & 0xFFFF;
+        persistence.RecordCarriedEditBlink((ushort)runtime.Cursor.CaretBlinkCounter);
 
         if ((runtime.Cursor.CaretBlinkCounter & 7) == 0)
             runtime.Cursor.CaretVisible = !runtime.Cursor.CaretVisible;

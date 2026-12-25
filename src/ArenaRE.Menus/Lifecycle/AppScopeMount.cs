@@ -115,6 +115,7 @@ public class AppScopeMount(
         var prevSession = runtime.ActiveWorld?.Get<WorldSession>();
         uint? preservedRng = prevSession?.Rng.Seed;
         int? previousCeilingHeight = runtime.ActiveLevel?.Get<LevelVoxelGrid>().Meta.CeilingHeight;
+        var prevPeopleActiveCount = runtime.ActiveLevel?.Get<LevelAiState>().Counters.Slots.DosPeopleActiveCount ?? 0;
         int? prevSkyDay = prevSession?.Clock.SkyDay;
         int? prevSkyTime = prevSession?.Clock.SkyTime;
         var world = CreateWorld($"ArenaRE loaded slot {slotIndex:D2}");
@@ -122,6 +123,8 @@ public class AppScopeMount(
 
         if (previousCeilingHeight.HasValue)
             session.State.Carryover.PreviousAreaCeilingHeight = previousCeilingHeight.Value;
+
+        session.State.Carryover.PreviousPeopleActiveCount = prevPeopleActiveCount;
 
         if (preservedRng.HasValue)
             session.Rng.Seed = preservedRng.Value;

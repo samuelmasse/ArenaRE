@@ -13,6 +13,7 @@ public class LevelNpcTalkController(
     LevelNpcTalkRenderer renderer)
 {
     private const ushort GameFlagTalkDisabled = 0x4000;
+    private const ushort ClickedFlatRecordOffset = 0x3D96;
 
     /// <summary>Gets the NPC dialogue and directions resolution services.</summary>
     public LevelNpcDialogueService Dialogue => dialogue;
@@ -50,11 +51,15 @@ public class LevelNpcTalkController(
     /// <summary>Configures dialogue against a stationary indoor/city patron flat.</summary>
     public void ConfigureFlatPerson(Vec2i tile, int flatKind)
     {
-        var seed = (ushort)(((tile.X * 131) ^ (tile.Y * 37) ^ ((flatKind + 1) * 17) ^ 0x1357) & 0x7FFF);
+        var worldX = (ushort)((tile.X << 7) + 0x40);
+        var worldY = (ushort)((tile.Y << 7) + 0x40);
+        var flatKey = (ushort)(((worldX >> 8) | (worldX << 8)) + worldY);
+        var seed = (ushort)(flatKey & 0x7FFF);
         runtime.Identity = new()
         {
             NpcActor = default,
             NpcSeed = seed == 0 ? (ushort)1 : seed,
+            ClickedActorSlotOffset = ClickedFlatRecordOffset,
             NpcRaceIndex = Math.Clamp(session.Geography.Location.ProvinceIndex, 0, 7),
             NpcTile = tile,
             FlatKind = flatKind,
