@@ -31,6 +31,12 @@ public struct QuestRecordEndpoints
         set => BonusGold = (ushort)((BonusGold & 0xFF00) | value);
     }
 
+    /// <summary>Gets the giver X coordinate byte from the low word of <see cref="Giver"/>.</summary>
+    public readonly byte GiverX => (byte)(Giver & 0xFFu);
+
+    /// <summary>Gets the giver Y coordinate byte from the low word of <see cref="Giver"/>.</summary>
+    public readonly byte GiverY => (byte)((Giver >> 8) & 0xFFu);
+
     /// <summary>Gets the packed alternate place words from the high word of <see cref="Giver"/>.</summary>
     public readonly ushort PlaceWordsAlt => (ushort)(Giver >> 16);
 

@@ -211,7 +211,22 @@ public class WorldTravelExecutor(
             }
 
             if (session.Clock.Hour != prevHour)
-                session.Quests.AdvanceHours(1);
+            {
+                if (deadlines != null)
+                {
+                    var hourlyEvents = deadlines.CheckHourlyPalaceQuests(
+                        session.Clock.TotalMinutes,
+                        session.ActiveCityData,
+                        out var updatedCityData);
+
+                    if (updatedCityData != null && !ReferenceEquals(updatedCityData, session.ActiveCityData))
+                        session.SetActiveCityData(updatedCityData);
+
+                    if (hourlyEvents.Count == 0)
+                        session.Quests.AdvanceHours(1);
+                }
+                else session.Quests.AdvanceHours(1);
+            }
 
             WorldActiveEffectRules.StepTravelMinute(player, classDef);
         }

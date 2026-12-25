@@ -31,6 +31,7 @@ public class WorldRenderCarryover
     private LightTableRemapState lightRemap;
     private LightRowCarryoverState lightRow = new() { Limit = 14, Dark = 13, Far = 14 };
     private HurtShakeCarryoverState hurtShake;
+    private ushort carriedEditBlink;
     private bool scalerStackClobbered;
 
     /// <summary>Gets the carried-over unpopulated floor row span endpoints (left U/V, right U/V).</summary>
@@ -84,6 +85,8 @@ public class WorldRenderCarryover
     public ref bool SpellPreviewPinnedBlock => ref floorRow.SpellPreviewPinnedBlock;
     /// <summary>Gets a reference to whether fresh encounter graphics loading clobbered the sprite scaler stack slot.</summary>
     public ref bool ScalerStackClobbered => ref scalerStackClobbered;
+    /// <summary>Gets a reference to the shared classic inline-edit blink counter (DGROUP:0xA84C) carried across screens.</summary>
+    public ref ushort CarriedEditBlink => ref carriedEditBlink;
 
     /// <summary>Gets the persistent 9-point top ceiling light row buffer preserved across subscreens.</summary>
     public int[] GetLastCeilingTopRowLights() => lightRow.LastCeilingTopRowLights ??= new int[9];

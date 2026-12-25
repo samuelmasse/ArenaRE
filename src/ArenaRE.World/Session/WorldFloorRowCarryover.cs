@@ -58,7 +58,7 @@ public class WorldFloorRowCarryover
     {
         if (areaKind is ArenaAreaKind.City or ArenaAreaKind.Dungeon)
         {
-            if (subscreenRelocatedPlanes)
+            if (subscreenRelocatedPlanes || (spellPreviewPinnedBlock && areaKind == ArenaAreaKind.City))
                 SampleFloorRowSpan(areaKind, wallPlane, mapSize, RelocatedSampleRow, RelocatedSampleCol);
             else SampleFloorRowSpan(areaKind, wallPlane, mapSize, StandardSampleRow, StandardSampleCol);
         }

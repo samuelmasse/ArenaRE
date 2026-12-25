@@ -153,7 +153,7 @@ public class WorldTextEngine(
         var suffixIdx = rng.Range(0, textTables.StoreSuffixes.Length);
         var storeCtx = CreateDefaultContext();
         storeCtx.Place.TargetPlace = new(seed & 0xFFFF, (seed >> 16) & 0xFFFF);
-        storeCtx.Npc.NpcSeed = (ushort)(seed & 0x7FFF);
+        storeCtx.Npc.NpcSeed = 0xFFFF;
         return FormatStoreName(prefixIdx, suffixIdx, storeCtx, rng);
     }
 

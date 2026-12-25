@@ -64,6 +64,7 @@ public class WorldTavernServices(
         var expiresAt = clock.TotalMinutes + (uint)clampedDays * WorldClock.MinutesPerDay;
         var rec = new RentedRoomRecord(locationKey, buildingIndex, clampedTier, expiresAt);
         UpsertRentedRoom(rec, (ushort)(clampedDays * 24u));
+        sessionState.Carryover.RestRegenKind = (byte)clampedTier;
 
         result = new(true, string.Empty, rec, agreedPrice);
         return true;
@@ -116,6 +117,7 @@ public class WorldTavernServices(
         var hoursLeft = fixSneakHours ? (ushort)24 : (ushort)expiresAt;
         var rec = new RentedRoomRecord(locationKey, buildingIndex, roomTier, expiresAt);
         UpsertRentedRoom(rec, hoursLeft);
+        sessionState.Carryover.RestRegenKind = (byte)roomTier;
 
         result = new(true, lockpick, rec, roomTier);
         return true;

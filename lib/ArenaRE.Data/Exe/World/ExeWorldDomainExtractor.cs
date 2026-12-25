@@ -105,8 +105,8 @@ public class ExeWorldDomainExtractor
             image.ReadCString(dg, DgroupPeriodAfternoon),
             image.ReadCString(dg, DgroupPeriodEvening),
         ];
-        var rawRegen = image.ReadSlice(dg, DgroupRegenKindBonusTable, 7);
-        var regen = new sbyte[7];
+        var rawRegen = image.ReadSlice(dg, DgroupRegenKindBonusTable, 256);
+        var regen = new sbyte[256];
 
         for (var i = 0; i < regen.Length; i++)
             regen[i] = (sbyte)rawRegen[i];

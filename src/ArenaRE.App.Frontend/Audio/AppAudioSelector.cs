@@ -28,11 +28,11 @@ public static class AppAudioSelector
 
         if (loc.AreaKind == AppAudio.AreaKindInterior)
         {
-            if (flags.IsBrokenIn)
-                return NormalizeTrackKey(audioCatalog.InteriorSongs.Sneaking);
-
             if (!string.IsNullOrWhiteSpace(loc.InteriorOverrideTrack))
                 return NormalizeTrackKey(loc.InteriorOverrideTrack);
+
+            if (flags.IsBrokenIn)
+                return NormalizeTrackKey(audioCatalog.InteriorSongs.Sneaking);
 
             return SelectInteriorMusicTrack(loc.BuildingKind, flags.IsBrokenIn, context.RandomRoll, audioCatalog);
         }
