@@ -14,6 +14,16 @@ public class LevelRenderFrameSync(
     /// <summary>Gets the projected destination height of the most recently drawn billboard sprite surviving viewport culling.</summary>
     public ushort LastSpriteDstHeight => rasterizer.LastSpriteDstHeight;
 
+    /// <summary>Resets the per-frame billboard sprite-height tracking marker.</summary>
+    public void ResetSpriteDstHeightUpdated() => rasterizer.ResetSpriteDstHeightUpdated();
+
+    /// <summary>Copies the rendered sprite destination height into session carryover when any sprite was drawn.</summary>
+    public void SyncCarriedEditBlink()
+    {
+        if (rasterizer.SpriteDstHeightUpdated)
+            session.State.Carryover.Render.CarriedEditBlink = rasterizer.LastSpriteDstHeight;
+    }
+
     /// <summary>Loads rasterizer trig lookup tables from catalog data on first render.</summary>
     public void EnsureTablesLoaded()
     {

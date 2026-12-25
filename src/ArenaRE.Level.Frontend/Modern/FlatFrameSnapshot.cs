@@ -5,4 +5,5 @@ public readonly record struct FlatFrameSnapshot(
     Vec3i Position,
     int FlatIndex,
     int AnimFrame,
-    LevelEntFlags Flags);
+    LevelEntFlags Flags,
+    int EffectOwnerSlot);

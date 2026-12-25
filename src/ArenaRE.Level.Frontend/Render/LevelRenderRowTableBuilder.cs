@@ -61,7 +61,7 @@ public class LevelRenderRowTableBuilder(
 
     private int ResolveRowCeilingHeight()
     {
-        if (motor.Physics.HasFlag(PlayerPhysicsFlags.HasSteppedPhysics))
+        if (motor.Physics.HasFlag(PlayerPhysicsFlags.HasSteppedPhysics) || grid.Meta.IsLoadedFromSave)
         {
             session.State.Carryover.PreviousAreaCeilingHeight = state.Frame.World.CeilingHeight;
             return state.Frame.World.CeilingHeight;

@@ -14,9 +14,19 @@ public class LevelVulkanSpriteBuilder(
     LevelVulkanActorSpriteEmitter actorEmitter,
     LevelVulkanProjectileSpriteEmitter projectileEmitter)
 {
+    private const float CellOverlayDepthStep = 0.25f;
+
+    private readonly record struct EffectFlatDrawEntry(
+        Vec3i Position, int FlatIndex, int AnimFrame, int DrawOrder, int SeqOrder);
+
     private readonly GpuSpriteVertexBuffer opaqueVerts = new();
     private readonly GpuSpriteVertexBuffer translucentVerts = new();
     private readonly bool[] cellHasFlatEnt = new bool[LevelVoxelGrid.GridCells];
+    private readonly Dictionary<int, float> cellOverlayMinZ = [];
+    private readonly List<EffectFlatDrawEntry> classicEffectScratch = [];
+
+    /// <summary>Gets whether live creatures are suppressed on the current Classic render pass.</summary>
+    public bool SuppressLiveCreatures => config.SuppressLiveCreatures;
 
     /// <summary>Gets the opaque 3D sprite vertices generated for the current frame.</summary>
     public ReadOnlySpan<GpuSpriteVertex> OpaqueVertices => opaqueVerts.Span;
@@ -44,6 +54,8 @@ public class LevelVulkanSpriteBuilder(
         opaqueVerts.Clear();
         translucentVerts.Clear();
         cellHasFlatEnt.AsSpan().Clear();
+        cellOverlayMinZ.Clear();
+        classicEffectScratch.Clear();
 
         var s = MathF.Sin(camera.HeadingRad);
         var c = MathF.Cos(camera.HeadingRad);
@@ -67,11 +79,15 @@ public class LevelVulkanSpriteBuilder(
             SpriteBuildContext.PackTickAndFlags(animTick, useClassicProj, allowClassicHorizontalCull));
 
         var wallPlane = snapshot.ResolveWallPlane(interpAlpha);
-        actorEmitter.EmitActors(opaqueVerts, translucentVerts, grid, wallPlane, in ctx);
+
+        if (useClassicProj)
+            projectileEmitter.EmitPreLaunchProjectiles(opaqueVerts, in ctx, cellOverlayMinZ);
+
+        actorEmitter.EmitActors(opaqueVerts, translucentVerts, grid, wallPlane, in ctx, cellOverlayMinZ);
         EmitFlats(in ctx);
         EmitPerchedAndWallPlaneFlats(in ctx);
         EmitLoot(in ctx);
-        projectileEmitter.EmitProjectiles(opaqueVerts, in ctx);
+        projectileEmitter.EmitProjectiles(opaqueVerts, in ctx, cellOverlayMinZ);
     }
 
     private void EmitFlats(in SpriteBuildContext ctx)
@@ -85,9 +101,10 @@ public class LevelVulkanSpriteBuilder(
             for (var i = 0; i < prevs.Count; i++)
             {
                 var prev = prevs[i];
-                EmitSingleFlat(in ctx, wallPlane, prev.Position, prev.FlatIndex, prev.AnimFrame, prev.Flags);
+                EmitSingleFlat(in ctx, wallPlane, prev.Position, prev.FlatIndex, prev.AnimFrame, prev.Flags, prev.EffectOwnerSlot, i);
             }
 
+            FlushClassicEffectFlats(in ctx, wallPlane);
             return;
         }
 
@@ -98,8 +115,13 @@ public class LevelVulkanSpriteBuilder(
             var ent = ents[i];
 
             if (ent.IsAlive)
-                EmitSingleFlat(in ctx, wallPlane, ent.Position, ent.FlatIndex, ent.AnimFrame, ent.Flags);
+            {
+                var ownerSlot = ent.HasEffectOwnerSlot ? ent.EffectOwnerSlot : -1;
+                EmitSingleFlat(in ctx, wallPlane, ent.Position, ent.FlatIndex, ent.AnimFrame, ent.Flags, ownerSlot, i);
+            }
         }
+
+        FlushClassicEffectFlats(in ctx, wallPlane);
     }
 
     private void EmitSingleFlat(
@@ -108,11 +130,20 @@ public class LevelVulkanSpriteBuilder(
         Vec3i position,
         int flatIdx,
         int animFrame,
-        LevelEntFlags flags)
+        LevelEntFlags flags,
+        int effectOwnerSlot,
+        int seqOrder)
     {
         if ((flags & LevelEntFlags.EffectFlat) != 0)
         {
-            EmitEffectFlat(in ctx, wallPlane, position, flatIdx, animFrame);
+            if (ctx.UseClassicProjection)
+            {
+                var drawOrder = effectOwnerSlot >= 0 ? 100 + (effectOwnerSlot + 1) * 2 + 1 : 200;
+                classicEffectScratch.Add(new(position, flatIdx, animFrame, drawOrder, seqOrder));
+                return;
+            }
+
+            EmitEffectFlat(in ctx, wallPlane, position, flatIdx, animFrame, float.PositiveInfinity, out _);
             return;
         }
 
@@ -234,15 +265,41 @@ public class LevelVulkanSpriteBuilder(
             ctx.CamRightXZ, ctx.CamFwdXZ, frame.Size.X, frame.Size.Y, false, texId, flags);
     }
 
-    private void EmitEffectFlat(in SpriteBuildContext ctx, ReadOnlySpan<ushort> wallPlane, Vec3i position, int flatIndex, int animFrame)
+    private void FlushClassicEffectFlats(in SpriteBuildContext ctx, ReadOnlySpan<ushort> wallPlane)
     {
+        if (classicEffectScratch.Count == 0)
+            return;
+
+        classicEffectScratch.Sort(static (a, b) =>
+        {
+            var cmp = a.DrawOrder.CompareTo(b.DrawOrder);
+            return cmp != 0 ? cmp : a.SeqOrder.CompareTo(b.SeqOrder);
+        });
+
+        for (var i = 0; i < classicEffectScratch.Count; i++)
+        {
+            var entry = classicEffectScratch[i];
+            var cellIdx = ((entry.Position.Y >> 7) << 7) | (entry.Position.X >> 7);
+            var hasPrev = cellOverlayMinZ.TryGetValue(cellIdx, out var prevMinZ);
+            var maxDepthZ = hasPrev ? prevMinZ - CellOverlayDepthStep : float.PositiveInfinity;
+
+            if (EmitEffectFlat(in ctx, wallPlane, entry.Position, entry.FlatIndex, entry.AnimFrame, maxDepthZ, out var emittedZ))
+                cellOverlayMinZ[cellIdx] = hasPrev ? MathF.Min(prevMinZ, emittedZ) : emittedZ;
+        }
+    }
+
+    private bool EmitEffectFlat(
+        in SpriteBuildContext ctx, ReadOnlySpan<ushort> wallPlane, Vec3i position, int flatIndex,
+        int animFrame, float maxDepthZ, out float emittedZ)
+    {
+        emittedZ = 0f;
         var asset = textures.GetEffectFlatSprite(flatIndex);
 
         if (asset == null || asset.Frames.Count == 0 || (uint)animFrame >= (uint)asset.Frames.Count)
-            return;
+            return false;
 
         if (ctx.UseClassicProjection ? !ctx.IsWithinDrawRings(position.X, position.Y) : !ctx.IsWithinRange(position.X, position.Y))
-            return;
+            return false;
 
         var frame = asset.Frames[animFrame];
         var texId = assets.GetOrUploadRawSprite(frame.Pixels, frame.Size.X, frame.Size.Y);
@@ -252,20 +309,33 @@ public class LevelVulkanSpriteBuilder(
 
         if (ctx.UseClassicProjection)
         {
-            LevelVulkanClassicSpriteProjection.TryEmitFramed(
+            var liftAboveFloor = !LevelVulkanSpriteDepthHelper.IsInsideFenceCell(grid, wallPlane, position.X, position.Y);
+            return LevelVulkanClassicSpriteProjection.TryEmitFramed(
                 opaqueVerts, snapshot, in ctx, position.X, position.Y, 0, -position.Z + (int)ctx.EyeUp,
                 frame.Size.X, frame.Size.Y, false, 0, false, LevelRasterConstants.DefaultActorHeightScale,
-                false, wallPull, false, texId, flags);
-            return;
+                false, wallPull, liftAboveFloor, new(int.MinValue, int.MaxValue), maxDepthZ, texId, flags, out emittedZ);
         }
 
         var drawX = ctx.CamXZ.X + (position.X - ctx.CamXZ.X) * wallPullScale;
         var drawZ = ctx.CamXZ.Y + (position.Y - ctx.CamXZ.Y) * wallPullScale;
         var botUp = ctx.EyeUp + (position.Z - ctx.EyeUp) * wallPullScale;
         var topUp = ctx.EyeUp + (position.Z + frame.Size.Y - ctx.EyeUp) * wallPullScale;
+        var halfW = frame.Size.X * 0.5f * wallPullScale;
+
+        if (botUp < 0.5f && ctx.EyeUp > 2f)
+        {
+            var k = Math.Clamp((ctx.EyeUp - 0.5f) / (ctx.EyeUp - botUp), 0.15f, 1f);
+            drawX = ctx.CamXZ.X + (drawX - ctx.CamXZ.X) * k;
+            drawZ = ctx.CamXZ.Y + (drawZ - ctx.CamXZ.Y) * k;
+            botUp = ctx.EyeUp + (botUp - ctx.EyeUp) * k;
+            topUp = ctx.EyeUp + (topUp - ctx.EyeUp) * k;
+            halfW *= k;
+        }
+
         opaqueVerts.AddBillboard(
-            (drawX, drawZ), botUp, topUp, frame.Size.X * 0.5f * wallPullScale, 0f, 0f,
+            (drawX, drawZ), botUp, topUp, halfW, 0f, 0f,
             ctx.CamRightXZ, ctx.CamFwdXZ, frame.Size.X, frame.Size.Y, false, texId, flags);
+        return true;
     }
 
     private void EmitLoot(in SpriteBuildContext ctx)

@@ -20,6 +20,8 @@ public struct GpuWorldVertex
     public const uint FlagHasClassicWallShade = 1u << 6;
     /// <summary>Scales indoor ceiling light distance by <c>(flags >> 8) / 255</c> for Classic eyeHeight=50 floor-table light.</summary>
     public const uint FlagCeilingLightUsesFloorScale = 1u << 7;
+    /// <summary>Clamps out-of-range U (&lt; 0 or &gt;= width) to width-1 matching Classic near-wall overflow clamping.</summary>
+    public const uint FlagClampClassicNearUOverflow = 1u << 24;
 
     /// <summary>World position (X = east, Y = up above floor, Z = south).</summary>
     public Vec3 WorldPos;

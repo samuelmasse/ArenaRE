@@ -28,6 +28,12 @@ public class LevelClassicRasterizer(
     /// <summary>Gets the projected destination height of the most recently drawn billboard sprite surviving viewport culling.</summary>
     public ushort LastSpriteDstHeight => state.Spans.LastSpriteDstHeight;
 
+    /// <summary>Gets whether a billboard sprite updated <see cref="LastSpriteDstHeight"/> during the current render.</summary>
+    public bool SpriteDstHeightUpdated => state.Spans.SpriteDstHeightUpdated;
+
+    /// <summary>Clears the per-frame sprite-height update marker before starting a 3D frame render.</summary>
+    public void ResetSpriteDstHeightUpdated() => state.Spans.SpriteDstHeightUpdated = false;
+
     /// <summary>Sets the inclusive 3D viewport clip rectangle clamped to the 320x200 framebuffer.</summary>
     public void SetViewport(int left, int top, int right, int bottom)
     {

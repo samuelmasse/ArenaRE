@@ -212,22 +212,35 @@ public class LevelVulkanWorldBuilder(
             }
         }
 
-        if (ctx.Area.HasCeiling && allowSubmergedCeiling && ctx.Camera.EyeUp < ceilPlaneH)
+        if (ctx.Area.HasCeiling && allowSubmergedCeiling)
         {
-            var ceilFlags = ceilPlaneH < ctx.Area.CeilH ? GpuWorldVertex.FlagBackgroundDepth : 0u;
-
-            if (ctx.Camera.UseClassicFaceCull
-                && !ctx.Area.IsOutdoor
-                && (int)MathF.Round(ctx.Camera.EyeUp) == 50
-                && ceilPlaneH > 50
-                && ceilPlaneH != 100)
+            if (ctx.Camera.EyeUp < ceilPlaneH)
             {
-                var scaleByte = (uint)Math.Clamp((int)MathF.Round((50f / (ceilPlaneH - 50f)) * 255f), 1, 255);
-                ceilFlags |= GpuWorldVertex.FlagCeilingLightUsesFloorScale | (scaleByte << 8);
-            }
+                var ceilFlags = ceilPlaneH < ctx.Area.CeilH ? GpuWorldVertex.FlagBackgroundDepth : 0u;
 
-            opaqueVerts.AddHorizontalTile(
-                x0, x1, z0, z1, ceilPlaneH, 0f, 64f, 0f, 64f, swapUvAxes: true, ctx.Surface.CeilTexId, ceilFlags);
+                if (ctx.Camera.UseClassicFaceCull
+                    && !ctx.Area.IsOutdoor
+                    && (int)MathF.Round(ctx.Camera.EyeUp) == 50
+                    && ceilPlaneH > 50
+                    && ceilPlaneH != 100)
+                {
+                    var scaleByte = (uint)Math.Clamp((int)MathF.Round((50f / (ceilPlaneH - 50f)) * 255f), 1, 255);
+                    ceilFlags |= GpuWorldVertex.FlagCeilingLightUsesFloorScale | (scaleByte << 8);
+                }
+
+                opaqueVerts.AddHorizontalTile(
+                    x0, x1, z0, z1, ceilPlaneH, 0f, 64f, 0f, 64f, swapUvAxes: true, ctx.Surface.CeilTexId, ceilFlags);
+            }
+            else if (ctx.Camera.UseClassicFaceCull && !ctx.Area.IsOutdoor)
+            {
+                var maxDist = ctx.Area.DrawRings * (float)LevelVoxelGrid.TileUnits;
+                var jumpCeilH = ctx.Camera.EyeUp + MathF.Max(16f, maxDist * 0.064f);
+                var uPin = (((int)ctx.Camera.CamX >> 1) & 63) + 0.5f;
+                var vPin = (((int)ctx.Camera.CamZ >> 1) & 63) + 0.5f;
+                opaqueVerts.AddHorizontalTile(
+                    x0, x1, z0, z1, jumpCeilH, uPin, uPin, vPin, vPin, swapUvAxes: true, ctx.Surface.CeilTexId,
+                    GpuWorldVertex.FlagHasShadeOverride | GpuWorldVertex.FlagBackgroundDepth);
+            }
         }
     }
 

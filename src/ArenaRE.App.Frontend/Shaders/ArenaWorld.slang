@@ -278,7 +278,10 @@ float4 fragmentMain(VsOut input) : SV_Target
     GpuTexInfo info = texTable[input.texId];
     int texW = max(int(info.width), 1);
     int texH = max(int(info.height), 1);
-    int tx = wrapCoord(int(floor(input.uv.x)), texW);
+    int rawTx = int(floor(input.uv.x));
+    int tx = ((input.flags & (1u << 24u)) != 0u && (rawTx < 0 || rawTx >= texW))
+        ? (texW - 1)
+        : wrapCoord(rawTx, texW);
     int ty = (input.flags & 16u) != 0u
         ? clamp(int(floor(input.uv.y)), 0, texH - 1)
         : wrapCoord(int(floor(input.uv.y)), texH);

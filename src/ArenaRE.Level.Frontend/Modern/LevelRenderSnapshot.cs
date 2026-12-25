@@ -80,10 +80,10 @@ public class LevelRenderSnapshot(
     }
 
     /// <summary>Captures pre-draw actor, flat, and projectile frames before Classic world rendering advances effects.</summary>
-    public void StagePreDrawEnts(ReadOnlySpan<EntMutIdx> flats)
+    public void StagePreDrawEnts(ReadOnlySpan<EntMutIdx> flats, bool suppressLiveCreatures)
     {
         EnsureSlotInitialized(ref staged);
-        LevelRenderSnapshotCapture.CaptureActorSnapshots(actorBag.Ents, staged.Ents.Actors);
+        LevelRenderSnapshotCapture.CaptureActorSnapshots(actorBag.Ents, staged.Ents.Actors, suppressLiveCreatures);
         LevelRenderSnapshotCapture.CaptureFlatSnapshots(flats, staged.Ents.Flats);
         LevelRenderSnapshotCapture.CaptureProjectileSnapshots(projectileBag.Ents, staged.Ents.Projectiles);
         staged.HasPreDrawEnts = true;
@@ -98,7 +98,8 @@ public class LevelRenderSnapshot(
         IReadOnlyList<ClassicSolidCapRecord>? solidWallCaps,
         ReadOnlySpan<EntMutIdx> flats,
         ReadOnlySpan<EntMutIdx> loot,
-        uint animTick)
+        uint animTick,
+        bool suppressLiveCreatures)
     {
         EnsureSlotInitialized(ref staged);
         staged.Camera = ReadCurrentCameraPose();
@@ -109,7 +110,7 @@ public class LevelRenderSnapshot(
 
         if (!staged.HasPreDrawEnts)
         {
-            LevelRenderSnapshotCapture.CaptureActorSnapshots(actorBag.Ents, staged.Ents.Actors);
+            LevelRenderSnapshotCapture.CaptureActorSnapshots(actorBag.Ents, staged.Ents.Actors, suppressLiveCreatures);
             LevelRenderSnapshotCapture.CaptureFlatSnapshots(flats, staged.Ents.Flats);
             LevelRenderSnapshotCapture.CaptureProjectileSnapshots(projectileBag.Ents, staged.Ents.Projectiles);
         }
@@ -118,6 +119,22 @@ public class LevelRenderSnapshot(
         LevelRenderSnapshotCapture.CaptureOpenDoors(grid, staged.DoorProgress);
         CaptureVoxelPlanes(ref staged.Voxels, tempWalls, activeTempWallCount, leakedWallShades, solidWallCaps);
         staged.Valid = true;
+    }
+
+    /// <summary>Synchronizes the staged fog-overlay-applied flag right before committing a presented draw page.</summary>
+    public void SyncStagedFogOverlayApplied(bool applied)
+    {
+        if (!staged.Valid || !staged.HasLight)
+            return;
+
+        staged.Light = staged.Light with { Fog = staged.Light.Fog with { IsFogOverlayApplied = applied } };
+    }
+
+    /// <summary>Marks deferred outdoor fog as applied on the active presented snapshot.</summary>
+    public void MarkPresentedFogOverlayApplied()
+    {
+        if (presented.Valid && presented.HasLight)
+            presented.Light = presented.Light with { Fog = presented.Light.Fog with { IsFogOverlayApplied = true } };
     }
 
     /// <summary>Promotes the most recently staged pre-tick snapshot into the active presented slot once DrawPage is presented.</summary>

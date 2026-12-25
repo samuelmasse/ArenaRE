@@ -11,6 +11,7 @@ public class LevelFogOverlayRenderer(
     private const int GroundPlaneNeg = -((0x0BB8 + 0x003C) << 18);
     private const long SkyPlaneNeg = -((long)(0x0300 + 0x003C) << 18);
     private const int ColIntervals = 39;
+    private const int PinnedCityStagedTexFromLightTableDelta = 0xFB00;
 
     private readonly byte[] lastFogGridQuantized =
         new byte[LevelLightConstants.FogGridColumns * LevelLightConstants.FogGridRows];
@@ -103,6 +104,10 @@ public class LevelFogOverlayRenderer(
     {
         var gridOk = BuildFogGridFromMap(scrollX, scrollY, clipBottom);
         var shadeOk = ShadeFogScreenPass(fb, clipBottom);
+
+        if (gridOk && shadeOk)
+            state.FogFlags.IsFogOverlayApplied = true;
+
         return gridOk && shadeOk;
     }
 
@@ -232,8 +237,19 @@ public class LevelFogOverlayRenderer(
 
     private byte ResolveOverflowFogPixel(int shadeRow, byte srcPixel)
     {
-        if (grid.Meta.AreaKind == ArenaAreaKind.City
-            || tables.RenderCarryover.SubscreenRelocatedPlanes
+        var renderCarry = tables.RenderCarryover;
+
+        if (grid.Meta.AreaKind == ArenaAreaKind.City)
+        {
+            if (!renderCarry.SpellPreviewPinnedBlock || renderCarry.SubscreenRelocatedPlanes)
+                return 0;
+
+            var stagedOff = (shadeRow << 8) + srcPixel - PinnedCityStagedTexFromLightTableDelta;
+            var stagedTex = tables.GetLastStagedInfTextureTile();
+            return (uint)stagedOff < (uint)stagedTex.Length ? stagedTex[stagedOff] : (byte)0;
+        }
+
+        if (renderCarry.SubscreenRelocatedPlanes
             || grid.FloorPlane.Length != LevelSpriteTranslucentBlit.FullFloorPlaneWords)
         {
             return 0;

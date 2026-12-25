@@ -24,6 +24,7 @@ public class LevelRenderPipeline(
         sync.EnsureTablesLoaded();
         sync.SyncLevelChangeState();
         sync.SyncImplicitPitTicks();
+        sync.ResetSpriteDstHeightUpdated();
         state.TempWalls.SteppedThisFrame = false;
         state.TempWalls.LeakedShades?.Clear();
         state.ClassicSolidCaps?.Clear();
@@ -49,6 +50,7 @@ public class LevelRenderPipeline(
         }
 
         FlushPendingEffectRemovals();
+        sync.SyncCarriedEditBlink();
         backdrop.RenderPostAtmosphericAndHurtPasses(framebuffer);
     }
 

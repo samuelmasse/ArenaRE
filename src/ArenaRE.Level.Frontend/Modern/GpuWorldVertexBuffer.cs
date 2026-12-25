@@ -87,6 +87,13 @@ public class GpuWorldVertexBuffer
                 classicWall.IsFullDaylight, ref x0, ref z0, ref x1, ref z1, ref u0, ref u1, out var isNearSpan, out var flipU))
             return false;
 
+        if (isNearSpan && (u0 < 0f || u1 < 0f || u0 >= 64f || u1 >= 64f))
+        {
+            flags |= GpuWorldVertex.FlagClampClassicNearUOverflow;
+            flags0 |= GpuWorldVertex.FlagClampClassicNearUOverflow;
+            flags1 |= GpuWorldVertex.FlagClampClassicNearUOverflow;
+        }
+
         if (classicWall.IsFullDaylight
             || (flags & (GpuWorldVertex.FlagFullbright | GpuWorldVertex.FlagHasShadeOverride)) != 0u)
             return true;

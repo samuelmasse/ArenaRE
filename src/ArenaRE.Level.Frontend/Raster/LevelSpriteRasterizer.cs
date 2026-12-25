@@ -20,7 +20,10 @@ public class LevelSpriteRasterizer(LevelRasterState state, LevelVoxelGrid grid)
             && p.Rect.ScreenX - p.Rect.DstWidth < state.Viewport.ClipRight + 1
             && p.Rect.ScreenY < state.Viewport.ClipBottom + 1
             && p.Rect.ScreenY + p.Rect.DstHeight > state.Viewport.ClipTop)
+        {
             state.Spans.LastSpriteDstHeight = (ushort)p.Rect.DstHeight;
+            state.Spans.SpriteDstHeightUpdated = true;
+        }
 
         var stepX88 = (p.Rect.SrcWidth << 8) / p.Rect.DstWidth;
         var stepY88 = (p.Rect.SrcHeight << 8) / p.Rect.DstHeight;

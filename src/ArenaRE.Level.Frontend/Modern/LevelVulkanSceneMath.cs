@@ -105,6 +105,7 @@ public static class LevelVulkanSceneMath
             new(
                 lightEngine.IsFogActive,
                 lightEngine.IsFogOverlayActive,
+                lightEngine.IsFogOverlayAppliedOnDrawPage,
                 lightEngine.SuppressSkyGradientForStaleFog
                     ? (byte)(lightEngine.PreserveDrawPageForStaleFog ? 2 : 1)
                     : (byte)0,
@@ -131,7 +132,7 @@ public static class LevelVulkanSceneMath
     {
         var isOutdoor = light.Surface.IsOutdoor;
         var isFog = light.Fog.IsFogActive;
-        var isFogOverlay = light.Fog.IsFogOverlayActive;
+        var isFogOverlay = light.Fog.IsFogOverlayActive && (isModernUiActive || light.Fog.IsFogOverlayApplied);
         var isFullDay = light.Surface.IsFullDaylight;
         var lightRowLimit = isFullDay ? 0f : light.Surface.LightRowLimit;
         var darkRow = isFullDay ? 0f : light.Surface.LightRowDark;

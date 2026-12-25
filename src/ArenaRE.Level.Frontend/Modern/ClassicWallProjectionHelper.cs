@@ -159,18 +159,23 @@ public static class ClassicWallProjectionHelper
     {
         if (MathF.Abs(u0) < 0.01f && MathF.Abs(u1 - 64f) < 0.01f)
         {
-            var uStart = texUStart / 64f;
             var uSpan = texUSpan / 64f;
 
             if (flipU)
             {
                 u1 = 63.25f;
-                u0 = MathF.Max(0f, 63.25f - uSpan);
+                u0 = 63.25f - uSpan;
+            }
+            else if (clipFirst)
+            {
+                u0 = (64f - uSpan) + 0.75f;
+                u1 = 63.99f;
             }
             else
             {
+                var uStart = texUStart / 64f;
                 u0 = uStart + 0.75f;
-                u1 = MathF.Min(63.99f, uStart + uSpan + 0.25f);
+                u1 = uSpan <= 64f ? MathF.Min(63.99f, uStart + uSpan + 0.25f) : uStart + uSpan + 0.25f;
             }
 
             return;

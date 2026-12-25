@@ -73,6 +73,8 @@ public class LevelRenderBackdrop(
         if (state.Frame.World.IsOutdoor)
             skyRenderer.RenderWeatherOverlay(framebuffer);
 
+        lightEngine.IsFogOverlayAppliedOnDrawPage = false;
+
         if (!config.Options.DeferFogOverlayToPostPhysics && lightEngine.IsFogOverlayActive)
             lightEngine.ApplyFogOverlay(framebuffer, LevelRenderConstants.ViewportHeight - 1);
 

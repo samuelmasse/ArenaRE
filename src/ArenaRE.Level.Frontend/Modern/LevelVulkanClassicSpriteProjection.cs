@@ -28,7 +28,7 @@ public static class LevelVulkanClassicSpriteProjection
             in ctx, wx, wz, rotX, rotZ, rect.DstWidth, allowRadialDepthPush, extraDepthPull);
         return EmitScaledRect(
             dst, in ctx, (wx, wz), rotZ, rect, srcW, srcH, false, depthPull, false,
-            new(int.MinValue, int.MaxValue), texId, flags);
+            new(int.MinValue, int.MaxValue), float.PositiveInfinity, texId, flags, out _);
     }
 
     /// <summary>Projects a framed creature, townsfolk, layered humanoid, effect, or projectile using Classic fixed-point math.</summary>
@@ -46,8 +46,22 @@ public static class LevelVulkanClassicSpriteProjection
         GpuSpriteVertexBuffer dst, LevelRenderSnapshot snapshot, in SpriteBuildContext ctx,
         int wx, int wz, int lateralShift, int relBaseY, int srcW, int srcH,
         bool isQuarterDepth, int scaleMod, bool applyActorHeightScale, int actorHeightScale,
-        bool flipX, float depthPull, bool liftAboveFloor, Vec2i clipXRange, uint texId, uint flags)
+        bool flipX, float depthPull, bool liftAboveFloor, Vec2i clipXRange, uint texId, uint flags) =>
+        TryEmitFramed(
+            dst, snapshot, in ctx, wx, wz, lateralShift, relBaseY, srcW, srcH, isQuarterDepth, scaleMod,
+            applyActorHeightScale, actorHeightScale, flipX, depthPull, liftAboveFloor, clipXRange,
+            float.PositiveInfinity, texId, flags, out _);
+
+    /// <summary>Projects a framed sprite with an explicit clip interval and maximum depth clamp, returning emitted Z.</summary>
+    public static bool TryEmitFramed(
+        GpuSpriteVertexBuffer dst, LevelRenderSnapshot snapshot, in SpriteBuildContext ctx,
+        int wx, int wz, int lateralShift, int relBaseY, int srcW, int srcH,
+        bool isQuarterDepth, int scaleMod, bool applyActorHeightScale, int actorHeightScale,
+        bool flipX, float depthPull, bool liftAboveFloor, Vec2i clipXRange, float maxDepthZ,
+        uint texId, uint flags, out float emittedZ)
     {
+        emittedZ = 0f;
+
         if (!ctx.IsWithinDrawRings(wx, wz) || srcW <= 0 || srcH <= 0)
             return false;
 
@@ -84,7 +98,7 @@ public static class LevelVulkanClassicSpriteProjection
 
         return EmitScaledRect(
             dst, in ctx, (wx, wz), rotZ, new(screenX, topY, dstWidth, dstHeight),
-            srcW, srcH, flipX, depthPull, liftAboveFloor, clipXRange, texId, flags);
+            srcW, srcH, flipX, depthPull, liftAboveFloor, clipXRange, maxDepthZ, texId, flags, out emittedZ);
     }
 
     private static bool TryProjectFlatRect(
@@ -146,7 +160,7 @@ public static class LevelVulkanClassicSpriteProjection
 
         if (allowRadialDepthPush
             && ((relCol != 0 && relRow != 0) || (relCol == 0 && relRow < 0))
-            && Math.Abs(rotX) > rotZ * 1.5f
+            && Math.Abs(rotX) > rotZ * 0.85f
             && dstWidth > LevelRasterConstants.ViewportWidth)
         {
             var radialZ = MathF.Sqrt((float)rotX * rotX + (float)rotZ * rotZ);
@@ -159,8 +173,9 @@ public static class LevelVulkanClassicSpriteProjection
     private static bool EmitScaledRect(
         GpuSpriteVertexBuffer dst, in SpriteBuildContext ctx, Vec2 lightCenterXZ, int rotZ,
         ProjectedSpriteRect rect, int srcW, int srcH, bool flipX, float depthPull,
-        bool liftAboveFloor, Vec2i clipXRange, uint texId, uint flags)
+        bool liftAboveFloor, Vec2i clipXRange, float maxDepthZ, uint texId, uint flags, out float emittedZ)
     {
+        emittedZ = 0f;
         var screenX = rect.ScreenX;
         var screenY = rect.ScreenY;
         var dstWidth = rect.DstWidth;
@@ -192,6 +207,18 @@ public static class LevelVulkanClassicSpriteProjection
         if (liftAboveFloor && botUp < 0.5f && ctx.EyeUp > 2f)
             LiftAboveFloor(ctx.EyeUp, ref z, ref midX, ref halfW, ref botUp, ref topUp);
 
+        if (z > maxDepthZ && z > 2.5f)
+        {
+            var targetZ = MathF.Max(2.5f, maxDepthZ);
+            var k = targetZ / z;
+            z = targetZ;
+            midX *= k;
+            halfW *= k;
+            botUp = ctx.EyeUp + (botUp - ctx.EyeUp) * k;
+            topUp = ctx.EyeUp + (topUp - ctx.EyeUp) * k;
+        }
+
+        emittedZ = z;
         var quadCenterXZ = new Vec2(
             ctx.Camera.CamX + ctx.CamFwdXZ.X * z + ctx.CamRightXZ.X * midX,
             ctx.Camera.CamZ + ctx.CamFwdXZ.Y * z + ctx.CamRightXZ.Y * midX);
@@ -244,7 +271,8 @@ public static class LevelVulkanClassicSpriteProjection
     private static void LiftAboveFloor(
         float eyeUp, ref float z, ref float midX, ref float halfW, ref float botUp, ref float topUp)
     {
-        var k = Math.Clamp((eyeUp - 0.5f) / (eyeUp - botUp), 0.15f, 1f);
+        var minK = z > 2.5f ? MathF.Min(1f, 2.5f / z) : 1f;
+        var k = Math.Clamp((eyeUp - 0.5f) / (eyeUp - botUp), MathF.Max(0.15f, minK), 1f);
         z *= k;
         midX *= k;
         halfW *= k;

@@ -8,4 +8,7 @@ public readonly record struct ProjectileFrameSnapshot(
     int FlatIndex,
     int SpellId,
     int AnimTimer,
-    bool IsInvisible);
+    bool IsInvisible,
+    int ProjectileSlot,
+    bool HasLaunchOrigin,
+    int LaunchCasterSlot);

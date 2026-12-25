@@ -36,7 +36,8 @@ public unsafe class LevelModernRenderer(
     public void ResetInterpolation(bool resetPitch) => snapshot.Reset(resetPitch);
 
     /// <summary>Captures pre-draw flat and projectile frames before Classic world rendering advances animations.</summary>
-    public void CapturePreDrawEntSnapshots() => snapshot.StagePreDrawEnts(spriteBuilder.LiveFlats);
+    public void CapturePreDrawEntSnapshots() =>
+        snapshot.StagePreDrawEnts(spriteBuilder.LiveFlats, spriteBuilder.SuppressLiveCreatures);
 
     /// <summary>Stages pre-tick camera, light, voxel, door, actor, flat, loot, and projectile state after Classic draw.</summary>
     public void CapturePreTickSnapshot()
@@ -47,11 +48,18 @@ public unsafe class LevelModernRenderer(
             chasmFrame, waterShadeRow, backdropChasmKind, ceilingPlaneHeight, floorUsedNormalLight);
         snapshot.StagePreTick(
             in light, tempWalls, activeTempWallCount, worldBuilder.LiveLeakedWallShades, worldBuilder.LiveClassicSolidCaps,
-            spriteBuilder.LiveFlats, spriteBuilder.LiveLoot, spriteBuilder.LiveAnimTick);
+            spriteBuilder.LiveFlats, spriteBuilder.LiveLoot, spriteBuilder.LiveAnimTick, spriteBuilder.SuppressLiveCreatures);
     }
 
     /// <summary>Commits the staged pre-tick snapshot once the matching Classic <c>DrawPage</c> is presented to the framebuffer.</summary>
-    public void CommitPresentedSnapshot() => snapshot.CommitPresented();
+    public void CommitPresentedSnapshot()
+    {
+        snapshot.SyncStagedFogOverlayApplied(lightEngine.IsFogOverlayAppliedOnDrawPage);
+        snapshot.CommitPresented();
+    }
+
+    /// <summary>Updates the active presented lighting snapshot after deferred Classic fog is applied post-modal/fade.</summary>
+    public void MarkPresentedFogOverlayApplied() => snapshot.MarkPresentedFogOverlayApplied();
 
     /// <summary>Renders the full-resolution widescreen Vulkan 3D scene and composites the crisp HUD/modal/cursor overlay.</summary>
     public void RenderFrame(
@@ -229,6 +237,7 @@ public unsafe class LevelModernRenderer(
             light.SkyWater.PlayerLightRadius, light.Fog.IsFogActive);
         var useClassicFogGrid = allowClassicClip
             && light.Fog.IsFogOverlayActive
+            && light.Fog.IsFogOverlayApplied
             && lightEngine.LastFogGridQuantized.Length >= 1000;
         worldBuilder.Build(
             in camera, detailRings, interpAlpha, in light, in voxelPlanes,

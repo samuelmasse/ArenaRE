@@ -30,6 +30,12 @@ public class LevelClassicLightEngine(
     public bool IsFogActive => state.IsFogActive;
     /// <summary>Gets whether the outdoor 8x8 fog screen overlay is active.</summary>
     public bool IsFogOverlayActive => state.IsFogOverlayActive;
+    /// <summary>Gets or sets whether the outdoor 8x8 fog overlay has been applied to the current draw page.</summary>
+    public bool IsFogOverlayAppliedOnDrawPage
+    {
+        get => state.FogFlags.IsFogOverlayApplied;
+        set => state.FogFlags.IsFogOverlayApplied = value;
+    }
     /// <summary>Gets the last captured 40x25 outdoor fog overlay grid quantized to 4.4 shade-row precision.</summary>
     public ReadOnlySpan<byte> LastFogGridQuantized => fog.LastFogGridQuantized;
     /// <summary>Gets whether a previous foggy area suppresses the outdoor sky gradient on frame 0.</summary>

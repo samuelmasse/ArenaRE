@@ -21,7 +21,8 @@ public class LevelVulkanActorSpriteEmitter(
         GpuSpriteVertexBuffer translucentVerts,
         LevelVoxelGrid grid,
         ReadOnlySpan<ushort> wallPlane,
-        in SpriteBuildContext ctx)
+        in SpriteBuildContext ctx,
+        Dictionary<int, float> cellOverlayMinZ)
     {
         if (snapshot.HasPreTickSnapshot && ctx.InterpAlpha < 0.999f)
         {
@@ -41,7 +42,7 @@ public class LevelVulkanActorSpriteEmitter(
                 EmitSingleActor(
                     opaqueVerts, translucentVerts, in ctx, prev.Ent, pos,
                     prev.Heading, prev.CreatureTypeId, prev.AnimFrame, prev.Flags, prev.Kind, prev.ColorMaskOrRank,
-                    MathF.Max(sameCellPull, cornerPull));
+                    MathF.Max(sameCellPull, cornerPull), cellOverlayMinZ);
             }
 
             return;
@@ -61,7 +62,7 @@ public class LevelVulkanActorSpriteEmitter(
                 : (ushort)Math.Clamp(ent.AiState, 0, 255);
             EmitSingleActor(
                 opaqueVerts, translucentVerts, in ctx, ent, new(ent.Position.X, ent.Position.Y, ent.Position.Z),
-                ent.Heading, ent.CreatureTypeId, ent.AnimFrame, ent.Flags, ent.Kind, colorOrRank, 0f);
+                ent.Heading, ent.CreatureTypeId, ent.AnimFrame, ent.Flags, ent.Kind, colorOrRank, 0f, cellOverlayMinZ);
         }
     }
 
@@ -77,7 +78,8 @@ public class LevelVulkanActorSpriteEmitter(
         LevelEntFlags entFlags,
         LevelEntKind kind,
         ushort colorOrRank,
-        float sameCellPull)
+        float sameCellPull,
+        Dictionary<int, float> cellOverlayMinZ)
     {
         if (ctx.UseClassicProjection)
         {
@@ -98,7 +100,9 @@ public class LevelVulkanActorSpriteEmitter(
 
         if (!isDead && (kind == LevelEntKind.Townsfolk || creatureId is 100 or 101))
         {
-            EmitTownsfolkActor(dst, in ctx, pos, creatureId, animFrame, colorOrRank, relativeOctant, isTranslucent, sameCellPull);
+            EmitTownsfolkActor(
+                dst, in ctx, pos, creatureId, animFrame, colorOrRank, relativeOctant, isTranslucent,
+                sameCellPull, cellOverlayMinZ);
             return;
         }
 
@@ -107,18 +111,21 @@ public class LevelVulkanActorSpriteEmitter(
         if (!isStaticCorpse
             && (creatureId == 102 || creatureId is >= 24 and <= 41)
             && TryEmitLayeredHumanoid(
-                dst, in ctx, ent, pos, creatureId, animFrame, colorOrRank, relativeOctant, isAttacking, isTranslucent, sameCellPull))
+                dst, in ctx, ent, pos, creatureId, animFrame, colorOrRank, relativeOctant, isAttacking,
+                isTranslucent, sameCellPull, cellOverlayMinZ))
         {
             return;
         }
 
         EmitStandardCreature(
-            dst, in ctx, pos, creatureId, animFrame, relativeOctant, isAttacking, isDead, isStaticCorpse, isTranslucent, sameCellPull);
+            dst, in ctx, pos, creatureId, animFrame, relativeOctant, isAttacking, isDead, isStaticCorpse,
+            isTranslucent, sameCellPull, cellOverlayMinZ);
     }
 
     private void EmitStandardCreature(
         GpuSpriteVertexBuffer dst, in SpriteBuildContext ctx, Vec3 pos, int creatureId, int animFrame,
-        int relativeOctant, bool isAttacking, bool isDead, bool isStaticCorpse, bool isTranslucent, float sameCellPull)
+        int relativeOctant, bool isAttacking, bool isDead, bool isStaticCorpse, bool isTranslucent,
+        float sameCellPull, Dictionary<int, float> cellOverlayMinZ)
     {
         if (!textures.ResolveCreatureSprite(creatureId, relativeOctant, isAttacking, isDead, animFrame, out var frame, out var flipX))
             return;
@@ -138,12 +145,13 @@ public class LevelVulkanActorSpriteEmitter(
                     frame.Size.X, frame.Size.Y, false, false, false, false, true,
                     LevelRasterConstants.ViewportHeight - 1, 0f, texId, flags);
             }
-            else
+            else if (LevelVulkanClassicSpriteProjection.TryEmitFramed(
+                dst, snapshot, in ctx, (int)pos.X, (int)pos.Y, 0, relBaseY,
+                frame.Size.X, frame.Size.Y, false, scaleMod, true, LevelRasterConstants.DefaultActorHeightScale,
+                flipX, sameCellPull, false, new(int.MinValue, int.MaxValue), float.PositiveInfinity,
+                texId, flags, out var emittedZ) && !isTranslucent)
             {
-                LevelVulkanClassicSpriteProjection.TryEmitFramed(
-                    dst, snapshot, in ctx, (int)pos.X, (int)pos.Y, 0, relBaseY,
-                    frame.Size.X, frame.Size.Y, false, scaleMod, true, LevelRasterConstants.DefaultActorHeightScale,
-                    flipX, sameCellPull, false, texId, flags);
+                RecordCellMinZ(cellOverlayMinZ, (int)pos.X, (int)pos.Y, emittedZ);
             }
 
             return;
@@ -171,7 +179,8 @@ public class LevelVulkanActorSpriteEmitter(
         ushort colorMask,
         int relativeOctant,
         bool isTranslucent,
-        float sameCellPull)
+        float sameCellPull,
+        Dictionary<int, float> cellOverlayMinZ)
     {
         if (!textures.GetTownsfolkSprite(creatureId == 101, relativeOctant, animFrame, out var frame, out var flipX))
             return;
@@ -189,10 +198,15 @@ public class LevelVulkanActorSpriteEmitter(
 
         if (ctx.UseClassicProjection)
         {
-            LevelVulkanClassicSpriteProjection.TryEmitFramed(
+            if (LevelVulkanClassicSpriteProjection.TryEmitFramed(
                 dst, snapshot, in ctx, (int)pos.X, (int)pos.Y, 0, -(int)pos.Z + (int)ctx.EyeUp,
                 frame.Size.X, frame.Size.Y, false, 0, true, config.Options.SpriteHeightScale,
-                flipX, sameCellPull, false, texId, flags);
+                flipX, sameCellPull, false, new(int.MinValue, int.MaxValue), float.PositiveInfinity,
+                texId, flags, out var emittedZ) && !isTranslucent)
+            {
+                RecordCellMinZ(cellOverlayMinZ, (int)pos.X, (int)pos.Y, emittedZ);
+            }
+
             return;
         }
 
@@ -213,7 +227,8 @@ public class LevelVulkanActorSpriteEmitter(
         int relativeOctant,
         bool isAttacking,
         bool isTranslucent,
-        float sameCellPull)
+        float sameCellPull,
+        Dictionary<int, float> cellOverlayMinZ)
     {
         var plan = ResolveHumanoidPlan(ent, creatureId, guardRankRaw, out var includeWeapon);
         var layers = config.SpriteCache.OutfitLayersScratch;
@@ -224,6 +239,7 @@ public class LevelVulkanActorSpriteEmitter(
         var flags = isTranslucent ? GpuSpriteVertex.FlagTranslucent : 0u;
         var heightScale = Math.Max(1, config.Options.SpriteHeightScale);
         var baseRelY = -(int)pos.Z + (int)ctx.EyeUp;
+        var minLayerZ = float.PositiveInfinity;
 
         for (var i = 0; i < layers.Count; i++)
         {
@@ -233,10 +249,15 @@ public class LevelVulkanActorSpriteEmitter(
 
             if (ctx.UseClassicProjection)
             {
-                LevelVulkanClassicSpriteProjection.TryEmitFramed(
+                if (LevelVulkanClassicSpriteProjection.TryEmitFramed(
                     dst, snapshot, in ctx, (int)pos.X, (int)pos.Y, layer.LateralShift, baseRelY + layer.HeightOffset,
                     frame.Size.X, frame.Size.Y, false, 0, true, config.Options.SpriteHeightScale,
-                    layer.FlipX, sameCellPull + i * LayerDepthStep, false, texId, flags);
+                    layer.FlipX, sameCellPull + i * LayerDepthStep, false, new(int.MinValue, int.MaxValue),
+                    float.PositiveInfinity, texId, flags, out var emittedZ))
+                {
+                    minLayerZ = MathF.Min(minLayerZ, emittedZ);
+                }
+
                 continue;
             }
 
@@ -247,7 +268,18 @@ public class LevelVulkanActorSpriteEmitter(
                 ctx.CamRightXZ, ctx.CamFwdXZ, frame.Size.X, frame.Size.Y, layer.FlipX, texId, flags);
         }
 
+        if (ctx.UseClassicProjection && !isTranslucent && !float.IsPositiveInfinity(minLayerZ))
+            RecordCellMinZ(cellOverlayMinZ, (int)pos.X, (int)pos.Y, minLayerZ);
+
         return layers.Count > 0;
+    }
+
+    private static void RecordCellMinZ(Dictionary<int, float> cellOverlayMinZ, int wx, int wz, float emittedZ)
+    {
+        var cellIdx = ((wz >> 7) << 7) | (wx >> 7);
+        cellOverlayMinZ[cellIdx] = cellOverlayMinZ.TryGetValue(cellIdx, out var prevZ)
+            ? MathF.Min(prevZ, emittedZ)
+            : emittedZ;
     }
 
     private uint BuildTranslucentFlags(bool isTranslucent)

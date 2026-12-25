@@ -70,7 +70,7 @@ public static class LevelVulkanSpriteDepthHelper
         return MathF.Max(20f, targetFwd);
     }
 
-    /// <summary>Pulls a cardinal Ring 1 or Ring 2 large flat forward past same-ring diagonal walls drawn earlier in Classic.</summary>
+    /// <summary>Pulls a cardinal Ring 1..3 large flat forward past same-ring diagonal walls drawn earlier in Classic.</summary>
     public static float ComputeCardinalFlatCornerPull(
         LevelVoxelGrid grid, ReadOnlySpan<ushort> wallPlane, in SpriteBuildContext ctx,
         int col, int row, int wx, int wz)
@@ -79,21 +79,21 @@ public static class LevelVulkanSpriteDepthHelper
         var relRow = row - ctx.PlayerTile.Y;
         var ring = Math.Abs(relCol) + Math.Abs(relRow);
 
-        if ((relCol != 0 && relRow != 0) || ring is < 1 or > 2 || !grid.InBounds(ctx.PlayerTile.X, ctx.PlayerTile.Y))
+        if ((relCol != 0 && relRow != 0) || ring is < 1 or > 3 || !grid.InBounds(ctx.PlayerTile.X, ctx.PlayerTile.Y))
             return 0f;
 
-        if (wallPlane[(ctx.PlayerTile.Y << 7) | ctx.PlayerTile.X] != 0)
+        if (LevelRenderMath.IsNeighborOccluding(wallPlane[(ctx.PlayerTile.Y << 7) | ctx.PlayerTile.X]))
             return 0f;
 
         var stepCol = Math.Sign(relCol);
         var stepRow = Math.Sign(relRow);
 
-        if (ring == 2)
+        for (var k = 1; k < ring; k++)
         {
-            var midCol = ctx.PlayerTile.X + stepCol;
-            var midRow = ctx.PlayerTile.Y + stepRow;
+            var midCol = ctx.PlayerTile.X + stepCol * k;
+            var midRow = ctx.PlayerTile.Y + stepRow * k;
 
-            if (!grid.InBounds(midCol, midRow) || wallPlane[(midRow << 7) | midCol] != 0)
+            if (!grid.InBounds(midCol, midRow) || LevelRenderMath.IsNeighborOccluding(wallPlane[(midRow << 7) | midCol]))
                 return 0f;
         }
 
@@ -127,10 +127,10 @@ public static class LevelVulkanSpriteDepthHelper
         if (!grid.InBounds(nbCol, nbRow) || !LevelRenderMath.IsNeighborOccluding(wallPlane[(nbRow << 7) | nbCol]))
             return false;
 
-        if (ring == 2)
+        for (var k = 1; k < ring; k++)
         {
-            var closerNbCol = nbCol - stepCol;
-            var closerNbRow = nbRow - stepRow;
+            var closerNbCol = nbCol - stepCol * k;
+            var closerNbRow = nbRow - stepRow * k;
 
             if (grid.InBounds(closerNbCol, closerNbRow)
                 && LevelRenderMath.IsNeighborOccluding(wallPlane[(closerNbRow << 7) | closerNbCol]))
@@ -245,10 +245,210 @@ public static class LevelVulkanSpriteDepthHelper
         return minEarlierZ < myZ ? (myZ - minEarlierZ) + 0.5f : 0f;
     }
 
-    /// <summary>Returns whether an occluding wall sits near the player or flat so radial push avoids open-terrain floor clipping.</summary>
+    /// <summary>Returns whether a world position lies inside a <c>0x9xxx</c> fence voxel cell.</summary>
+    public static bool IsInsideFenceCell(LevelVoxelGrid grid, ReadOnlySpan<ushort> wallPlane, float wx, float wz)
+    {
+        var col = (int)MathF.Floor(wx / LevelVoxelGrid.TileUnits);
+        var row = (int)MathF.Floor(wz / LevelVoxelGrid.TileUnits);
+        return grid.InBounds(col, row) && (wallPlane[(row << 7) | col] >> 12) == 0x9;
+    }
+
+    /// <summary>Returns whether a closer later-drawn wall overlaps the sprite span so floor-lift will not poke through corners.</summary>
+    public static bool HasCloserLaterDrawnWallOverlap(
+        LevelVoxelGrid grid, LevelRenderSnapshot snapshot, ReadOnlySpan<ushort> wallPlane,
+        in SpriteBuildContext ctx, int wx, int wz, int srcW, bool isQuarterDepth, int scaleMod, float depthPull)
+    {
+        var heading = ((int)MathF.Round(ctx.Camera.HeadingSteps)) & 0x01FF;
+        var camXi = (int)ctx.Camera.CamX;
+        var camZi = (int)ctx.Camera.CamZ;
+        var (rotX, rotZ) = snapshot.RotateXZ(heading, (short)(wx - camXi), (short)(wz - camZi));
+
+        if (rotZ <= LevelRasterConstants.SpriteMinDepth)
+            return false;
+
+        var sizeDepth = isQuarterDepth ? rotZ >> 2 : rotZ;
+
+        if (sizeDepth <= 0)
+            return false;
+
+        var scaledW = scaleMod > 0 ? (srcW * scaleMod) >> 8 : srcW;
+        var dstW = (scaledW * LevelRenderConstants.ProjScaleX) / sizeDepth;
+
+        if (dstW <= 0)
+            return false;
+
+        var centerX = LevelRenderConstants.ViewCenterX + ((rotX * LevelRenderConstants.ProjScaleX) / rotZ);
+        var projLeftX = centerX - (dstW >> 1);
+        var projRightX = projLeftX + dstW;
+        var spriteZ = MathF.Max(2.5f, rotZ - depthPull);
+        var col = wx >> 7;
+        var row = wz >> 7;
+        var projOrder = GetClassicVisitOrder(col - ctx.PlayerTile.X, row - ctx.PlayerTile.Y);
+
+        for (var dr = -1; dr <= 1; dr++)
+        {
+            for (var dc = -1; dc <= 1; dc++)
+            {
+                if (dc == 0 && dr == 0)
+                    continue;
+
+                var nbCol = col + dc;
+                var nbRow = row + dr;
+
+                if (!grid.InBounds(nbCol, nbRow) || !IsWallOrFence(wallPlane[(nbRow << 7) | nbCol]))
+                    continue;
+
+                if (GetClassicVisitOrder(nbCol - ctx.PlayerTile.X, nbRow - ctx.PlayerTile.Y) <= projOrder)
+                    continue;
+
+                if (!TryProjectWallTileSpan(
+                        snapshot, heading, camXi, camZi, nbCol, nbRow,
+                        out var wallMinX, out var wallMaxX, out var wallMinZ))
+                    continue;
+
+                if (wallMaxX > projLeftX + 4f && wallMinX < projRightX - 4f && wallMinZ < spriteZ)
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Pulls an open-cell projectile forward past an adjacent wall drawn earlier in Classic ring order.</summary>
+    public static float ComputeEarlierRingWallCornerPull(
+        LevelVoxelGrid grid, LevelRenderSnapshot snapshot, ReadOnlySpan<ushort> wallPlane,
+        in SpriteBuildContext ctx, int wx, int wz, int srcW, bool isQuarterDepth, int scaleMod)
+    {
+        var heading = ((int)MathF.Round(ctx.Camera.HeadingSteps)) & 0x01FF;
+        var camXi = (int)ctx.Camera.CamX;
+        var camZi = (int)ctx.Camera.CamZ;
+        var (rotX, rotZ) = snapshot.RotateXZ(heading, (short)(wx - camXi), (short)(wz - camZi));
+
+        if (rotZ <= LevelRasterConstants.SpriteMinDepth)
+            return 0f;
+
+        var sizeDepth = isQuarterDepth ? rotZ >> 2 : rotZ;
+
+        if (sizeDepth <= 0)
+            return 0f;
+
+        var scaledW = scaleMod > 0 ? (srcW * scaleMod) >> 8 : srcW;
+        var dstW = (scaledW * LevelRenderConstants.ProjScaleX) / sizeDepth;
+
+        if (dstW <= 0)
+            return 0f;
+
+        var centerX = LevelRenderConstants.ViewCenterX + ((rotX * LevelRenderConstants.ProjScaleX) / rotZ);
+        var projLeftX = centerX - (dstW >> 1);
+        var projRightX = projLeftX + dstW;
+        var col = wx >> 7;
+        var row = wz >> 7;
+        var projOrder = GetClassicVisitOrder(col - ctx.PlayerTile.X, row - ctx.PlayerTile.Y);
+        var minEarlierZ = (float)rotZ;
+        var minLaterZ = float.PositiveInfinity;
+
+        for (var dr = -1; dr <= 1; dr++)
+        {
+            for (var dc = -1; dc <= 1; dc++)
+            {
+                if (dc == 0 && dr == 0)
+                    continue;
+
+                var nbCol = col + dc;
+                var nbRow = row + dr;
+
+                if (!grid.InBounds(nbCol, nbRow) || !LevelRenderMath.IsNeighborOccluding(wallPlane[(nbRow << 7) | nbCol]))
+                    continue;
+
+                if (!TryProjectWallTileSpan(
+                        snapshot, heading, camXi, camZi, nbCol, nbRow,
+                        out var wallMinX, out var wallMaxX, out var wallMinZ))
+                    continue;
+
+                if (wallMaxX < projLeftX || wallMinX > projRightX)
+                    continue;
+
+                var nbOrder = GetClassicVisitOrder(nbCol - ctx.PlayerTile.X, nbRow - ctx.PlayerTile.Y);
+
+                if (nbOrder < projOrder && wallMinZ < minEarlierZ)
+                    minEarlierZ = wallMinZ;
+                else if (nbOrder > projOrder && wallMinZ < minLaterZ)
+                    minLaterZ = wallMinZ;
+            }
+        }
+
+        if (minEarlierZ >= rotZ)
+            return 0f;
+
+        var targetZ = MathF.Max(16f, minEarlierZ - 2f);
+
+        if (!float.IsPositiveInfinity(minLaterZ))
+            targetZ = MathF.Max(targetZ, minLaterZ + 1f);
+
+        return targetZ < rotZ ? rotZ - targetZ : 0f;
+    }
+
+    private static bool TryProjectWallTileSpan(
+        LevelRenderSnapshot snapshot, int heading, int camXi, int camZi, int col, int row,
+        out float minX, out float maxX, out float minZ)
+    {
+        minX = float.PositiveInfinity;
+        maxX = float.NegativeInfinity;
+        minZ = float.PositiveInfinity;
+        var x0 = col << 7;
+        var x1 = x0 + LevelVoxelGrid.TileUnits;
+        var z0 = row << 7;
+        var z1 = z0 + LevelVoxelGrid.TileUnits;
+        Span<int> rx = stackalloc int[4];
+        Span<int> rz = stackalloc int[4];
+        (rx[0], rz[0]) = snapshot.RotateXZ(heading, (short)(x0 - camXi), (short)(z0 - camZi));
+        (rx[1], rz[1]) = snapshot.RotateXZ(heading, (short)(x1 - camXi), (short)(z0 - camZi));
+        (rx[2], rz[2]) = snapshot.RotateXZ(heading, (short)(x1 - camXi), (short)(z1 - camZi));
+        (rx[3], rz[3]) = snapshot.RotateXZ(heading, (short)(x0 - camXi), (short)(z1 - camZi));
+        const float nearZ = 16f;
+        var any = false;
+
+        for (var i = 0; i < 4; i++)
+        {
+            var j = (i + 1) & 3;
+            float ax = rx[i];
+            float az = rz[i];
+            float bx = rx[j];
+            float bz = rz[j];
+
+            if (az <= nearZ && bz <= nearZ)
+                continue;
+
+            if (az < nearZ)
+            {
+                var t = (nearZ - az) / (bz - az);
+                ax += (bx - ax) * t;
+                az = nearZ;
+            }
+            else if (bz < nearZ)
+            {
+                var t = (nearZ - bz) / (az - bz);
+                bx += (ax - bx) * t;
+                bz = nearZ;
+            }
+
+            var sxA = LevelRenderConstants.ViewCenterX + (ax * LevelRenderConstants.ProjScaleX) / az;
+            var sxB = LevelRenderConstants.ViewCenterX + (bx * LevelRenderConstants.ProjScaleX) / bz;
+            minX = MathF.Min(minX, MathF.Min(sxA, sxB));
+            maxX = MathF.Max(maxX, MathF.Max(sxA, sxB));
+            minZ = MathF.Min(minZ, MathF.Min(az, bz));
+            any = true;
+        }
+
+        return any;
+    }
+
+    /// <summary>Returns whether a later-drawn wall or fence sits near the player or flat so radial push matches Classic order.</summary>
     public static bool HasNearbyOccludingWallForWideFlat(
         LevelVoxelGrid grid, ReadOnlySpan<ushort> wallPlane, in SpriteBuildContext ctx, int col, int row)
     {
+        var flatOrder = GetClassicVisitOrder(col - ctx.PlayerTile.X, row - ctx.PlayerTile.Y);
+
         for (var dr = -1; dr <= 1; dr++)
         {
             for (var dc = -1; dc <= 1; dc++)
@@ -259,7 +459,9 @@ public static class LevelVulkanSpriteDepthHelper
                 var pc = ctx.PlayerTile.X + dc;
                 var pr = ctx.PlayerTile.Y + dr;
 
-                if (grid.InBounds(pc, pr) && LevelRenderMath.IsNeighborOccluding(wallPlane[(pr << 7) | pc]))
+                if (grid.InBounds(pc, pr)
+                    && IsWallOrFence(wallPlane[(pr << 7) | pc])
+                    && GetClassicVisitOrder(dc, dr) > flatOrder)
                     return true;
             }
         }
@@ -269,12 +471,45 @@ public static class LevelVulkanSpriteDepthHelper
             var fc = side switch { 1 => col + 1, 3 => col - 1, _ => col };
             var fr = side switch { 0 => row - 1, 2 => row + 1, _ => row };
 
-            if (grid.InBounds(fc, fr) && LevelRenderMath.IsNeighborOccluding(wallPlane[(fr << 7) | fc]))
+            if (grid.InBounds(fc, fr)
+                && IsWallOrFence(wallPlane[(fr << 7) | fc])
+                && GetClassicVisitOrder(fc - ctx.PlayerTile.X, fr - ctx.PlayerTile.Y) > flatOrder)
                 return true;
         }
 
         return false;
     }
+
+    /// <summary>Returns the Classic back-to-front ring-walker visit order (larger value = drawn later/closer).</summary>
+    public static int GetClassicVisitOrder(int relCol, int relRow)
+    {
+        if (relCol == 0 && relRow == 0)
+            return int.MaxValue;
+
+        var absCol = Math.Abs(relCol);
+        var absRow = Math.Abs(relRow);
+        var ring = Math.Max(absCol, absRow);
+        var step = ring - Math.Min(absCol, absRow);
+        int octant;
+
+        if (absRow == ring)
+        {
+            octant = relRow < 0
+                ? (relCol <= 0 ? 0 : 1)
+                : (relCol >= 0 ? 2 : 3);
+        }
+        else
+        {
+            octant = relRow <= 0
+                ? (relCol < 0 ? 4 : 5)
+                : (relCol > 0 ? 6 : 7);
+        }
+
+        return (128 - ring) * 1024 + step * 8 + octant;
+    }
+
+    private static bool IsWallOrFence(ushort wallWord) =>
+        LevelRenderMath.IsNeighborOccluding(wallWord) || (wallWord >> 12) == 0x9;
 
     /// <summary>Returns whether a MAP1 flat at <c>(col, row)</c> is hidden behind two opaque neighbors facing the player.</summary>
     public static bool IsWallFlatOccludedByNeighbors(

@@ -27,7 +27,8 @@ public static class LevelRenderSnapshotCapture
     }
 
     /// <summary>Captures live actor pose, animation frame, flags, and color mask or guard rank snapshots.</summary>
-    public static void CaptureActorSnapshots(ReadOnlySpan<EntMutIdx> ents, List<ActorFrameSnapshot> destination)
+    public static void CaptureActorSnapshots(
+        ReadOnlySpan<EntMutIdx> ents, List<ActorFrameSnapshot> destination, bool suppressLiveCreatures)
     {
         destination.Clear();
 
@@ -37,6 +38,14 @@ public static class LevelRenderSnapshotCapture
 
             if (!ent.IsAlive)
                 continue;
+
+            if (suppressLiveCreatures && ent.Kind == LevelEntKind.Creature)
+            {
+                var isVisuallyDead = (ent.Flags & LevelEntFlags.Dead) != 0 || ent.AnimFrame == 255;
+
+                if (!isVisuallyDead)
+                    continue;
+            }
 
             var colorOrRank = ent.Kind == LevelEntKind.Townsfolk || ent.CreatureTypeId is 100 or 101
                 ? LevelRenderMath.ComputeTownsfolkColorMask(ent)
@@ -56,7 +65,10 @@ public static class LevelRenderSnapshotCapture
             var ent = ents[i];
 
             if (ent.IsAlive)
-                destination.Add(new(ent.Position, ent.FlatIndex, ent.AnimFrame, ent.Flags));
+            {
+                var ownerSlot = ent.HasEffectOwnerSlot ? ent.EffectOwnerSlot : -1;
+                destination.Add(new(ent.Position, ent.FlatIndex, ent.AnimFrame, ent.Flags, ownerSlot));
+            }
         }
     }
 
@@ -85,9 +97,12 @@ public static class LevelRenderSnapshotCapture
 
             if (ent.IsAlive)
             {
+                var projSlot = ent.HasProjectileSlot ? ent.ProjectileSlot : 98;
+                var hasLaunch = ent.HasLaunchOrigin;
+                var launchCaster = hasLaunch ? ent.LaunchOrigin.CasterSlot : -1;
                 destination.Add(new(
                     ent, ent.Position, ent.AnimFrame, ent.FlatIndex, ent.SpellId, ent.AnimTimer,
-                    (ent.Flags & LevelEntFlags.Invisible) != 0));
+                    (ent.Flags & LevelEntFlags.Invisible) != 0, projSlot, hasLaunch, launchCaster));
             }
         }
     }

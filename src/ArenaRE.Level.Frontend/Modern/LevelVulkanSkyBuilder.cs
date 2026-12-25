@@ -63,8 +63,11 @@ public class LevelVulkanSkyBuilder(
         bool isModernUiActive, bool useClassicFogGrid)
     {
         var skipSkyGrad = isSkyFog || staleFogSky != 0 || (!isOutdoor && light.Fog.IsFogActive);
+        var isFogOverlay = isOutdoor
+            && light.Fog.IsFogOverlayActive
+            && (isModernUiActive || light.Fog.IsFogOverlayApplied);
         var packedMeta = (ResolveGradientReversed() ? 1u : 0u)
-            | (isOutdoor && light.Fog.IsFogOverlayActive ? 2u : 0u)
+            | (isFogOverlay ? 2u : 0u)
             | (!isModernUiActive && !isOutdoor && light.Fog.FloorUsedNormalLight ? 4u : 0u)
             | (useClassicFogGrid ? 8u : 0u)
             | ((chasmTexId & 0xFFFu) << 8)

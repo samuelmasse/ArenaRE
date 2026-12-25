@@ -4,6 +4,7 @@ namespace ArenaRE;
 public readonly record struct ModernFogSnapshot(
     bool IsFogActive,
     bool IsFogOverlayActive,
+    bool IsFogOverlayApplied,
     byte StaleFogSkyMode,
     bool IsSkyFog,
     byte FogFillColor,

@@ -11,10 +11,39 @@ public class LevelLightTableLoader(
 {
     private const int ImgHeaderBytes = 12;
 
+    private byte[]? stagedInfTextureTile;
+    private bool stagedInfTextureLoaded;
+
     private bool IsOutdoor => grid.Meta.IsOutdoorSky || grid.Meta.AreaKind is ArenaAreaKind.City or ArenaAreaKind.Wilderness;
 
     /// <summary>Gets the world-scoped persistent renderer carryover state.</summary>
     internal WorldRenderCarryover RenderCarryover => session.State.Carryover.Render;
+
+    /// <summary>Gets the raw 4096-byte tile last staged into the scratch buffer during <c>.INF</c> loading.</summary>
+    internal ReadOnlySpan<byte> GetLastStagedInfTextureTile()
+    {
+        if (!stagedInfTextureLoaded)
+        {
+            stagedInfTextureLoaded = true;
+            var slots = grid.Meta.Inf?.TextureSlots;
+
+            if (slots != null && slots.Count > 0 && content.IsLoaded)
+            {
+                var last = slots[^1];
+
+                if (content.Archive.TryReadAllBytes(last.AssetName, out var raw)
+                    && raw.Length >= TextureSet.TileBytes)
+                {
+                    var tileOffset = last.AssetName.EndsWith(".SET", StringComparison.OrdinalIgnoreCase)
+                        ? Math.Min(last.SetFrameIndex * TextureSet.TileBytes, raw.Length - TextureSet.TileBytes)
+                        : raw.Length - TextureSet.TileBytes;
+                    stagedInfTextureTile = raw.AsSpan(tileOffset, TextureSet.TileBytes).ToArray();
+                }
+            }
+        }
+
+        return stagedInfTextureTile;
+    }
 
     /// <summary>Gets the active expanded 15-row light table, initializing tables on first access.</summary>
     public LightTable ActiveLightTable
