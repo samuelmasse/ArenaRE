@@ -130,7 +130,7 @@ public class LevelMagicResistAndVitals(
 
         var actor = target.Actor;
 
-        if (!actor.IsAlive || (actor.Flags & LevelEntFlags.Dead) != 0)
+        if (!actor.IsAlive)
             return false;
 
         var hp = targets.GetHp(target);

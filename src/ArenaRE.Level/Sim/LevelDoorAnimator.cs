@@ -11,6 +11,15 @@ public class LevelDoorAnimator(
     LevelLockService locks)
 {
     private readonly List<Vec2i> drainedCreatureDoors = [];
+    private readonly List<(Vec2i Tile, int OrderKey)> stepOrderScratch = [];
+    private int detailRings = 10;
+
+    /// <summary>Gets or sets the active 3D concentric-ring reach used to step doors matching the wall pass.</summary>
+    public int DetailRings
+    {
+        get => detailRings;
+        set => detailRings = Math.Clamp(value, 1, 64);
+    }
 
     /// <summary>Interacts with a voxel door, unlocking if locked or opening directly if unlocked.</summary>
     public bool InteractDoor(int tx, int ty, ushort wall)
@@ -59,24 +68,19 @@ public class LevelDoorAnimator(
     /// <summary>Unlocks and opens all doors in <see cref="VoxelGridAnnotations.Locks"/> matching <paramref name="targetTag"/>.</summary>
     public int UnlockRiddleDoors(int targetTag)
     {
-        if (targetTag <= 0 || grid.Annotations.Locks.Count == 0)
-            return 0;
-
         var matchedTiles = new List<(Vec2i Tile, int Remaining)>();
-        var remaining = grid.Annotations.Locks.Count;
-
-        foreach (var kv in grid.Annotations.Locks)
-        {
-            if (kv.Value == targetTag)
-                matchedTiles.Add((kv.Key, remaining));
-
-            remaining--;
-        }
+        grid.Annotations.TombstoneRiddleLocks(targetTag, matchedTiles);
 
         for (var i = 0; i < matchedTiles.Count; i++)
         {
             var (tile, rem) = matchedTiles[i];
-            grid.Annotations.Locks.Remove(tile);
+
+            if (tile.X < 0)
+            {
+                sounds.EnqueueSpatial("OPENDOOR.VOC", new(-4096, -4096, 0), 0.90f, LevelSoundQueue.AutoPriority, 6, rem);
+                continue;
+            }
+
             var wall = grid.GetWall(tile.X, tile.Y);
 
             if (LevelVoxelGrid.ClassifyWall(wall) == VoxelWallKind.Door)
@@ -107,8 +111,65 @@ public class LevelDoorAnimator(
         var playerRow = cam.Y >> 7;
         var activeDoors = doorState.ActiveDoors;
 
-        for (var i = activeDoors.Count - 1; i >= 0; i--)
-            StepSingleDoor(activeDoors, i, playerCol, playerRow);
+        if (activeDoors.Count == 0)
+            return;
+
+        var reach = motor.Position.Z < 0 ? Math.Max(1, detailRings >> 1) : detailRings;
+        stepOrderScratch.Clear();
+
+        for (var i = 0; i < activeDoors.Count; i++)
+        {
+            var tile = activeDoors[i].Tile;
+            var dx = tile.X - playerCol;
+            var dy = tile.Y - playerRow;
+            var ring = Math.Max(Math.Abs(dx), Math.Abs(dy));
+
+            if (ring <= reach)
+                stepOrderScratch.Add((tile, ComputeConcentricRingOrderKey(dx, dy, ring, reach)));
+        }
+
+        stepOrderScratch.Sort(static (a, b) => a.OrderKey.CompareTo(b.OrderKey));
+
+        for (var i = 0; i < stepOrderScratch.Count; i++)
+        {
+            var idx = FindActiveDoorIndex(activeDoors, stepOrderScratch[i].Tile);
+
+            if (idx >= 0)
+                StepSingleDoor(activeDoors, idx, playerCol, playerRow);
+        }
+    }
+
+    private static int ComputeConcentricRingOrderKey(int dx, int dy, int ring, int reach)
+    {
+        if (ring == 0)
+            return int.MaxValue;
+
+        int step;
+        int octant;
+
+        if (Math.Abs(dy) == ring)
+        {
+            step = ring - Math.Abs(dx);
+            octant = dy < 0 ? (dx <= 0 ? 0 : 1) : (dx >= 0 ? 2 : 3);
+        }
+        else
+        {
+            step = ring - Math.Abs(dy);
+            octant = dy <= 0 ? (dx < 0 ? 4 : 5) : (dx > 0 ? 6 : 7);
+        }
+
+        return ((reach - ring) << 16) | (step << 4) | octant;
+    }
+
+    private static int FindActiveDoorIndex(List<ActiveDoorEntry> activeDoors, Vec2i tile)
+    {
+        for (var i = 0; i < activeDoors.Count; i++)
+        {
+            if (activeDoors[i].Tile == tile)
+                return i;
+        }
+
+        return -1;
     }
 
     /// <summary>Starts or resumes opening a voxel door at (<paramref name="tx"/>, <paramref name="ty"/>).</summary>
@@ -286,7 +347,7 @@ public class LevelDoorAnimator(
         if (grid.InBounds(ewCol, row) && !LevelDoorStepRules.IsNeighborOccluding(grid.GetWall(ewCol, row)))
             count++;
 
-        return Math.Max(1, count);
+        return count;
     }
 
     private bool StepSingleDoorOnce(List<ActiveDoorEntry> activeDoors, int index, int playerCol, int playerRow)

@@ -52,7 +52,11 @@ public class VoxelGridAnnotations
         locks.Clear();
 
         for (var i = 0; i < mifLocks.Count; i++)
-            locks[new(mifLocks[i].X, mifLocks[i].Y)] = mifLocks[i].LockLevel;
+        {
+            var lk = mifLocks[i];
+            var key = lk.X == 0xFF && lk.Y == 0xFF ? new Vec2i(-1 - i, -1) : new Vec2i(lk.X, lk.Y);
+            locks[key] = lk.LockLevel;
+        }
 
         triggers.Clear();
         triggers.AddRange(mifTriggers);
@@ -70,7 +74,11 @@ public class VoxelGridAnnotations
         locks.Clear();
 
         for (var i = 0; i < savedLocks.Count; i++)
-            locks[new(savedLocks[i].X, savedLocks[i].Y)] = savedLocks[i].LockLevel;
+        {
+            var lk = savedLocks[i];
+            var key = lk.X == 0xFF && lk.Y == 0xFF ? new Vec2i(-1 - i, -1) : new Vec2i(lk.X, lk.Y);
+            locks[key] = lk.LockLevel;
+        }
 
         triggers.Clear();
         triggers.AddRange(savedTriggers);
@@ -100,9 +108,56 @@ public class VoxelGridAnnotations
         var list = new List<MifLock>(locks.Count);
 
         foreach (var (tile, level) in locks)
-            list.Add(new(tile.X, tile.Y, level));
+        {
+            if (tile.X < 0)
+                list.Add(new(0xFF, 0xFF, level));
+            else list.Add(new(tile.X, tile.Y, level));
+        }
 
         return list;
+    }
+
+    /// <summary>
+    /// Collects all lock entries matching <paramref name="targetTag"/> with their 1-based remaining loop counter,
+    /// replacing matched active coordinates with unique tombstones while preserving table order and count.
+    /// </summary>
+    public void TombstoneRiddleLocks(int targetTag, List<(Vec2i Tile, int Remaining)> matched)
+    {
+        matched.Clear();
+
+        if (targetTag <= 0 || locks.Count == 0)
+            return;
+
+        var ordered = new List<(Vec2i Tile, int Level)>(locks.Count);
+
+        foreach (var kv in locks)
+            ordered.Add((kv.Key, kv.Value));
+
+        var changed = false;
+
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            var (tile, level) = ordered[i];
+
+            if (level != targetTag)
+                continue;
+
+            matched.Add((tile, ordered.Count - i));
+
+            if (tile.X >= 0)
+            {
+                ordered[i] = (new(-1 - i, -1), level);
+                changed = true;
+            }
+        }
+
+        if (!changed)
+            return;
+
+        locks.Clear();
+
+        for (var i = 0; i < ordered.Count; i++)
+            locks[ordered[i].Tile] = ordered[i].Level;
     }
 
     /// <summary>Records a door tile opened automatically by a creature during collision sampling.</summary>

@@ -54,7 +54,7 @@ public class LevelMagicSpellDispatcher(
         int casterLevel,
         sbyte targetType)
     {
-        if (!target.IsPlayer && (!target.Actor.IsAlive || (target.Actor.Flags & LevelEntFlags.Dead) != 0))
+        if (!target.IsPlayer && !target.Actor.IsAlive)
             return;
 
         var checkStopped = true;

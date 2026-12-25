@@ -157,7 +157,7 @@ public class LevelRestRooms(
         var classByte = player.Identity.ClassByte;
         var regensSp = player.Identity.CanCastSpells && classByte != WorldPlayer.ClassByteSorcerer;
         var healerBonus = classByte == WorldPlayer.ClassByteHealer ? (ushort)WorldPlayer.HealerRestBonus : (ushort)0;
-        var regenKind = isTavernRoom ? (byte)Math.Clamp(roomTier, 0, 6) : (byte)0;
+        var regenKind = isTavernRoom ? session.State.Carryover.RestRegenKind : (byte)0;
         var regenBonuses = content.Catalog.Tables.Domains.WorldDomain.ClockAndPlayer.RegenKindBonuses;
         var kindBonus = regenKind < regenBonuses.Length ? regenBonuses[regenKind] : (sbyte)0;
         var classDef = GetPlayerClassDef();

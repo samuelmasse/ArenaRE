@@ -64,8 +64,6 @@ public class LevelCombatState
 
         if (isMurder)
             SetFlag(CombatRuntimeFlags.PendingGuardAlertIsMurder, true);
-
-        cooldowns.GuardDelayTicks = LevelCombatRules.GuardDelayTicks;
     }
 
     /// <summary>Gets and clears whether a crime or murder triggered a city guard alert.</summary>

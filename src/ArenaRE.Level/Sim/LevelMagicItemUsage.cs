@@ -242,7 +242,7 @@ public class LevelMagicItemUsage(
         session.Player.Status.Gold += goldFound;
         var fmt = content.Catalog.Tables.Domains.LevelSim.RestAndVision.MagicMessages.GoldCharmFormat;
         var msg = fmt.Replace("%d", goldFound.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
-        motor.ShowMessage(msg, 50);
+        motor.ShowMessage(msg, 15);
         return MagicCharmOutcome.Activated;
     }
 

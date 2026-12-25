@@ -21,6 +21,13 @@ public class LevelDoorSystem(
     /// <summary>Gets whether a key-unlocked door is waiting to open once its key modal closes.</summary>
     public bool HasPendingKeyDoorOpen => doorState.PendingKeyDoorOpen.HasValue;
 
+    /// <summary>Gets or sets the active 3D detail-ring reach used when stepping doors.</summary>
+    public int DetailRings
+    {
+        get => animator.DetailRings;
+        set => animator.DetailRings = value;
+    }
+
     /// <summary>Gets or sets active Open spell power awaiting a door or building lock.</summary>
     public int OpenSpellPower
     {

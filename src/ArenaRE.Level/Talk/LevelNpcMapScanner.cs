@@ -10,26 +10,35 @@ public class LevelNpcMapScanner(
 {
     private const int KeeperFlatItemId = 15;
 
-    /// <summary>Collects city gate doorway tiles from <c>*MENU 7/8</c> walls or MIF start points.</summary>
-    public List<Vec2i> CollectCityGateTiles()
+    /// <summary>Collects city gate world coordinates from MIF header start points, falling back to <c>*MENU 7/8</c> walls.</summary>
+    public List<Vec2i> CollectCityGateWorldPoints()
     {
-        var gates = new List<Vec2i>();
+        var points = new List<Vec2i>();
 
-        if (grid.Meta.Inf != null)
-            ScanWallPlaneCityGates(grid.Meta.Inf.Metadata.MenuTextureIds, gates);
-
-        if (gates.Count == 0
-            && content.IsLoaded
+        if (content.IsLoaded
             && !string.IsNullOrWhiteSpace(session.Geography.Location.ActiveMifName)
             && content.Archive.TryReadAllBytes(session.Geography.Location.ActiveMifName.ToUpperInvariant(), out var mifBytes))
         {
             var mif = MifMap.Parse(mifBytes);
 
             for (var i = 0; i < mif.StartPoints.Count; i++)
-                gates.Add(new(mif.StartPoints[i].X >> 7, mif.StartPoints[i].Y >> 7));
+                points.Add(new(mif.StartPoints[i].X, mif.StartPoints[i].Y));
         }
 
-        return gates;
+        if (points.Count == 0 && grid.Meta.Inf != null)
+        {
+            var tiles = new List<Vec2i>();
+            ScanWallPlaneCityGates(grid.Meta.Inf.Metadata.MenuTextureIds, tiles);
+
+            for (var i = 0; i < tiles.Count; i++)
+            {
+                points.Add(new(
+                    (tiles[i].X << 7) + LevelVoxelGrid.TileHalfUnits,
+                    (tiles[i].Y << 7) + LevelVoxelGrid.TileHalfUnits));
+            }
+        }
+
+        return points;
     }
 
     /// <summary>Scans the 64x64 wilderness grid for the nearest block matching <paramref name="wildKind"/> (0..2).</summary>

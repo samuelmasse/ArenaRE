@@ -2,7 +2,7 @@ namespace ArenaRE;
 
 /// <summary>Generates random potions and magical accessories (Kinds 0, 1, and 2) from executable shop tables.</summary>
 [Level]
-public class LevelLootAccessoryRoller(AppArenaContent content)
+public class LevelLootAccessoryRoller(AppArenaContent content, WorldSession session)
 {
     private const byte PotionStackFlags = 0b0100_1101;
 
@@ -28,6 +28,7 @@ public class LevelLootAccessoryRoller(AppArenaContent content)
     /// <summary>Rolls a Kind-0, Kind-1, or Kind-2 magic accessory eligible for <paramref name="level"/>.</summary>
     public bool TryRollMagicItem(byte level, byte forcedSubKind, ArenaRng rng, out InventoryItem item, out bool created)
     {
+        session.State.Carryover.RestRegenKind = forcedSubKind;
         item = default;
         created = false;
         var kind = rng.RollExclusive(3);

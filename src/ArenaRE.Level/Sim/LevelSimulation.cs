@@ -55,14 +55,15 @@ public class LevelSimulation(
         bool deferGuardCountdown)
     {
         tickCounter++;
-        var clockAdvance = phases.StepPostRenderCore(input, deferClockMinuteTick, deferGuardCountdown);
+        var alreadyDead = session.Player.IsDead;
+        var clockAdvance = phases.StepPostRenderCore(input, deferClockMinuteTick || alreadyDead, deferGuardCountdown);
         atmosphere.StepAnimatedFlats(tickCounter);
         atmosphere.UpdateAreaMusic();
 
         for (var i = 0; i < tickExtensions.Count; i++)
             tickExtensions[i]();
 
-        if (!deferClockMinuteTick)
+        if (!deferClockMinuteTick && !alreadyDead)
             phases.ApplyClockMinuteAdvance(clockAdvance);
 
         if (advancePitTick)

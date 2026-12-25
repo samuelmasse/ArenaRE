@@ -15,6 +15,7 @@ public class LevelSaveActorRestorer(
     /// <summary>Returns whether a classic in-game outdoor load during daytime respawns street townsfolk over saved slots.</summary>
     public bool ShouldRespawnDaytimeOutdoorTownsfolk(ArenaAreaKind areaKind) =>
         session.State.Carryover.PreserveClassicInGameLoadQuirks
+        && session.State.Carryover.PreviousPeopleActiveCount == 0
         && areaKind is ArenaAreaKind.City or ArenaAreaKind.Wilderness
         && session.Clock.SkyTime is >= 0x0100 and <= 0x0300;
 
@@ -29,6 +30,11 @@ public class LevelSaveActorRestorer(
 
         if (slots != null)
         {
+            var slotFrames = session.State.Carryover.ActorSlotFrames;
+
+            for (var i = 0; i < slots.Length && i < slotFrames.Length; i++)
+                slotFrames[i] = slots[i].Visual.Frame;
+
             var peopleCount = 0;
 
             if (!skipTownsfolkSlots)

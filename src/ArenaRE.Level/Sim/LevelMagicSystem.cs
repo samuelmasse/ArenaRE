@@ -86,6 +86,12 @@ public class LevelMagicSystem(
     /// <summary>Clears active projectiles, cast records, and waiting world spells on in-place floor change.</summary>
     public void ResetForInPlaceFloorChange() => ticker.ResetForInPlaceFloorChange();
 
+    /// <summary>Snapshots active managed projectiles into <paramref name="dest"/> for classic building-exit carryover.</summary>
+    public void CaptureCarriedProjectiles(List<CarriedProjectile> dest) => ticker.CaptureCarriedProjectiles(dest);
+
+    /// <summary>Restores carried-over projectiles into the freshly mounted level and clears <paramref name="carried"/>.</summary>
+    public void RestoreCarriedProjectiles(List<CarriedProjectile> carried) => ticker.RestoreCarriedProjectiles(carried);
+
     /// <summary>Casts <paramref name="spellId"/> from the player's spellbook, resolving immediately.</summary>
     public bool TryCastPlayerSpell(int spellId) => caster.CastSpellFromSpellbook(spellId, true);
 

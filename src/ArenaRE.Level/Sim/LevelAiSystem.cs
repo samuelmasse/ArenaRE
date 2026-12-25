@@ -12,6 +12,9 @@ public class LevelAiSystem(
     /// <summary>Gets the count of currently active alerted creature slots (0..8).</summary>
     public int ActiveCreatureCount => state.Counters.Slots.ActiveCreatureCount;
 
+    /// <summary>Gets the DOS active townsfolk slot count (0..15) tracked for classic save-load carryover.</summary>
+    public int ActivePeopleCount => state.Counters.Slots.DosPeopleActiveCount;
+
     /// <summary>Gets the count of living non-surrendered creature slots latched at the most recent AI tick.</summary>
     public int LatchedNearCreatureCount => state.Counters.Slots.LatchedNearCreatureCount;
 

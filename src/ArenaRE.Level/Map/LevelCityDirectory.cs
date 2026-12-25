@@ -184,7 +184,7 @@ public class LevelCityDirectory(
             var entry = entries[i];
             var storeCtx = new TextExpansionContext();
             storeCtx.Place.TargetPlace = entry.Tile;
-            storeCtx.Npc.NpcSeed = (ushort)(entry.EncodedSquare & 0x7FFF);
+            storeCtx.Npc.NpcSeed = LevelNpcTalkRules.InvalidSentinel;
             var rawName = session.TextEngine.FormatRawStoreName(entry.First, entry.Second);
             var name = rawName.Contains('%')
                 ? session.TextEngine.ExpandMacros(rawName, storeCtx, ArenaRng.FromSeed(Math.Max(1u, planSeed)))

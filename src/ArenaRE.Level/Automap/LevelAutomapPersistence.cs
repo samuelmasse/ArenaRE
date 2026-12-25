@@ -15,6 +15,10 @@ public class LevelAutomapPersistence(
     private AutomapStorageKind loadedStorageKind;
     private uint loadedAutomapKey;
 
+    /// <summary>Records the latest classic inline-edit blink counter into world render carryover.</summary>
+    public void RecordCarriedEditBlink(ushort blinkCounter) =>
+        session.State.Carryover.Render.CarriedEditBlink = blinkCounter;
+
     /// <summary>Loads any persisted dungeon visibility grid and map notes for the newly entered level.</summary>
     public void LoadCurrentLevel()
     {

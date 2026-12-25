@@ -46,6 +46,7 @@ public class LevelSaveEntSerializer(
 
     /// <summary>Serializes all live townsfolk, creatures, corpses, floor piles, and active spell timers into DOS save buffers.</summary>
     public void SerializeBlocks(
+        ReadOnlySpan<int> carryoverSlotFrames,
         out DosActorSlotRecord[] slots,
         out byte[] creatureBlock,
         out byte[] pileBlock,
@@ -53,6 +54,10 @@ public class LevelSaveEntSerializer(
         out byte[] timerBlock)
     {
         slots = DosSaveRuntimeMeta.CreateInactiveActorSlots();
+
+        for (var i = 0; i < slots.Length && i < carryoverSlotFrames.Length; i++)
+            slots[i] = slots[i] with { Visual = slots[i].Visual with { Frame = (byte)carryoverSlotFrames[i] } };
+
         creatureBlock = new byte[DosSaveCodec.CreatureBlockBytes];
         SerializeActors(slots, creatureBlock);
 

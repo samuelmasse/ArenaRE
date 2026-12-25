@@ -134,7 +134,10 @@ public class LevelCombatStrikeService(
     /// <summary>Kills an actor defeated by magic, keeping its corpse alive for death animation and looting.</summary>
     public void KillActor(EntMutIdx target)
     {
-        if ((target.Flags & LevelEntFlags.Dead) != 0)
+        var isRegenerating = target.HasActorMagic
+            && (target.ActorMagic.StatusFlags & LevelMagicConstants.StatusFlagDrainsMax) != 0;
+
+        if (!isRegenerating && (target.Flags & LevelEntFlags.Dead) != 0)
             return;
 
         var isCreature = (target.Flags & LevelEntFlags.Humanoid) == 0;
@@ -158,9 +161,6 @@ public class LevelCombatStrikeService(
 
         MoveCorpseOffDoor(target);
         UpdateGuardQuestOnCreatureKill(target, isCreature);
-
-        var isRegenerating = target.HasActorMagic
-            && (target.ActorMagic.StatusFlags & LevelMagicConstants.StatusFlagDrainsMax) != 0;
 
         if (isRegenerating && (!isCreature || target.CreatureTypeId != 0x17))
         {

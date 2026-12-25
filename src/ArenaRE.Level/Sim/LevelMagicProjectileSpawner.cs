@@ -194,6 +194,100 @@ public class LevelMagicProjectileSpawner(
         arena.TryDispose(proj);
     }
 
+    /// <summary>Snapshots active managed projectiles into <paramref name="dest"/> for classic building-exit carryover.</summary>
+    public void CaptureCarriedProjectiles(List<CarriedProjectile> dest)
+    {
+        dest.Clear();
+
+        for (var slotIdx = 0; slotIdx < LevelProjectileSlotIndex.SlotCount; slotIdx++)
+        {
+            var proj = projectileSlots[slotIdx];
+
+            if (!proj.IsAlive || !proj.HasProjectileFlight)
+                continue;
+
+            var fl = proj.ProjectileFlight;
+
+            if (fl.LifeTicks == 0)
+                continue;
+
+            var cast = fl.CastSnapshot;
+            var flightData = new CarriedProjectileFlight(
+                fl.DelayTicks,
+                fl.LifeTicks,
+                fl.FlightFlat,
+                fl.HeadingX2,
+                (byte)fl.Flags,
+                (ushort)proj.LightRadius,
+                fl.LightSlot >= 0);
+            var castData = new CarriedProjectileCast(
+                cast.Spell,
+                cast.SpellId,
+                cast.Caster.IsPlayer,
+                cast.CasterLevel,
+                cast.Flags);
+            dest.Add(new(
+                slotIdx,
+                proj.Position,
+                proj.Velocity,
+                proj.Heading,
+                proj.FlatIndex,
+                (ushort)proj.Flags,
+                flightData,
+                castData));
+        }
+    }
+
+    /// <summary>Restores carried-over projectiles into the freshly mounted level and clears <paramref name="carried"/>.</summary>
+    public void RestoreCarriedProjectiles(List<CarriedProjectile> carried)
+    {
+        for (var i = 0; i < carried.Count; i++)
+        {
+            if (pool.ActiveProjectileCount >= LevelMagicConstants.MaxProjectileSlots)
+                break;
+
+            var item = carried[i];
+            var fl = item.Flight;
+            var lightSlot = fl.HasDynamicLight ? pool.AddLight(item.Position.X, item.Position.Y, fl.LightRadius) : -1;
+            var castRec = new MagicCastSnapshot
+            {
+                Spell = item.Cast.Spell,
+                SpellId = item.Cast.SpellId,
+                Caster = item.Cast.IsPlayerCaster ? MagicSpellTarget.Player : default,
+                CasterLevel = item.Cast.CasterLevel,
+                Flags = item.Cast.Flags,
+            };
+            var proj = arena.Alloc();
+            proj.Kind = LevelEntKind.Projectile;
+            proj.Position = item.Position;
+            proj.Velocity = item.Velocity;
+            proj.Heading = item.Heading;
+            proj.FlatIndex = item.FlatIndex;
+            proj.SpellId = item.Cast.SpellId;
+            proj.AnimTimer = fl.LifeTicks;
+            proj.LightRadius = fl.LightRadius;
+            proj.Flags = (LevelEntFlags)item.EntFlags;
+            proj.IsProjectile = true;
+            proj.ProjectileFlight = new(
+                -1,
+                fl.DelayTicks,
+                fl.LifeTicks,
+                fl.FlightFlat,
+                fl.HeadingX2,
+                lightSlot,
+                (ProjectileFlightFlags)fl.Flags,
+                castRec);
+
+            if ((uint)item.Slot < LevelProjectileSlotIndex.SlotCount && !projectileSlots[item.Slot].IsAlive)
+                proj.ProjectileSlot = item.Slot;
+            else AssignProjectileSlot(proj);
+
+            pool.ActiveProjectileCount++;
+        }
+
+        carried.Clear();
+    }
+
     private void AssignProjectileSlot(EntMutIdx proj)
     {
         if (projectileSlots.TryFindFirstFree(out var slot))

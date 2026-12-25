@@ -6,6 +6,7 @@ public class LevelMagicCaster(
     AppArenaContent content,
     WorldSession session,
     LevelVoxelGrid grid,
+    LevelAiState aiState,
     LevelMagicState state,
     LevelMagicWorldSpells worldSpells,
     LevelMagicCastCore castCore)
@@ -33,10 +34,14 @@ public class LevelMagicCaster(
         else if (resolveImmediately && state.Cast.PendingCastSlot >= 0)
             castCore.ResolvePendingCastAutoAhead();
 
-        if (grid.Meta.AreaKind == ArenaAreaKind.City && (sbyte)spell.TargetType > 0 && RollCityCrimeSeen())
+        if (grid.Meta.AreaKind == ArenaAreaKind.City
+            && (sbyte)spell.TargetType > 0
+            && RollCityCrimeSeen()
+            && aiState.Counters.Slots.DosCreaturesActiveCount == 0)
         {
-            if (state.World.GuardTimerTicks == 0)
-                state.World.GuardTimerTicks = LevelMagicConstants.DefaultGuardTimerTicks;
+            aiState.IsCrimeAlertActive = true;
+            aiState.Counters.PendingGuardDelayTicks = LevelAiRules.GuardDelayTicks;
+            aiState.PendingGuardIsMurder = true;
         }
 
         return true;

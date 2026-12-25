@@ -27,6 +27,7 @@ public class LevelSaveCollector(
         var (wallCopy, floorCopy, ceilCopy) = CloneMapPlanes(mapSize);
         entSerializer.StampActiveLootFlats(wallCopy, floorCopy, mapSize);
         entSerializer.SerializeBlocks(
+            session.State.Carryover.ActorSlotFrames,
             out var actorSlots,
             out var creatureBlock,
             out var pileBlock,

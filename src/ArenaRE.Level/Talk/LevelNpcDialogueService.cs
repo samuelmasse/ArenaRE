@@ -159,23 +159,25 @@ public class LevelNpcDialogueService(
         var errands = session.Quests.Slots.TavernErrands;
         var bestDist = LevelNpcTalkRules.InvalidSentinel;
         var bestIdx = -1;
-        var px = motor.Position.X >> 7;
-        var py = motor.Position.Y >> 7;
+        Vec2i bestGiver = default;
+        var px = motor.CameraPosition.X >> 7;
+        var py = motor.CameraPosition.Y >> 7;
 
         for (var i = 0; i < errands.Length; i++)
         {
             if (errands[i].Header.Kind != QuestKind.Offered)
                 continue;
 
-            var gx = (int)errands[i].Endpoints.GoalX;
-            var gy = (int)errands[i].Endpoints.GoalY;
+            var gx = (int)errands[i].Endpoints.GiverX;
+            var gy = (int)errands[i].Endpoints.GiverY;
             var dist = LevelNpcTalkRules.SquaresBetweenTiles(px, py, gx, gy);
 
             if (dist < bestDist)
             {
                 bestDist = dist;
                 bestIdx = i;
-                session.Geography.Place.LastWayTile = new(gx, gy);
+                bestGiver = new(gx, gy);
+                session.Geography.Place.LastWayTile = bestGiver;
             }
         }
 
@@ -192,11 +194,28 @@ public class LevelNpcDialogueService(
             : (short)bestDist <= 0x50 ? 0x00BB + stage : 0x00BA;
         var ctx = BuildTextContext(in identity);
         ctx.Npc.SubjectGender = (target.PersonSex & 1) != 0 ? SubjectGender.Female : SubjectGender.Male;
+        ctx.Place.TargetPlace = bestGiver;
+        ctx.Place.PlaceSourceMode = 0xFF;
+        ctx.Quest.Actors.RecordMode = 0;
+        ctx.Quest.Header.RecordWord0 = target.Header.Word0;
         ctx.Quest.Header.Flags = target.Header.Flags;
-        ctx.Quest.Payload.GoalTile = new(target.Endpoints.GoalX, target.Endpoints.GoalY);
+        ctx.Quest.Header.SubValue = target.Header.SubValue;
+        ctx.Quest.Header.StartMinutes = target.Header.StartMinutes;
+        ctx.Quest.Header.DeadlineMinutes = target.Header.DeadlineMinutes;
+        ctx.Quest.Header.RewardGold = target.Endpoints.RewardGold;
+        ctx.Quest.Header.BonusGold = target.Endpoints.BonusGold;
         ctx.Quest.Payload.Seed = target.Header.QuestSeed == 0u ? 1u : target.Header.QuestSeed;
+        ctx.Quest.Payload.PlaceWordsAlt = target.Endpoints.PlaceWordsAlt;
+        ctx.Quest.Payload.GoalTile = new(target.Endpoints.GoalX, target.Endpoints.GoalY);
+        ctx.Quest.Payload.GoalWords = target.Endpoints.GoalWords;
+        ctx.Quest.Payload.PlaceKind = target.Endpoints.PlaceKind;
+        ctx.Quest.Payload.TargetLocationId = target.Endpoints.TargetLocationId;
+        ctx.Quest.Payload.GiverLocationId = target.Endpoints.GiverLocationId;
+        ctx.Quest.Actors.Word26 = target.Word26;
+        ctx.Quest.Actors.RelationIndex = target.RelationIndex;
+        ctx.Quest.Actors.PersonSex = target.PersonSex;
         var workText = ExpandTalkTemplate(textId, ctx);
-        return new(NpcRumorCategory.Work, textId, workText, false, true, ctx.Quest.Payload.GoalTile, bestDist);
+        return new(NpcRumorCategory.Work, textId, workText, false, true, bestGiver, bestDist);
     }
 
     /// <summary>Executes a pickpocket attempt against the live NPC Ent or synthetic NPC.</summary>

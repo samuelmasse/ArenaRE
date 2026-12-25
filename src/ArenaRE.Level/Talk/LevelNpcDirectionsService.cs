@@ -115,26 +115,18 @@ public class LevelNpcDirectionsService(
 
     private NpcWhereIsResolution FindNearestCityGate(in NpcTalkIdentity identity)
     {
-        var gateTiles = scanner.CollectCityGateTiles();
+        var gateWorld = scanner.CollectCityGateWorldPoints();
 
-        if (gateTiles.Count == 0)
+        if (gateWorld.Count == 0)
             return MakeRefusal(TalkCat.Messages.WildNoIdea);
 
-        var gateWorld = new Vec2i[gateTiles.Count];
-
-        for (var i = 0; i < gateTiles.Count; i++)
-        {
-            gateWorld[i] = new(
-                (gateTiles[i].X << 7) + LevelVoxelGrid.TileHalfUnits,
-                (gateTiles[i].Y << 7) + LevelVoxelGrid.TileHalfUnits);
-        }
-
-        var winIdx = LevelNpcTalkRules.ScanNearestCityGateIndex(motor.Position.X, motor.Position.Y, gateWorld);
+        var gateArr = gateWorld.ToArray();
+        var winIdx = LevelNpcTalkRules.ScanNearestCityGateIndex(motor.CameraPosition.X, motor.CameraPosition.Y, gateArr);
 
         if (winIdx < 0)
             return MakeRefusal(TalkCat.Messages.WildNoIdea);
 
-        var gateTile = new Vec2i(gateWorld[winIdx].X >> 7, gateWorld[winIdx].Y >> 7);
+        var gateTile = new Vec2i(gateArr[winIdx].X >> 7, gateArr[winIdx].Y >> 7);
         var gateLabel = LevelNpcTalkRules.GetStringAt(TalkCat.Menus.WhereIsCityLabels, 5);
         return TellWayToSquare(in identity, gateTile.X, gateTile.Y, gateLabel);
     }

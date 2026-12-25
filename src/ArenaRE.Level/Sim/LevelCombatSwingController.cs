@@ -58,19 +58,6 @@ public class LevelCombatSwingController(
         if (cd.AttackCooldownTicks > 0)
             cd.AttackCooldownTicks--;
 
-        if (cd.GuardDelayTicks > 0)
-        {
-            cd.GuardDelayTicks--;
-
-            if (cd.GuardDelayTicks == 0)
-            {
-                var guardVoc = content.Catalog.Tables.Domains.LevelSim.CombatAndAi.GuardCallSoundFile;
-
-                if (guardVoc.Length > 0)
-                    sounds.Enqueue(guardVoc.ToUpperInvariant(), 0.95f);
-            }
-        }
-
         if (!state.DeferBloodSteppingToRenderer)
             effects.StepBloodEffects();
 

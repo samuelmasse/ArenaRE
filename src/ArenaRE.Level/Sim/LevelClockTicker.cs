@@ -197,7 +197,19 @@ public class LevelClockTicker(
     {
         for (var h = 0; h < hoursElapsed; h++)
         {
-            LevelClockRules.StepHourlyQuests(session.Quests.Slots.SideQuests);
+            if (content.IsLoaded)
+            {
+                var hourlyEvents = new WorldQuestDeadlines(content, session.Rng, session.Quests)
+                    .CheckHourlyPalaceQuests(session.Clock.TotalMinutes, session.ActiveCityData, out var updatedCityData);
+
+                if (updatedCityData != null && !ReferenceEquals(updatedCityData, session.ActiveCityData))
+                    session.SetActiveCityData(updatedCityData);
+
+                if (hourlyEvents.Count == 0)
+                    LevelClockRules.StepHourlyQuests(session.Quests.Slots.SideQuests);
+            }
+            else LevelClockRules.StepHourlyQuests(session.Quests.Slots.SideQuests);
+
             LevelClockRules.PruneExpiredRentedRooms(session.Player.Pack.RentedRooms, session.Clock.TotalMinutes);
 
             if (!suppressEncounters
@@ -334,7 +346,7 @@ public class LevelClockTicker(
 
     private void ApplyCollapseRecovery(int nextDepth)
     {
-        state.RegenKind = 1;
+        session.State.Carryover.RestRegenKind = 1;
         var classDef = content.IsLoaded ? GetPlayerClassDef() : (ClassDef?)null;
         rest.ApplyRestHeal(1, 1, classDef);
         AdvanceMinutes(WorldClock.MinutesPerHour, nextDepth, null);

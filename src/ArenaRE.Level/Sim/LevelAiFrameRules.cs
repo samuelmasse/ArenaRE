@@ -64,7 +64,6 @@ public static class LevelAiFrameRules
             var beh = ent.ActorBehavior;
             beh.SpriteState = 0;
             ent.ActorBehavior = beh;
-            ent.ActorFlags &= ~ActorBehaviorFlags.DeathSoundPlayed;
             return;
         }
 

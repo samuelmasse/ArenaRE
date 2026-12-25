@@ -18,7 +18,7 @@ public class LevelRestService(
         state.IsResting = true;
         state.IsCountdownRest = isCountdown;
         state.ActiveRestHours = isCountdown ? Math.Max(1, requestedHours) : 1;
-        state.RegenKind = 0;
+        session.State.Carryover.RestRegenKind = 0;
         return isCountdown ? rest.ApplyRestHeal(1, 0, classDef) : default;
     }
 
@@ -82,7 +82,7 @@ public class LevelRestService(
 
         if (clockRes.TriggeredEncounter.HasValue)
         {
-            var encHeal = rest.ApplyRestHeal(1, state.RegenKind, GetPlayerClassDef());
+            var encHeal = rest.ApplyRestHeal(1, session.State.Carryover.RestRegenKind, GetPlayerClassDef());
             state.ActiveRestHours++;
 
             if (isTavernRoom)
@@ -93,7 +93,7 @@ public class LevelRestService(
                 1, encHeal.HpGained, RestOutcomeFlags.InterruptedByEncounter, clockRes.TriggeredEncounter, default, restMsgs.EnemiesInterrupted);
         }
 
-        var healRes = rest.ApplyRestHeal(1, state.RegenKind, GetPlayerClassDef());
+        var healRes = rest.ApplyRestHeal(1, session.State.Carryover.RestRegenKind, GetPlayerClassDef());
         state.ActiveRestHours++;
         var roomExpired = isTavernRoom && rooms.UpdateRentedRoomAfterHour();
         var isFull = rest.IsRestFullyRecovered();
@@ -125,7 +125,9 @@ public class LevelRestService(
         }
 
         state.IsResting = true;
-        state.RegenKind = isTavernRoom ? (byte)Math.Clamp(roomTier, 0, 6) : (byte)0;
+
+        if (!isTavernRoom)
+            session.State.Carryover.RestRegenKind = 0;
 
         if (isTavernRoom && !skipInitialRoomCheck && (!rooms.TryLoadActiveRentedRoom(out _, out var remHours) || remHours <= 0))
         {
@@ -143,7 +145,7 @@ public class LevelRestService(
     {
         state.IsResting = true;
         state.IsCountdownRest = isCountdownMode;
-        state.RegenKind = 0;
+        session.State.Carryover.RestRegenKind = 0;
         state.ActiveRestSubStep++;
 
         var clockRes = ticker.AdvanceMinutes(LevelClockRules.MinutesPerCampSlice, 0, onEncounterTriggered);

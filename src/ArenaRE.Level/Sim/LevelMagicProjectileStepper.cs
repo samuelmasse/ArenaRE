@@ -45,6 +45,12 @@ public class LevelMagicProjectileStepper(
         worldSpells.ClearWaitingWorldSpells();
     }
 
+    /// <summary>Snapshots active managed projectiles into <paramref name="dest"/> for classic building-exit carryover.</summary>
+    public void CaptureCarriedProjectiles(List<CarriedProjectile> dest) => spawner.CaptureCarriedProjectiles(dest);
+
+    /// <summary>Restores carried-over projectiles into the freshly mounted level and clears <paramref name="carried"/>.</summary>
+    public void RestoreCarriedProjectiles(List<CarriedProjectile> carried) => spawner.RestoreCarriedProjectiles(carried);
+
     private void StepManagedProjectile(EntMutIdx proj, ProjectileFlight flight)
     {
         if ((flight.Flags & ProjectileFlightFlags.JustLaunched) != 0)

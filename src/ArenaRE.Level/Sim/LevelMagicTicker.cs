@@ -52,4 +52,10 @@ public class LevelMagicTicker(
 
     /// <summary>Clears active projectiles, cast records, and waiting world spells on in-place floor change.</summary>
     public void ResetForInPlaceFloorChange() => projectiles.ResetForInPlaceFloorChange();
+
+    /// <summary>Snapshots active managed projectiles into <paramref name="dest"/> for classic building-exit carryover.</summary>
+    public void CaptureCarriedProjectiles(List<CarriedProjectile> dest) => projectiles.CaptureCarriedProjectiles(dest);
+
+    /// <summary>Restores carried-over projectiles into the freshly mounted level and clears <paramref name="carried"/>.</summary>
+    public void RestoreCarriedProjectiles(List<CarriedProjectile> carried) => projectiles.RestoreCarriedProjectiles(carried);
 }
