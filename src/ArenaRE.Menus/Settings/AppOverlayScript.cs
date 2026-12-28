@@ -1,6 +1,6 @@
 namespace ArenaRE;
 
-/// <summary>Coordinates perf telemetry, Classic/Modern input contexts, global hotkeys, and the F10 Display Settings modal.</summary>
+/// <summary>Coordinates perf telemetry, Classic/Modern input contexts, global hotkeys, and Modern UI overlay updates.</summary>
 [App]
 public class AppOverlayScript(
     RootState rootState,
@@ -13,7 +13,6 @@ public class AppOverlayScript(
     AppRenderSettings renderSettings,
     AppOverlayInput overlayInput,
     AppPerfSection perfSection,
-    AppDisplaySettingsController displaySettings,
     AppModernUiHost modernUi) : Script
 {
     private ContextLeases leases;
@@ -38,7 +37,6 @@ public class AppOverlayScript(
     public override void Unload()
     {
         modernUi.Unload();
-        displaySettings.Close();
         perf.RemoveSection(perfSection);
         leases.DisposeAll();
         overlayInput.Reset();
@@ -53,8 +51,8 @@ public class AppOverlayScript(
             audio.StepAudio(delta);
 
         var isTextEntry = current is ITextEntryScreen textScreen && textScreen.IsTextEntryActive;
-        var canUseHotkeys = !perf.IsCapturingInput && !displaySettings.IsEditing && !isTextEntry;
-        var isActive3DGameplay = IsActive3DGameplay(current) && canUseHotkeys && !displaySettings.IsOpen;
+        var canUseHotkeys = !perf.IsCapturingInput && !isTextEntry;
+        var isActive3DGameplay = IsActive3DGameplay(current) && canUseHotkeys;
 
         if (canUseHotkeys && controls.ToggleRenderer.WasPressed)
             renderSettings.ToggleRenderMode();
@@ -65,21 +63,8 @@ public class AppOverlayScript(
         if (canUseHotkeys && (!isActive3DGameplay || renderSettings.IsModernUiActive) && controls.ToggleMusicBackend.WasPressed)
             audio.ToggleMusicBackend();
 
-        if (canUseHotkeys
-            && controls.ToggleDisplaySettings.WasPressed
-            && (displaySettings.IsOpen || CanOpenDisplaySettings(current)))
-        {
-            if (renderSettings.IsModernUiActive && !displaySettings.IsOpen)
-                modernUi.ToggleDisplayAudioOverlay();
-            else displaySettings.Toggle();
-        }
-        else displaySettings.Update();
-
         SyncContexts();
-        overlayInput.Update(
-            perf.IsCapturingInput || displaySettings.IsOpen,
-            ui.Mouse.Hovered != default,
-            displaySettings.IsOpen);
+        overlayInput.Update(perf.IsCapturingInput, ui.Mouse.Hovered != default);
         modernUi.Update(delta);
         SyncContexts();
     }
@@ -95,16 +80,13 @@ public class AppOverlayScript(
     {
         var current = rootState.Current;
         var isTextEntry = current is ITextEntryScreen textScreen && textScreen.IsTextEntryActive;
-        var suppressShortcuts = isTextEntry || displaySettings.IsEditing;
-        var modalOpen = displaySettings.IsOpen;
         var isModern = renderSettings.IsModernUiActive;
         var modernModal = isModern && modernUi.IsModalCapturingInput;
-        var gameplayActive = !modalOpen && !modernModal && IsActive3DGameplay(current, !isModern);
-        var automapActive = !modalOpen && !modernModal && current is AutomapState;
-        var menuActive = !modalOpen && (modernModal || (!gameplayActive && !automapActive));
+        var gameplayActive = !modernModal && IsActive3DGameplay(current, !isModern);
+        var automapActive = !modernModal && current is AutomapState;
+        var menuActive = modernModal || (!gameplayActive && !automapActive);
 
-        SyncLease(ref leases.TextEntry, controls.Actions.TextEntryContext, suppressShortcuts);
-        SyncLease(ref leases.OverlayModal, controls.OverlayModalContext, modalOpen);
+        SyncLease(ref leases.TextEntry, controls.Actions.TextEntryContext, isTextEntry);
         SyncLease(ref leases.Gameplay, controls.GameplayContext, !isModern && gameplayActive);
         SyncLease(ref leases.Automap, controls.AutomapContext, !isModern && automapActive);
         SyncLease(ref leases.Menu, controls.MenuContext, (!isModern || !modernUi.IsOwningScreen) && menuActive);
@@ -129,13 +111,9 @@ public class AppOverlayScript(
             lease.Dispose();
     }
 
-    private static bool CanOpenDisplaySettings(State state) =>
-        state is TitleMenuState or LevelPlayState or MissingGameFilesState;
-
     private struct ContextLeases
     {
         public InputContextLease TextEntry;
-        public InputContextLease OverlayModal;
         public InputContextLease Gameplay;
         public InputContextLease Automap;
         public InputContextLease Menu;
@@ -146,7 +124,6 @@ public class AppOverlayScript(
         public void DisposeAll()
         {
             TextEntry.Dispose();
-            OverlayModal.Dispose();
             Gameplay.Dispose();
             Automap.Dispose();
             Menu.Dispose();

@@ -1,19 +1,13 @@
 namespace ArenaRE;
 
-/// <summary>Registers all ArenaRE input contexts, classic keyboard bindings, and cached shortcut labels.</summary>
+/// <summary>Registers all ArenaRE classic input contexts and keyboard bindings.</summary>
 [App]
-public class AppControls(RootInputActions actions, RootInputPrompts prompts)
+public class AppControls(RootInputActions actions)
 {
-    private static readonly InputActionId PerfOverlayId = new("Engine", "PerfOverlay");
-    private static readonly InputActionId FullscreenId = new("Engine", "ToggleFullscreen");
-    private static readonly InputActionId VSyncId = new("Engine", "ToggleVSync");
-
     private readonly InputContext[] contexts = DefineContexts(actions);
     private readonly DigitalAction[] digitals = DefineDigitals(actions);
     private readonly AxisAction[] axes = DefineAxes(actions);
     private readonly Vector2Action[] vectors = DefineVectors(actions);
-    private readonly Dictionary<(InputActionId, string), string> promptCache = [];
-    private CacheState cache = new() { Revision = -1, Footer = "" };
 
     /// <summary>Gets the underlying root input action registry.</summary>
     public RootInputActions Actions => actions;
@@ -26,8 +20,6 @@ public class AppControls(RootInputActions actions, RootInputPrompts prompts)
     public InputContext MenuContext => contexts[2];
     /// <summary>Gets the global overlay hotkey context.</summary>
     public InputContext OverlayContext => contexts[3];
-    /// <summary>Gets the Display &amp; Rendering Settings modal context.</summary>
-    public InputContext OverlayModalContext => contexts[4];
 
     /// <summary>Gets the gameplay strafe modifier hold action.</summary>
     public DigitalAction StrafeOn => digitals[0];
@@ -102,12 +94,6 @@ public class AppControls(RootInputActions actions, RootInputPrompts prompts)
     public DigitalAction ToggleUiMode => digitals[33];
     /// <summary>Gets the global General MIDI / OPL2 music backend toggle action.</summary>
     public DigitalAction ToggleMusicBackend => digitals[34];
-    /// <summary>Gets the global Display &amp; Rendering Settings modal toggle action.</summary>
-    public DigitalAction ToggleDisplaySettings => digitals[35];
-    /// <summary>Gets the Display Settings modal Escape close action.</summary>
-    public DigitalAction CloseModal => digitals[36];
-    /// <summary>Gets the Display Settings fine-step Shift modifier hold action.</summary>
-    public DigitalAction FineStep => digitals[37];
 
     /// <summary>Gets the gameplay forward/backward movement axis.</summary>
     public AxisAction MoveForward => axes[0];
@@ -123,61 +109,12 @@ public class AppControls(RootInputActions actions, RootInputPrompts prompts)
     /// <summary>Gets the classic menu 2D navigation vector.</summary>
     public Vector2Action MenuNavigate => vectors[0];
 
-    /// <summary>Formats the active key label for <paramref name="id"/> without per-frame allocations.</summary>
-    public string FormatPrompt(InputActionId id, string fallback)
-    {
-        EnsureCacheCurrent();
-        var key = (id, fallback);
-
-        if (promptCache.TryGetValue(key, out var cached))
-            return cached;
-
-        var raw = prompts.FormatPrimary(id);
-        var text = raw.Length > 0 ? raw : fallback;
-        promptCache[key] = text;
-        return text;
-    }
-
-    /// <summary>Formats the Display &amp; Rendering Settings shortcut footer bar using live bindings.</summary>
-    public string FormatOverlayFooter()
-    {
-        EnsureCacheCurrent();
-        return cache.Footer;
-    }
-
-    private void EnsureCacheCurrent()
-    {
-        var rev = actions.Revision;
-
-        if (rev == cache.Revision)
-            return;
-
-        cache.Revision = rev;
-        promptCache.Clear();
-        var f5 = ResolvePrompt(ToggleRenderer.Id, "F5");
-        var f6 = ResolvePrompt(ToggleUiMode.Id, "F6");
-        var f7 = ResolvePrompt(ToggleMusicBackend.Id, "F7");
-        var f9 = ResolvePrompt(PerfOverlayId, "F9");
-        var f10 = ResolvePrompt(ToggleDisplaySettings.Id, "F10");
-        var f11 = ResolvePrompt(FullscreenId, "F11");
-        var f12 = ResolvePrompt(VSyncId, "F12");
-        cache.Footer = $"{f5} Renderer  ·  {f6} UI  ·  {f7} Music  ·  {f9} Perf"
-            + $"  ·  {f10} Settings  ·  {f11} Fullscreen  ·  {f12} VSync";
-    }
-
-    private string ResolvePrompt(InputActionId id, string fallback)
-    {
-        var raw = prompts.FormatPrimary(id);
-        return raw.Length > 0 ? raw : fallback;
-    }
-
     private static InputContext[] DefineContexts(RootInputActions actions) =>
     [
         actions.DefineContext("Gameplay", InputPriority.Gameplay, InputBlockPolicy.PassThrough, false),
         actions.DefineContext("Automap", InputPriority.ActiveTool, InputBlockPolicy.PassThrough, false),
         actions.DefineContext("Menu", InputPriority.PauseMenu, InputBlockPolicy.PassThrough, false),
         actions.DefineContext("Overlay", InputPriority.Modal - 10, InputBlockPolicy.PassThrough, true),
-        actions.DefineContext("OverlayModal", InputPriority.Modal, InputBlockPolicy.PassThrough, false),
     ];
 
     private static DigitalAction[] DefineDigitals(RootInputActions actions) =>
@@ -245,10 +182,6 @@ public class AppControls(RootInputActions actions, RootInputPrompts prompts)
         actions.DefineDigital("Overlay", "ToggleRenderer", "Toggle Classic / Modern Renderer", InputBinding.Key(Keys.F5)),
         actions.DefineDigital("Overlay", "ToggleUiMode", "Toggle Classic / Modern UI", InputBinding.Key(Keys.F6)),
         actions.DefineDigital("Overlay", "ToggleMusicBackend", "Toggle MIDI / OPL2 Music", InputBinding.Key(Keys.F7)),
-        actions.DefineDigital("Overlay", "ToggleDisplaySettings", "Open Display & Rendering Settings", InputBinding.Key(Keys.F10)),
-        actions.DefineDigital("OverlayModal", "CloseModal", "Close Display Settings", InputBinding.Key(Keys.Escape)),
-        actions.DefineDigital("OverlayModal", "FineStep", "Step FPS Cap by 10", "OverlayModal", InputPlayerRouting.AnyPlayer,
-            InputActionOptions.DefaultHold, InputBinding.Modifier(InputModifierMask.Shift)),
     ];
 
     private static AxisAction[] DefineAxes(RootInputActions actions) =>
@@ -274,10 +207,4 @@ public class AppControls(RootInputActions actions, RootInputPrompts prompts)
     [
         actions.DefineVector2("Menu", "Navigate", "Navigate Menu", InputBinding.Arrows()),
     ];
-
-    private struct CacheState
-    {
-        public long Revision;
-        public string Footer;
-    }
 }

@@ -1,8 +1,8 @@
 namespace ArenaRE;
 
 /// <summary>
-/// Retro-2D stone Display &amp; Audio Settings modal launched from Escape Menu, Title Menu, or <c>F10</c>
-/// when Modern UI is active, backed directly by <see cref="AppDisplaySettingsActions"/>.
+/// Retro-2D stone Display &amp; Audio Settings modal launched from the Modern Escape Menu or Title Menu,
+/// backed directly by <see cref="AppDisplaySettingsActions"/>.
 /// </summary>
 [App]
 public class ModernDisplayAudioView(
@@ -276,7 +276,7 @@ public class ModernDisplayAudioView(
                 .InnerLayoutV(InnerLayout.HorizontalList).InnerSpacingV(16f);
             style.AddKeycapPrompt(kbm, "Arrows", "Navigate / Adjust");
             style.AddKeycapPrompt(kbm, "Enter", "Toggle / Apply");
-            style.AddKeycapPrompt(kbm, "Esc / F10", "Close");
+            style.AddKeycapPrompt(kbm, "Esc", "Close");
 
             Node(footer, out var pad).IsDisabledF(() => !nav.IsGamepad).SizeRelativeV((1f, 1f))
                 .InnerLayoutV(InnerLayout.HorizontalList).InnerSpacingV(16f);

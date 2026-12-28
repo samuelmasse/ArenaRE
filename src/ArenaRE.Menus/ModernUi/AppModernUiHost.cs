@@ -25,9 +25,6 @@ public class AppModernUiHost(
     /// <summary>Gets whether a Modern UI view is currently mounted and owning the active screen.</summary>
     public bool IsOwningScreen => layers.IsOwningScreen;
 
-    /// <summary>Toggles the retro-2D Display &amp; Audio Settings modal when Modern UI is active.</summary>
-    public void ToggleDisplayAudioOverlay() => menuViews.Overlays.Toggle(ModernOverlayKind.DisplayAudio);
-
     /// <summary>Synchronizes the persistent base and floating overlay UI layers with <see cref="RootState.Current"/>.</summary>
     public void Update(double delta)
     {
@@ -68,10 +65,10 @@ public class AppModernUiHost(
 
     private void RunSync(double delta, bool pollInput)
     {
-        if (!renderSettings.IsModernUiActive || overlayInput.IsDisplaySettingsOpen)
+        if (!renderSettings.IsModernUiActive)
         {
             menuViews.Overlays.Close();
-            UnmountAll(resetPitch: !renderSettings.IsModernUiActive);
+            UnmountAll(resetPitch: true);
             overlayInput.SetModernUiState(owningScreen: false, modalOpen: false);
             return;
         }
@@ -284,8 +281,7 @@ public class AppModernUiHost(
         var modal = cur is LevelPlayState lp ? lp.CurrentModal : ActivePlayModal.None;
         var shop = cur is ShopServiceState sh ? sh.CurrentOverlay : ShopOverlayKind.None;
         var phase = cur is TravelMapState tr ? tr.Runtime.View.Phase : TravelPhase.WorldMap;
-        return new(cur, modal, shop, phase, menuViews.Overlays.Active,
-            renderSettings.IsModernUiActive, overlayInput.IsDisplaySettingsOpen);
+        return new(cur, modal, shop, phase, menuViews.Overlays.Active, renderSettings.IsModernUiActive);
     }
 
     private bool HasSyncKeyChanged(in SyncKey prev)
@@ -293,8 +289,7 @@ public class AppModernUiHost(
         var now = CaptureSyncKey();
         return !ReferenceEquals(now.State, prev.State) || now.PlayModal != prev.PlayModal
             || now.ShopOverlay != prev.ShopOverlay || now.TravelPhase != prev.TravelPhase
-            || now.SettingsOverlay != prev.SettingsOverlay || now.ModernUiActive != prev.ModernUiActive
-            || now.DisplaySettingsOpen != prev.DisplaySettingsOpen;
+            || now.SettingsOverlay != prev.SettingsOverlay || now.ModernUiActive != prev.ModernUiActive;
     }
 
     private void MountOutOfWorld(ModernScreenKind kind, Func<EntMut> create)
@@ -333,8 +328,7 @@ public class AppModernUiHost(
 
     private readonly record struct SyncKey(
         State? State, ActivePlayModal PlayModal, ShopOverlayKind ShopOverlay,
-        TravelPhase TravelPhase, ModernOverlayKind SettingsOverlay,
-        bool ModernUiActive, bool DisplaySettingsOpen);
+        TravelPhase TravelPhase, ModernOverlayKind SettingsOverlay, bool ModernUiActive);
 
     private struct HostState
     {

@@ -7,7 +7,7 @@ public class ModernMenuScreenViews(
     ModernSaveLoadView saveLoad,
     ModernCampStatusView campStatus,
     ModernPlayModalsView playModals,
-    ModernControlsView controls,
+    AppModernControlsView controls,
     ModernDisplayAudioView displayAudio,
     ModernOverlayCoordinator overlays,
     ModernVirtualKeyboardView virtualKeyboard)
@@ -21,7 +21,7 @@ public class ModernMenuScreenViews(
     /// <summary>Gets the Modern Spell/Item/Loot Pickers, MessageBox, Riddle, Palace, and Death view.</summary>
     public ModernPlayModalsView PlayModals => playModals;
     /// <summary>Gets the independent Modern / Classic Controls rebinding view.</summary>
-    public ModernControlsView Controls => controls;
+    public AppModernControlsView Controls => controls;
     /// <summary>Gets the retro-2D Display &amp; Audio Settings modal view.</summary>
     public ModernDisplayAudioView DisplayAudio => displayAudio;
     /// <summary>Gets the top-level Modern settings overlay coordinator.</summary>

@@ -127,7 +127,7 @@ public static class Program
             return true;
         }
 
-        musicVoice.Play(OpenMusic, new(0.90f, 0f, 1f, true, 0, 0, false, musicBus));
+        musicVoice.Play(OpenMusic, new(0.90f, 0f, 1f, true, 0, 0, null, musicBus));
         var samples = new float[rate * 2 * 4];
         mixer.Render(samples);
         return ComputeStats(samples);
@@ -158,8 +158,8 @@ public static class Program
             return true;
         }
 
-        musicVoice.Play(OpenMusic, new(0.90f, 0f, 1f, true, 0, 0, false, musicBus));
-        sfxVoice.Play(OpenSfx, new(0.9f, -0.2f, 1f, false, 0, sfx.FrameCount, false, sfxBus));
+        musicVoice.Play(OpenMusic, new(0.90f, 0f, 1f, true, 0, 0, null, musicBus));
+        sfxVoice.Play(OpenSfx, new(0.9f, -0.2f, 1f, false, 0, sfx.FrameCount, null, sfxBus));
 
         var samples = new float[rate * 2 * 2];
         mixer.Render(samples);

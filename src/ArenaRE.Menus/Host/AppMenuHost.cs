@@ -51,14 +51,11 @@ public class AppMenuHost(
     /// <summary>Gets the live AlvorKit UI overlay capture and hover state.</summary>
     public AppOverlayInput Overlay => overlay;
 
-    /// <summary>Gets whether the perf overlay or Display Settings modal is currently capturing input.</summary>
+    /// <summary>Gets whether the perf overlay is currently capturing input.</summary>
     public bool IsOverlayCapturingInput => overlay.IsCapturingInput;
 
     /// <summary>Gets whether the pointer currently hovers an interactive AlvorKit UI control.</summary>
     public bool IsUiMouseHovered => overlay.IsUiMouseHovered;
-
-    /// <summary>Gets whether the Display &amp; Rendering Settings modal is currently open.</summary>
-    public bool IsDisplaySettingsOpen => overlay.IsDisplaySettingsOpen;
 
     /// <summary>Gets whether raw mouse clicks should pass through to the classic screen underneath.</summary>
     public bool CanAcceptRawClick => overlay.CanAcceptRawClick;

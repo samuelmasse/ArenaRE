@@ -1,6 +1,6 @@
 namespace ArenaRE;
 
-/// <summary>Top-level Modern UI overlay modal launched from Escape Menu, Title Menu, or <c>F10</c>.</summary>
+/// <summary>Top-level Modern UI overlay modal launched from the Modern Escape Menu or Title Menu.</summary>
 public enum ModernOverlayKind
 {
     /// <summary>No Modern settings overlay is active.</summary>

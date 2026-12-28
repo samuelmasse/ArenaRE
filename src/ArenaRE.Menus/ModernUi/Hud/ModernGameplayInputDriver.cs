@@ -186,8 +186,11 @@ public class ModernGameplayInputDriver(
         }
 
         var pad = modernControls.Actions.Settings.Gamepad;
-        var padX = stickLook.X * pad.Sensitivity.X * (pad.InvertX ? -1f : 1f);
-        var padY = stickLook.Y * pad.Sensitivity.Y * (pad.InvertY ? -1f : 1f);
+        var timing = modernControls.Actions.Settings.Timing;
+        var curved = InputMath.ApplyCurve(stickLook, timing.GamepadLookCurve);
+        var speedScale = timing.GamepadLookSpeed / InputTimingSettings.Default.GamepadLookSpeed;
+        var padX = curved.X * pad.Sensitivity.X * speedScale * (pad.InvertX ? -1f : 1f);
+        var padY = curved.Y * pad.Sensitivity.Y * speedScale * (pad.InvertY ? -1f : 1f);
         var deltaUnits = mouseDelta.X * MouseYawScale + padX * StickYawUnitsPerSec * dt;
         state.PendingYawUnits += deltaUnits;
         var whole = (int)MathF.Truncate(state.PendingYawUnits);

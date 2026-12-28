@@ -144,7 +144,7 @@ public class AppAudioDevice(
             return;
 
         var playVolume = !renderSettings.IsModernUiActive && isDirectVoc ? 1f : volume;
-        var opts = new AudioPlayOptions(playVolume, effectivePan, 1f, false, 0, decoded.FrameCount, false, handles.SfxBus);
+        var opts = new AudioPlayOptions(playVolume, effectivePan, 1f, false, 0, decoded.FrameCount, null, handles.SfxBus);
         PlayWavOnVoice(voice, decoded.WavBytes, opts);
     }
 
@@ -167,7 +167,7 @@ public class AppAudioDevice(
             state.Fade.HeadlessSpeechRemainingSeconds = double.PositiveInfinity;
 
         state.Emit(new("speech", vocName.ToUpperInvariant()));
-        var opts = new AudioPlayOptions(volume, 0f, 1f, false, 0, decoded.FrameCount, false, handles.SfxBus);
+        var opts = new AudioPlayOptions(volume, 0f, 1f, false, 0, decoded.FrameCount, null, handles.SfxBus);
         return PlayWavOnVoice(handles.SpeechVoice, decoded.WavBytes, opts);
     }
 
@@ -217,7 +217,7 @@ public class AppAudioDevice(
         state.Fade.MusicFadeGain = 1f;
         ApplyVolumes();
         var bank = handles.TimbreBank ?? new([], []);
-        var opts = new AudioPlayOptions(0.85f, 0f, 1f, loop, 0, 0, false, handles.MusicBus);
+        var opts = new AudioPlayOptions(0.85f, 0f, 1f, loop, 0, 0, null, handles.MusicBus);
 
         bool OpenMusic([NotNullWhen(true)] out IPcmStream? stream, out string error)
         {

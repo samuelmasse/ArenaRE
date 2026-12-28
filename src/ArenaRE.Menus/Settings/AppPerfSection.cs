@@ -7,8 +7,8 @@ public class AppPerfSection(AppScopeMount mount, AppRenderSettings renderSetting
     private const string AreaTooltip = "Active Arena Area\nCurrent MIF map filename, area kind, and dungeon floor.";
     private const string ViewTooltip = "3D Camera & Renderer (F5)\nPlayer tile, 0..511 heading, renderer mode, and scale/rings.";
     private const string EntsTooltip = "Active ECS Ents\nLive Actor, Loot, and Projectile Ent counts in LevelEntArena.";
-    private const string AudioTooltip = "Audio Synthesis & Track\nActive music backend (GM or OPL2 via F6) and playing .XMI song.";
-    private const string StateTooltip = "Active Engine State\nCurrent screen state (F5 Renderer, F10 Display Settings).";
+    private const string AudioTooltip = "Audio Synthesis & Track\nActive music backend (GM or OPL2 via F7) and playing .XMI song.";
+    private const string StateTooltip = "Active Engine State\nCurrent screen state (F5 Renderer, F6 UI).";
 
     /// <inheritdoc />
     public void WriteRows(PerfRowBuffer rows)

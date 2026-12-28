@@ -183,7 +183,6 @@ public class ModernTitleView(
             {
                 style.Parchment.AddParchmentKeycapPrompt(kbm, "F5", "3D Mode");
                 style.Parchment.AddParchmentKeycapPrompt(kbm, "F6", "Classic UI");
-                style.Parchment.AddParchmentKeycapPrompt(kbm, "F10", "Settings");
             }
 
             Node(footer, out var pad)

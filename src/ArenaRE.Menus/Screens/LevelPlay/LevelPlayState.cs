@@ -119,9 +119,6 @@ public class LevelPlayState(
     {
         audio.StepAudio(delta);
 
-        if (menuHost.IsDisplaySettingsOpen)
-            return;
-
         var fade = runtime.Buffers.Fade;
         var wasFading = fade.IsFading || fade.IsFadingOut;
         fade.Update(delta);

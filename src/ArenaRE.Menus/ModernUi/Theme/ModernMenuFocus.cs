@@ -17,6 +17,10 @@ public class ModernMenuFocus(
     /// <summary>Gets whether a gamepad is currently driving Modern UI navigation.</summary>
     public bool IsGamepadActive => state.IsGamepadActive;
 
+    /// <summary>Gets the resolved gamepad button glyph style honoring manual prompt preference overrides.</summary>
+    public GamepadGlyphStyle ActiveGlyphStyle =>
+        modernControls.Actions.Devices.ResolveGlyphStyle(modernControls.Actions.Settings.Gamepad.GlyphPreference);
+
     /// <summary>Gets whether keyboard or gamepad focus highlights should currently render instead of pointer hover.</summary>
     public bool ShowFocusHighlight => state.IsGamepadActive || state.KeyboardNavActive;
 

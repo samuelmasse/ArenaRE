@@ -9,6 +9,7 @@ public class ArenaRetroStyle(
     ArenaRetroTextures textures,
     ArenaRetroSprites sprites,
     ArenaRetroFonts fonts,
+    AppGamepadGlyphs gamepadGlyphs,
     ModernMenuFocus focus)
 {
     private const float PixelScale = 0.5f;
@@ -21,6 +22,10 @@ public class ArenaRetroStyle(
     public ArenaRetroTextures Textures => textures;
     /// <summary>Gets the unpacked classic BSA sprite service.</summary>
     public ArenaRetroSprites Sprites => sprites;
+    /// <summary>Gets the procedural gamepad glyph icon provider.</summary>
+    public AppGamepadGlyphs GamepadGlyphs => gamepadGlyphs;
+    /// <summary>Gets the live resolved gamepad glyph style (Auto / Xbox / PlayStation / Nintendo / Generic).</summary>
+    public GamepadGlyphStyle ActiveGlyphStyle => focus.ActiveGlyphStyle;
     /// <summary>Gets the illuminated parchment controls and ornate Celtic gold filigree decorator helper.</summary>
     public ArenaRetroParchmentStyle Parchment => parchment;
     /// <summary>Gets whether keyboard or gamepad focus highlights should render instead of pointer hover.</summary>
@@ -226,7 +231,7 @@ public class ArenaRetroStyle(
         AddSolidBorder(cap, ArenaRetroPalette.SlotGoldBorder, 2f);
     }
 
-    /// <summary>Mounts a crisp flat 2D gamepad button glyph badge with an optional action caption.</summary>
+    /// <summary>Mounts a crisp flat 2D gamepad button glyph badge reacting live to the active glyph style.</summary>
     public void AddGamepadPrompt(EntMut parent, string glyph, Vec4 fillColor, Vec4 textColor, string label)
     {
         Node(parent, out var item)
@@ -237,20 +242,7 @@ public class ArenaRetroStyle(
             .InnerLayoutV(InnerLayout.HorizontalList)
             .InnerSpacingV(7f);
         {
-            Node(item, out var badge)
-                .SizeWeightTypeV(SizeWeightType.Self)
-                .SizeRelativeV(Vec2.Zero)
-                .SizeTextRelativeV((1f, 0f))
-                .SizeV((0f, 24f))
-                .AlignmentV(Alignment.Vertical)
-                .ColorV(fillColor)
-                .FontV(fonts.Glyph)
-                .FontSizeV(13)
-                .TextPaddingV((8f, 0f, 8f, 0f))
-                .TextAlignmentV(Alignment.Center)
-                .TextColorV(textColor)
-                .TextV(glyph);
-            AddSolidBorder(badge, ArenaRetroPalette.Black, 2f);
+            gamepadGlyphs.AddDynamicPromptBadges(item, fonts.Glyph, () => focus.ActiveGlyphStyle, glyph, fillColor, textColor);
 
             if (!string.IsNullOrEmpty(label))
                 AddPromptCaption(item, label);
