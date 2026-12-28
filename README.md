@@ -6,9 +6,11 @@ Pure C# / .NET 11 reimplementation of **The Elder Scrolls: Arena** (CD-ROM v1.07
 
 `ArenaRE` contains no copyrighted Bethesda assets, text strings, or executables. At startup it locates a legal Elder Scrolls: Arena CD-ROM v1.07 installation (`ACD.EXE` and `GLOBAL.BSA`, plus loose overrides) from:
 
-1. `--game-dir <path>` on the command line
+1. `--game-data <path>`, `ARENARE_GAME_DATA`, or `GameData` in `Config.toml`
 2. `Documents/My Games/ArenaRE/GameData/`
-3. Local Steam libraries (`The Elder Scrolls Arena/ARENA`) on Windows, macOS, and Linux
+3. Local Steam libraries via `SteamLibraryLocator` (AppID `1812290` / `The Elder Scrolls Arena/ARENA`) on Windows, macOS, and Linux
+
+Run `ArenaRE --help` or `ArenaRE --dump-config` to inspect launch flags (`--skip-intro`, `--quick-start`, `--frame-delay` / `-e`, `--config`) and effective configuration sources.
 
 At runtime, `ArenaRE.Data` verifies and unpacks `ACD.EXE` (PKLITE v1.12 `-e`) into typed read-only catalogs and mounts loose overrides over `GLOBAL.BSA`.
 

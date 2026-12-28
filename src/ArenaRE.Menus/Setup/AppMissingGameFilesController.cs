@@ -3,7 +3,7 @@ namespace ArenaRE;
 /// <summary>Handles game-file polling, directory launch, and automatic boot once Arena files appear.</summary>
 [App]
 public class AppMissingGameFilesController(
-    AppUserPaths userPaths,
+    GameUserPaths userPaths,
     AppLaunchOptions options,
     AppInstallation installation,
     AppArenaContent content,
@@ -28,7 +28,8 @@ public class AppMissingGameFilesController(
     /// <summary>Ensures user directories exist and resets the polling timer.</summary>
     public void Reset()
     {
-        userPaths.EnsureDirectories();
+        userPaths.EnsureCreated();
+        Directory.CreateDirectory(userPaths.GameDataDirectory);
         pollTimer = 0.0;
     }
 
@@ -47,7 +48,8 @@ public class AppMissingGameFilesController(
     /// <summary>Opens the My Games ArenaRE GameData directory in the OS file manager.</summary>
     public void OpenGameDataFolder()
     {
-        userPaths.EnsureDirectories();
+        userPaths.EnsureCreated();
+        Directory.CreateDirectory(userPaths.GameDataDirectory);
         LaunchExternal(userPaths.GameDataDirectory);
         status = "Opened My Games/ArenaRE/GameData — copy ACD.EXE and GLOBAL.BSA here.";
     }
@@ -62,7 +64,7 @@ public class AppMissingGameFilesController(
     /// <summary>Attempts to locate and load Arena files, entering the title flow on success.</summary>
     public void TryScanAndLaunch(bool manual)
     {
-        if (!installation.TryResolveGameDirectory(options, out var gameDir, out var resolveError))
+        if (!installation.TryResolveGameDirectory(out var gameDir, out var resolveError))
         {
             if (manual)
                 status = resolveError;

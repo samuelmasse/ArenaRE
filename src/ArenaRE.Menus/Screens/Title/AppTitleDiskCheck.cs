@@ -2,7 +2,7 @@ namespace ArenaRE;
 
 /// <summary>Checks whether the user save drive has enough free disk space for classic Arena saves.</summary>
 [App]
-public class AppTitleDiskCheck(AppUserPaths userPaths)
+public class AppTitleDiskCheck(GameUserPaths userPaths)
 {
     private const long MinFreeDiskSpaceBytes = 0x0050_0000L;
 

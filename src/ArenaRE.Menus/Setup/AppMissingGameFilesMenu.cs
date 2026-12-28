@@ -114,7 +114,7 @@ public class AppMissingGameFilesMenu(RootBlendUi bl)
                             .SizeRelativeV((1f, 0f))
                             .SizeTextRelativeV((0f, 1f))
                             .TextWrapV(true)
-                            .TextV("Requires CD-ROM v1.07 ACD.EXE, GLOBAL.BSA, and loose asset overrides from Steam or GOG.");
+                            .TextV("Requires CD-ROM v1.07 ACD.EXE, GLOBAL.BSA, and loose asset overrides from Steam or CD-ROM.");
                     }
 
                     Node(body, out var sourceSection)

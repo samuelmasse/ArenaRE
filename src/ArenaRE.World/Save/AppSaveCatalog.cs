@@ -5,7 +5,7 @@ namespace ArenaRE;
 /// across <c>My Games/ArenaRE/Saves</c> and the installed <c>ARENA</c> folder.
 /// </summary>
 [App]
-public class AppSaveCatalog(AppUserPaths userPaths, AppArenaContent content)
+public class AppSaveCatalog(GameUserPaths userPaths, AppArenaContent content)
 {
     /// <summary>
     /// Returns whether saving is permitted in the active area and building.
@@ -65,7 +65,8 @@ public class AppSaveCatalog(AppUserPaths userPaths, AppArenaContent content)
     public void WriteSlot(int slotIndex, string slotLabel, DosSaveSnapshot snapshot)
     {
         ValidateSlotIndex(slotIndex);
-        userPaths.EnsureDirectories();
+        userPaths.EnsureCreated();
+        Directory.CreateDirectory(userPaths.SavesDirectory);
         var ext = DosSaveCodec.FormatSlotExtension(slotIndex);
         var (sgBytes, seBytes) = DosSaveCodec.WriteSlot(snapshot);
         File.WriteAllBytes(Path.Combine(userPaths.SavesDirectory, $"SAVEGAME.{ext}"), sgBytes);

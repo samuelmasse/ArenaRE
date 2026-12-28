@@ -11,6 +11,7 @@
 
     <ItemGroup>
         <ProjectReference Include="..\..\lib\ArenaRE.Data\ArenaRE.Data.csproj" />
+        <ProjectReference Include="..\..\src\ArenaRE.App\ArenaRE.App.csproj" />
     </ItemGroup>
 
 </Project>

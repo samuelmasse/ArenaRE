@@ -3,14 +3,38 @@ namespace ArenaRE;
 /// <summary>Headless verifier auditing all 76 Arena .VOC SFX, 33 .XMI tracks, SAMPLE.OPL, and offline AudioMixer PCM.</summary>
 public static class Program
 {
-    private const string DefaultSteamArenaDir = @"D:\SteamLibrary\steamapps\common\The Elder Scrolls Arena\ARENA";
-
     /// <summary>Entry point for ArenaRE.AudioVerify.</summary>
     public static int Main(string[] args)
     {
-        var gameDir = args.Length >= 2 && args[0].Equals("--game-dir", StringComparison.OrdinalIgnoreCase)
-            ? args[1]
-            : DefaultSteamArenaDir;
+        var config = new ConfigBuilder()
+            .WithDescription("Audits Arena .VOC SFX, .XMI/.XFM tracks, SAMPLE.OPL, and offline AudioMixer PCM.")
+            .WithEnvPrefix("ARENARE")
+            .Add<RootGameDataConfig>()
+            .Build(args);
+
+        if (config.ErrorMessage != null)
+        {
+            Console.Error.WriteLine(config.ErrorMessage);
+            return config.ExitCode;
+        }
+
+        if (config.Handled)
+        {
+            if (!string.IsNullOrEmpty(config.OutputText))
+                Console.WriteLine(config.OutputText);
+
+            return config.ExitCode;
+        }
+
+        if (!AppInstallation.TryResolve(
+            config.Get<RootGameDataConfig>().GameData,
+            new GameUserPaths("ArenaRE"),
+            out var gameDir,
+            out var resolveError))
+        {
+            Console.Error.WriteLine(resolveError);
+            return 1;
+        }
 
         var exePath = ArenaArchive.FindFileCaseInsensitive(gameDir, "ACD.EXE");
 

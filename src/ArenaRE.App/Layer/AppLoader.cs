@@ -4,17 +4,18 @@ namespace ArenaRE;
 [AppLoader]
 public class AppLoader(
     Log log,
-    AppUserPaths userPaths,
-    AppLaunchOptions options,
+    GameUserPaths userPaths,
     AppInstallation installation,
     AppArenaContent content)
 {
     /// <summary>Creates <c>Documents/My Games/ArenaRE/</c> and mounts the resolved Arena installation.</summary>
     public void Run()
     {
-        userPaths.EnsureDirectories();
+        userPaths.EnsureCreated();
+        Directory.CreateDirectory(userPaths.GameDataDirectory);
+        Directory.CreateDirectory(userPaths.SavesDirectory);
 
-        if (!installation.TryResolveGameDirectory(options, out var gameDir, out var resolveError))
+        if (!installation.TryResolveGameDirectory(out var gameDir, out var resolveError))
         {
             content.SetMissing(resolveError);
             log.Warn(resolveError);

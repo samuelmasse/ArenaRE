@@ -3,16 +3,12 @@ namespace ArenaRE;
 /// <summary>Headless verifier auditing ACD.EXE unpacking and 100% of GLOBAL.BSA + loose Arena assets.</summary>
 public static class Program
 {
-    private const string DefaultSteamArenaDir = @"D:\SteamLibrary\steamapps\common\The Elder Scrolls Arena\ARENA";
-
     /// <summary>Entry point for the ArenaRE asset inspection CLI.</summary>
     public static int Main(string[] args)
     {
-        var gameDir = ResolveGameDirectory(args);
-
-        if (gameDir == null)
+        if (!TryResolveGameDirectory(args, out var gameDir, out var resolveError))
         {
-            Console.Error.WriteLine("Could not locate Arena installation. Pass --game-dir <path>.");
+            Console.Error.WriteLine(resolveError);
             return 1;
         }
 
@@ -145,18 +141,20 @@ public static class Program
         Console.WriteLine($"  QUOTE.IMG: {quoteImg.Size.X}x{quoteImg.Size.Y} offset={quoteImg.Offset} flags=0x{quoteImg.Flags:X4} hasPal={quoteImg.Palette != null}");
     }
 
-    private static string? ResolveGameDirectory(string[] args)
+    private static bool TryResolveGameDirectory(string[] args, out string gameDirectory, out string error)
     {
+        string? explicitDir = null;
+
         for (var i = 0; i < args.Length - 1; i++)
         {
-            if (args[i].Equals("--game-dir", StringComparison.OrdinalIgnoreCase))
-                return args[i + 1];
+            if (args[i].Equals("--game-data", StringComparison.OrdinalIgnoreCase))
+            {
+                explicitDir = args[i + 1];
+                break;
+            }
         }
 
-        if (Directory.Exists(DefaultSteamArenaDir))
-            return DefaultSteamArenaDir;
-
-        return null;
+        return AppInstallation.TryDiscover(explicitDir, out gameDirectory, out error);
     }
 
     private static void PrintCatalogSummary(AcdImage image, ExeDataCatalog catalog)
