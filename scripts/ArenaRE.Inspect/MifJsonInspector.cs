@@ -9,68 +9,12 @@ internal static class MifJsonInspector
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     };
 
-    /// <summary>Attempts to dispatch structured JSON inspection CLI commands (<c>--mif-json</c>, <c>--inf-json</c>, <c>--voxel-cell</c>).</summary>
-    public static bool TryRun(ArenaArchive archive, string[] args, out int exitCode)
-    {
-        for (var i = 0; i < args.Length; i++)
-        {
-            if (args[i] == "--mif-json" && i + 1 < args.Length)
-            {
-                var floor = ParseOptionalFloor(args);
-                exitCode = DumpMifJson(archive, args[i + 1], floor);
-                return true;
-            }
+    /// <summary>Dumps a single decoded voxel cell (FLOR, MAP1, MAP2, locks, and triggers) as JSON.</summary>
+    public static int DumpVoxelCellJson(ArenaArchive archive, string mifName, int floor, int col, int row) =>
+        VoxelCellJsonInspector.DumpVoxelCellJson(archive, mifName, floor, col, row, JsonOpts);
 
-            if (args[i] == "--inf-json" && i + 1 < args.Length)
-            {
-                exitCode = DumpInfJson(archive, args[i + 1]);
-                return true;
-            }
-
-            if (args[i] == "--voxel-cell" && i + 4 < args.Length)
-            {
-                if (!int.TryParse(args[i + 2], out var floor)
-                    || !int.TryParse(args[i + 3], out var col)
-                    || !int.TryParse(args[i + 4], out var row))
-                {
-                    Console.Error.WriteLine("Usage: --voxel-cell <mif> <floor> <col> <row>");
-                    exitCode = 2;
-                    return true;
-                }
-
-                exitCode = VoxelCellJsonInspector.DumpVoxelCellJson(archive, args[i + 1], floor, col, row, JsonOpts);
-                return true;
-            }
-        }
-
-        exitCode = 0;
-        return false;
-    }
-
-    /// <summary>Returns whether <paramref name="args"/> invokes a quiet JSON inspection command.</summary>
-    public static bool IsJsonCommand(string[] args)
-    {
-        for (var i = 0; i < args.Length; i++)
-        {
-            if (args[i] is "--mif-json" or "--inf-json" or "--voxel-cell")
-                return true;
-        }
-
-        return false;
-    }
-
-    private static int? ParseOptionalFloor(string[] args)
-    {
-        for (var i = 0; i + 1 < args.Length; i++)
-        {
-            if (args[i] == "--floor" && int.TryParse(args[i + 1], out var floor))
-                return floor;
-        }
-
-        return null;
-    }
-
-    private static int DumpMifJson(ArenaArchive archive, string mifName, int? floorFilter)
+    /// <summary>Dumps a <c>.MIF</c> level summary and metadata payload as JSON.</summary>
+    public static int DumpMifJson(ArenaArchive archive, string mifName, int? floorFilter)
     {
         if (!archive.TryReadAllBytes(mifName, out var bytes))
         {
@@ -158,7 +102,8 @@ internal static class MifJsonInspector
         };
     }
 
-    private static int DumpInfJson(ArenaArchive archive, string infName)
+    /// <summary>Dumps a decoded <c>.INF</c> descriptor payload as JSON.</summary>
+    public static int DumpInfJson(ArenaArchive archive, string infName)
     {
         var inf = TryLoadInf(archive, infName);
 

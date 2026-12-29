@@ -4,15 +4,142 @@ namespace ArenaRE;
 public static class Program
 {
     /// <summary>Entry point for the ArenaRE asset inspection CLI.</summary>
-    public static int Main(string[] args)
-    {
-        if (!TryResolveGameDirectory(args, out var gameDir, out var resolveError))
-        {
-            Console.Error.WriteLine(resolveError);
-            return 1;
-        }
+    public static int Main(string[] args) => CreateRootCommand().Parse(args).Invoke();
 
-        var quietJson = MifJsonInspector.IsJsonCommand(args);
+    private static RootCommand CreateRootCommand()
+    {
+        var root = new RootCommand("ArenaRE asset corpus auditor and MIF/INF/voxel inspector.");
+        CreateBaseBuilder().BindCommand(root, RunFullAudit);
+
+        AddSubcommand<MifNameInspectConfig>(
+            root, "mif", "Print a human-readable summary of a .MIF dungeon or city map.", false, RunMifSummary);
+        AddSubcommand<MifGridInspectConfig>(
+            root, "mif-grid", "Render an ASCII slice of a .MIF level grid.", false, RunMifGrid);
+        AddSubcommand<MifPathInspectConfig>(
+            root, "mif-path", "Find a walkable tile path between two cells in a .MIF level.", false, RunMifPath);
+        AddSubcommand<MifJsonInspectConfig>(
+            root, "mif-json", "Emit a structured JSON summary of a .MIF map.", true, RunMifJson);
+        AddSubcommand<InfJsonInspectConfig>(
+            root, "inf-json", "Emit a structured JSON dump of an .INF descriptor.", true, RunInfJson);
+        AddSubcommand<VoxelCellInspectConfig>(
+            root, "voxel-cell", "Emit a decoded JSON dump of a single .MIF voxel cell.", true, RunVoxelCell);
+        return root;
+    }
+
+    private static ConfigBuilder CreateBaseBuilder() =>
+        new ConfigBuilder()
+            .WithEnvPrefix("ARENARE")
+            .Add<RootGameDataConfig>();
+
+    private static void AddSubcommand<TConfig>(
+        RootCommand root,
+        string name,
+        string description,
+        bool quietJson,
+        Func<ArenaArchive, TConfig, int> handler) where TConfig : class, new()
+    {
+        var command = new Command(name, description);
+        CreateBaseBuilder()
+            .Add<TConfig>()
+            .BindCommand(command, config =>
+            {
+                if (!TryMountContext(config, quietJson, out _, out _, out var archive))
+                    return 1;
+
+                return handler(archive, config.Get<TConfig>());
+            });
+        root.Subcommands.Add(command);
+    }
+
+    private static int RunFullAudit(ConfigLoadResult config)
+    {
+        if (!TryMountContext(config, false, out var image, out var catalog, out var archive))
+            return 1;
+
+        var failures = AuditAllAssets(archive, catalog);
+        PrintMenuDiagnostics(image, archive);
+        AuditPhase3Catalog(catalog, archive);
+        return failures == 0 ? 0 : 2;
+    }
+
+    private static int RunMifSummary(ArenaArchive archive, MifNameInspectConfig cfg)
+    {
+        if (string.IsNullOrWhiteSpace(cfg.MifName))
+            return FailUsage("Usage: mif <mifName>");
+
+        DumpMifSummary(archive, cfg.MifName);
+        return 0;
+    }
+
+    private static int RunMifGrid(ArenaArchive archive, MifGridInspectConfig cfg)
+    {
+        if (string.IsNullOrWhiteSpace(cfg.MifName))
+            return FailUsage("Usage: mif-grid <mif> <level> <x0> <y0> <x1> <y1>");
+
+        if (cfg is not { Level: { } level, X0: { } x0, Y0: { } y0, X1: { } x1, Y1: { } y1 })
+            return FailUsage("Usage: mif-grid <mif> <level> <x0> <y0> <x1> <y1>");
+
+        DumpMifGrid(archive, cfg.MifName, level, x0, y0, x1, y1);
+        return 0;
+    }
+
+    private static int RunMifPath(ArenaArchive archive, MifPathInspectConfig cfg)
+    {
+        if (string.IsNullOrWhiteSpace(cfg.MifName))
+            return FailUsage("Usage: mif-path <mif> <level> <sx> <sy> <gx> <gy>");
+
+        if (cfg is not { Level: { } level, StartX: { } sx, StartY: { } sy, GoalX: { } gx, GoalY: { } gy })
+            return FailUsage("Usage: mif-path <mif> <level> <sx> <sy> <gx> <gy>");
+
+        FindMifPath(archive, cfg.MifName, level, sx, sy, gx, gy);
+        return 0;
+    }
+
+    private static int RunMifJson(ArenaArchive archive, MifJsonInspectConfig cfg)
+    {
+        if (string.IsNullOrWhiteSpace(cfg.MifName))
+            return FailUsage("Usage: mif-json <mif> [--floor <n>]");
+
+        return MifJsonInspector.DumpMifJson(archive, cfg.MifName, cfg.Floor);
+    }
+
+    private static int RunInfJson(ArenaArchive archive, InfJsonInspectConfig cfg)
+    {
+        if (string.IsNullOrWhiteSpace(cfg.InfName))
+            return FailUsage("Usage: inf-json <inf>");
+
+        return MifJsonInspector.DumpInfJson(archive, cfg.InfName);
+    }
+
+    private static int RunVoxelCell(ArenaArchive archive, VoxelCellInspectConfig cfg)
+    {
+        if (string.IsNullOrWhiteSpace(cfg.MifName))
+            return FailUsage("Usage: voxel-cell <mif> <floor> <col> <row>");
+
+        if (cfg is not { Floor: { } floor, Col: { } col, Row: { } row })
+            return FailUsage("Usage: voxel-cell <mif> <floor> <col> <row>");
+
+        return MifJsonInspector.DumpVoxelCellJson(archive, cfg.MifName, floor, col, row);
+    }
+
+    private static bool TryMountContext(
+        ConfigLoadResult config,
+        bool quietJson,
+        [NotNullWhen(true)] out AcdImage? image,
+        out ExeDataCatalog catalog,
+        [NotNullWhen(true)] out ArenaArchive? archive)
+    {
+        image = null;
+        catalog = default;
+        archive = null;
+
+        var gameData = config.Get<RootGameDataConfig>();
+
+        if (!AppInstallation.TryResolve(gameData.GameData, new GameUserPaths("ArenaRE"), out var gameDir, out var error))
+        {
+            Console.Error.WriteLine(error);
+            return false;
+        }
 
         if (!quietJson)
             Console.WriteLine($"Game directory: {gameDir}");
@@ -22,45 +149,31 @@ public static class Program
         if (exePath == null)
         {
             Console.Error.WriteLine($"ACD.EXE not found in '{gameDir}'.");
-            return 1;
+            return false;
         }
 
-        var image = PkLiteUnpacker.LoadVerified(exePath);
-        var catalog = ExeDataExtractor.Extract(image);
+        image = PkLiteUnpacker.LoadVerified(exePath);
+        catalog = ExeDataExtractor.Extract(image);
 
         if (!quietJson)
             PrintCatalogSummary(image, catalog);
 
-        var archive = ArenaArchive.Mount(gameDir, catalog);
+        archive = ArenaArchive.Mount(gameDir, catalog);
 
-        if (MifJsonInspector.TryRun(archive, args, out var jsonExit))
-            return jsonExit;
-
-        Console.WriteLine($"Archive mounted: {archive.BsaEntryCount} BSA entries, {archive.LooseFileCount} loose files, {archive.Entries.Count} total.");
-
-        for (var i = 0; i < args.Length; i++)
+        if (!quietJson)
         {
-            if (args[i] == "--mif" && i + 1 < args.Length)
-            {
-                DumpMifSummary(archive, args[i + 1]);
-                return 0;
-            }
-            if (args[i] == "--mif-grid" && i + 6 < args.Length)
-            {
-                DumpMifGrid(archive, args[i + 1], int.Parse(args[i + 2]), int.Parse(args[i + 3]), int.Parse(args[i + 4]), int.Parse(args[i + 5]), int.Parse(args[i + 6]));
-                return 0;
-            }
-            if (args[i] == "--mif-path" && i + 6 < args.Length)
-            {
-                FindMifPath(archive, args[i + 1], int.Parse(args[i + 2]), int.Parse(args[i + 3]), int.Parse(args[i + 4]), int.Parse(args[i + 5]), int.Parse(args[i + 6]));
-                return 0;
-            }
+            Console.WriteLine(
+                $"Archive mounted: {archive.BsaEntryCount} BSA entries, {archive.LooseFileCount} loose files, "
+                + $"{archive.Entries.Count} total.");
         }
 
-        var failures = AuditAllAssets(archive, catalog);
-        PrintMenuDiagnostics(image, archive);
-        AuditPhase3Catalog(catalog, archive);
-        return failures == 0 ? 0 : 2;
+        return true;
+    }
+
+    private static int FailUsage(string message)
+    {
+        Console.Error.WriteLine(message);
+        return 2;
     }
 
     private static void AuditPhase3Catalog(ExeDataCatalog catalog, ArenaArchive archive)
@@ -139,22 +252,6 @@ public static class Program
         Console.WriteLine($"  MENU.IMG : {menuImg.Size.X}x{menuImg.Size.Y} offset={menuImg.Offset} flags=0x{menuImg.Flags:X4} hasPal={menuImg.Palette != null}");
         Console.WriteLine($"  TITLE.IMG: {titleImg.Size.X}x{titleImg.Size.Y} offset={titleImg.Offset} flags=0x{titleImg.Flags:X4} hasPal={titleImg.Palette != null}");
         Console.WriteLine($"  QUOTE.IMG: {quoteImg.Size.X}x{quoteImg.Size.Y} offset={quoteImg.Offset} flags=0x{quoteImg.Flags:X4} hasPal={quoteImg.Palette != null}");
-    }
-
-    private static bool TryResolveGameDirectory(string[] args, out string gameDirectory, out string error)
-    {
-        string? explicitDir = null;
-
-        for (var i = 0; i < args.Length - 1; i++)
-        {
-            if (args[i].Equals("--game-data", StringComparison.OrdinalIgnoreCase))
-            {
-                explicitDir = args[i + 1];
-                break;
-            }
-        }
-
-        return AppInstallation.TryDiscover(explicitDir, out gameDirectory, out error);
     }
 
     private static void PrintCatalogSummary(AcdImage image, ExeDataCatalog catalog)
