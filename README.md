@@ -20,9 +20,9 @@ This repository contains no copyrighted Bethesda assets, text strings, or execut
 | :------------------------------------------------------------- | :------------------------------------------------------------------------------ | :---------------------------------------------------------------- |
 | ![Solitude Classic Renderer](docs/images/solitude-classic.png) | ![Solitude Modern Vulkan Classic UI](docs/images/solitude-modern-classicui.png) | ![Solitude Modern Vulkan and UI](docs/images/solitude-modern.png) |
 
-https://github.com/user-attachments/assets/d05c2458-f73c-4d6d-b03f-c1375814773c
+https://github.com/user-attachments/assets/9592bbf1-0734-425d-9407-bff61f657fbd
 
-_Live capture in Solitude: Classic `320x200` DOS -> `F5` Modern Vulkan 1.3 -> `F6` Modern UI -> exploration -> radial Quick Menu -> Local Map and Tamriel travel scroll -> Pause and Controls, with live YM3812 OPL2 audio (`SQUARE.XFM`)._
+_Live 60 fps Vulkan 1.3 gameplay capture with synchronized YM3812 OPL2 music and `.VOC` combat/UI audio: Imperial Palace (`IMPPAL.MIF`) exploration, Fireball and directional Longsword combat, and live `F5` / `F6` switching, snowy night exploration in Solitude, candlelit 3D Mages Guild walk with Spellmaker, Equipment Store, and NPC dialogue, and Rimmen sunset exploration with the radial Quick Menu, Character Sheet, Unified Parchment Scroll (`Local Map` -> `Tamriel` -> `Skyrim`), Pause Menu, and KBM/Controller Controls._
 
 ## DOS v1.07 parity and TAS verification
 
