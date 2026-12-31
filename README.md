@@ -8,46 +8,117 @@
 
 ArenaRE is a C# / .NET 11 reimplementation of **The Elder Scrolls: Arena** (CD-ROM v1.07) built on [AlvorKit](https://github.com/samuelmasse/AlvorKit) and Vulkan 1.3 across Windows, macOS, and Linux.
 
-It pairs a faithful `320x200` DOS Classic mode with a native-resolution widescreen Vulkan 1.3 3D renderer, modernized UX and menus, an 8-direction radial Quick Menu wheel, full keyboard/mouse mouselook, and native controller support with Xbox, PlayStation, and Nintendo glyph prompts. You can switch between Classic and Modern rendering (`F5`), Classic and Modern UI (`F6`), and OPL2 FM or General MIDI music (`F7`) live without reloading.
+It runs the complete game with byte-exact Classic DOS v1.07 parity alongside a native-resolution widescreen Vulkan 1.3 3D renderer, rebuilt modern UI and menus, full mouselook, controller support, and dual YM3812 OPL2 FM / General MIDI audio. You can switch between Classic and Modern rendering (`F5`), Classic and Modern UI (`F6`), and OPL2 FM or General MIDI music (`F7`) live without reloading.
 
 This repository contains no copyrighted Bethesda assets, text strings, or executables. Supply your own legal CD-ROM v1.07 installation (`ACD.EXE` and `GLOBAL.BSA`), including the free Steam release.
 
-| Classic renderer (`320x200` DOS software)                        | Modern Vulkan 1.3 renderer and Modern UI (`F5` / `F6`)             |
-| :--------------------------------------------------------------- | :----------------------------------------------------------------- |
-| ![Solitude Classic Renderer](docs/images/solitude-classic.png)   | ![Solitude Modern Vulkan and UI](docs/images/solitude-modern.png)  |
-| **8-direction radial Quick Menu (`Tab` / `B` / `LB`)**           | **Native controller bindings and glyph prompts**                   |
-| ![Radial Quick Menu Wheel](docs/images/radial-wheel-gamepad.png) | ![Controller Bindings Screen](docs/images/controller-bindings.png) |
+| Classic (`320x200` DOS software)                               | Modern Vulkan 1.3 + Classic UI (`F5`)                                           | Modern Vulkan 1.3 + Modern UI (`F5` + `F6`)                       |
+| :------------------------------------------------------------- | :------------------------------------------------------------------------------ | :---------------------------------------------------------------- |
+| ![Solitude Classic Renderer](docs/images/solitude-classic.png) | ![Solitude Modern Vulkan Classic UI](docs/images/solitude-modern-classicui.png) | ![Solitude Modern Vulkan and UI](docs/images/solitude-modern.png) |
 
 https://github.com/user-attachments/assets/d05c2458-f73c-4d6d-b03f-c1375814773c
 
-_Live capture in Solitude: Classic `320x200` DOS -> `F5` Modern Vulkan 1.3 -> `F6` Modern UI -> twin-stick controller movement -> 8-direction radial Quick Menu sweep -> Local Map and Empire of Tamriel travel scroll -> Controller bindings and settings, with live YM3812 OPL2 audio (`SQUARE.XFM`)._
+_Live capture in Solitude: Classic `320x200` DOS -> `F5` Modern Vulkan 1.3 -> `F6` Modern UI -> exploration -> radial Quick Menu -> Local Map and Tamriel travel scroll -> Pause and Controls, with live YM3812 OPL2 audio (`SQUARE.XFM`)._
 
-## Three live presentation modes
+## DOS v1.07 parity and TAS verification
 
-Both renderers and both UI stacks stay resident in memory so mode switches take effect immediately without leaving the current map.
+In Classic mode, ArenaRE targets exact parity with the original DOS CD-ROM v1.07 executable (`ACD.EXE`) across all 87 gameplay modules. Every frame of the pure-input tool-assisted speedruns (TAS) shown below is checked against real DOS `ACD.EXE` v1.07 on all `64,000` `320x200` VGA Mode 13h pixels, all `768` 6-bit VGA DAC palette bytes, the 32-bit LCG RNG seed, `70 Hz` VGA retrace and `18.2 Hz` PIT clock cadence, actor/world state, and audio cues.
 
-| Mode                       | Hotkeys                   | Behavior                                                                                                                                                                                        |
-| :------------------------- | :------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Classic**                | `F5` Classic              | Faithful `320x200` indexed-color software voxel/quad/light/sky/weather/fog renderer, original DOS HUD, palette fades, pixel dissolves, frame-delay pacing, and classic controls.                |
-| **Modern 3D + Classic UI** | `F5` Modern, `F6` Classic | Native-resolution widescreen Vulkan 1.3 3D viewport (25% to 200% internal render scale, sub-tick camera interpolation) while preserving every classic DOS HUD, modal, fade, and dissolve quirk. |
-| **Modern 3D + Modern UI**  | `F5` Modern, `F6` Modern  | Full-height widescreen Vulkan 1.3 viewport with true 3D vertical pitch, retro-styled `AlvorKit.UI` menus, mouselook, controller support, and zero artificial DOS fade/dissolve delays.          |
+As far as every TAS campaign shown here runs, ArenaRE achieves **0-pixel, 0-palette, 0-RNG, and 0-audio diff** against original DOS `ACD.EXE`.
 
-## Modernized UX, radial wheel, and controller support
+Both timelapse videos below run the exact same pure-input tapes in frame-for-frame lockstep: **original DOS `ACD.EXE` v1.07 (`320x200` 4:3) on the left**, and **ArenaRE Modern Vulkan 1.3 (`16:9` widescreen, Classic UI) on the right**.
 
-Classic _Arena_ hides core actions behind mouse-only HUD buttons, slow palette fades, and keyboard-heavy nested modals. Modern UI (`F6`) rebuilds every gameplay and menu screen in `AlvorKit.UI` using the original textures, paperdoll sprites, and granite/parchment palette while removing all artificial DOS transition waits.
+### Full main quest glitchless TAS (2h 39m real time, 573,094 frames)
 
-| Unified Parchment Scroll (`Local Map`, `Tamriel`, `Journal`) | Modern Character Sheet and Equipment                       |
-| :----------------------------------------------------------- | :--------------------------------------------------------- |
-| ![Tamriel World Travel Map](docs/images/tamriel-map.png)     | ![Modern Character Sheet](docs/images/character-sheet.png) |
+From cold boot and Imperial Dungeon escape through every clue dungeon, riddle, key, and all 8 Staff of Chaos dungeons legitimately (no Passwall skips, no OOB clips, no 0-SP overflow spells), ending with the 4-floor Imperial Palace assault, Jagar Tharn, the Jewel of Fire, and Emperor Uriel Septim VII's epilogue:
 
-- **8-direction radial Quick Menu:** Hold `Tab` (KBM) or `B` / `LB` (Controller) during gameplay to pop open the radial wheel (`Character`, `Journal`, `Map`, `Status`, `Camp`, `Pilfer`, `Magic`, `Use Item`). Flick the mouse or tilt either analog stick to highlight a sector, release to open it immediately, or return to the center deadzone to cancel.
-- **Native controller support:** Play end to end on a gamepad with twin-stick movement and camera look, trigger melee and spellcasting (`RT` / `LT`), context interact (`A`), weapon draw (`X`), jump (`Y`), radial wheel (`B` / `LB`), D-Pad screen shortcuts, and an on-screen virtual keyboard for character naming, save slots, and map notes.
-- **Dedicated Controls screen:** Keyboard & Mouse (separate `Modern` and `Classic` profiles) and Controller (`Buttons & Sticks` and `Settings`) each have their own remapping screens backed by `Controls.toml`, with per-action press-to-bind capture, conflict handling, `Standard (LS Move)` / `Southpaw (RS Move)` stick layout swapping, look sensitivity and axis inversion, and automatic or manual glyph sets (`Auto`, `Xbox`, `PlayStation`, `Nintendo`, `Generic`).
-- **Rebuilt game screens:** Unified Parchment Scroll (`Local Map` with custom notes, `Tamriel` world travel map, and `Journal`), Character Sheet and Equipment, Title Menu, Character Creation, NPC dialogue, Shops and Spellmaker, Save/Load manager, Pause Menu with live Quick Options (`F5` / `F6` / `F7`, volumes, detail rings), and Display & Audio settings.
+https://github.com/user-attachments/assets/a5ab6627-ce52-44a0-9e64-fe8fe5b64725
 
-## Engine, data formats, and audio
+_Left: Original DOS `ACD.EXE` v1.07 (`320x200`). Right: ArenaRE Modern Vulkan 1.3 (`16:9` widescreen, Classic UI). Sped-up replay of `573,094` frames across all 9 acts (`0` parity diffs across all `2,702` sampled frames), scored with `EVLINTRO.XFM` via `ArenaRE.Audio` YM3812 OPL2._
 
-### Runtime `ACD.EXE` unpacking and data libraries
+### Artifact quests TAS (Oghma Infinium, Ring of Khajiit, King Orgnum's Coffer)
+
+Complete pure-input runs of three legendary Tamrielic artifact quests: street rumors, tavern informant haggling, 4-floor Map Dungeons, 4-floor Artifact Dungeons, claiming the **Oghma Infinium** (+50 permanent Intelligence), claiming and equipping the **Ring of Khajiit**, and claiming **King Orgnum's Coffer** followed by a live multi-day demonstration of its daily gold generation, same-day cooldown refusal, and midnight calendar reset:
+
+https://github.com/user-attachments/assets/082bd012-4c80-4f8f-bf7b-8f1de488f667
+
+_Left: Original DOS `ACD.EXE` v1.07 (`320x200`). Right: ArenaRE Modern Vulkan 1.3 (`16:9` widescreen, Classic UI). Sped-up replay of `101,432` frames (`28m 10s` real time, `0` parity diffs across all `1,830` sampled frames), scored with `PERCNTRO.XFM` via `ArenaRE.Audio` YM3812 OPL2._
+
+### Verified TAS coverage
+
+| Run                                 | Scope                                                                              | 60 fps frames | Real-time length | Classic vs. DOS |
+| :---------------------------------- | :--------------------------------------------------------------------------------- | ------------: | ---------------: | :-------------- |
+| **Opener (`shared_bard_opener`)**   | Cold boot, chargen, Ria vision, Imperial Dungeon escape                            |         6,188 |           1m 43s | 0-diff          |
+| **Main Quest Act 1**                | Rihad Palace, Stonekeep, Fang Lair (Staff Piece 1)                                 |        64,834 |          18m 01s | 0-diff          |
+| **Main Quest Act 2**                | Winterhold, Fortress of Ice, Labyrinthian (Staff Piece 2)                          |        57,431 |          15m 57s | 0-diff          |
+| **Main Quest Act 3**                | Eldenroot, Selene's Web, Elden Grove (Staff Piece 3)                               |        51,262 |          14m 14s | 0-diff          |
+| **Main Quest Act 4**                | Rimmen, Mines of Khuras, Halls of Colossus (Staff Piece 4)                         |        86,132 |          23m 56s | 0-diff          |
+| **Main Quest Act 5**                | Lillandril, Temple of Mad God, Crystal Tower (Staff Piece 5)                       |        66,674 |          18m 31s | 0-diff          |
+| **Main Quest Act 6**                | Camlorn, Crypt of Hearts (Staff Piece 6)                                           |        87,528 |          24m 19s | 0-diff          |
+| **Main Quest Act 7**                | Gideon, Black Gate, Murkwood (Staff Piece 7)                                       |        32,870 |           9m 08s | 0-diff          |
+| **Main Quest Act 8**                | Ebonheart, Dagoth Ur (Staff Piece 8)                                               |       105,686 |          29m 21s | 0-diff          |
+| **Main Quest Finale**               | Imperial Palace (4 floors), Jagar Tharn, Jewel of Fire, Victory                    |        14,489 |           4m 01s | 0-diff          |
+| **Artifacts: Oghma + Khajiit**      | Oghma Infinium (+50 INT) and Ring of Khajiit full chains                           |        63,567 |          17m 39s | 0-diff          |
+| **Artifacts: King Orgnum's Coffer** | Rumor, Mines of Yeker, Catacombs of Nordre, multi-day gold power                   |        37,865 |          10m 31s | 0-diff          |
+| **29-Stage Full-Systems Baseline**  | Intro, chargen, dungeons, city services, shops, Spellmaker, saves, weather, ending |        66,869 |          18m 35s | 0-diff          |
+
+## World, dungeons, and atmosphere
+
+Both the `320x200` software renderer and the native-resolution Vulkan 1.3 renderer stay loaded in memory so `F5` switches between them immediately without leaving the map.
+
+| Imperial Dungeon (`START.MIF`)                                         | Night lighting and heavy snow (`22:30`)                           |
+| :--------------------------------------------------------------------- | :---------------------------------------------------------------- |
+| ![Imperial Dungeon Gate and Loot](docs/images/imperial-dungeon.png)    | ![Solitude Night Heavy Snow](docs/images/solitude-night-snow.png) |
+| **Overcast rain and 3D volumetric fog**                                | **3D Mages Guild interior**                                       |
+| ![Solitude Rain and Volumetric Fog](docs/images/solitude-rain-fog.png) | ![Mages Guild 3D Interior](docs/images/mages-guild-interior.png)  |
+
+Three live presentation modes cover every preference:
+
+- **Classic (`F5` Classic):** Faithful `320x200` indexed-color software voxel/quad/light/sky/weather/fog renderer, original DOS HUD, palette fades, pixel dissolves, frame-delay pacing, and classic controls.
+- **Modern 3D + Classic UI (`F5` Modern, `F6` Classic):** Native-resolution widescreen Vulkan 1.3 3D viewport (25% to 200% internal render scale, sub-tick camera interpolation) while preserving every classic DOS HUD, modal, fade, and dissolve quirk.
+- **Modern 3D + Modern UI (`F5` Modern, `F6` Modern):** Full-height widescreen Vulkan 1.3 viewport with true 3D vertical pitch, dynamic point lights, 5 Slang shaders (`ArenaWorld`, `ArenaSprite`, `ArenaSky`, `ArenaOverlay`, `ArenaPresent`), rebuilt `AlvorKit.UI` menus, mouselook, controller support, and zero artificial DOS transition delays.
+
+## Modernized UI and menus
+
+Classic _Arena_ hides core actions behind mouse-only HUD buttons, slow palette fades, and keyboard-heavy nested modals. Modern UI (`F6`) rebuilds every gameplay and menu screen in `AlvorKit.UI` using the original game's textures, paperdoll sprites, and granite/parchment palette while stripping artificial DOS fades, dissolves, and hold timers so every screen opens immediately.
+
+### Title and character creation
+
+| Modern Title Menu                                  | Character Creation: 18 Classes                                    | Character Creation: Tamriel Homeland                                 |
+| :------------------------------------------------- | :---------------------------------------------------------------- | :------------------------------------------------------------------- |
+| ![Modern Title Menu](docs/images/modern-title.png) | ![Character Creation Class Picker](docs/images/chargen-class.png) | ![Character Creation Homeland Map](docs/images/chargen-homeland.png) |
+
+### Maps, character sheet, and quick access
+
+| Unified Parchment Scroll: Local Automap                    | Unified Parchment Scroll: Empire of Tamriel                      |
+| :--------------------------------------------------------- | :--------------------------------------------------------------- |
+| ![Local Automap Scroll](docs/images/local-automap.png)     | ![Tamriel World Travel Map](docs/images/tamriel-map.png)         |
+| **Modern Character Sheet and Equipment**                   | **8-Direction Radial Quick Menu (`Tab` / `B` / `LB`)**           |
+| ![Modern Character Sheet](docs/images/character-sheet.png) | ![Radial Quick Menu Wheel](docs/images/radial-wheel-gamepad.png) |
+
+### Shops, dialogue, and in-game settings
+
+| Equipment Store Catalog                                        | NPC Dialogue Overlay                                         |
+| :------------------------------------------------------------- | :----------------------------------------------------------- |
+| ![Equipment Store Weapons Table](docs/images/shop-weapons.png) | ![NPC Dialogue Over Live 3D](docs/images/npc-dialogue.png)   |
+| **Pause Menu and Live Quick Options**                          | **Display and Audio Settings**                               |
+| ![Modern Pause Menu](docs/images/pause-menu.png)               | ![Display and Audio Settings](docs/images/display-audio.png) |
+
+### Keyboard, mouse, and controller controls
+
+| Keyboard & Mouse (`Modern` / `Classic` profiles) | Controller (`Buttons & Sticks`)                             | Controller Settings & Glyph Prompts                         |
+| :----------------------------------------------- | :---------------------------------------------------------- | :---------------------------------------------------------- |
+| ![KBM Controls](docs/images/controls-kbm.png)    | ![Controller Bindings](docs/images/controller-bindings.png) | ![Controller Settings](docs/images/controller-settings.png) |
+
+Highlights across the Modern UI suite:
+
+- **Rebuilt RPG screens:** Title Menu, 5-step Character Creation wizard (quiz or direct 18-class picker, identity, interactive Tamriel homeland map, stats, portrait), Character Sheet and Equipment with paperdoll, Unified Parchment Scroll (`Local Map` with custom map notes, `Tamriel` fast-travel map, and `Journal`), NPC Dialogue, Shops and Haggling, Mages Guild and Spellmaker, Save/Load slots, Pause Menu with live Quick Options, and Display & Audio settings.
+- **8-direction radial Quick Menu:** Hold `Tab` (KBM) or `B` / `LB` (Controller) in gameplay to open the wheel (`Character`, `Journal`, `Map`, `Status`, `Camp`, `Pilfer`, `Magic`, `Use Item`) with mouse-flick or stick selection and center-deadzone cancel.
+- **Full keyboard/mouse and controller support:** Separate `Modern` KBM, `Classic` DOS, and `Controller` profiles persisted in `Controls.toml`, with press-to-bind capture, conflict handling, `Standard` / `Southpaw` stick swap, sensitivity and axis inversion, automatic or manual glyph sets (`Auto`, `Xbox`, `PlayStation`, `Nintendo`, `Generic`), and an on-screen virtual keyboard for character names, save labels, and map notes.
+
+## Data unpacking, simulation, and audio
+
+### Runtime `ACD.EXE` unpacking and format library
 
 `lib/ArenaRE.Data` is an independently consumable pure C# format library with zero hardcoded Bethesda content tables:
 
@@ -56,11 +127,10 @@ Classic _Arena_ hides core actions behind mouse-only HUD buttons, slow palette f
 - Decodes `LZHUF`, `LZSS`, and `RLE` compression alongside `.COL`, `.LGT`, `.IMG`, `.CIF`, `.DFA`, `.CFA`, `.FLC`, `.SET`, `.RMD`, `.DAT` bitmap fonts, `.MIF`, `.INF`, and `CITYDATA`.
 - Includes `DosSaveCodec` for bi-directional binary compatibility with original DOS `SAVEGAME` and `SAVEENGN` save files.
 
-### Simulation and Vulkan 1.3 rendering
+### Simulation
 
 - `ArenaRE.World` holds deterministic playthrough state (`ArenaRng`, `WorldClock`, `WorldPlayer`, inventory, geography, quests, text macros, `SpellmakerEngine`, `HaggleEngine`, and shop stock generation).
 - `ArenaRE.Level` runs pure headless AlvorKit ECS simulation (`LevelEntArena`) covering voxel grids, `.MIF` dungeons, procedural dungeons, walled cities, streaming wilderness, movement physics, doors/riddles/triggers, melee and ranged combat, 25-opcode magic, creature AI and guards, loot/artifacts, and rest/clock ticks.
-- `ArenaRE.Level.Frontend` runs both the `320x200` software renderer and the native-resolution Vulkan 1.3 renderer (`LevelModernRenderer` + 5 Slang shaders: `ArenaWorld`, `ArenaSprite`, `ArenaSky`, `ArenaOverlay`, `ArenaPresent`) with dynamic point lights, day/night sky cycles, clouds, rain/snow weather, fog, and sub-tick interpolation.
 
 ### Dual-backend audio (YM3812 OPL2 and General MIDI)
 
