@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="res/Icon.png" alt="ArenaRE" width="128" />
+</p>
+
 <h1 align="center">ArenaRE</h1>
 
 <p align="center">
